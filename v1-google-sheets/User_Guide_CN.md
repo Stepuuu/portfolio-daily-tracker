@@ -251,7 +251,7 @@ const CONFIG = {
 ## 需要帮助？
 
 如果您在使用过程中遇到问题：
-1. 📖 查看 [GitHub Issues](../../issues) 是否有类似问题
+1. 📖 查看 [GitHub Issues](https://github.com/Stepuuu/portfolio-daily-tracker/issues) 是否有类似问题
 2. 🐛 提交新的 Issue 描述您的问题
 3. 💬 欢迎贡献改进建议！
 

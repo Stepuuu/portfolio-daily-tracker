@@ -11,6 +11,11 @@ What the application does protect, and what it does not, is described in
 read-only demo mode, write-only API keys, the untrusted-text boundary for the
 assistant, and confirmation of every proposed change.
 
+## Supported versions
+
+Only the latest release gets security fixes. The `main` branch may already contain fixes that
+are not released yet.
+
 ## Opening the app under another name
 
 The backend answers only requests whose `Host` header names `localhost`,
@@ -34,6 +39,9 @@ process privileges, and so do extensions (`TRACKER_EXTENSIONS`, see
 [docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 
 ## Data sent elsewhere
+
+The codes of your holdings and watchlist are sent to Eastmoney, Tencent and Yahoo to
+fetch prices; quantities and amounts are not.
 
 Research model profiles store environment variable names, never secret values.
 Enabling an external model sends your question, the portfolio context and tool

@@ -1,7 +1,6 @@
 # Security model / 安全说明
 
-This describes what the application protects, as implemented in 4.0.0, and what
-it does not. The short version: it is a **single-user application for your own
+This describes what the application protects and what it does not. The short version: it is a **single-user application for your own
 machine**. Anyone who can reach its port can read and change everything in it.
 
 中文摘要：这是给一个人在自己电脑上用的程序，没有登录。能访问到它端口的人就能查看和修改全部数据。
@@ -21,8 +20,19 @@ other name gets `400 Invalid host header`. This stops a website from reading the
 local API through a DNS name it points at your machine (DNS rebinding). Add the
 names you really use to `TRACKER_ALLOWED_HOSTS` (comma separated; ports are
 ignored; `*.example.com` patterns are accepted). `TRACKER_ALLOWED_HOSTS=*` turns
-the check off. The setup wizard's writes (model key, legacy migration, flags)
-additionally refuse a request sent from a page of another site (`Origin` check).
+the check off.
+
+**No writes from other sites.** A page of another website open in the same browser
+can send a form or an upload to an address on your machine, even though it cannot
+read the answer. Every request that can change something is therefore refused with
+403 when its `Origin` is another site's. Accepted are the names of the host
+allow-list, requests the browser itself marks as same-origin, and programs that
+send no `Origin`. If you open the app under another address, for example
+`http://192.168.1.5:3000`, add `192.168.1.5` to `TRACKER_ALLOWED_HOSTS`.
+
+**No framing.** The web app tells browsers not to show it inside a page of another
+site (`X-Frame-Options`, `frame-ancestors 'none'`), so its buttons cannot be
+clicked through an overlay.
 
 **Every change to your money is confirmed by you.** The ledger changes only when
 a preview is confirmed (确认入账); confirmation is idempotent and checks the
@@ -70,8 +80,11 @@ an exception's message or a provider's response. The alert monitor, the
 notification sender and the routines log identifiers and error types, not
 prices, amounts or holdings.
 
-**Private files.** `desk.sqlite3` and the research store are created with owner-only
-permissions. An uploaded broker file is parsed in memory and never stored; the
+**Private files.** `desk.sqlite3`, the research store, a new `ledger.sqlite3` and the
+folders of saved conversations and their images are readable only by their owner.
+(In a directory that belongs to another user, as with some container mounts, the
+ledger keeps the usual permissions.) A picture for the assistant may have up to
+10 MB and 50 million pixels, a CSV of daily bars up to 20 MB. An uploaded broker file is parsed in memory and never stored; the
 parsed session is deleted after 30 days (SQLite `secure_delete`; a copy can
 remain in the write-ahead log until it is checkpointed, and in any backup). Upload
 size is limited (5 MB), and a workbook is measured while it is unpacked, so a
@@ -102,6 +115,8 @@ boundary for a public deployment.
 - **The model provider** receives what you send the assistant: your question, the
   Today valuation, tool results and images. Agent research sends the research
   context to the chosen provider. Exports are not automatically redacted.
+- **The quote sources** (Eastmoney, Tencent, Yahoo) receive the codes of your holdings
+  and watchlist, because prices are asked for by code. Quantities and amounts are not sent.
 - **Feishu** stores the cards and messages it delivers; see
   [FEISHU_WORKBENCH.md](FEISHU_WORKBENCH.md).
 - **Custom strategy upload** (`TRACKER_ALLOW_CUSTOM_STRATEGIES=1`, off by default)

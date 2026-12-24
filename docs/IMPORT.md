@@ -3,8 +3,11 @@
 账本 › 导入 (`/ledger/import`) turns a broker export into ledger proposals. Nothing
 is booked until you check the preview and press 确认入账 (confirm). The rules below
 are those of `dashboard/core/importers/`; the request and response shapes are in
-`dashboard/backend/api/imports.py`. 中文的逐步操作见
+`dashboard/backend/api/imports.py`. Step by step: the
+[full guide](FULL_GUIDE.md#import-a-broker-file), 中文见
 [完整使用指南](FULL_GUIDE_CN.md#导入券商文件)。
+
+![Import preview of a synthetic broker file: counts per status, rows with their status, and the reconciliation](images/import-preview.png)
 
 ## What it reads
 
@@ -67,7 +70,7 @@ layout) and applied automatically next time.
 | 新 | bookable, not in the ledger yet | yes, checked by default |
 | 可能重复 | the ledger already has an entry of the same account, date, security, kind and quantity (or the same currency and cash amount) under another id, for example typed by hand or imported from an overlapping export without 成交编号 | only if you check it |
 | 已导入 | the same row is already booked | no |
-| 与已入账记录不同 | the same id is booked with different values; the differing fields are listed | no |
+| 与已入账记录不同 | the same id is booked with different values; the differing fields are listed. When that entry has been reversed already, the row says so and names the correction that stands in its place | no |
 | 需处理 | something the booking needs is missing, ambiguous or contradictory; the row says what (`needs`) | not until fixed |
 | 跳过 | 撤单, 废单, 申购配号, 指定交易, 转托管, 冻结 and rows you set to skip | no, listed |
 | 不支持 | 北交所 and B shares (the ledger books mainland listings in CNY only) | no, listed |
@@ -123,19 +126,9 @@ How rows become events:
   compared by listing, not spelling: a fill booked as `HKG:700` is the file's
   `00700`, and a share line counts the listing under every spelling the account
   holds.
-- Known limitation: when the ledger has a Hong Kong listing under two spellings
-  (one account holds `HKG:700` and another `HKG:00700`, or one account sold out
-  `HKG:00700` and bought it back as `HKG:700`), the file's code resolves to the
-  spelling the ledger lists first (`HKG:00700`), so a sale imported into an
-  account holding `HKG:700` can need review with 卖出 100 股，但账本当时只持有
-  0 股。… Changing the code in the file or in the row editor resolves the same
-  way. Set the row to 跳过 and book the sale with 记一笔, which books it under the
-  spelling the account held that day.
-- Known limitation: in a file without times or 资金余额, a buy listed before the
-  入金 (deposit) of the same day that pays for it needs review with 现金不足：…
-  (the deposit is booked as usual). Tick 允许融资 (allow margin) for that row (the buy is booked
-  with the margin flag, cash below zero until the deposit), or move the deposit
-  row above the buy and import again.
+- Two known limitations, one Hong Kong listing under two spellings and a buy listed before
+  the deposit that pays for it, are in [LIMITATIONS.md](LIMITATIONS.md#ledger-and-import)
+  with what to do.
 
 Not handled by the importer: new-share payment and allotment (新股入帐, 中签缴款),
 配股, ETF creations and redemptions, 场外基金 subscriptions, 融资融券 and generic cash

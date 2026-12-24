@@ -150,14 +150,53 @@ SHA-256), `snapshot_sha`, `report_file`, `snapshot_file`, `replaces` (the
 
   The key is there only when `TRACKER_EXTENSIONS` names a module.
 - **Routes are added, never replaced.** Built-in routes are mounted first and
-  win a clash of method and path. Put yours under `/api/ext/<name>/`.
+  win a clash of method and path. Put yours under `/api/ext/<name>/`, except
+  the routes of an [optional page](#optional-pages).
 - **The same middleware.** Extension routes are behind the host allow-list
   (`TRACKER_ALLOWED_HOSTS`, [SECURITY.md](SECURITY.md)) and the CORS rule like
   every built-in route.
+- **Optional pages.** The web app shows a page for company reports only when an
+  extension provides its routes, see [Optional pages](#optional-pages).
 - **Ordering.** Tools registered at import are in the chat agent's tool list
   (built at start-up and again when the model settings are reloaded); a tool
   whose name is taken is skipped and logged. A deliverer registered at import
   receives every notification published afterwards.
+
+## Optional pages
+
+The web app has a page whose data the application does not provide. It appears
+in the menu only when its route is mounted, which `GET /api/app/status` then
+says in `features` (the key is absent otherwise):
+
+```json
+{"mode": "full", "ledger": {"active": true, "revision": 12}, "version": "4.0.0",
+ "features": ["research_reports"]}
+```
+
+| Feature | Shown when this route exists | Page |
+|---|---|---|
+| `research_reports` | `GET /api/research/reports` | 公司研报: a list of company reports and a reader |
+
+An extension that provides `research_reports` answers two routes, both read-only:
+
+- `GET /api/research/reports?limit=N` (`N` from 1 to 500) gives
+  `{"items": [report, ...]}`, newest first. The page asks for 20, then for 500.
+- `GET /api/research/reports/{report_id}` gives `{"item": report}`, the report
+  with its whole text in `markdown`.
+
+A report has these fields; others are ignored:
+
+| Field | Value |
+|---|---|
+| `report_id`, `symbol`, `company_name`, `title`, `created_at` | text; `symbol` is the bare code, `created_at` an ISO-8601 time |
+| `industry_name`, `summary`, `publish_status`, `feishu_doc_url` | text or `null`; `summary` is Markdown |
+| `sections_json` | `[{"step_id", "title", "content"}, ...]`, `content` in Markdown |
+| `charts_json` | `null` or `{"peer_quotes": [{"symbol", "name", "price", "change_pct", "pe", "turnover"}, ...]}` |
+| `metadata_json` | `null` or `{"quote": {...}, "news_counts": {"company", "industry"}, "evidence_urls": [...], "coverage": {"used_items": [...], "missing_items": [...], "evidence_url_count"}}`; every key optional |
+
+Figures are numbers or `null`. Texts are shown as Markdown without HTML. Do not
+put anything into an answer that the page's reader may not see: the browser
+receives all of it.
 
 ## Modes
 

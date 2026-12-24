@@ -19,7 +19,7 @@ portfolio changes disabled. Demo research uses a separate database.
 
 The regular `make start` includes the workbench (研究 › 工作台) alongside the
 portfolio features; 研究 › 回测 (`/backtest`) is the separate single-security
-backtest described in the [README](../README.md#backtesting).
+backtest, whose assumptions are in [LIMITATIONS.md](LIMITATIONS.md#backtest).
 Python 3.10+, Node.js 22.12+ and Bash 4.3+ are required. No additional database
 server, task broker, Docker daemon or machine learning service is required.
 
