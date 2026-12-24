@@ -10,7 +10,7 @@
 #   make docker    — Start with Docker Compose
 #   make clean     — Remove __pycache__, node_modules, etc.
 
-.PHONY: setup setup-dev lock start stop snapshot docker docker-down clean help backend frontend cli test demo tour lab
+.PHONY: setup setup-dev lock start stop snapshot docker docker-down clean help backend frontend cli test demo demo-en tour tour-en lab
 
 help:
 	@echo ""
@@ -26,6 +26,7 @@ help:
 	@echo "  make lab        Open the stock research workbench without account services"
 	@echo "  make tour       Explore the fictional portfolio of the README, without API keys"
 	@echo "  make demo       A smaller one, with trade plans, alerts and a proposal to confirm"
+	@echo "  make tour-en    make tour with English names and notes (also: make demo-en)"
 	@echo "  make setup-dev  What the tests need, on top of make setup"
 	@echo "  make test       Run offline regression tests"
 	@echo "  make docker     Start with Docker Compose"
@@ -66,17 +67,28 @@ lock:
 test:
 	python3 -m pytest -q -n auto --maxprocesses 16
 
+# ``demo-en`` and ``tour-en`` are the same with English names and notes, in directories of their own. The language of
+# the interface follows the browser and can be changed in the page.
+DEMO_SUFFIX = $(if $(DEMO_LANGUAGE),-$(DEMO_LANGUAGE))
+DEMO_OPTIONS = $(if $(DEMO_LANGUAGE),--language $(DEMO_LANGUAGE))
+
+demo-en:
+	@$(MAKE) --no-print-directory demo DEMO_LANGUAGE=en
+
 demo:
-	@python3 engine/scripts/create_demo.py --output .demo/portfolio --ledger --refresh
+	@python3 engine/scripts/create_demo.py --output .demo/portfolio$(DEMO_SUFFIX) --ledger --refresh $(DEMO_OPTIONS)
 	@echo "Open http://localhost:$${FRONTEND_PORT:-3000} — fictional data only"
-	PORTFOLIO_DIR="$(CURDIR)/.demo/portfolio" TRACKER_LAB_DIR="$(CURDIR)/.demo/research" TRACKER_DEMO_MODE=1 bash start.sh
+	PORTFOLIO_DIR="$(CURDIR)/.demo/portfolio$(DEMO_SUFFIX)" TRACKER_LAB_DIR="$(CURDIR)/.demo/research" TRACKER_DEMO_MODE=1 bash start.sh
+
+tour-en:
+	@$(MAKE) --no-print-directory tour DEMO_LANGUAGE=en
 
 # The portfolio of the README's pictures. Its history ends on the day before, so every day has a directory of its
 # own; it is made beside it first, so an interrupted run leaves none behind that looks finished.
 tour:
-	@set -e; tour="$(CURDIR)/.demo/tour-$$(TZ=Asia/Shanghai date +%Y%m%d)"; \
+	@set -e; tour="$(CURDIR)/.demo/tour$(DEMO_SUFFIX)-$$(TZ=Asia/Shanghai date +%Y%m%d)"; \
 	if [ ! -d "$$tour" ]; then \
-		python3 engine/scripts/create_large_demo.py --output "$$tour.$$$$"; mv "$$tour.$$$$" "$$tour"; fi; \
+		python3 engine/scripts/create_large_demo.py --output "$$tour.$$$$" $(DEMO_OPTIONS); mv "$$tour.$$$$" "$$tour"; fi; \
 	echo "Open http://localhost:$${FRONTEND_PORT:-3000} — fictional data only"; \
 	PORTFOLIO_DIR="$$tour" TRACKER_LAB_DIR="$(CURDIR)/.demo/research" TRACKER_DEMO_MODE=1 bash start.sh
 

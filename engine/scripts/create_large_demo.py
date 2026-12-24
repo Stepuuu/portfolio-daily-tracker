@@ -23,6 +23,7 @@ identifiers the ledger gives its previews. The existing demo and its tests do no
 """
 import argparse
 from collections import namedtuple
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 import json
@@ -36,13 +37,16 @@ from portfolio_snapshot import HISTORY_HEADER, calculate_snapshot, history_row
 
 from core import desk_store, notify
 from core.demo_seed import _portfolio, _settle, seed_briefs
+from core.demo_words import LANGUAGES, NOTE, words
 from core.ledger import Ledger, holdings_of, normalize, opening_events, replay
 from core.market.calendar import CN, SessionClock, snapshot_session
 from core.market.instruments import parse
 from core.market.sources_fake import FILE_NAME
+from core.routines import briefs
 
 MARKER, LARGE_FORMAT = "demo.json", 1
 LONG, SWING = "长持账户", "波段账户"
+NO_QUOTE, MISTAKE = "停牌，没有报价", "演示数据：价格录错，冲销"
 SEED = "large-demo-1"
 
 # Counted in mainland trading days back from ``today`` (1 is the last one before it).
@@ -358,7 +362,7 @@ class Desk:
 
     def after(self, back, source, account, kind, *rest):
         day, (*rest, note) = self.market.day(back), rest
-        more = {"source": source, "note": f"演示数据：{note}"}
+        more = {"source": source, "note": NOTE + note}
         moment = _at(day, 9, 5) if kind in ("buy", "sell", "rebuy") and parse(rest[0]).market == "US" else _at(day, 15, 40)
         if kind in ("buy", "sell", "rebuy", "late"):
             when = _at(day, 20, 30) if kind == "late" else moment
@@ -375,8 +379,8 @@ class Desk:
             self.mistake = (wrong, {**event, "price": _text(price)})
         elif kind == "correction":
             wrong, event = self.mistake
-            self.book.add({"kind": "reverse", "date": day.isoformat(), "target_id": wrong, "source": source, "note": "演示数据：价格录错，冲销"}, moment)
-            self.book.add({**event, "note": f"演示数据：{note}"}, moment)
+            self.book.add({"kind": "reverse", "date": day.isoformat(), "target_id": wrong, "source": source, "note": MISTAKE}, moment)
+            self.book.add({**event, "note": NOTE + note}, moment)
         elif kind == "dividend":
             ticker, currency = rest[0], parse(rest[0]).currency
             held = Decimal(self.book.accounts()[account]["positions"][ticker]["quantity"])
@@ -496,7 +500,7 @@ def _quotes(directory, market):
                           "high": _text(_round(float(max(price, opened)) * spread(), stock.places)),
                           "low": _text(_round(float(min(price, opened)) / spread(), stock.places)),
                           "volume": str(round(rng.uniform(4, 60)) * 100000), "age_seconds": 3}
-    quotes[SUSPENDED] = {"name": STOCKS[SUSPENDED].name, "unavailable": "停牌，没有报价", "prev_close": quotes[SUSPENDED]["prev_close"]}
+    quotes[SUSPENDED] = {"name": STOCKS[SUSPENDED].name, "unavailable": NO_QUOTE, "prev_close": quotes[SUSPENDED]["prev_close"]}
     rates = {currency: {"rate": _text(market.rate(currency, market.back[0])), "age_seconds": 5} for currency in FX}
     text = json.dumps({"quotes": quotes, "fx": rates}, ensure_ascii=False, indent=2)
     (directory / FILE_NAME).write_text(text + "\n", encoding="utf-8")
@@ -506,14 +510,33 @@ def _notifications(market):
     """Two unread notices a day for 24 days, as the brief routines publish them."""
     for back in range(24, 0, -1):
         day = market.day(back)
-        for kind, title, moment in (("premarket", "盘前简报", _at(day, 8, 45)), ("postmarket", "盘后简报", _at(day, 15, 45))):
+        for kind, moment in (("premarket", _at(day, 8, 45)), ("postmarket", _at(day, 15, 45))):
             with desk_store.pinned_now(moment):
-                notify.publish(f"routine.{kind}", "info", title, f"{day} 的{title}已生成，点击查看。",
+                notify.publish(f"routine.{kind}", "info", *briefs.ready(kind, day),
                                data={"kind": kind, "trading_date": day.isoformat(), "href": f"/review?date={day}"},
                                dedupe_key=f"brief:{kind}:{day}")
 
 
-def create_large_demo(destination, today=None):
+@contextmanager
+def _speaking(language):
+    """The accounts, names and notes of this module in ``language`` while the demo is made."""
+    names = ("LONG", "SWING", "STOCKS", "START", "BEFORE", "AFTER", "NOTE", "MISTAKE", "NO_QUOTE")
+    here = globals()
+    kept = {name: here[name] for name in names}
+    here.update({name: words(language)(value) for name, value in kept.items()})
+    try:
+        yield
+    finally:
+        here.update(kept)
+
+
+def create_large_demo(destination, today=None, language="zh"):
+    """``_create`` with its names and notes in ``language`` (``core/demo_words.py``)."""
+    with _speaking(language):
+        return _create(destination, today, language)
+
+
+def _create(destination, today, language):
     """Write the portfolio into the new directory ``destination``, made for ``today`` (a date; today in Shanghai by
     default). Returns ``{"rows", "snapshots", "events"}``."""
     destination = Path(destination)
@@ -571,7 +594,7 @@ def create_large_demo(destination, today=None):
         seed_briefs(destination, market.day(1))
     _settle(destination)
     atomic_json_dump({"demo": True, "format": LARGE_FORMAT, "large": True, "ledger": True, "history": True,
-                      "made_for": today.isoformat()}, destination / MARKER)
+                      "made_for": today.isoformat(), **({} if language == "zh" else {"language": language})}, destination / MARKER)
     return {"rows": len(days.lines), "snapshots": len(list((destination / "snapshots").glob("*.json"))),
             "events": len(desk.book.ledger.history())}
 
@@ -581,9 +604,11 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True, help="a directory that does not exist yet")
     parser.add_argument("--today", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD",
                         help="make the demo for this day (default: today in Shanghai); everything in it is dated before it")
+    parser.add_argument("--language", choices=LANGUAGES, default="zh",
+                        help="of the invented account and stock names and notes (default: zh); the interface has its own setting")
     args = parser.parse_args(argv)
     try:
-        made = create_large_demo(args.output, args.today)
+        made = create_large_demo(args.output, args.today, args.language)
     except FileExistsError:
         parser.error(f"{args.output} already exists: give a new directory")
     except TooEarly:

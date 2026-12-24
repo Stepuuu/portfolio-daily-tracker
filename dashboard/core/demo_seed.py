@@ -30,6 +30,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Dict, Iterator, Mapping, Optional
 
+from core.demo_words import words
 from core.ledger import Ledger
 from core.market.sources_fake import FILE_NAME
 
@@ -78,7 +79,7 @@ def write_fake_quotes(directory, holdings: Mapping, prices: Mapping, rates: Mapp
     return path
 
 
-def seed_ledger(directory, holdings: Mapping, opened_on: str) -> int:
+def seed_ledger(directory, holdings: Mapping, opened_on: str, language: str = 'zh') -> int:
     """Confirm an opening balance equal to ``holdings``; return the revision.
 
     It goes through the same preview-and-confirm path as a real entry.
@@ -88,7 +89,7 @@ def seed_ledger(directory, holdings: Mapping, opened_on: str) -> int:
         balances = group.get('cash_balances', {'CNY': group.get('cash', 0)})
         events.append({
             'kind': 'opening', 'date': opened_on, 'account': name, 'source': 'demo',
-            'external_id': f'demo-opening:{name}', 'note': '演示数据：虚构的期初余额',
+            'external_id': f'demo-opening:{name}', 'note': words(language)('演示数据：虚构的期初余额'),
             'cash_balances': {currency: _text(balance) for currency, balance in balances.items()},
             'positions': [{'ticker': position['ticker'], 'name': position.get('name', position['ticker']),
                            'quantity': _text(position['quantity']), 'cost_price': _text(position['cost_price'])}
@@ -165,7 +166,7 @@ def _cash(day: date, kind: str, account: str, amount, key: str, note: str, **mor
             'source': 'demo', 'external_id': f'demo-cash:{key}', 'note': f'演示数据：{note}', **more}
 
 
-def seed_desk(directory, holdings: Mapping, today: Optional[date] = None) -> None:
+def seed_desk(directory, holdings: Mapping, today: Optional[date] = None, language: str = 'zh') -> None:
     """Write the demo's history into the ledger and ``desk.sqlite3``; needs the opening balance.
 
     Oldest first, each step stamped with its own day (``desk_store.pinned_now``)
@@ -197,13 +198,14 @@ def seed_desk(directory, holdings: Mapping, today: Optional[date] = None) -> Non
     the prices the demo shows. Trades stay on D4 or earlier: the Today page
     treats the last two sessions' trades as today's.
     """
+    say = words(language)
     groups = holdings.get('groups', {})
-    if LONG_ACCOUNT not in groups or RESEARCH_ACCOUNT not in groups or not groups[LONG_ACCOUNT].get('positions'):
+    if say(LONG_ACCOUNT) not in groups or say(RESEARCH_ACCOUNT) not in groups or not groups[say(LONG_ACCOUNT)].get('positions'):
         raise ValueError('the desk seed is written for the demo portfolio of engine/scripts/create_demo.py')
     day = history_days(today, date.fromisoformat(holdings['date']))
     check_history(today)
     with _portfolio(directory):
-        _write_history(Path(directory), day)
+        _write_history(Path(directory), day, say)
         seed_briefs(Path(directory), day[1])
     _settle(Path(directory))
 
@@ -264,7 +266,7 @@ def _runtime(directory, moment: Optional[datetime] = None):
     return MarketRuntime(QuoteService([source], clock, ttl_seconds=0, fx_ttl_seconds=0), clock, 'fake')
 
 
-def _write_history(directory: Path, day: Mapping[int, date]) -> None:
+def _write_history(directory: Path, day: Mapping[int, date], say) -> None:
     from core import desk_store, plans, proposals, watchlist
     from core.alerts import rules
 
@@ -274,17 +276,17 @@ def _write_history(directory: Path, day: Mapping[int, date]) -> None:
     def book(moment: datetime, event: dict) -> None:
         """Preview, confirm and link to the plans, as the ledger page does."""
         with desk_store.pinned_now(moment):
-            receipt_id = ledger.propose([event])['id']
+            receipt_id = ledger.propose([say(event)])['id']
             ledger.confirm(receipt_id)
             plans.record_links(ledger.proposal(receipt_id), ledger=ledger)
 
     # D12: a plan for a swing trade that will be closed.
     with desk_store.pinned_now(_at(day[12], 9, 10)):
-        swing = plans.create({
+        swing = plans.create(say({
             'ticker': 'SHE:DEMOZ', 'account': LONG_ACCOUNT, 'entry_low': '12', 'entry_high': '12.6',
             'stop_price': '11.2', 'target_price': '13.5', 'planned_quantity': '500',
             'thesis': '示例周期股的业绩预告好于预期，博一段波段，到目标价就卖，不做长期持有。',
-            'invalidation': '股价跌破 11.2，或者正式业绩低于预告。'})
+            'invalidation': '股价跌破 11.2，或者正式业绩低于预告。'}))
     with desk_store.pinned_now(_at(day[12], 9, 25)):
         plans.activate(swing['id'])
 
@@ -299,16 +301,16 @@ def _write_history(directory: Path, day: Mapping[int, date]) -> None:
                ('NYSE:DEMOV', '示例消费股', '和持仓里的示例宽基对照着看。')]
     for minute, (ticker, name, note) in enumerate(watched):
         with desk_store.pinned_now(_at(day[10], 20, minute)):
-            watchlist.add(ticker, note, name=name)
+            watchlist.add(ticker, say(note), name=say(name))
 
     # D9: the plan on a holding; activating it creates its stop-loss and target rules.
     with desk_store.pinned_now(_at(day[9], 9, 10)):
-        base = plans.create({
+        base = plans.create(say({
             'ticker': 'SHA:DEMO', 'account': LONG_ACCOUNT, 'entry_low': '58', 'entry_high': '61',
             'stop_price': '54', 'target_price': '66', 'planned_quantity': '1200',
             'review_on': _review_day(day[1]).isoformat(),
             'thesis': '示例宽基回撤企稳后，在 58 到 61 之间把持仓加到 1200 份，长期持有，不追高。',
-            'invalidation': '收盘跌破 54 且两周内没有收回，说明这不是短期波动，按计划离场后重新评估。'})
+            'invalidation': '收盘跌破 54 且两周内没有收回，说明这不是短期波动，按计划离场后重新评估。'}))
     with desk_store.pinned_now(_at(day[9], 9, 30)):
         plans.activate(base['id'])
 
@@ -320,16 +322,16 @@ def _write_history(directory: Path, day: Mapping[int, date]) -> None:
 
     # D6: rules of the person's own. The weight rule is the one that fires on D3.
     with desk_store.pinned_now(_at(day[6], 9, 20)):
-        rules.create({'ticker': 'NASDAQ:DEMO', 'kind': 'day_change_pct', 'threshold': '-4', 'account': RESEARCH_ACCOUNT,
-                      'note': '单日大跌时提醒我复查，不自动处理。'}, source='manual')
-        weight = rules.create({'ticker': 'SHA:DEMO', 'kind': 'position_weight_max', 'threshold': '50',
-                               'account': LONG_ACCOUNT, 'note': '单一持仓不超过组合的一半。'}, source='manual')
+        rules.create(say({'ticker': 'NASDAQ:DEMO', 'kind': 'day_change_pct', 'threshold': '-4', 'account': RESEARCH_ACCOUNT,
+                          'note': '单日大跌时提醒我复查，不自动处理。'}), source='manual')
+        weight = rules.create(say({'ticker': 'SHA:DEMO', 'kind': 'position_weight_max', 'threshold': '50',
+                                   'account': LONG_ACCOUNT, 'note': '单一持仓不超过组合的一半。'}), source='manual')
 
     # D5: the exit at the target, and the plan is closed with its reason.
     book(_at(day[5], 14, 40), _trade(day[5], 'sell', 'SHE:DEMOZ', '示例周期股', 500, '13.6', 5, 'demoz-sell',
                                      '到达目标价，全部卖出'))
     with desk_store.pinned_now(_at(day[5], 15, 30)):
-        plans.close(swing['id'], '价格到达目标价 13.5，按计划在 13.6 全部卖出，计划完成。')
+        plans.close(swing['id'], say('价格到达目标价 13.5，按计划在 13.6 全部卖出，计划完成。'))
 
     # D4: small cash events.
     book(_at(day[4], 15, 10), _cash(day[4], 'fee', LONG_ACCOUNT, 12, 'fee', '虚构的账户服务费'))
@@ -340,18 +342,18 @@ def _write_history(directory: Path, day: Mapping[int, date]) -> None:
 
     # D2: a draft plan on a watched ticker. It has no rules until it is activated.
     with desk_store.pinned_now(_at(day[2], 15, 30)):
-        plans.create({
+        plans.create(say({
             'ticker': 'NYSE:DEMOX', 'entry_low': '30', 'entry_high': '32', 'stop_price': '27.5',
             'target_price': '38', 'planned_weight_pct': '5', 'review_on': _review_day(day[1]).isoformat(),
             'thesis': '示例价值股的估值处于历史低位，等回到 30 到 32 之间再分批买入，先用小仓位试探。',
-            'invalidation': '下一季财报收入连续下滑，或者估值修复的逻辑被证伪。'})
+            'invalidation': '下一季财报收入连续下滑，或者估值修复的逻辑被证伪。'}))
 
     # D1 evening: what the assistant suggests, still waiting. A person confirms it, which the demo refuses.
     # Stamped like the rest of the history, so it is never dated after the day the demo is made for; its
     # expiry follows the real clock (``proposals``), so it is still pending when the demo is opened.
     with desk_store.pinned_now(_at(day[1], 20, 30)):
-        proposals.propose(watchlist.PROPOSAL_KIND, {
-            'ticker': 'NASDAQ:DEMOQ', 'name': '示例新能源', 'note': '助手建议：和示例成长股对照观察'},
+        proposals.propose(watchlist.PROPOSAL_KIND, say({
+            'ticker': 'NASDAQ:DEMOQ', 'name': '示例新能源', 'note': '助手建议：和示例成长股对照观察'}),
             source='agent:chat', ttl_seconds=proposals.MAX_TTL_SECONDS)
 
 
@@ -417,7 +419,7 @@ def _fire(directory, rule_id: int, moment: datetime) -> bool:
 def seed_demo(directory, holdings: Mapping, prices: Mapping, rates: Mapping, *,
               previous_prices: Optional[Mapping] = None, ledger: bool = False,
               opened_on: Optional[str] = None, today: Optional[date] = None,
-              history: bool = True) -> None:
+              history: bool = True, language: str = 'zh') -> None:
     """Scripted quotes always; a confirmed ledger and a populated desk only when asked for.
 
     The default leaves the ledger empty and writes no ``desk.sqlite3``, because
@@ -426,11 +428,12 @@ def seed_demo(directory, holdings: Mapping, prices: Mapping, rates: Mapping, *,
     show without it. ``today`` fixes the day the history is placed relative to.
     ``history=False`` stops after the opening balance: a ledger with nothing
     else in it, for tests and journeys that start from a known minimal state.
+    ``language`` is that of the names and notes (``core/demo_words.py``); ``holdings`` comes in it already.
     """
     populate = ledger and history
     write_fake_quotes(directory, holdings, prices, rates, previous_prices,
-                      extra_quotes=EXTRA_QUOTES if populate else None)
+                      extra_quotes=words(language)(EXTRA_QUOTES) if populate else None)
     if ledger:
-        seed_ledger(directory, holdings, opened_on or holdings['date'])
+        seed_ledger(directory, holdings, opened_on or holdings['date'], language)
     if populate:
-        seed_desk(directory, holdings, today)
+        seed_desk(directory, holdings, today, language)

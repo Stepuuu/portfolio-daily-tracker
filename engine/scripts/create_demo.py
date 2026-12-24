@@ -26,7 +26,9 @@ SHANGHAI = timezone(timedelta(hours=8))
 # no marker and no ledger: format 1.
 MARKER = "demo.json"
 DEMO_FORMAT = 2
-DEMO_ACCOUNTS = {"长期账户", "研究账户"}
+CONFIG = {"groups": {"长期账户": {}, "研究账户": {}}}
+DEMO_ACCOUNTS = set(CONFIG["groups"])
+LANGUAGES = ("zh", "en")                       # core.demo_words has the English of every name and note
 DEMO_TICKERS = {"SHA:DEMO", "NASDAQ:DEMO"}
 
 
@@ -78,7 +80,16 @@ def check_history(today):
     check(today)
 
 
-def seed_dashboard_demo(destination, days, ledger, today=None, history=True):
+def _words(language):
+    """What the demo's Chinese names go through; the engine-only image has them in Chinese only."""
+    if language == "zh":
+        return lambda value: value
+    import ledger_bridge  # noqa: F401  (puts the dashboard package on sys.path)
+    from core.demo_words import words
+    return words(language)
+
+
+def seed_dashboard_demo(destination, days, ledger, today=None, history=True, language="zh"):
     """Scripted quotes for the dashboard; with ``ledger`` also its confirmed ledger and populated pages."""
     try:
         import ledger_bridge  # noqa: F401  (puts the dashboard package on sys.path)
@@ -89,15 +100,17 @@ def seed_dashboard_demo(destination, days, ledger, today=None, history=True):
         return  # the engine-only image ships without the dashboard package
     holdings, prices, rates = days[-1]
     seed_demo(destination, holdings, prices, rates, previous_prices=days[-2][1], ledger=ledger,
-              opened_on=days[0][0]["date"], today=today, history=history)
+              opened_on=days[0][0]["date"], today=today, history=history, language=language)
 
 
-def create_demo(destination, ledger=False, today=None, history=True):
+def create_demo(destination, ledger=False, today=None, history=True, language="zh"):
     """Write the demo into the new directory ``destination``, made for ``today`` (a date; today in Shanghai by
     default): its snapshots, opening balance and seeded history are all dated before that day.
 
-    ``history=False`` with ``ledger`` confirms only the opening balance."""
+    ``history=False`` with ``ledger`` confirms only the opening balance. ``language`` is that of the invented names
+    and notes."""
     destination = Path(destination)
+    say = _words(language)
     today = today or datetime.now(SHANGHAI).date()
     # Every date the demo is made of is worked out first: a day without room for them is refused
     # (ValueError) before the directory exists.
@@ -107,18 +120,18 @@ def create_demo(destination, ledger=False, today=None, history=True):
     destination.mkdir(parents=True, exist_ok=False)
     (destination / "holdings").mkdir()
     (destination / "snapshots").mkdir()
-    atomic_json_dump({"groups": {"长期账户": {}, "研究账户": {}}}, destination / "config.json")
+    atomic_json_dump(say(CONFIG), destination / "config.json")
     snapshots, days = [], []
     # The prices follow the calendar-day offset from the first snapshot, as when the dates were fixed.
     for day in snapshot_dates:
         index = (day - snapshot_dates[0]).days
-        holdings = {"date": day.isoformat(), "groups": {
+        holdings = say({"date": day.isoformat(), "groups": {
             "长期账户": {"cost_basis": 81000, "cash": 20000, "fund": 0,
                 "cash_balances": {"CNY": 20000, "USD": 1000, "HKD": 5000},
                 "positions": [{"name": "示例宽基", "ticker": "SHA:DEMO", "quantity": 1000, "cost_price": 50}]},
             "研究账户": {"cost_basis": 29000, "cash": 10000, "fund": 5000,
                 "positions": [{"name": "示例研究标的", "ticker": "NASDAQ:DEMO", "quantity": 20, "cost_price": 100}]},
-        }}
+        }})
         prices = {"SHA:DEMO": 50 + index * .4 - (6 if 9 <= index <= 15 else 0),
                   "NASDAQ:DEMO": 100 + index * .7}
         rates = {"CNY": 1, "USD": 7 + index * .002, "HKD": .9}
@@ -130,15 +143,16 @@ def create_demo(destination, ledger=False, today=None, history=True):
         atomic_json_dump(snapshot, destination / "snapshots" / f"{day}.json")
         snapshots.append(snapshot)
         days.append((holdings, prices, rates))
-    seed_dashboard_demo(destination, days, ledger, today, history)
+    seed_dashboard_demo(destination, days, ledger, today, history, language)
     # Last: a directory left half-made has no marker (``--refresh`` makes its demo beside the directory).
-    atomic_json_dump(_marker(ledger, history, today), destination / MARKER)
+    atomic_json_dump(_marker(ledger, history, today, language), destination / MARKER)
     return len(snapshots)
 
 
-def _marker(ledger, history, today):
-    return {"demo": True, "format": DEMO_FORMAT, "ledger": bool(ledger), "history": bool(ledger and history),
-            "made_for": today.isoformat()}
+def _marker(ledger, history, today, language="zh"):
+    marker = {"demo": True, "format": DEMO_FORMAT, "ledger": bool(ledger), "history": bool(ledger and history),
+              "made_for": today.isoformat()}
+    return marker if language == "zh" else {**marker, "language": language}
 
 
 def _json(path):
@@ -189,7 +203,6 @@ class NotADemo(ValueError):
 GENERATED = {MARKER, "config.json", "fake_quotes.json", "holdings", "snapshots", "ledger.sqlite3", "desk.sqlite3"}
 BESIDE = {".portfolio-update.lock"} | {f"{name}{suffix}" for name in ("ledger.sqlite3", "desk.sqlite3")
                                        for suffix in ("-wal", "-shm", "-journal")}
-CONFIG = {"groups": {"长期账户": {}, "研究账户": {}}}
 DATED_JSON = re.compile(r"\d{4}-\d{2}-\d{2}\.json")
 # Tables the application fills by itself: schema versions, its caches, the alerts it fired, notifications,
 # routine runs and the briefs they made, proposal side effects, the setup page's progress. Every other
@@ -211,15 +224,15 @@ V321_DAYS = [date(2026, 8, 3) + timedelta(days=offset) for offset in range(28)
              if (date(2026, 8, 3) + timedelta(days=offset)).weekday() < 5]
 
 
-def _holdings(days):
+def _holdings(days, say=lambda value: value):
     """The holdings files the generator writes for ``days`` (v3.2.1's and this version's): alike but for the date."""
-    return {f"{day}.json": {"date": day.isoformat(), "groups": {
+    return {f"{day}.json": say({"date": day.isoformat(), "groups": {
         "长期账户": {"cost_basis": 81000, "cash": 20000, "fund": 0,
             "cash_balances": {"CNY": 20000, "USD": 1000, "HKD": 5000},
             "positions": [{"name": "示例宽基", "ticker": "SHA:DEMO", "quantity": 1000, "cost_price": 50}]},
         "研究账户": {"cost_basis": 29000, "cash": 10000, "fund": 5000,
             "positions": [{"name": "示例研究标的", "ticker": "NASDAQ:DEMO", "quantity": 20, "cost_price": 100}]},
-    }} for day in days}
+    }}) for day in days}
 
 
 class NotOnlyTheDemo(NotADemo):
@@ -258,15 +271,16 @@ def _rows(path, directory):
 
 
 def _recorded(destination):
-    """``(ledger, history, day)`` the directory was made with, from its marker; v3.2.1's demo, which has
+    """``(ledger, history, day, language)`` the directory was made with, from its marker; v3.2.1's demo, which has
     none, had no ledger and no desk (``day`` None). ``None`` when the marker cannot say."""
     if not (destination / MARKER).exists():
-        return False, False, None
+        return False, False, None, "zh"
     marker = _json(destination / MARKER)
-    if not isinstance(marker, dict) or type(marker.get("ledger")) is not bool or type(marker.get("history")) is not bool:
+    if not isinstance(marker, dict) or type(marker.get("ledger")) is not bool or type(marker.get("history")) is not bool \
+            or marker.get("language", "zh") not in LANGUAGES:
         return None
     try:
-        return marker["ledger"], marker["history"], date.fromisoformat(marker.get("made_for"))
+        return marker["ledger"], marker["history"], date.fromisoformat(marker.get("made_for")), marker.get("language", "zh")
     except (TypeError, ValueError):
         return None
 
@@ -285,7 +299,8 @@ def foreign_content(destination):
     recorded = _recorded(destination)
     if recorded is None:
         return "demo.json 无法读取或不完整"
-    ledger, history, day = recorded
+    ledger, history, day, language = recorded
+    say = _words(language)
     for entry in sorted(destination.iterdir()):
         if entry.name not in GENERATED | BESIDE:
             return f"文件 {entry.name}"
@@ -295,20 +310,20 @@ def foreign_content(destination):
         for item in sorted((destination / folder).iterdir()) if (destination / folder).is_dir() else ():
             if item.is_symlink() or not item.is_file() or not DATED_JSON.fullmatch(item.name):
                 return f"文件 {folder}/{item.name}"
-    if _json(destination / "config.json") != CONFIG or not _fictional(destination):
+    if _json(destination / "config.json") != say(CONFIG) or not _fictional(destination, set(say(CONFIG)["groups"])):
         return "配置、持仓或快照"
     with tempfile.TemporaryDirectory() as scratch:
         reference = Path(scratch) / "demo"
         if ledger:
             try:
-                create_demo(reference, ledger=True, today=day, history=history)
+                create_demo(reference, ledger=True, today=day, history=history, language=language)
             except ImportError:
                 return "无法核对：此安装没有演示数据的生成程序"
         try:
             # Made with the dashboard, the snapshots end before the seeded history's mainland trading days; in
             # the engine-only image, before as many weekdays.
             made = _holdings(V321_DAYS if day is None else
-                             {*snapshot_days(day), *snapshot_days(day, start=_weekday_start(day))})
+                             {*snapshot_days(day), *snapshot_days(day, start=_weekday_start(day))}, say)
         except (ValueError, OverflowError):
             return "demo.json 记录的日期无法核对"
         for item in sorted((destination / "holdings").glob("*.json")):
@@ -325,7 +340,7 @@ def foreign_content(destination):
     return None
 
 
-def _fictional(destination):
+def _fictional(destination, accounts):
     """Only the demo's accounts and invented tickers in the holdings, and every snapshot marked ``demo``."""
     snapshots = sorted((destination / "snapshots").glob("*.json"))
     if not snapshots or any(not isinstance(_json(item), dict) or _json(item).get("demo") is not True
@@ -334,7 +349,7 @@ def _fictional(destination):
     for item in (destination / "holdings").glob("*.json"):
         holdings = _json(item)
         groups = holdings.get("groups") if isinstance(holdings, dict) else None
-        if not isinstance(groups, dict) or set(groups) - DEMO_ACCOUNTS:
+        if not isinstance(groups, dict) or set(groups) - accounts:
             return False
         tickers = {position.get("ticker") for group in groups.values() if isinstance(group, dict)
                    for position in group.get("positions") or [] if isinstance(position, dict)}
@@ -343,18 +358,18 @@ def _fictional(destination):
     return True
 
 
-def _made_beside(destination, ledger, today, history):
+def _made_beside(destination, ledger, today, history, language="zh"):
     """The demo made in a new sibling of ``destination``; removed again when making it fails or is interrupted."""
     staging = destination.parent / f".{destination.name}.new-{uuid.uuid4().hex}"
     try:
-        create_demo(staging, ledger=ledger, today=today, history=history)
+        create_demo(staging, ledger=ledger, today=today, history=history, language=language)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
     return staging
 
 
-def refresh_demo(destination, ledger=False, today=None, history=True):
+def refresh_demo(destination, ledger=False, today=None, history=True, language="zh"):
     """``created``, ``kept`` or ``rebuilt``: the demo in ``destination`` as ``create_demo`` would make it.
 
     A demo of this version made with the same options is kept as it is. A directory that is a demo
@@ -366,14 +381,14 @@ def refresh_demo(destination, ledger=False, today=None, history=True):
     destination = Path(destination)
     if not destination.exists() and not destination.is_symlink():
         destination.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(_made_beside(destination, ledger, today, history), destination)
+        os.rename(_made_beside(destination, ledger, today, history, language), destination)
         return "created"
     if not demo_directory(destination):
         raise NotADemo(f"{destination} 不是演示数据目录（不是本脚本生成的），未做任何改动；"
                        "请换一个目录，或确认其中没有需要的数据后自己删除它")
     marker = _json(destination / MARKER) or {}
     wanted = _marker(ledger, history, today or datetime.now(SHANGHAI).date())
-    if all(marker.get(key) == wanted[key] for key in ("format", "ledger", "history")):
+    if marker.get("language", "zh") == language and all(marker.get(key) == wanted[key] for key in ("format", "ledger", "history")):
         return "kept"
     # Every date is checked before anything is read or made: a day the demo cannot be made for changes nothing.
     snapshot_days(today or datetime.now(SHANGHAI).date())
@@ -383,7 +398,7 @@ def refresh_demo(destination, ledger=False, today=None, history=True):
     if found is not None:
         raise NotOnlyTheDemo(f"{destination} 里有不是演示数据生成程序写入的内容（{found}），未做任何改动；"
                              "请换一个目录，或确认其中没有需要的数据后自己删除它")
-    staging = _made_beside(destination, ledger, today, history)
+    staging = _made_beside(destination, ledger, today, history, language)
     retired = destination.parent / f".{destination.name}.old-{uuid.uuid4().hex}"
     os.rename(destination, retired)
     try:
@@ -409,18 +424,23 @@ def main(argv=None):
     parser.add_argument("--refresh", action="store_true",
                         help="the output may exist: keep a demo of this version made with these options, rebuild an "
                              "older demo in place (one by v3.2.1 has no ledger), refuse a directory that is not a demo")
+    parser.add_argument("--language", choices=LANGUAGES, default="zh",
+                        help="of the invented account and stock names and notes (default: zh); the interface has its own setting")
     args = parser.parse_args(argv)
     make = refresh_demo if args.refresh else create_demo
     try:
-        done = make(args.output, ledger=args.ledger, today=args.today, history=not args.opening_only)
+        done = make(args.output, ledger=args.ledger, today=args.today, history=not args.opening_only, language=args.language)
     except ValueError as exc:
         parser.error(str(exc))   # its own refusal: a day it cannot make the demo for, or not a demo directory
     if not args.refresh:
         print(f"Created {done} fictional snapshots in {args.output}")
         return
-    print({"created": f"已生成演示数据：{args.output}",
-           "kept": f"沿用已有的演示数据：{args.output}",
-           "rebuilt": f"已按当前版本重新生成演示数据（原目录是旧版本的演示）：{args.output}"}[done])
+    said = {"created": "已生成演示数据：", "kept": "沿用已有的演示数据：",
+            "rebuilt": "已按当前版本重新生成演示数据（原目录是旧版本的演示）："}
+    if args.language == "en":
+        said = {"created": "Made the demo data: ", "kept": "Using the demo data there is: ",
+                "rebuilt": "Made the demo data again for this version (the directory had an earlier demo): "}
+    print(f"{said[done]}{args.output}")
 
 
 if __name__ == "__main__":
