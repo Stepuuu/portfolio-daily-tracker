@@ -77,7 +77,7 @@ def test_response_shape(client, index):
                             'index_stale', 'index_restart_required'}
     assert payload['index_available'] is True and payload['index_reason'] is None and payload['omitted'] == []
     assert payload['index_stale'] is False and payload['index_restart_required'] is False
-    assert 'stock_info_a_code_name' in payload['source'] and 'fund_etf_spot_em' in payload['source']
+    assert '交易所A股列表' in payload['source'] and 'ETF列表' in payload['source']
     assert payload['as_of'].endswith('+08:00')
     [row] = payload['results']
     assert row == {'ticker': 'SHA:600001', 'name': '示例甲', 'exchange': 'SHA', 'currency': 'CNY', 'kind': 'stock',

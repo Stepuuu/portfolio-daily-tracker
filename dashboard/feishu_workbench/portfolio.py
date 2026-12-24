@@ -150,6 +150,11 @@ def _ticker(value):
     return market + ":" + code
 
 
+def product_text(ticker, name=''):
+    """A product in the card's lines: its name, when one is known, and its ticker."""
+    return f'{name} {ticker}' if name and name != ticker else ticker
+
+
 def _day(value=None):
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     value = value or today.isoformat()
@@ -185,6 +190,7 @@ class PortfolioAdapter:
                    reports_dir=(environ.get("TRACKER_REPORTS_DIR") or "").strip() or None)
 
     def __init__(self, project_dir: Path, state_dir: Path, portfolio_dir=None, reports_dir=None):
+        self.hk_cash_in_cny = False
         self.project_dir = Path(project_dir).resolve()
         engine = self.project_dir / "engine"
         self.root = engine if (engine / "scripts").is_dir() else self.project_dir

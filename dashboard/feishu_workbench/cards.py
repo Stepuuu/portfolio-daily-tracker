@@ -45,7 +45,7 @@ from typing import Any
 
 MAX_CARD_BYTES = 28_000
 ACTIONS = frozenset({
-    "daily.unchanged", "daily.batch", "daily.add", "daily.item.choose", "daily.item.save",
+    "daily.resume", "daily.unchanged", "daily.batch", "daily.add", "daily.item.choose", "daily.item.save",
     "daily.item.edit", "daily.item.remove", "daily.discard", "daily.date", "daily.date.save",
     "daily.batch.preview", "daily.batch.confirm", "daily.commit.retry",
     "home", "daily.open", "daily.choose", "daily.preview", "daily.confirm", "assets",

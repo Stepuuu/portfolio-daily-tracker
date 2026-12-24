@@ -5,9 +5,10 @@
 1. tickers held in the confirmed ledger,
 2. the watchlist,
 3. ``instrument_aliases`` (choices remembered from imports and searches),
-4. the name index (``SymbolIndex``): the A-share list from akshare
-   ``stock_info_a_code_name`` and the ETF list from ``fund_etf_spot_em``
-   (code and name only), cached in ``desk.sqlite3``.
+4. the name index (``SymbolIndex``): the A-share lists of the two exchanges and
+   Sina's ETF list (``core.market.name_lists``), or, when those fail, akshare's
+   ``stock_info_a_code_name`` and ``fund_etf_spot_em`` (code and name only),
+   cached in ``desk.sqlite3``.
 
 A typed code is also resolved on its own (``core.importers.codes``, the shared
 rule mirrored by the frontend), so exact input works without the index:
@@ -360,9 +361,9 @@ class ListSpec:
 
 
 LISTS = {
-    'a_stock': ListSpec('a_stock', 'stock_info_a_code_name', 'akshare.stock_info_a_code_name（沪深京A股列表）',
+    'a_stock': ListSpec('a_stock', 'stock_info_a_code_name', '交易所A股列表',
                         ('code', '证券代码', 'A股代码'), ('name', '证券简称', 'A股简称', '名称'), STOCK, 1000, 180.0),
-    'etf': ListSpec('etf', 'fund_etf_spot_em', 'akshare.fund_etf_spot_em（东方财富ETF列表）',
+    'etf': ListSpec('etf', 'fund_etf_spot_em', 'ETF列表',
                     ('代码', 'code'), ('名称', 'name'), ETF, 100, 120.0),
 }
 PRIMARY_LIST = 'a_stock'
@@ -381,8 +382,13 @@ def rows_from_frame(frame, spec: ListSpec) -> List[Tuple[str, str]]:
     code_column, name_column = _column(columns, spec.code_columns), _column(columns, spec.name_columns)
     if code_column is None or name_column is None:
         raise IndexFetchError('数据源的列名已变化，无法读取代码和名称')
+    return clean_rows(zip(frame[code_column].tolist(), frame[name_column].tolist()))
+
+
+def clean_rows(rows: Iterable[Tuple[object, object]]) -> List[Tuple[str, str]]:
+    """``[(code, name)]`` with 6-digit codes, cleaned names and no repeats."""
     seen: Dict[str, str] = {}
-    for code, name in zip(frame[code_column].tolist(), frame[name_column].tolist()):
+    for code, name in rows:
         code_text = str(code).strip()
         if code_text.endswith('.0'):      # a numeric column
             code_text = code_text[:-2]
@@ -423,6 +429,18 @@ def akshare_fetcher(spec: ListSpec) -> Callable[[], List[Tuple[str, str]]]:
         except Exception as exc:
             raise IndexFetchError(f'数据源请求失败（{log_failure(logger, "akshare " + spec.function, exc)}）') from None
         return rows_from_frame(frame, spec)
+    return fetch
+
+
+def listed_fetcher(spec: ListSpec) -> Callable[[], List[Tuple[str, str]]]:
+    """The list from the exchanges or Sina (``core.market.name_lists``); akshare's when that fails."""
+    def fetch() -> List[Tuple[str, str]]:
+        from . import name_lists
+        try:
+            return clean_rows(name_lists.FETCHERS[spec.name]())
+        except name_lists.ListError as exc:
+            logger.warning('symbol index %s: %s; akshare is asked instead', spec.name, exc)
+        return akshare_fetcher(spec)()
     return fetch
 
 
@@ -477,7 +495,7 @@ class SymbolIndex:
     def _fetcher(self, name: str):
         if self._fetchers is not None:
             return self._fetchers.get(name)
-        return akshare_fetcher(LISTS[name])
+        return listed_fetcher(LISTS[name])
 
     # -- reading ----------------------------------------------------------
 

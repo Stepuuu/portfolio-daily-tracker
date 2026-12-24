@@ -126,7 +126,15 @@ class Workbench:
             if not all(isinstance(event.get(key), str) and event[key] for key in ('chat', 'message', 'nonce')):
                 raise Rejected('卡片上下文不完整。')
             accepted = self.store.accept(event['actor'], event['chat'], event['message'], event['nonce'], event['fields'])
-            return toast('正在处理…' if accepted else '这项操作已经接收，请勿重复提交。')
+            if accepted:
+                return toast('正在处理…')
+            # A client may still display the old button after the message PATCH succeeded.
+            session = self.store.completed_batch_view(event['actor'], event['chat'], event['message'], event['nonce'])
+            if session:
+                card = build_card(session['view'], session['model'],
+                                  CardContext(session['id'], session['revision'], session['nonces'], self.pages))
+                return {'card': {'type': 'raw', 'data': card}}
+            return toast('这项操作已经接收，请勿重复提交。')
         # Entering a conversation is a navigation event, not an invitation to spam it.
         if event['kind'] == 'im.chat.access_event.bot_p2p_chat_entered_v1':
             with self.store.db() as db:

@@ -8,7 +8,7 @@ import pytest
 from feishu_workbench.drafts import Drafts
 from feishu_workbench.portfolio import PortfolioAdapter, PortfolioError
 from feishu_workbench.service import ACTIONS, Workbench
-from feishu_workbench.store import RETENTION, Store
+from feishu_workbench.store import RETENTION, Rejected, Store
 
 
 DAY = 86400
@@ -220,7 +220,7 @@ def test_edit_results_go_once_their_command_is_gone(store):
     draft = drafts.save('owner', draft['revision'], keys[old], '2026-01-02', [])
     draft = drafts.save('owner', draft['revision'], keys[old] + '_date', '2026-01-02', [])
     kept = drafts.save('owner', draft['revision'], keys[current], '2026-01-02', [])
-    drafts.begin('owner', kept['revision'], keys[old], {'id': 'a' * 32})
+    drafts.begin('owner', kept['revision'], keys[old], {'id': 'a' * 32, 'date': kept['date']})
     assert drafts.prune() == 0
     assert store.prune() == 1
     assert drafts.prune() == 2
@@ -274,3 +274,21 @@ def test_service_prunes_while_observing(tmp_path, store, adapter):
     controller.store.observed_sessions = observed
     asyncio.run(asyncio.wait_for(controller.observe(), timeout=8))
     assert sessions(store) == {current} and old not in sessions(store)
+
+
+def test_migrate_existing_dated_draft_without_changing_its_revision_or_lock(store):
+    with store.db() as db:
+        db.execute("""CREATE TABLE daily_drafts(actor TEXT PRIMARY KEY, date TEXT, items TEXT,
+                     revision INTEGER, locked_by TEXT)""")
+        db.execute("INSERT INTO daily_drafts VALUES('a','2026-11-24','[1,2,3]',10,'pending-key')")
+    drafts = Drafts(store)
+    original = drafts.get('a', '2026-11-24')
+    assert (original['items'], original['revision'], original['locked_by']) == ([1,2,3], 10, 'pending-key')
+    current = drafts.get('a', '2026-11-25')
+    assert current['items'] == [] and not current['locked_by']
+    assert Drafts(store).get('a', '2026-11-24') == original
+    drafts.release_unwritten('a','pending-key')
+    drafts.save('a', 0, 'today', current['date'], [4])
+    with pytest.raises(Rejected, match='目标日期'):
+        drafts.save('a', 10, 'move', current['date'], [1,2,3], from_day=original['date'])
+    assert drafts.get('a', current['date'])['items'] == [4]

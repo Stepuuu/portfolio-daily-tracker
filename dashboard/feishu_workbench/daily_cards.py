@@ -20,6 +20,7 @@ LEDGER_LABELS = {**_OPERATIONS, **LEDGER_OPERATIONS}
 
 def start(model, context):
     count = len(model.get('items', []))
+    pending = model.get('pending_days', [])
     changes_first = bool(count) or bool(model.get('changes_first'))
     return [
         _highlight(model['today'], '持仓、现金、基金和投入本金均无变化时，可直接更新日报。'),
@@ -29,6 +30,11 @@ def start(model, context):
         _buttons(_button(context, 'daily.unchanged', '今日无变动，更新日报', primary=True),
                  _button(context, 'daily.batch', '有变动')),
         _markdown('清单内有未保存的变动。' if count else '每项变动分别选账户，支持多个产品一起更新。', caption=True),
+        *([{'tag': 'form', 'name': 'resume_dated_draft', 'elements': [
+            *_field('以前未保存的清单', _select('draft_day', [{'label': d, 'value': d} for d in pending],
+                                             pending[0], required=True)),
+            _submit(context, 'daily.resume', '继续补记所选日期', primary=False),
+        ]}] if pending else []),
         _buttons(_button(context, 'assets', '查看资产'), _button(context, 'home', '返回主页')),
     ]
 
@@ -94,7 +100,7 @@ def ledger_item(model, context):
         controls += _field('产品', _select('product', options, model.get('product', ''), required=True))
         if operation == 'buy':
             controls.append(_input('new_ticker', '新产品代码（已有产品留空）', model.get('new_ticker', ''),
-                                   placeholder='NASDAQ:AAPL / SHA:600000 / HKG:00700'))
+                                   placeholder='SHA:600000 / SHE:159530 / HKG:00700 / NASDAQ:AAPL'))
         else:
             controls += _field('卖出数量', _select('quantity_mode', [
                 {'label': '填写数量', 'value': 'partial'}, {'label': '全部卖出', 'value': 'all'},
@@ -103,8 +109,8 @@ def ledger_item(model, context):
             _input('quantity', '数量（股；全部卖出留空）' if operation == 'sell' else '数量（股）', model.get('quantity', ''),
                    required=operation == 'buy'),
             _input('price', '成交单价（产品对应币种；港股为港币）', model.get('price', ''), required=True),
-            _input('fee', '手续费（成交币种；留空按账户费率估算；港股通填人民币）', model.get('fee', '')),
-            _input('settlement_cny', '港股通人民币成交金额（不含手续费；其他留空）', model.get('settlement_cny', '')),
+            _input('fee', ('手续费（港股必填人民币，其他按成交币种）' if model.get('hk_cash_in_cny') else '手续费（成交币种；留空按账户费率估算；港股通填人民币）'), model.get('fee', '')),
+            _input('settlement_cny', ('港股人民币成交额（不含手续费，留空按快照汇率折算）' if model.get('hk_cash_in_cny') else '港股通人民币成交金额（不含手续费；其他留空）'), model.get('settlement_cny', '')),
         ]
         if operation == 'buy':
             controls += _field('现金不足时', _select('allow_margin', [
@@ -112,6 +118,8 @@ def ledger_item(model, context):
             ], model.get('allow_margin', 'no'), required=True))
         note = ('按成交单记入账本。手续费留空时按账户费率估算并标明估算。港股通填写人民币成交金额和人民币手续费，'
                 '记为换汇和港币成交，与导入交割单相同。')
+        if model.get('hk_cash_in_cny'):
+            note = '港股按港元填成交价，按人民币填手续费。填写交割单的人民币成交额可覆盖估算。'
         disabled = not options
     elif operation in {'deposit', 'withdraw'}:
         label = '本次转入金额' if operation == 'deposit' else '本次转出金额'
@@ -207,11 +215,13 @@ def change_date(model, context):
 
 def preview(model, context):
     if model.get('ledger'):
+        book_only = model.get('book_only')
+        summary = ('确认后按原日期补记入账。已过次日北京时间 09:00，保留原日报快照。'
+                   if book_only else '确认后按预览写入交易账本，并更新日报。')
         return [
-            _highlight('核对账本入账', '以下是账本对这份清单的预览，尚未入账。确认后按这份预览写入交易账本（与网页“确认入账”相同），'
-                                   '并更新日报；账本在此之后有变化时会重新生成预览。'),
+            _highlight('核对账本入账', summary + '账本有变化时会重新生成预览。'),
             *_preview_text(model),
-            _buttons(_button(context, 'daily.batch.confirm', '确认入账并更新日报', primary=True, confirm=True),
+            _buttons(_button(context, 'daily.batch.confirm', '确认按原日期补记' if book_only else '确认入账并更新日报', primary=True, confirm=True),
                      _button(context, 'daily.batch', '返回修改')),
         ]
     return [
