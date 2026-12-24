@@ -3,7 +3,8 @@
 功能:
   - 快速回测: POST /runs 启动, GET /runs/{id} 轮询 (阶段 准备数据 → 模拟交易 → 统计),
     POST /runs/{id}/cancel, GET /runs/{id}/export, POST /runs/{id}/reflect (AI 解读, 不默认生成),
-    GET /defaults?ticker= (市场、货币、每手、费率假设), GET /presets (预设方法)
+    GET /defaults?ticker= (市场、货币、每手、费率假设), GET /presets (预设方法);
+    GET /runs/{id}?figures=true 只取数字和净值, 不带成交和 K 线 (几种方法一起比时用)
   - 数据管理: 下载/浏览/导入/删除 SQLite 中的行情数据
   - 策略库: 查看内置策略列表、源码、参数定义；支持自定义策略上传
   - 回测执行 (旧接口 /run, /run-sync, /status, /result): 与 /runs 走同一个服务, 只增加字段
@@ -67,12 +68,14 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
 from backtesting import service as service_module
+from backtesting import sweep as sweep_module
 from backtesting.data.quality import DataQualityError
 from backtesting.data.symbols import SymbolError
 from backtesting.service import BacktestService, UserError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
+MAX_CSV_BYTES = 20 * 1024 * 1024     # 三十年的日线不到 1 MB
 
 # 自定义策略目录 (part of the source tree: importing this module never writes there, not
 # even to create it; only an upload, with the switch on, writes a strategy file)
@@ -268,6 +271,9 @@ SERVICE = BacktestService(
 )
 
 
+SWEEPS = sweep_module.SweepService(SERVICE)
+
+
 def _user_error(exc: UserError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content={"detail": exc.message, "errors": exc.errors})
 
@@ -306,14 +312,29 @@ async def start_run(request: Request):
         "run_id": task.id, "status": task.status, "poll": f"/api/backtest/runs/{task.id}"})
 
 
+def _run_figures(result: Dict[str, Any]) -> Dict[str, Any]:
+    """A RunResult's figures without its tables: what comparing several runs needs (about a tenth of its size).
+    Every value is the RunResult's own; equity keeps the date and the net value."""
+    manifest = result.get("manifest") or {}
+    return {
+        **{key: result.get(key) for key in ("run_id", "created_at", "facts", "headline_zh", "caveats", "metrics")},
+        "equity": [{"date": row.get("date"), "net_value": row.get("net_value")} for row in result.get("equity") or []],
+        "manifest": {key: manifest.get(key) for key in ("engine_version", "coverage", "data_sha256", "data_hash_version", "demo")},
+    }
+
+
 @router.get("/runs/{run_id}", summary="回测状态、阶段, 完成后带 RunResult")
-async def get_run(run_id: str, include_result: bool = True):
+async def get_run(run_id: str, include_result: bool = True, figures: bool = False):
     """include_result=false leaves the RunResult out (result: null): for polling the
-    stage or the AI reading without downloading the whole result again."""
+    stage or the AI reading without downloading the whole result again. figures=true
+    sends its figures only (_run_figures): for comparing several runs."""
     task = await asyncio.to_thread(SERVICE.find, run_id)
     if task is None:
         return _user_error(_not_found(run_id))
-    return task.snapshot(with_result=include_result)
+    snapshot = task.snapshot(with_result=include_result)
+    if figures and snapshot["result"]:
+        snapshot["result"] = _run_figures(snapshot["result"])
+    return snapshot
 
 
 @router.post("/runs/{run_id}/cancel", summary="取消进行中的回测")
@@ -335,6 +356,40 @@ async def reflect_run(run_id: str):
     except UserError as exc:
         return _user_error(exc)
     return JSONResponse(status_code=202, content={"run_id": run_id, "reflection": dict(task.reflection)})
+
+
+# ================================================================== #
+#  参数搜索: 多组参数 × 多个标的, 训练期挑选, 样本外检验 (只保留在内存里)
+# ================================================================== #
+
+def _sweep_not_found() -> UserError:
+    return UserError("没有找到这次参数搜索（结果只保留在内存里，服务重启后需要重新运行）", 404)
+
+
+@router.post("/sweeps", summary="启动一次参数搜索 (SweepSpec), 返回 sweep_id", status_code=202)
+async def start_sweep(request: Request):
+    try:
+        spec = sweep_module.parse_sweep(await _json_body(request))
+        plan = await asyncio.to_thread(sweep_module.plan_sweep, SERVICE, spec)
+        task = SWEEPS.start(plan)
+    except UserError as exc:
+        return _user_error(exc)
+    return JSONResponse(status_code=202, content={
+        "sweep_id": task.id, "status": task.status, "runs": plan.runs, "poll": f"/api/backtest/sweeps/{task.id}"})
+
+
+@router.get("/sweeps/{sweep_id}", summary="参数搜索的进度, 完成后带结果")
+async def get_sweep(sweep_id: str):
+    task = SWEEPS.registry.get(sweep_id)
+    return task.snapshot() if task is not None else _user_error(_sweep_not_found())
+
+
+@router.post("/sweeps/{sweep_id}/cancel", summary="取消进行中的参数搜索")
+async def cancel_sweep(sweep_id: str):
+    task = SWEEPS.registry.cancel(sweep_id)
+    if task is None:
+        return _user_error(_sweep_not_found())
+    return {**task.snapshot(with_result=False), "cancel_requested": True}
 
 
 EXPORT_PARTS = ("fills", "round_trips", "unfilled", "equity", "manifest")
@@ -662,7 +717,9 @@ async def import_csv(file: UploadFile = File(...), symbol: str = Form(...), adju
     from io import StringIO
     from backtesting.data.quality import require_valid_daily_bars
     from backtesting.data.store import DataStore
-    content = await file.read()
+    content = await file.read(MAX_CSV_BYTES + 1)
+    if len(content) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail=f"CSV 导入失败: 文件超过 {MAX_CSV_BYTES // 1024 // 1024} MB; 一次请只导入一个标的的日线")
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:

@@ -125,8 +125,8 @@ def test_a_demo_run_with_an_explicit_index_writes_nothing(client, demo):
 BASE = {"first_date": "2024-01-02", "last_date": "2024-12-31", "total_return": 0.05}
 
 
-@pytest.mark.parametrize("drawdown,shown", [(-0.000248, "−0.02%"), (-0.0000041, "−0.0004%"),
-                                            (-0.0004, "−0.04%"), (-0.0123, "−1.2%")])
+@pytest.mark.parametrize("drawdown,shown", [(-0.000248, "-0.02%"), (-0.0000041, "-0.0004%"),
+                                            (-0.0004, "-0.04%"), (-0.0123, "-1.2%")])
 def test_a_measured_drawdown_is_shown_however_small(drawdown, shown):
     text, _ = headline({**BASE, "max_drawdown": drawdown})
     assert "没有回撤" not in text and f"最大回撤 {shown}" in text

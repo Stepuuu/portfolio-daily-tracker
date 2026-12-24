@@ -296,9 +296,9 @@ def _preset_call(function, preset: str, params: Dict[str, Any]):
         return function(preset, dict(params))
     except ValueError as exc:
         raise UserError(str(exc)) from None
-    except Exception as exc:
+    except Exception:
         logger.exception("[Backtest] preset %r failed while building", preset)
-        raise UserError(f"预设方法内部出错（{type(exc).__name__}），详情见服务端日志", 500) from None
+        raise UserError("预设方法内部出错，详情见服务端日志", 500) from None
 
 
 def preset_entry_day(info: Dict[str, Any]) -> Optional[date]:
@@ -372,6 +372,9 @@ class Plan:
     rerun_notes: List[Dict[str, str]] = field(default_factory=list)   # caveats found while planning a rerun
     same_strategy: Optional[bool] = None           # a rerun ran the saved definition (None: not recorded)
     legacy_fees: Optional[Dict[str, Any]] = None   # translate_legacy_fees(): the sell rate includes stamp duty
+    # Opt-in, a sweep only: the 一直持有 comparisons its runs have already simulated (BacktestService._same_stock).
+    # None: this run simulates its own. It is no setting of the run, so no record or hash knows it.
+    holds: Optional[Dict[str, Dict[str, Any]]] = field(default=None, repr=False, compare=False)
 
     @property
     def market_code(self) -> str:
@@ -1070,10 +1073,10 @@ class BacktestService:
             final = {"status": "failed", "error": {"status": exc.status, "message": exc.message}}
         except (MarketDataUnavailableError, BarsUnavailableError) as exc:
             final = {"status": "failed", "error": {"status": 422, "message": f"没有取到行情：{exc}"}}
-        except BaseException as exc:   # an internal error: logged, never echoed; the worker ends cleanly
+        except BaseException:          # an internal error: logged, never echoed; the worker ends cleanly
             logger.exception("[Backtest] run %s failed", plan.run_id)
             final = {"status": "failed",
-                     "error": {"status": 500, "message": f"回测内部错误（{type(exc).__name__}），详情见服务端日志"}}
+                     "error": {"status": 500, "message": "回测内部错误，详情见服务端日志"}}
         finally:
             self._finish(task, **final)
 
@@ -1194,7 +1197,10 @@ class BacktestService:
         first, last = period["first_date"], period["last_date"]
         coverage = engine.coverage[plan.label]
 
-        same_part = same_stock_benchmark(engine, plan, bars)
+        # The traded symbol's bars as handed to the strategy, derived features included: the
+        # repository's sha256 covers the bars only, and the features come from code.
+        features_sha256 = bars_sha256(bars)
+        same_part = self._same_stock(engine, plan, bars, features_sha256)
         same_return = same_part["total_return"]
         index_part, index_reason, index_coverage = (None, None, None)
         if plan.benchmark is not None and first and last:
@@ -1252,9 +1258,7 @@ class BacktestService:
         if plan.commission_defaulted:
             caveats.append(summary.commission_caveat(plan.symbol.market, float(default_rate), float(default_min),
                                                      plan.symbol.currency))
-        # The traded symbol's bars as handed to the strategy, derived features included: the
-        # repository's sha256 covers the bars only, and the features come from code.
-        traded = {**coverage.to_dict(), "features_sha256": bars_sha256(bars)}
+        traded = {**coverage.to_dict(), "features_sha256": features_sha256}
         coverage_list = [traded] + ([{**index_coverage, "features_sha256": None}] if index_coverage else [])
         manifest = {
             "engine_version": ENGINE_VERSION,
@@ -1305,6 +1309,21 @@ class BacktestService:
                       "same_strategy": plan.same_strategy} if plan.original else None,
             "manifest": manifest,
         })
+
+    @staticmethod
+    def _same_stock(engine: BacktestEngine, plan: Plan, bars: pd.DataFrame, features_sha256: str) -> Dict[str, Any]:
+        """The 一直持有 comparison of a run (same_stock_benchmark).
+
+        It does not depend on the method, so the runs of one sweep over the same bars, dates, capital and
+        costs share it through ``plan.holds``. The key is everything it is computed from, the bars by their
+        fingerprint: a run that differs in any of it simulates its own."""
+        if plan.holds is None:
+            return same_stock_benchmark(engine, plan, bars)
+        key = canonical_json([plan.symbol.ticker, plan.start, plan.end, plan.adjust, plan.warmup, plan.capital,
+                              plan.broker, features_sha256])
+        if key not in plan.holds:
+            plan.holds[key] = same_stock_benchmark(engine, plan, bars)
+        return copy.deepcopy(plan.holds[key])
 
     def _index_benchmark(self, engine: BacktestEngine, plan: Plan, equity: List[Dict[str, Any]]):
         name = INDEX_NAMES.get(plan.benchmark, plan.benchmark)

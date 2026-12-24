@@ -69,7 +69,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import pandas as pd
 
 INFO, WARNING = "info", "warning"
-MINUS = "−"     # the typographic minus used in the headline: −6.4%
+MINUS = "-"     # as every other figure on the page prints it: -6.4%
 
 CURRENCY_SYMBOLS = {"CNY": "¥", "HKD": "HK$", "USD": "$"}
 CURRENCY_UNITS = {"CNY": "元", "HKD": "港元", "USD": "美元"}
@@ -143,7 +143,7 @@ def _finite(value) -> bool:
 
 
 def pct(value: float, digits: int = 1, signed: bool = True) -> str:
-    """0.182 -> '+18.2%', -0.064 -> '−6.4%'; a value that rounds to zero has no sign."""
+    """0.182 -> '+18.2%', -0.064 -> '-6.4%'; a value that rounds to zero has no sign."""
     number = round(float(value) * 100, digits)
     if number == 0:
         return f"{0:.{digits}f}%"
