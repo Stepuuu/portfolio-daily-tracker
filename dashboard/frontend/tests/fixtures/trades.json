@@ -1,0 +1,61 @@
+{
+  "summary": {
+    "from": "2026-10-28",
+    "to": "2026-12-23",
+    "ledger_from": "2026-12-01",
+    "history_from": "2026-11-12",
+    "price_time": "2026-12-23T15:00:00+08:00",
+    "accounts": ["长持账户", "波段账户"],
+    "total": {"actual_cny": "62.77", "untouched_cny": "-412.50", "effect_cny": "457.00", "buys_effect_cny": "500", "sells_effect_cny": "-43.00", "dividends_cny": "18.27", "trades": 7, "sells": 4, "estimated_trades": 1, "sample": "thin", "reason": null},
+    "rows": [
+      {"ticker": "SHA:609999", "name": "示例科技", "currency": "CNY", "market": "CN", "still_held": true, "buys": 2, "sells": 1, "actual_cny": "400", "untouched_cny": "0", "effect_cny": "400", "dividends_cny": "0", "estimated": false, "estimated_reason": null, "withheld_reason": null},
+      {"ticker": "NASDAQ:DEMOA", "name": "Example Devices", "currency": "USD", "market": "US", "still_held": true, "buys": 0, "sells": 1, "actual_cny": "3567.77", "untouched_cny": "4267.50", "effect_cny": "-718.00", "dividends_cny": "18.27", "estimated": false, "estimated_reason": null, "withheld_reason": null},
+      {"ticker": "SHE:309999", "name": "示例医药", "currency": "CNY", "market": "CN", "still_held": false, "buys": 0, "sells": 1, "actual_cny": "-3905.00", "untouched_cny": "-4680.00", "effect_cny": "775.00", "dividends_cny": "0", "estimated": true, "estimated_reason": "1 笔成交按每日快照估算", "withheld_reason": null},
+      {"ticker": "SHA:DEMOM", "name": "示例新材", "currency": "CNY", "market": "CN", "still_held": false, "buys": 1, "sells": 1, "actual_cny": null, "untouched_cny": null, "effect_cny": null, "dividends_cny": null, "estimated": true, "estimated_reason": "1 笔成交按每日快照估算", "withheld_reason": "可能有拆分，待核对"}
+    ],
+    "withheld": 1,
+    "sells": [
+      {"event_id": "evt-demo-0005", "date": "2026-12-16", "account": "波段账户", "ticker": "NASDAQ:DEMOA", "name": "Example Devices", "currency": "USD", "quantity": "10", "price": "118", "cost_price": "100.5", "fee": "1", "realized": "174.00", "effect": "-718.00", "estimated": false},
+      {"event_id": "evt-demo-0003", "date": "2026-12-09", "account": "波段账户", "ticker": "SHA:609999", "name": "示例科技", "currency": "CNY", "quantity": "100", "price": "12", "cost_price": "10", "fee": "0", "realized": "200.00", "effect": "-100", "estimated": false},
+      {"event_id": null, "date": "2026-11-24", "account": "长持账户", "ticker": "SHE:309999", "name": "示例医药", "currency": "CNY", "quantity": "500", "price": "31.2", "cost_price": "39.01", "fee": null, "realized": "-3905.00", "effect": "775.00", "estimated": true},
+      {"event_id": null, "date": "2026-11-18", "account": "长持账户", "ticker": "SHA:DEMOM", "name": "示例新材", "currency": "CNY", "quantity": "200", "price": "96.4", "cost_price": "88.2", "fee": null, "realized": "1640.00", "effect": null, "estimated": true}
+    ],
+    "realized": {"CNY": {"amount": "200.00", "sells": 1, "wins": 1, "avg_gain": "200.00", "avg_loss": null, "payoff": null}, "USD": {"amount": "174.00", "sells": 1, "wins": 1, "avg_gain": "174.00", "avg_loss": null, "payoff": null}},
+    "reason": null
+  },
+  "review": {
+    "ticker": "SHA:609999",
+    "name": "示例科技",
+    "currency": "CNY",
+    "from": "2026-12-07",
+    "start_reason": "第一次买入",
+    "to": "2026-12-23",
+    "source": "虚构",
+    "demo": true,
+    "fetched_at": "2026-12-23T15:32:12+08:00",
+    "points": [
+      {"date": "2026-12-07", "close": "10", "quantity": "100", "actual_pnl": "0", "kept_pnl": "0", "index_pnl": "0"},
+      {"date": "2026-12-08", "close": "11.4", "quantity": "100", "actual_pnl": "140.0", "kept_pnl": "140.0", "index_pnl": "4"},
+      {"date": "2026-12-09", "close": "12", "quantity": "0", "actual_pnl": "200", "kept_pnl": "200", "index_pnl": "9"},
+      {"date": "2026-12-10", "close": "11.6", "quantity": "0", "actual_pnl": "200.0", "kept_pnl": "160.0", "index_pnl": "7"},
+      {"date": "2026-12-11", "close": "11", "quantity": "100", "actual_pnl": "200", "kept_pnl": "100", "index_pnl": "2"},
+      {"date": "2026-12-14", "close": "11.7", "quantity": "100", "actual_pnl": "270.0", "kept_pnl": "170.0", "index_pnl": "6"},
+      {"date": "2026-12-15", "close": "12.2", "quantity": "100", "actual_pnl": "320.0", "kept_pnl": "220.0", "index_pnl": "11"},
+      {"date": "2026-12-16", "close": "11.9", "quantity": "100", "actual_pnl": "290.0", "kept_pnl": "190.0", "index_pnl": "5"},
+      {"date": "2026-12-17", "close": "12.4", "quantity": "100", "actual_pnl": "340.0", "kept_pnl": "240.0", "index_pnl": "12"},
+      {"date": "2026-12-18", "close": "12.8", "quantity": "100", "actual_pnl": "380.0", "kept_pnl": "280.0", "index_pnl": "18"},
+      {"date": "2026-12-21", "close": "12.5", "quantity": "100", "actual_pnl": "350.0", "kept_pnl": "250.0", "index_pnl": "14"},
+      {"date": "2026-12-22", "close": "12.7", "quantity": "100", "actual_pnl": "370.0", "kept_pnl": "270.0", "index_pnl": "17"},
+      {"date": "2026-12-23", "close": "13", "quantity": "100", "actual_pnl": "400", "kept_pnl": "300", "index_pnl": "25"}
+    ],
+    "trades": [
+      {"event_id": "evt-demo-0002", "date": "2026-12-07", "account": "波段账户", "side": "buy", "quantity": "100", "price": "10", "fee": "0", "estimated": false, "bought_back": null, "not_bought_back": null, "effect": null, "reason": null, "estimated_reason": null, "cost_price": null, "realized": null},
+      {"event_id": "evt-demo-0003", "date": "2026-12-09", "account": "波段账户", "side": "sell", "quantity": "100", "price": "12", "fee": "0", "estimated": false, "bought_back": {"quantity": "100", "price": "11", "effect": "100"}, "not_bought_back": null, "effect": "100", "reason": null, "estimated_reason": null, "cost_price": "10", "realized": "200.00"},
+      {"event_id": "evt-demo-0004", "date": "2026-12-11", "account": "波段账户", "side": "buy", "quantity": "100", "price": "11", "fee": "0", "estimated": false, "bought_back": null, "not_bought_back": null, "effect": null, "reason": null, "estimated_reason": null, "cost_price": null, "realized": null}
+    ],
+    "summary": {"actual_pnl": "400", "kept_pnl": "300", "sell_effect": "100", "index_pnl": "25", "fees": "0", "dividends": "0", "realized": "200.00"},
+    "index": {"ticker": "IDX:000300", "name": "虚构沪深300"},
+    "caveats": [{"code": "demo_prices", "level": "info", "text": "演示数据：日线为虚构"}, {"code": "few_sells", "level": "warn", "text": "只有 1 次卖出，样本太少，只供回看"}, {"code": "index_excludes_dividends", "level": "info", "text": "指数为价格指数，不含股息"}],
+    "reason": null
+  }
+}

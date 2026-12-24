@@ -1,4 +1,4 @@
-"""Price history and indicators state the provider, adjustment, volume unit and
+"""Price history, indicators and the chart's bars state the provider, adjustment, volume unit and
 session state that are TRUE for the instrument, with only the upstream stubbed.
 
 The real ``DataLoader`` runs; ``akshare`` and ``yfinance`` are fake modules.
@@ -12,7 +12,8 @@ import pandas as pd
 import pytest
 
 from core.agent_tools import market_tools
-from core.market.bars import BarError, LoaderBarSource, set_bar_source
+from backtesting.data.loader import DataLoader
+from core.market.bars import ADJUST_NONE, BarError, LoaderBarSource, set_bar_source
 
 SHANGHAI = timezone(timedelta(hours=8))
 
@@ -41,17 +42,35 @@ def yahoo_frame(last='2026-11-17', rows=300, volume=1000):
 @pytest.fixture
 def upstream(monkeypatch):
     """Fake akshare and yfinance; ``calls`` records which function got which arguments."""
-    state = types.SimpleNamespace(calls=[], last='2026-11-17', volume=1000)
+    DataLoader.eastmoney_pause.reset()
+    state = types.SimpleNamespace(calls=[], last='2026-11-17', volume=1000, eastmoney=True)
 
     def em(name):
         def function(**kwargs):
             state.calls.append((name, kwargs))
+            if not state.eastmoney:
+                raise ConnectionError('dropped')
             return em_frame(state.last, volume=state.volume)
         return function
 
     akshare = types.ModuleType('akshare')
-    for name in ('stock_zh_a_hist', 'fund_etf_hist_em', 'stock_hk_hist'):
+    for name in ('stock_zh_a_hist', 'fund_etf_hist_em', 'stock_hk_hist', 'index_zh_a_hist'):
         setattr(akshare, name, em(name))
+
+    def shares(name):
+        def function(**kwargs):
+            state.calls.append((name, kwargs))
+            columns = {'日期': 'date', '开盘': 'open', '最高': 'high', '最低': 'low', '收盘': 'close', '成交量': 'volume'}
+            return em_frame(state.last, volume=state.volume).rename(columns=columns)[list(columns.values())]
+        return function
+
+    akshare.stock_zh_a_hist_tx = shares('stock_zh_a_hist_tx')
+
+    def index_bars(code, start, end):
+        state.calls.append(('tencent.newfqkline', {'code': code}))
+        frame = em_frame(state.last, volume=state.volume)
+        return list(zip(frame['日期'], frame['开盘'], frame['最高'], frame['最低'], frame['收盘'], frame['成交量'], frame['成交额']))
+    monkeypatch.setattr('core.market.tencent_bars.index_bars', index_bars)
     yfinance = types.ModuleType('yfinance')
 
     def download(symbol, **kwargs):
@@ -63,6 +82,7 @@ def upstream(monkeypatch):
     monkeypatch.setitem(sys.modules, 'yfinance', yfinance)
     yield state
     set_bar_source(None)
+    DataLoader.eastmoney_pause.reset()
 
 
 def history(ticker, now, days=10):
@@ -231,3 +251,43 @@ def test_an_undeclared_provider_is_routed_by_the_loader_table_and_said_so():
 def test_unknown_provider_or_volume_unit_is_an_error_not_a_guess(attrs):
     with pytest.raises(BarError):
         run(LoaderBarSource(lambda: Stub(stub_frame(**attrs)), now=at(17, 9, 0)).get_daily('SHA:600519', 10))
+
+
+# -- indices, and the fallbacks' labels -------------------------------------------------------------
+
+@pytest.mark.parametrize('ticker, asked, provider, currency', [
+    ('IDX:000300', ('index_zh_a_hist', '000300'), 'akshare.index_zh_a_hist', 'CNY'),
+    ('IDX:399006', ('index_zh_a_hist', '399006'), 'akshare.index_zh_a_hist', 'CNY'),
+    ('IDX:HSI', ('yfinance.download', '^HSI'), 'yfinance', 'HKD'),
+    ('IDX:SPX', ('yfinance.download', '^GSPC'), 'yfinance', 'USD')])
+def test_an_index_has_levels_and_says_where_they_come_from(upstream, ticker, asked, provider, currency):
+    result = run(LoaderBarSource(now=at(17, 18, 0)).get_daily(ticker, 10, ADJUST_NONE))
+    name, kwargs = upstream.calls[-1]
+    assert (name, kwargs['symbol']) == asked and kwargs.get('adjust', '') == '' and kwargs.get('auto_adjust', False) is False
+    assert result.provider == provider and provider.split('.')[-1] in result.source and result.currency == currency
+    assert result.adjust == ADJUST_NONE and result.volume_label == '股' and len(result.bars) == 10
+
+
+def test_a_mainland_index_falls_back_to_tencent_and_says_so(upstream):
+    upstream.eastmoney = False
+    result = run(LoaderBarSource(now=at(17, 18, 0)).get_daily('IDX:000300', 10, ADJUST_NONE))
+    assert upstream.calls[-1] == ('tencent.newfqkline', {'code': '000300'})
+    assert result.source.endswith('（腾讯财经）') and result.adjust == ADJUST_NONE and result.volume_label == '股'
+
+
+def test_an_index_without_a_daily_source_and_a_stock_without_adjustment_are_refused_before_any_call(upstream):
+    source = LoaderBarSource(now=at(17, 18, 0))
+    with pytest.raises(BarError, match='恒生科技指数'):
+        run(source.get_daily('IDX:HSTECH', 10, ADJUST_NONE))
+    with pytest.raises(BarError, match='前复权'):
+        run(source.get_daily('SHA:600519', 10, ADJUST_NONE))
+    with pytest.raises(BarError, match='指数'):                      # what the agent's tools ask for
+        run(source.get_daily('IDX:000300', 10))
+    assert upstream.calls == []
+
+
+def test_a_fund_counts_its_units_whoever_answers(upstream):
+    upstream.eastmoney = False
+    out = history('SHA:510300', at(17, 15, 30))
+    assert out['provider'] == 'akshare.stock_zh_a_hist_tx' and out['units']['volume'] == '份'
+    assert history('SHE:000001', at(17, 15, 30))['units']['volume'] == '股'

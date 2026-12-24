@@ -1,26 +1,42 @@
 """
 行情 API 路由
 
-``GET /bars?ticker=&days=``  daily bars for the stock drawer's chart (read-only), from the same
+``GET /bars?ticker=&days=``  daily bars for the stock page's chart (read-only), from the same
                              source as the assistant's price-history tool (``core.market.bars``)::
 
-    {ticker, currency, source, provider, adjust, adjust_label, adjust_note, fetched_at, data_date,
-     last_bar_provisional, calendar, coverage, bars: [{date, open, high, low, close, volume}]}
+    {ticker, currency, source, provider, adjust, adjust_label, adjust_note, volume_label, demo,
+     fetched_at, data_date, last_bar_provisional, calendar, cached, stale, coverage, notes[],
+     bars: [{date, open, high, low, close, volume}]}
 
-``bars`` are oldest first. ``last_bar_provisional`` is true when the newest bar is today's and
-the instrument's exchange has not closed yet (it still changes). Errors are
-``{"detail": "<中文说明>"}``: 422 (not an ``EXCH:CODE`` ticker, an index, ``days`` out of
-range), 502 (the data source failed; the detail names it), 503 (demo mode or scripted quotes
-without scripted bars). With scripted quotes (demo mode or ``TRACKER_QUOTE_SOURCE=fake``) the
-network is never used: bars come from ``PORTFOLIO_DIR/fake_bars.json``
-(``{"SHA:DEMO": [{date, open, high, low, close, volume}, ...]}``) and the scripted clock, which is
-"now" for them: a bar dated after the scripted clock's date at the instrument's own exchange does not
-exist yet and is left out before the window is taken (so ``coverage`` and ``last_bar_provisional``
-describe what is served), and a script for the ticker that is not a list of rows each with a
-``YYYY-MM-DD`` date is a 502 that says so.
+``days`` is 5 to 800, 120 without it. ``bars`` are oldest first. ``last_bar_provisional`` is true when
+the newest bar is today's and the instrument's exchange has not closed yet (it still changes).
+``volume_label`` is what the volume counts: 股, or 份 for a fund. The bars are kept in memory:
+``cached`` is true when no provider was asked for this answer, ``stale`` when one was and failed, so
+that the bars are those of ``fetched_at``. ``coverage`` has the days asked for and served
+(``requested_days``, ``rows``, ``first``, ``last``, ``complete``) and ``latest_expected``, the last
+session whose bar every provider should have by now: when ``data_date`` is before it, that session's
+bar is missing. ``notes`` are sentences to show (why the bars are stale, that the last session is
+missing).
+
+A stock's bars are adjusted (``adjust``: ``qfq`` or ``yahoo_auto_adjust``). An index (``IDX:000300``) has
+levels only, ``none``; one without any daily source is a 422 that says so.
+
+Errors are ``{"detail": "<中文说明>"}``: 422 (not an ``EXCH:CODE`` ticker, ``days`` out of range, an
+index without bars), 502 (the data source failed and nothing is kept; the detail names it), 503
+(scripted quotes without scripted bars).
+
+With scripted quotes (demo mode or ``TRACKER_QUOTE_SOURCE=fake``) the network is never used: bars come
+from ``PORTFOLIO_DIR/fake_bars.json`` (``{"SHA:DEMO": [{date, open, high, low, close, volume}, ...]}``)
+and the scripted clock, which is "now" for them: a bar dated after the scripted clock's date at the
+instrument's own exchange does not exist yet and is left out before the window is taken (so
+``coverage`` and ``last_bar_provisional`` describe what is served), and a script for the ticker that is
+not a list of rows each with a ``YYYY-MM-DD`` date is a 502 that says so. In demo mode a ticker the file
+does not have gets the invented bars of ``core.market.demo_bars``: ``source`` 虚构日线, ``demo`` true, raw
+prices (``adjust`` ``none``) like the demo's trades.
 """
 import json
 import logging
+import os
 import re
 from datetime import date, datetime
 from typing import List
@@ -33,8 +49,10 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 FAKE_BARS_FILE = 'fake_bars.json'
-ADJUST_LABELS = {'qfq': '前复权', 'yahoo_auto_adjust': '复权（雅虎）'}
-NO_FAKE_BARS = '演示模式和模拟行情不联网，没有日线数据。'
+ADJUST_LABELS = {'qfq': '前复权', 'yahoo_auto_adjust': '复权（雅虎）', 'none': '不复权'}
+INDEX_LABEL, INDEX_NOTE = '指数点位', '指数点位，不含分红。'
+DEMO_NOTE = '演示用的虚构日线，不是真实行情。'
+NO_FAKE_BARS = '模拟行情不联网，没有日线数据。'
 SCRIPTED_LABEL = '模拟日线'
 
 
@@ -161,19 +179,22 @@ async def search_stocks(keyword: str):
 
 def _scripted_bars(instrument):
     """``(FakeBarSource, clock)`` reading ``fake_bars.json`` for ``instrument``, without the bars dated
-    after the scripted clock's date at that instrument's exchange; HTTP 503 when there is no script,
-    502 when the instrument's script is malformed."""
+    after the scripted clock's date at that instrument's exchange; the demo's invented bars when demo
+    mode has no script for it; HTTP 503 when there is no script otherwise, 502 when the instrument's
+    script is malformed."""
     from core.ledger import portfolio_directory
-    from core.market.bars import FakeBarSource
+    from core.market.bars import DemoBarSource, FakeBarSource
     from core.market.runtime import get_market_runtime
     path = portfolio_directory() / FAKE_BARS_FILE
     try:
         script = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         script = None
+    clock = get_market_runtime().clock
+    if os.environ.get('TRACKER_DEMO_MODE') == '1' and (not isinstance(script, dict) or instrument.ticker not in script):
+        return DemoBarSource(clock), clock
     if not isinstance(script, dict):
         raise HTTPException(503, NO_FAKE_BARS)
-    clock = get_market_runtime().clock
     today = clock.local_date(instrument.market)
     rows = script.get(instrument.ticker)
     if rows is not None:
@@ -194,10 +215,12 @@ def _iso_date(value):
 
 
 @router.get("/bars")
-async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Query(120, ge=5, le=250)):
+async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Query(120, ge=5, le=800)):
     """Daily bars for one ticker (see the module docstring)."""
     from core.agent_tools.market_tools import ADJUST_NOTES, _session
-    from core.market.bars import ADJUST_QFQ, BarError, get_bar_source
+    from core.market.bars import (ADJUST_NONE, ADJUST_QFQ, INDICES_WITHOUT_BARS, BarError, DemoBarSource,
+                                  get_bar_source, latest_session)
+    from core.market.calendar import SessionClock
     from core.market.instruments import InstrumentError, parse
     from core.market.runtime import fake_requested
     from core.market.today import moment
@@ -205,14 +228,16 @@ async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Qu
         instrument = parse(ticker)
     except InstrumentError:
         raise HTTPException(422, '代码格式不正确，请使用“交易所:代码”，例如 SHA:600519。') from None
-    if instrument.kind == 'index':
-        raise HTTPException(422, '指数暂不提供日线。')
+    if instrument.ticker in INDICES_WITHOUT_BARS:
+        raise HTTPException(422, f'{INDICES_WITHOUT_BARS[instrument.ticker]}目前没有可用的日线来源。')
+    index = instrument.kind == 'index'
     clock = None
-    source = get_bar_source()
     if fake_requested():
         source, clock = _scripted_bars(instrument)
+    else:
+        source = get_bar_source()
     try:
-        result = await source.get_daily(instrument.ticker, days, ADJUST_QFQ)
+        result = await source.get_daily(instrument.ticker, days, ADJUST_NONE if index else ADJUST_QFQ)
     except BarError as exc:
         where = f'（{exc.source}）' if exc.source and exc.source != 'bars' else ''
         raise HTTPException(502, f'日线暂不可用：{exc}{where}') from None
@@ -221,14 +246,23 @@ async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Qu
         result.fetched_at = moment(clock.now())
     if not result.bars:
         raise HTTPException(502, f'日线暂不可用：数据源没有返回日线（{result.source}）')
+    demo = isinstance(source, DemoBarSource)
     provisional, calendar, _notes = _session(result)
+    data_date = result.bars[-1]['date']
+    coverage = dict(result.coverage)
+    if 'latest_expected' not in coverage:
+        coverage['latest_expected'] = latest_session(clock or SessionClock(), instrument.market).isoformat()
+    notes = list(result.notes)
+    if data_date < coverage['latest_expected']:
+        notes.append(f'日线截至 {data_date}，最近交易日（{coverage["latest_expected"]}）的数据还没有。')
+    adjust_label = INDEX_LABEL if index else ADJUST_LABELS.get(result.adjust, result.adjust)
+    adjust_note = DEMO_NOTE if demo else INDEX_NOTE if index else ADJUST_NOTES.get(result.adjust, '')
     columns = ('open', 'high', 'low', 'close', 'volume')
     return {
         'ticker': result.ticker, 'currency': result.currency, 'source': result.source,
         'provider': getattr(result, 'provider', '') or '', 'adjust': result.adjust,
-        'adjust_label': ADJUST_LABELS.get(result.adjust, result.adjust),
-        'adjust_note': ADJUST_NOTES.get(result.adjust, ''), 'fetched_at': result.fetched_at,
-        'data_date': result.bars[-1]['date'], 'last_bar_provisional': provisional, 'calendar': calendar,
-        'coverage': result.coverage,
+        'adjust_label': adjust_label, 'adjust_note': adjust_note, 'volume_label': result.volume_label, 'demo': demo,
+        'fetched_at': result.fetched_at, 'data_date': data_date, 'last_bar_provisional': provisional,
+        'calendar': calendar, 'cached': result.cached, 'stale': result.stale, 'coverage': coverage, 'notes': notes,
         'bars': [{'date': bar['date'], **{name: bar.get(name) for name in columns}} for bar in result.bars],
     }

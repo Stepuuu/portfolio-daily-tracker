@@ -1,10 +1,12 @@
-"""Daily bars for the agent's data tools.
+"""Daily bars for the stock page's chart and the agent's data tools.
 
-``BarSource`` is the one seam between the tools and wherever bars come from.
+``BarSource`` is the one seam between them and wherever bars come from.
 ``LoaderBarSource`` wraps the backtest ``DataLoader`` (read only, run in a
 worker thread, a fresh loader per call so the loader's in-memory cache and the
-backtest ``DataStore`` are never on this path). ``FakeBarSource`` serves
-scripted bars for tests.
+backtest ``DataStore`` are never on this path). ``CachedBarSource`` keeps what
+another source answered in this process's memory; ``get_bar_source()`` is the
+two together. ``DemoBarSource`` serves the demo's invented bars and
+``FakeBarSource`` scripted ones for tests.
 
 Every result states the provider and adjustment that were ACTUALLY used (read
 from the loader's result, ``frame.attrs["source"]``, never assumed from the
@@ -16,21 +18,28 @@ market) and what range it covers::
 
 Tickers are the ledger's ``EXCH:CODE``. An A-share code is taken from the
 exchange prefix and checked against it, never guessed from a bare code
-(``SHE:000001`` is 平安银行, the 上证指数 is ``IDX:000001`` and is not served).
+(``SHE:000001`` is 平安银行, the 上证指数 is ``IDX:000001``). An index has no
+adjustment: its bars are asked for with ``ADJUST_NONE``, everything else with
+``ADJUST_QFQ`` (what the agent's tools ask for, so they still refuse an index).
 Failures raise ``BarError``; callers turn that into ``{error, source}``.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import re
-from dataclasses import dataclass, field
+import threading
+from collections import OrderedDict
+from concurrent.futures import Future
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from core.isolated_call import BUSY_TEXT, RESTART_TEXT, CallBusy, CallRestartRequired, CallTimeout, IsolatedCalls
 from core.provider_errors import log_failure
 
+from .calendar import CLOSE_SETTLE, SHANGHAI, SessionClock
 from .instruments import Instrument, InstrumentError, parse
 
 logger = logging.getLogger(__name__)
@@ -39,6 +48,7 @@ _SHANGHAI = timezone(timedelta(hours=8))
 
 ADJUST_QFQ = 'qfq'                  # 前复权, A-shares
 ADJUST_YAHOO = 'yahoo_auto_adjust'  # Yahoo split/dividend adjusted, US
+ADJUST_NONE = 'none'                # an index's levels, and the demo's raw prices
 
 # What the loader says it called (``frame.attrs["source"]``) -> what to cite,
 # the adjustment a qfq request gets from it, and what its volume counts.
@@ -46,18 +56,29 @@ PROVIDER_LABELS = {
     'akshare.stock_zh_a_hist': 'akshare.stock_zh_a_hist（东方财富）',
     'akshare.fund_etf_hist_em': 'akshare.fund_etf_hist_em（东方财富场内ETF）',
     'akshare.stock_hk_hist': 'akshare.stock_hk_hist（东方财富港股）',
+    'akshare.stock_zh_a_hist_tx': 'akshare.stock_zh_a_hist_tx（腾讯财经）',
+    'akshare.index_zh_a_hist': 'akshare.index_zh_a_hist（东方财富指数）',
+    'tencent.newfqkline': 'tencent.newfqkline（腾讯财经）',
+    'akshare.index_zh_daily_sina': 'akshare.index_zh_daily_sina（新浪财经指数）',     # only bars cached before 2026-12-24
     'yfinance': 'yfinance（雅虎财经）',
 }
 PROVIDER_ADJUST = {
+    'akshare.stock_zh_a_hist_tx': ADJUST_QFQ,
     'akshare.stock_zh_a_hist': ADJUST_QFQ, 'akshare.fund_etf_hist_em': ADJUST_QFQ,
     'akshare.stock_hk_hist': ADJUST_QFQ, 'yfinance': ADJUST_YAHOO,
 }
 VOLUME_LABELS = {'akshare.fund_etf_hist_em': '份'}      # everything else counts shares: 股
+# Indices whose quotes exist but whose daily bars no provider answers (checked 2026-12-23).
+INDICES_WITHOUT_BARS = {'IDX:HSTECH': '恒生科技指数'}
+DEMO_LABEL = '虚构日线'
 
 # After a long holiday the newest bar can be this many calendar days old and
 # still be the latest session.
 _MAX_LAST_BAR_AGE_DAYS = 10
-_COLUMNS = ('open', 'high', 'low', 'close', 'volume')
+# Two providers may differ by a few suspended days; with less than this share of the kept bars one has a gap or a limit.
+SHORTER = 0.9
+_PRICES = ('open', 'high', 'low', 'close')
+_COLUMNS = (*_PRICES, 'volume')
 
 
 class BarError(Exception):
@@ -82,6 +103,8 @@ class BarResult:
     provider: str = ''                    # the endpoint the loader reports having called
     market: str = ''                      # CN, HK or US: whose session clock applies
     volume_label: str = '股'              # what one unit of volume is, for the model: 股 or 份
+    cached: bool = False                  # answered from memory, no provider was asked for it
+    stale: bool = False                   # newer bars were asked for and did not come; ``notes`` says why
 
 
 class BarSource(Protocol):
@@ -97,6 +120,26 @@ class BarSource(Protocol):
 def _today(now: Optional[Callable[[], datetime]]) -> date:
     moment = now() if now else datetime.now(_SHANGHAI)
     return moment.date()
+
+
+def _window_start(end: date, days: int) -> date:
+    """A day early enough for ``days`` sessions to lie between it and ``end``."""
+    return end - timedelta(days=int(days * 1.6) + 14)
+
+
+def bar_final(clock: SessionClock, market: str, day: date) -> datetime:
+    """When the daily bar of the trading day ``day`` no longer changes: the close plus the time the providers take to
+    publish it (the moment of ``backtesting.data.store.bar_final_at``, without loading that package)."""
+    return clock.close_final(market, day) + CLOSE_SETTLE
+
+
+def latest_session(clock: SessionClock, market: str, at: Optional[datetime] = None) -> date:
+    """The market's last session whose daily bar is final at ``at`` (default: now), so every provider should have it."""
+    now = at if at is not None else clock.now()
+    day = clock.session_of(market, now)
+    while bar_final(clock, market, day) > now:
+        day = clock.previous_trading_day(market, day)
+    return day
 
 
 def _clean_number(value: Any) -> Optional[float]:
@@ -152,10 +195,14 @@ def _routed_provider(symbol: str, inst: Instrument) -> str:
         return 'akshare.stock_zh_a_hist' if inst.market == 'CN' else 'yfinance'
 
 
-def _symbol_for_loader(inst: Instrument) -> tuple:
+def _symbol_for_loader(inst: Instrument, adjust: str = ADJUST_QFQ) -> tuple:
     """(symbol handed to DataLoader, the endpoint it will probably route to)."""
     if inst.kind == 'index':
-        raise BarError('指数日线暂不支持，请使用个股代码', 'bars')
+        if adjust != ADJUST_NONE:
+            raise BarError('指数日线暂不支持，请使用个股代码', 'bars')
+        if inst.ticker in INDICES_WITHOUT_BARS:
+            raise BarError(f'{INDICES_WITHOUT_BARS[inst.ticker]}目前没有可用的日线来源', 'bars')
+        return inst.ticker, _routed_provider(inst.ticker, inst)
     if inst.exchange in ('SHA', 'SHE'):
         try:
             symbol = a_share_code(inst)
@@ -206,14 +253,16 @@ class LoaderBarSource:
             inst = parse(ticker)
         except InstrumentError as exc:
             raise BarError(str(exc), 'bars') from None
-        symbol, routed = _symbol_for_loader(inst)
+        symbol, routed = _symbol_for_loader(inst, adjust)
         label = PROVIDER_LABELS.get(routed, 'akshare（东方财富）')
-        if adjust != ADJUST_QFQ:
+        index = inst.kind == 'index'
+        if adjust != ADJUST_QFQ and not index:
             raise BarError('目前只提供前复权(qfq)日线', label)
         end = _today(self._now)
-        start = end - timedelta(days=int(days * 1.6) + 14)
+        start = _window_start(end, days)
         try:
-            frame = await self._pool_for(routed).run(lambda: self._load(symbol, start, end, 'qfq'), self.timeout)
+            frame = await self._pool_for(routed).run(
+                lambda: self._load(symbol, start, end, '' if index else 'qfq'), self.timeout)
         except CallTimeout:
             raise BarError(f'数据源超时（{self.timeout:g} 秒）', label) from None
         except CallRestartRequired:
@@ -224,8 +273,10 @@ class LoaderBarSource:
             reason = log_failure(logger, 'bars ' + routed, exc)
             raise BarError(f'日线获取失败：{reason}', label) from None
         provider, adjust_used, unit, notes = self._provenance(frame, routed, label)
+        if index:
+            adjust_used = ADJUST_NONE
         label = PROVIDER_LABELS[provider]
-        bars = self._to_bars(frame, days, label)
+        bars = _to_bars(frame, days, label)
         if not bars:
             raise BarError('数据源没有返回该代码的日线（代码错误、停牌或尚未上市）', label)
         return BarResult(
@@ -233,7 +284,8 @@ class LoaderBarSource:
             coverage=build_coverage(bars, days, start, end),
             fetched_at=(datetime.now(_SHANGHAI) if not self._now else self._now()).isoformat(timespec='seconds'),
             volume_unit=unit, notes=notes, provider=provider, market=inst.market,
-            volume_label=VOLUME_LABELS.get(provider, '股'))
+            # An ETF counts 份 whoever answers: its fallback also serves stocks.
+            volume_label=VOLUME_LABELS.get(provider) or VOLUME_LABELS.get(routed, '股'))
 
     @staticmethod
     def _provenance(frame: Any, routed: str, label: str) -> tuple:
@@ -256,27 +308,287 @@ class LoaderBarSource:
         if unit not in (None, 'shares'):
             raise BarError('日线成交量单位未识别', PROVIDER_LABELS[provider])
         adjust = attrs.get('adjust')
-        adjust = PROVIDER_ADJUST[provider] if adjust is None else (ADJUST_QFQ if adjust == 'qfq' else None)
+        # An index endpoint has none: LoaderBarSource names the adjustment of an index itself.
+        adjust = PROVIDER_ADJUST.get(provider, ADJUST_NONE) if adjust is None else (ADJUST_QFQ if adjust == 'qfq' else None)
         if adjust is None:
             raise BarError('日线复权方式未识别', PROVIDER_LABELS[provider])
         return provider, adjust, unit or 'shares', notes
 
-    @staticmethod
-    def _to_bars(frame: Any, days: int, label: str) -> List[Dict[str, Any]]:
+
+def _to_bars(frame: Any, days: int, label: str) -> List[Dict[str, Any]]:
+    """The last ``days`` rows of a provider's frame as bars, oldest first."""
+    try:
+        bars = []
+        for stamp, *values in frame.tail(days)[list(_COLUMNS)].itertuples():
+            item: Dict[str, Any] = {'date': stamp.strftime('%Y-%m-%d')}
+            item.update(zip(_COLUMNS, map(_clean_number, values)))
+            if any(item[c] is None for c in _PRICES):
+                raise ValueError('non-finite price')
+            bars.append(item)
+        return bars
+    except Exception as exc:
+        log_failure(logger, 'bars frame', exc)
+        raise BarError('日线数据格式异常', label) from None
+
+
+# -- bars kept in memory -----------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _Series:
+    """What is known about one listing with one adjustment."""
+    result: BarResult                     # the source's last answer: provider, labels, fetched_at
+    settled: List[Dict[str, Any]]         # bars that were final when they were read, oldest first
+    moving: List[Dict[str, Any]]          # bars read before their session's bar was final (today's)
+    days: int                             # how many bars were asked for
+    read: datetime                        # when, just before asking
+    failed: Optional[Tuple[datetime, str]] = None    # a later request that got nothing, and why
+
+
+class CachedBarSource:
+    """Keeps what ``source`` answered, in this process's memory, per listing and adjustment.
+
+    * Finished sessions are kept until the market's next session is final (``bar_final``). While a session is under way
+      its bar is read again after ``PROVISIONAL_SECONDS``; when the latest session is missing at the provider, after
+      ``RETRY_SECONDS``.
+    * Reading again asks for the last few weeks only. When one of the finished sessions in them no longer agrees with
+      what is kept, or another provider answers, the whole series is fetched anew: a forward adjustment rewrites every
+      earlier price, and one series never mixes two providers. An answer that ends before the kept bars do (a fallback
+      that is days behind) is no update: it counts as a failure, and so does another provider's much shorter one.
+    * One request per listing and adjustment is on its way; other callers wait for it, and one that goes away does not
+      stop it for the others.
+    * When the source fails, the kept bars are returned with ``stale`` and a note that says why and from when they are,
+      and the source is left alone for ``FAILED_SECONDS``. A failure with nothing kept is raised, and never remembered.
+      A source that takes longer than ``PATIENCE`` seconds counts as failed for the reader who waits, when bars are
+      kept; its answer is kept for the next one.
+    """
+
+    name = 'cached-bars'
+    STEPS = (320, 800)                    # bars to ask for: a year and three, with 60 before them for an average
+    OVERLAP = 20                          # days read again before the newest kept bar
+    PROVISIONAL_SECONDS = 60.0
+    RETRY_SECONDS = 600.0
+    FAILED_SECONDS = 60.0
+    PATIENCE = 6.0
+    KEPT = 64                             # series in memory
+
+    def __init__(self, source: BarSource, now: Optional[Callable[[], datetime]] = None):
+        self._source = source
+        self._clock = SessionClock(now)
+        self._lock = threading.Lock()
+        self._kept: 'OrderedDict[Tuple[str, str], _Series]' = OrderedDict()
+        self._on_the_way: Dict[Tuple[str, str], 'Future[_Series]'] = {}
+        self._tasks: set = set()          # a running task needs a reference of its own
+
+    def source_label(self, ticker: str) -> str:
+        return self._source.source_label(ticker)
+
+    async def get_daily(self, ticker: str, days: int, adjust: str = ADJUST_QFQ) -> BarResult:
         try:
-            tail = frame.tail(days)
-            bars = []
-            for stamp, row in tail.iterrows():
-                item: Dict[str, Any] = {'date': stamp.strftime('%Y-%m-%d')}
-                for column in _COLUMNS:
-                    item[column] = _clean_number(row[column])
-                if any(item[c] is None for c in ('open', 'high', 'low', 'close')):
-                    raise ValueError('non-finite price')
-                bars.append(item)
-            return bars
-        except Exception as exc:
-            log_failure(logger, 'bars frame', exc)
-            raise BarError('日线数据格式异常', label) from None
+            inst = parse(ticker)
+        except InstrumentError as exc:
+            raise BarError(str(exc), 'bars') from None
+        key, waited = (inst.quote_key, adjust), False
+        while True:
+            now = self._clock.now()
+            with self._lock:
+                kept = self._kept.get(key)
+                if kept is not None and self._serves(kept, inst.market, days, now):
+                    self._kept.move_to_end(key)
+                    return self._answer(kept, inst, days, now, cached=not waited)
+                running = self._on_the_way.get(key) or self._start(key, inst, days, adjust, kept)
+            enough = kept is not None and kept.days >= days
+            try:
+                series = await asyncio.wait_for(asyncio.wrap_future(running), self.PATIENCE if enough else None)
+            except asyncio.TimeoutError:
+                if not enough:
+                    raise
+                return self._answer(kept, inst, days, self._clock.now(), cached=True, late=True)
+            waited = True
+            if series.days >= days or series.failed is not None:
+                return self._answer(series, inst, days, self._clock.now(), cached=series.failed is not None)
+
+    # -- is what is kept good enough -------------------------------------------------
+
+    def _fresh(self, series: _Series, market: str, now: datetime) -> bool:
+        """Nothing newer can be expected from the source yet."""
+        age = (now - series.read).total_seconds()
+        if age < 0:
+            return False                  # the clock was set back
+        session = self._clock.session_of(market, now)
+        final = bar_final(self._clock, market, session)
+        if now < final:
+            return age < self.PROVISIONAL_SECONDS
+        if series.read < final:
+            return False
+        has_it = bool(series.settled) and series.settled[-1]['date'] >= session.isoformat()
+        return has_it or age < self.RETRY_SECONDS
+
+    def _serves(self, series: _Series, market: str, days: int, now: datetime) -> bool:
+        if series.failed is not None and 0 <= (now - series.failed[0]).total_seconds() < self.FAILED_SECONDS:
+            return True
+        return series.days >= days and self._fresh(series, market, now)
+
+    # -- asking the source -----------------------------------------------------------
+
+    def _start(self, key: Tuple[str, str], inst: Instrument, days: int, adjust: str,
+               kept: Optional[_Series]) -> 'Future[_Series]':
+        """Start the one request for ``key`` (call with the lock held)."""
+        running: 'Future[_Series]' = Future()
+        running.set_running_or_notify_cancel()       # so that one waiter going away cannot cancel it
+        self._on_the_way[key] = running
+
+        def finished(task: 'asyncio.Task[_Series]') -> None:
+            with self._lock:
+                self._on_the_way.pop(key, None)
+            self._tasks.discard(task)
+            if task.cancelled():                     # the event loop is closing
+                running.set_exception(BarError('日线请求被中断，请重试', self.source_label(inst.ticker)))
+            elif task.exception() is not None:
+                running.set_exception(task.exception())
+            else:
+                running.set_result(task.result())
+
+        task = asyncio.ensure_future(self._refresh(key, inst, days, adjust, kept))
+        self._tasks.add(task)
+        task.add_done_callback(finished)
+        return running
+
+    async def _refresh(self, key: Tuple[str, str], inst: Instrument, days: int, adjust: str,
+                       kept: Optional[_Series]) -> _Series:
+        read = self._clock.now()
+        size = max(next((step for step in self.STEPS if step >= days), days), kept.days if kept is not None else 0)
+        try:
+            result, bars = await self._continued(inst, size, adjust, kept, read)
+            if bars is None:
+                result = await self._source.get_daily(inst.ticker, size, adjust)
+                if kept is not None and kept.days >= days:       # for more days an older end is worth having
+                    _not_behind(result, kept)
+                    _not_shorter(result, kept, size)
+                bars = result.bars
+        except BarError as exc:
+            if kept is None:
+                raise
+            series = replace(kept, failed=(read, str(exc)))
+        else:
+            final = latest_session(self._clock, inst.market, read).isoformat()
+            bars = bars[-size:]
+            series = _Series(replace(result, bars=[]), [bar for bar in bars if bar['date'] <= final],
+                             [bar for bar in bars if bar['date'] > final], size, read)
+        with self._lock:
+            self._kept[key] = series
+            self._kept.move_to_end(key)
+            while len(self._kept) > self.KEPT:
+                self._kept.popitem(last=False)
+        return series
+
+    async def _continued(self, inst: Instrument, size: int, adjust: str, kept: Optional[_Series],
+                         read: datetime) -> Tuple[Optional[BarResult], Optional[List[Dict[str, Any]]]]:
+        """The kept series with the newest bars read again, or ``(…, None)`` when the whole series is needed."""
+        if kept is None or kept.days < size or not kept.settled:
+            return None, None
+        window = (read.date() - date.fromisoformat(kept.settled[-1]['date'])).days + self.OVERLAP
+        if window >= size:
+            return None, None
+        result = await self._source.get_daily(inst.ticker, window, adjust)
+        _not_behind(result, kept)
+        known = kept.result
+        same = (result.provider, result.source, result.adjust) == (known.provider, known.source, known.adjust)
+        return result, _joined(kept.settled, result.bars) if same else None
+
+    # -- the answer -------------------------------------------------------------------
+
+    def _answer(self, series: _Series, inst: Instrument, days: int, now: datetime, cached: bool,
+                late: bool = False) -> BarResult:
+        fresh = self._fresh(series, inst.market, now)
+        bars = [dict(bar) for bar in series.settled + [bar for bar in series.moving
+                                                       if self._still_shown(bar, series, inst.market, now)]][-days:]
+        notes, stale = list(series.result.notes), not fresh and (late or series.failed is not None)
+        if stale:
+            what = '还没有返回' if late else f'没有成功（{series.failed[1]}）'
+            notes.append(f'最近一次更新{what}，以下是 {series.read.astimezone(SHANGHAI):%Y-%m-%d %H:%M} 取得的日线。')
+        elif series.failed is not None:
+            notes.append(f'更早的日线这次没有取到（{series.failed[1]}）。')
+        if not bars:
+            raise BarError(notes[-1] if notes else '数据源没有返回日线', series.result.source)
+        end = now.astimezone(SHANGHAI).date()
+        coverage = build_coverage(bars, days, _window_start(end, days), end)
+        coverage['latest_expected'] = latest_session(self._clock, inst.market, now).isoformat()
+        return replace(series.result, ticker=inst.ticker, bars=bars, coverage=coverage, notes=notes, cached=cached,
+                       stale=stale)
+
+    def _still_shown(self, bar: Mapping[str, Any], series: _Series, market: str, now: datetime) -> bool:
+        """A bar read during its session is half a day's: once that session is over it is no daily bar any more."""
+        closed = self._clock.close_settled(market, date.fromisoformat(bar['date']))
+        return closed is None or series.read >= closed or now < closed
+
+
+def _not_behind(result: BarResult, kept: _Series) -> None:
+    last = result.bars[-1]['date'] if result.bars else None
+    if kept.settled and (last is None or last < kept.settled[-1]['date']):
+        raise BarError(f'数据源这次只给到 {last}' if last else '数据源没有返回日线', result.source)
+
+
+def _not_shorter(result: BarResult, kept: _Series, size: int) -> None:
+    """Another provider's whole answer must not cut the kept series short. (The same provider's may be shorter: it
+    corrected itself.)"""
+    before, after = min(len(kept.settled), size), len(result.bars)
+    if result.provider != kept.result.provider and after < before * SHORTER:
+        raise BarError(f'备用数据源这次只给了 {after} 根日线，少于已有的 {before} 根', result.source)
+
+
+def _joined(settled: Sequence[Dict[str, Any]], recent: Sequence[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """``settled`` continued by ``recent``; ``None`` when they do not meet or disagree about a finished session."""
+    if not recent or recent[0]['date'] > settled[-1]['date']:
+        return None
+    first, last = recent[0]['date'], settled[-1]['date']
+    before = {bar['date']: bar for bar in settled if bar['date'] >= first}
+    again = {bar['date']: bar for bar in recent if bar['date'] <= last}
+    if before.keys() != again.keys() or any(_moved(before[day], again[day]) for day in again):
+        return None
+    return [bar for bar in settled if bar['date'] < first] + list(recent)
+
+
+def _moved(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
+    """A price differs by more than the noise of the providers' 32-bit floats."""
+    return any(abs(after[name] - before[name]) > max(0.0002, 0.00005 * abs(before[name])) for name in _PRICES)
+
+
+# -- invented and scripted bars ----------------------------------------------------------------------
+
+class DemoBarSource:
+    """Demo mode: the invented bars of ``demo_bars``, on the demo's own clock. They are raw prices, like the demo's
+    trades and snapshots, whatever adjustment is asked for."""
+
+    name = 'demo-bars'
+
+    def __init__(self, clock: SessionClock):
+        self._clock = clock
+
+    def source_label(self, ticker: str) -> str:
+        return DEMO_LABEL
+
+    async def get_daily(self, ticker: str, days: int, adjust: str = ADJUST_QFQ) -> BarResult:
+        from core.portfolio_days import RecordsUnreadable
+        from .demo_bars import demo_bars           # imported here: pandas and the backtest package
+        try:
+            inst = parse(ticker)
+        except InstrumentError as exc:
+            raise BarError(str(exc), DEMO_LABEL) from None
+        now = self._clock.now()
+        try:
+            frame = await asyncio.to_thread(demo_bars, inst.ticker, None, self._clock.local_date(inst.market, now))
+        except RecordsUnreadable as exc:
+            log_failure(logger, 'demo bars', exc)
+            raise BarError('演示数据这次没有读出来，请稍后重试', 'bars') from None
+        bars = _to_bars(frame, days, DEMO_LABEL)
+        if not bars:
+            raise BarError('演示数据里没有这个代码的行情', 'bars')
+        end = now.astimezone(SHANGHAI).date()
+        return BarResult(
+            ticker=inst.ticker, source=DEMO_LABEL, adjust=ADJUST_NONE, currency=inst.currency, bars=bars,
+            coverage=build_coverage(bars, days, _window_start(end, days), end),
+            fetched_at=now.astimezone(SHANGHAI).isoformat(timespec='seconds'), market=inst.market)
+
 
 
 class FakeBarSource:
@@ -314,7 +626,7 @@ class FakeBarSource:
         if entry is None:
             raise BarError('没有该代码的日线', self.label)
         bars = [dict(bar) for bar in list(entry)[-days:]]
-        start = self.today - timedelta(days=int(days * 1.6) + 14)
+        start = _window_start(self.today, days)
         return BarResult(
             ticker=inst.ticker, source=self.label, adjust=self.adjust, currency=inst.currency, bars=bars,
             market=inst.market,
@@ -327,10 +639,10 @@ _bar_source: Optional[BarSource] = None
 
 
 def get_bar_source() -> BarSource:
-    """The process-wide source; a ``LoaderBarSource`` unless a test set another."""
+    """The process-wide source: the loader's bars, kept in memory, unless a test set another."""
     global _bar_source
     if _bar_source is None:
-        _bar_source = LoaderBarSource()
+        _bar_source = CachedBarSource(LoaderBarSource())
     return _bar_source
 
 

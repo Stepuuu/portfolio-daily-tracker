@@ -51,7 +51,10 @@ QUERY_VALUES = {
     'quantity': '100', 'price': '10', 'amount': '1000', 'side': 'buy', 'direction': 'buy', 'currency': 'CNY',
     'strategy_name': 'x', 'metric': 'sharpe_ratio', 'top_n': '3', 'order_by': 'run_date DESC', 'days': '5',
     'probe': '1', 'enabled': '1', 'source': 'manual', 'unread': '1', 'before': '0', 'after': '0',
+    'from': '2026-11-09', 'to': '2026-11-13', 'range': 'all', 'figures': 'true',
 }
+# Where a route only takes other values than the table's: without them it would answer 422 and read nothing.
+ROUTE_VALUES = {'/api/tracker/benchmark': {'ticker': 'IDX:000300'}}
 # Tool arguments by name and type.
 TOOL_VALUES = {
     'ticker': 'SHA:DEMO', 'symbol': 'SHA:DEMO', 'tickers': ['SHA:DEMO', 'NASDAQ:DEMO'], 'symbols': ['SHA:DEMO'],
@@ -187,9 +190,10 @@ def _calls(path, parameters, path_values=PATH_VALUES):
             name = parameter['name']
             paths = [item.replace('{' + name + '}', value) for item in paths for value in path_values.get(name, ['1'])]
     query = [parameter for parameter in parameters if parameter.get('in') == 'query']
-    required = {parameter['name']: _value(parameter['name'], QUERY_VALUES) for parameter in query
+    values = {**QUERY_VALUES, **ROUTE_VALUES.get(path, {})}
+    required = {parameter['name']: _value(parameter['name'], values) for parameter in query
                 if parameter.get('required')}
-    optional = {parameter['name']: _value(parameter['name'], QUERY_VALUES) for parameter in query
+    optional = {parameter['name']: _value(parameter['name'], values) for parameter in query
                 if not parameter.get('required')}
     calls = [(item, dict(required)) for item in paths]
     if optional:
