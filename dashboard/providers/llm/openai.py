@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, AsyncIterator
+from urllib.parse import urlsplit
+
 import httpx
 
-from core.llm.base import LLMProvider, LLMResponse, exact_dumps, exact_loads
+from core.llm.base import THINKING_HEADROOM, LLMProvider, LLMResponse, exact_dumps, exact_loads
 from .error_utils import format_httpx_error
+
+_REASONS = re.compile(r'gpt-(?:[5-9]|\d\d)|o\d')                      # OpenAI models that reason before they answer
+_REASONING_OFF = re.compile(r'gpt-(?:5\.[1-9]|[6-9]|\d\d)')          # of those, the ones that take reasoning_effort "none"
 
 
 def _messages_for_openai(messages: list[dict]) -> list[dict]:
@@ -107,6 +113,24 @@ class OpenAIProvider(LLMProvider):
             payload["response_format"] = kwargs["response_format"]
         if stream:
             payload["stream"] = True
+        return self._for_host(payload)
+
+    def _for_host(self, payload):
+        """What the two official services ask of their newer models; any other address gets the plain request.
+
+        DeepSeek thinks by default and then wants its reasoning sent back with every tool result, which this client does not
+        keep. OpenAI's reasoning models refuse ``max_tokens`` and a temperature, and take tools here only without reasoning."""
+        host = urlsplit(self.base_url).hostname
+        if host == "api.deepseek.com":
+            payload["thinking"] = {"type": "disabled"}
+        elif host == "api.openai.com" and _REASONS.match(payload["model"]):
+            del payload["temperature"]
+            limit = payload.pop("max_tokens")
+            if payload.get("tools") and _REASONING_OFF.match(payload["model"]):
+                payload["reasoning_effort"] = "none"
+            else:
+                limit += THINKING_HEADROOM
+            payload["max_completion_tokens"] = limit
         return payload
 
     async def chat(self, messages, **kwargs) -> LLMResponse:

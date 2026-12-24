@@ -11,15 +11,15 @@
       "provider_type": "openai",
       "models": [
         {
-          "id": "gpt-4o",
-          "name": "GPT-4o",
-          "description": "OpenAI multimodal flagship model",
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "description": "OpenAI, fast and low cost",
           "supports_vision": true
         },
         {
-          "id": "gpt-4o-mini",
-          "name": "GPT-4o Mini",
-          "description": "Lightweight GPT-4o, faster and cheaper",
+          "id": "gpt-5.4",
+          "name": "GPT-5.4",
+          "description": "OpenAI, for harder questions",
           "supports_vision": true
         }
       ]
@@ -33,9 +33,21 @@
       "provider_type": "claude",
       "models": [
         {
-          "id": "claude-sonnet-4-20250514",
-          "name": "Claude Sonnet 4",
-          "description": "Claude 4 generation model",
+          "id": "claude-opus-5-6",
+          "name": "Claude Opus 5.6",
+          "description": "Anthropic, for harder questions",
+          "supports_vision": true
+        },
+        {
+          "id": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6",
+          "description": "Anthropic, balanced",
+          "supports_vision": true
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5",
+          "description": "Anthropic, fast and low cost",
           "supports_vision": true
         }
       ]
@@ -49,16 +61,16 @@
       "provider_type": "openai",
       "models": [
         {
-          "id": "deepseek-chat",
-          "name": "DeepSeek Chat",
-          "description": "DeepSeek chat model, cost-effective",
-          "supports_vision": false
+          "id": "deepseek-flash",
+          "name": "DeepSeek Flash",
+          "description": "DeepSeek, cost-effective",
+          "supports_vision": true
         }
       ]
     }
   },
   "llm": {
-    "current_model": "gpt-4o",
+    "current_model": "gpt-6-luna",
     "max_tokens": 4096,
     "temperature": 0.0
   },

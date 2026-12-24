@@ -83,76 +83,28 @@ class Config:
                     },
                     "models": [
                         {
-                            "id": "claude-sonnet-4-5-20250929",
-                            "name": "Claude Sonnet 4.5",
-                            "description": "Anthropic 最新 Claude 4.5 模型（2025年9月）",
+                            "id": "claude-opus-5-6",
+                            "name": "Claude Opus 5.6",
+                            "description": "Anthropic，适合较难的问题",
                             "supports_vision": True
                         },
                         {
-                            "id": "claude-opus-4-5-20251101",
-                            "name": "Claude Opus 4.5",
-                            "description": "Claude 最强推理模型（2025年11月）",
+                            "id": "claude-sonnet-5-6",
+                            "name": "Claude Sonnet 5.6",
+                            "description": "Anthropic，速度与能力均衡",
                             "supports_vision": True
                         },
                         {
-                            "id": "claude-3-7-sonnet-20250219",
-                            "name": "Claude 3.7 Sonnet",
-                            "description": "Claude 3.7 代模型（2025年2月）",
+                            "id": "gpt-6-luna",
+                            "name": "GPT-6 Luna",
+                            "description": "OpenAI，快且便宜",
                             "supports_vision": True
                         },
                         {
-                            "id": "claude-sonnet-4-20250514",
-                            "name": "Claude Sonnet 4",
-                            "description": "Claude 4 代模型（2025年5月）",
+                            "id": "deepseek-flash",
+                            "name": "DeepSeek Flash",
+                            "description": "DeepSeek，性价比高",
                             "supports_vision": True
-                        },
-                        {
-                            "id": "gpt-4o",
-                            "name": "GPT-4o",
-                            "description": "OpenAI 多模态旗舰模型，支持图片识别",
-                            "supports_vision": True
-                        },
-                        {
-                            "id": "gpt-5",
-                            "name": "GPT-5",
-                            "description": "OpenAI 最新 GPT-5 模型（2025年8月）",
-                            "supports_vision": True
-                        },
-                        {
-                            "id": "gpt-4o-mini",
-                            "name": "GPT-4o Mini",
-                            "description": "轻量级 GPT-4o，速度快成本低",
-                            "supports_vision": True
-                        },
-                        {
-                            "id": "gpt-4-turbo",
-                            "name": "GPT-4 Turbo",
-                            "description": "GPT-4 增强版，上下文更长",
-                            "supports_vision": True
-                        },
-                        {
-                            "id": "o1",
-                            "name": "OpenAI o1",
-                            "description": "OpenAI 推理模型，擅长复杂问题",
-                            "supports_vision": False
-                        },
-                        {
-                            "id": "o1-mini",
-                            "name": "OpenAI o1-mini",
-                            "description": "轻量级推理模型",
-                            "supports_vision": False
-                        },
-                        {
-                            "id": "gemini-2.5-pro",
-                            "name": "Gemini 2.5 Pro",
-                            "description": "Google 最新 Gemini 2.5 Pro 模型",
-                            "supports_vision": True
-                        },
-                        {
-                            "id": "deepseek-chat",
-                            "name": "DeepSeek Chat",
-                            "description": "DeepSeek 对话模型，性价比高",
-                            "supports_vision": False
                         }
                     ]
                 },
@@ -165,8 +117,8 @@ class Config:
                     "provider_type": "claude",
                     "models": [
                         {
-                            "id": "claude-sonnet-4-20250514",
-                            "name": "Claude Sonnet 4",
+                            "id": "claude-opus-5-6",
+                            "name": "Claude Opus 5.6",
                             "description": "Claude 官方模型",
                             "supports_vision": True
                         }
@@ -181,8 +133,8 @@ class Config:
                     "provider_type": "openai",
                     "models": [
                         {
-                            "id": "gpt-4o",
-                            "name": "GPT-4o",
+                            "id": "gpt-6-luna",
+                            "name": "GPT-6 Luna",
                             "description": "OpenAI 官方模型",
                             "supports_vision": True
                         }
@@ -190,7 +142,7 @@ class Config:
                 }
             },
             "llm": {
-                "current_model": "gpt-4o",
+                "current_model": "gpt-6-luna",
                 "max_tokens": 4096,
                 "temperature": 0.0,
                 "timeout": 120

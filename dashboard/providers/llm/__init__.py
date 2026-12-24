@@ -40,8 +40,8 @@ def create_llm_provider(
 
 # 默认模型配置
 DEFAULT_MODELS = {
-    LLMProviderType.CLAUDE: "claude-sonnet-4-20250514",
-    LLMProviderType.OPENAI: "gpt-4o"
+    LLMProviderType.CLAUDE: "claude-opus-5-6",
+    LLMProviderType.OPENAI: "gpt-6-luna"
 }
 
 
