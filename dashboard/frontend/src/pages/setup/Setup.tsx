@@ -6,13 +6,14 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { Button, InlineAlert, PageHeader, Skeleton, buttonClass, toast } from '@/components/ui'
+import { Button, InlineAlert, Page, PageHeader, Skeleton, buttonClass, toast } from '@/components/ui'
 import { getApiErrorMessage } from '@/services/api'
 import { dismissSetup } from '@/services/setup'
 import {
   STEP_LABELS, itemsOf, neighbours, parseStart, parseStep, resumeStep, stepState, stepsFor, type StartChoice, type StepId,
 } from '@/features/setup/steps'
 import { useAppMode } from '@/components/shell/useAppMode'
+import { useWideNav } from '@/components/shell/useNavModel'
 import { AccountStep } from './AccountStep'
 import { AiStep } from './AiStep'
 import { DoneStep } from './DoneStep'
@@ -24,6 +25,7 @@ import { useRefreshSetup, useSetupStatus } from './useSetup'
 
 export default function Setup() {
   const { mode, lab, demo, readOnly, readOnlyReason } = useAppMode()
+  const wide = useWideNav() // then the header above the page names it
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const status = useSetupStatus()
@@ -62,8 +64,8 @@ export default function Setup() {
 
   const nextLabel = step === 'welcome' ? '开始' : state === 'todo' ? '跳过这一步' : '下一步'
   return (
-    <div className="mx-auto flex max-w-[960px] flex-col gap-6 text-body text-fg">
-      <PageHeader title="设置向导" description="每一步都显示当前状态，都可以跳过；之后可在设置中重新打开。" actions={later} />
+    <Page narrow className="text-body text-fg">
+      <PageHeader title="设置向导" titleShown={!wide} description="每一步都显示当前状态，都可以跳过；之后可在设置中重新打开。" actions={later} />
       {demo && (
         <InlineAlert tone="info" title="演示模式：只能浏览">
           每一步都可以查看，但不能保存任何设置（{readOnlyReason}）。
@@ -114,6 +116,6 @@ export default function Setup() {
           )}
         </nav>
       )}
-    </div>
+    </Page>
   )
 }

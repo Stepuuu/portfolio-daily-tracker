@@ -1,5 +1,6 @@
 // The 账本 tables without React: each event's cash effect, which events a reversal undid, where an event
-// came from, the filters, and the one-line summary of each account. Pure TypeScript.
+// came from, the marks in its note, and the one-line summary of each account. What 流水 lists is in filters.ts.
+// Pure TypeScript.
 import { identityKey } from '../../lib/instrument.ts'
 import { decAdd, decCmp, decMul, decNeg, decSub } from './decimal.ts'
 import { fmtLong, fmtQty, longLine, type Shown } from '../../lib/format.ts'
@@ -82,15 +83,23 @@ export function cardLine(event: Pick<LedgerEvent, 'date' | 'account' | 'quantity
   ].filter(Boolean).join(' · '))
 }
 
+/** How the mark begins that names the event an entry replaced (correction.ts). */
+export const CORRECTION_MARK = '更正自'
+
 // The booking marks entry.ts (`provenanceMarks`) puts at the end of a note: an estimated fee, a price filled
-// from a quote, an accepted reference FX rate.
-const MARK = '〔(?:费用为估算|价格取自|汇率取自)[^〔〕]*〕'
+// from a quote, an accepted reference FX rate, the event a correction replaced.
+const MARK = `〔(?:费用为估算|价格取自|汇率取自|${CORRECTION_MARK})[^〔〕]*〕`
 const TRAILING_MARKS = new RegExp(`\\s*((?:${MARK})+)$`)
 
 /** The note's booking marks, without brackets: ["费用为估算：按账户费率估算"]. */
 export function noteMarks(note: string | undefined): string[] {
   const found = note ? TRAILING_MARKS.exec(note) : null
   return found ? [...found[1].matchAll(new RegExp(MARK, 'g'))].map((match) => match[0].slice(1, -1)) : []
+}
+
+/** Whether a mark is a word of caution (a figure that was not on the broker's confirmation), not only a reference. */
+export function markWarns(mark: string): boolean {
+  return !mark.startsWith(CORRECTION_MARK)
 }
 
 /** Whether the fee of this event was the estimate, not a statement's figure. */
@@ -104,66 +113,6 @@ export function noteText(note: string | undefined): string {
   const text = note.replace(TRAILING_MARKS, '').trim()
   const legacy = /^Opening balance from holdings dated (\d{4}-\d{2}-\d{2})$/.exec(text)
   return legacy ? `期初余额取自 ${legacy[1]} 的持仓文件` : text
-}
-
-// ------------------------------------------------------------------------------------------------
-// Filters
-
-export type DateRange = 'week' | 'month' | 'year' | 'all'
-
-export interface EventFilter {
-  account: string
-  kind: string
-  /** Text in the ticker or name. */
-  query: string
-  range: DateRange
-}
-
-export const ALL = ''
-
-/** The first day of the range that ends `today` (YYYY-MM-DD); null for 全部. */
-export function rangeStart(range: DateRange, today: string): string | null {
-  if (range === 'all') return null
-  if (range === 'year') return `${today.slice(0, 4)}-01-01`
-  if (range === 'month') return `${today.slice(0, 7)}-01`
-  const [y, m, d] = today.split('-').map(Number)
-  const date = new Date(Date.UTC(y, m - 1, d))
-  const monday = (date.getUTCDay() + 6) % 7
-  date.setUTCDate(date.getUTCDate() - monday)
-  return date.toISOString().slice(0, 10)
-}
-
-/**
- * The days of a preset (本周, 本月, 今年) up to and including `today` (the backend's, in Beijing time); null for
- * 全部. Events dated after today are only under 全部.
- */
-export function rangeBounds(range: DateRange, today: string): { start: string; end: string } | null {
-  const start = rangeStart(range, today)
-  return start ? { start, end: today } : null
-}
-
-/**
- * The events that match. `today` is the backend's date (null while unknown: then no date preset applies). A
- * reversal matches an account or a ticker through the event it undoes (looked up among `events`).
- */
-export function filterEvents(
-  events: LedgerEvent[], filter: EventFilter, today: string | null, names: Record<string, string> = {},
-): LedgerEvent[] {
-  const bounds = today ? rangeBounds(filter.range, today) : null
-  const query = filter.query.trim().toUpperCase()
-  const byId = new Map(events.map((event) => [event.id, event]))
-  const subject = (event: LedgerEvent) => (event.kind === 'reverse' && event.target_id ? byId.get(event.target_id) ?? event : event)
-  return events.filter((event) => {
-    const target = subject(event)
-    if (filter.account && ![event, target].some((item) => item.account === filter.account || item.to_account === filter.account)) return false
-    if (filter.kind && event.kind !== filter.kind) return false
-    if (bounds && (event.date < bounds.start || event.date > bounds.end)) return false
-    if (query) {
-      const name = target.name ?? (target.ticker ? names[target.ticker] : undefined) ?? ''
-      if (!`${target.ticker ?? ''} ${name}`.toUpperCase().includes(query)) return false
-    }
-    return true
-  })
 }
 
 /** Newest (desc) or oldest (asc) first, by date then order of confirmation; sort before showing a page. */

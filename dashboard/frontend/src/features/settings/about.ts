@@ -1,6 +1,7 @@
 // 设置 › 关于与帮助: the text of the help (the v3.2 帮助 page, rewritten for the ledger-based app: nothing is
 // edited by hand in a file) and the documentation links, fixed addresses in the project's repository.
 import type { Mode } from '../../lib/navigation.ts'
+import { REPO } from '../../lib/repo.ts'
 
 export const MODE_LABEL: Record<Mode, string> = {
   full: '完整模式',
@@ -22,8 +23,6 @@ export const ABOUT_TIPS: string[] = [
   '助手可以查看持仓和行情，提出记账、提醒、计划和教训的方案；它不会直接修改任何数据，方案要你确认后才生效。',
   '助手的回答只供参考，不构成投资建议。',
 ]
-
-const REPO = 'https://github.com/Stepuuu/portfolio-daily-tracker/blob/main'
 
 export const DOC_LINKS: { label: string; href: string; description: string }[] = [
   { label: '中文说明', href: `${REPO}/README_CN.md`, description: '安装、启动和日常使用' },

@@ -1,11 +1,13 @@
-// What every 账本 tab shares: one summary line per account, 备份 / 导出 / 记一笔, the previews waiting for
+// What every 账本 tab shares: one summary line per account, 记一笔 (备份 and 导出 under 更多), the previews waiting for
 // confirmation, and the review of `?proposal=<id>` (Today's 核对方案 links land here). Before anything was
 // ever confirmed it shows how to start: a new account, or the opening balances of the old holdings file. A
 // ledger whose accounts were all reversed away still shows its history (and how to start again).
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BookOpen, Download, FileJson, Plus } from 'lucide-react'
-import { Button, DateInput, EmptyState, Field, InlineAlert, MoneyInput, Panel, Skeleton, TableSkeleton } from '@/components/ui'
+import { BookOpen, Download, FileJson, MoreHorizontal, Plus, type LucideIcon } from 'lucide-react'
+import {
+  Button, DateInput, EmptyState, Field, InlineAlert, MoneyInput, Page, Panel, Popover, Skeleton, TableSkeleton, cx, focusRing,
+} from '@/components/ui'
 import { getApiErrorMessage } from '@/services/api'
 import { BACKUP_URL, EXPORT_URL, previewOpening } from '@/services/ledger'
 import { isDecimal } from '@/features/ledger/decimal'
@@ -23,12 +25,11 @@ export function useProposalParam(): [string | null, (id: string | null) => void]
   const [params, setParams] = useSearchParams()
   const id = params.get('proposal')
   const set = (next: string | null) => {
-    setParams((current) => {
-      const copy = new URLSearchParams(current)
-      if (next) copy.set('proposal', next)
-      else copy.delete('proposal')
-      return copy
-    }, { replace: !next })
+    // From the address itself, so that filters set since the last render stay (components/ledger/useEventFilter.ts).
+    const copy = new URLSearchParams(window.location.search)
+    if (next) copy.set('proposal', next)
+    else copy.delete('proposal')
+    setParams(copy, { replace: !next })
   }
   return [id || null, set]
 }
@@ -105,6 +106,37 @@ function Start({ onPreview }: { onPreview: (id: string) => void }) {
   )
 }
 
+const FILES: { label: string; detail: string; icon: LucideIcon; url: string }[] = [
+  { label: '备份', detail: '账本数据库 ledger-backup.sqlite3', icon: Download, url: BACKUP_URL },
+  { label: '导出 JSON', detail: '全部流水 transactions.json', icon: FileJson, url: EXPORT_URL },
+]
+
+/** 备份 and 导出: rarely needed, one tap away. */
+function MoreFiles() {
+  return (
+    <Popover align="end" label="更多" className="w-64 p-1" trigger={<Button icon={MoreHorizontal}>更多</Button>}>
+      {(close) => (
+        <div className="flex flex-col">
+          {FILES.map(({ label, detail, icon: Icon, url }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => { download(url); close() }}
+              className={cx('flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-2', focusRing)}
+            >
+              <Icon size={16} aria-hidden className="mt-[3px] shrink-0 text-fg-3" />
+              <span className="min-w-0">
+                <span className="block text-body text-fg">{label}</span>
+                <span className="block text-caption text-fg-3">{detail}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </Popover>
+  )
+}
+
 export interface LedgerFrameProps {
   /** Screen-reader title of the tab ("账本 · 流水"). */
   title: string
@@ -124,7 +156,7 @@ export function LedgerFrame({ title, actions, children }: LedgerFrameProps) {
   const history = data !== undefined && data.revision > 0
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-6 text-body text-fg">
+    <Page className="text-body text-fg">
       <h1 className="sr-only">{title}</h1>
       {ledger.isPending && <Skeleton lines={2} w={360} />}
       {data && (!empty || history) && (
@@ -132,8 +164,7 @@ export function LedgerFrame({ title, actions, children }: LedgerFrameProps) {
           {/* At least 20rem (the whole row on a phone): the buttons wrap below instead of squeezing each figure onto its own line. */}
           <AccountLines accounts={data.accounts} className="min-w-[min(100%,20rem)] flex-1" />
           <div className="flex flex-wrap items-center gap-2">
-            <Button icon={Download} onClick={() => download(BACKUP_URL)} title="下载账本数据库备份（ledger-backup.sqlite3）">备份</Button>
-            <Button icon={FileJson} onClick={() => download(EXPORT_URL)} title="导出全部流水（transactions.json）">导出</Button>
+            <MoreFiles />
             {actions}
             <Button
               variant="primary"
@@ -166,6 +197,6 @@ export function LedgerFrame({ title, actions, children }: LedgerFrameProps) {
       {data && (!empty || history) && children(data, setProposal)}
 
       <ProposalDialog proposalId={proposalId} onClose={() => setProposal(null)} />
-    </div>
+    </Page>
   )
 }

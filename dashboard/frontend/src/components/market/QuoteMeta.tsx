@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Badge, cx, numeric } from '@/components/ui'
 import { quoteLine } from '@/features/today/quoteStatus'
 import type { QuoteObject } from '@/features/today/types'
+import { useMidday } from './hooks'
 
 /** "暂无行情" for a quote object the backend did not return. */
 const MISSING = { source: null, quote_time: null, fetched_at: null, status: 'unavailable' as const, reason: '没有取得行情', session_date: null }
@@ -13,7 +14,7 @@ const MISSING = { source: null, quote_time: null, fetched_at: null, status: 'una
 export function QuoteMeta({
   ticker, quote, today, extra, className, showTicker = true,
 }: { ticker: string; quote: QuoteObject | null | undefined; today: string | null; extra?: ReactNode; className?: string; showTicker?: boolean }) {
-  const line = quoteLine(quote?.quote ?? MISSING, today, quote?.estimated ?? false, quote?.estimated_reason ?? null)
+  const line = quoteLine(quote?.quote ?? MISSING, today, quote?.estimated ?? false, quote?.estimated_reason ?? null, useMidday(ticker, quote?.quote))
   const meta = [showTicker ? ticker : '', line.meta].filter(Boolean)
   return (
     <span className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-fg-3', className)}>

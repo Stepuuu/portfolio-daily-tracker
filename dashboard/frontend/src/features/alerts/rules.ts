@@ -77,12 +77,14 @@ export const KIND_OPTIONS: { value: AlertKind; label: string }[] = [
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(KIND_OPTIONS.map((option) => [option.value, option.label]))
 
+/** One rule in any spelling, as the backend tells a duplicate: the listing, the kind, the threshold and the account. */
+export function sameRule(rule: Pick<AlertRule, 'ticker' | 'identity' | 'kind' | 'threshold' | 'account'>, sent: { ticker: string; kind: string; threshold: string; account: string | null }): boolean {
+  return sameListing(rule, sent) && rule.kind === sent.kind && compare(rule.threshold, sent.threshold) === 0 && (rule.account ?? null) === sent.account
+}
+
 export function kindLabel(kind: string): string {
   return KIND_LABEL[kind] ?? kind
 }
-
-export const PRICE_KINDS: string[] = ['stop_loss', 'target_price']
-export const PERCENT_KINDS: string[] = ['day_change_pct', 'position_weight_max']
 
 /** Price digits for a ticker: A-share ETFs and Hong Kong 3, otherwise 2; indexes 2. */
 export const thresholdDigits = tickerPriceDigits
@@ -197,19 +199,24 @@ export function ruleState(rule: AlertRule, errored: boolean, today: string | nul
 export interface DistanceView {
   /** "61.20", "+0.66%", "57.90%": what the rule watches now; null when unknown. */
   now: string | null
-  /** "差 7.1%", "差 1.20 个百分点", "已达到", "已达到 · 未检查"; null when the distance is unknown. */
+  /**
+   * How far the price has to move, as on the plans page: "距 -7.06%" down to a stop, "距 +7.84%" up to a target. "差 1.20
+   * 个百分点" for a percentage, "已达到", "已达到 · 未检查"; null when the distance is unknown.
+   */
   gap: string | null
   tone: DistanceTone
   /** Why it is unknown or not checked (backend's words). */
   title: string | undefined
 }
 
-/** `value` to `digits`, or with every digit the backend sent when that would read as 0 though it is not. */
-function gapFigure(value: string, digits: number, percent: boolean): string {
-  const shown = percent ? fmtPct(value, { digits }) : fmtNumber(value, { digits })
+/** `value` to two places, or with every digit the backend sent when that would read as 0 though it is not. */
+function gapFigure(value: string, percent: boolean): string {
+  const shown = percent ? fmtPct(value, { signed: true }) : fmtNumber(value)
   if (/[1-9]/.test(shown) || sign(value) === 0) return shown
-  return percent ? fmtPct(value, { digits, exact: true }) : fmtNumber(value, { digits, exact: true })
+  return percent ? fmtPct(value, { signed: true, exact: true }) : fmtNumber(value, { exact: true })
 }
+
+const opposite = (value: string) => (value.startsWith('-') ? value.slice(1) : `-${value}`)
 
 /** 现价 / 距离 of a rule row, from the backend's `market` block. */
 export function distanceView(rule: AlertRule): DistanceView {
@@ -221,13 +228,24 @@ export function distanceView(rule: AlertRule): DistanceView {
   else if (rule.kind === 'position_weight_max') now = market.weight_pct === null ? null : fmtPct(market.weight_pct)
   else now = market.price === null ? null : priceText(market.price, rule.ticker)
   const skipped = !market.checked_now && Boolean(market.skip_code || market.skip_reason) && !QUIET_SKIPS.includes(market.skip_code ?? '')
-  if (market.distance === null) return { now, gap: null, tone: skipped ? 'warn' : now === null ? 'muted' : 'plain', title }
+  // Nothing about a rule that is switched off is urgent.
+  const warn: DistanceTone = rule.enabled ? 'warn' : 'muted'
+  if (market.distance === null) return { now, gap: null, tone: skipped ? warn : now === null ? 'muted' : 'plain', title }
   // The condition holds at this price (the engine's comparison), but a rule the monitor skips will not fire on it.
-  if (market.condition_met === true) return { now, gap: skipped ? '已达到 · 未检查' : '已达到', tone: 'warn', title }
+  if (market.condition_met === true) return { now, gap: skipped || !rule.enabled ? '已达到 · 未检查' : '已达到', tone: warn, title }
   const gap = market.unit === 'price' && market.distance_pct !== null
-    ? `差 ${gapFigure(market.distance_pct, 1, true)}`
-    : `差 ${gapFigure(market.distance, 2, false)} 个百分点`
-  return { now, gap, tone: skipped ? 'warn' : 'plain', title }
+    ? `距 ${gapFigure(rule.kind === 'stop_loss' ? opposite(market.distance_pct) : market.distance_pct, true)}`
+    : `差 ${gapFigure(market.distance, false)} 个百分点`
+  return { now, gap, tone: skipped ? warn : 'plain', title }
+}
+
+/**
+ * The reason all of these rules share for not being checked (the demo, a source that is down): it is said once for
+ * the list instead of on every row. Null when they differ, or when there is one rule only.
+ */
+export function commonReason(states: RuleState[]): string | null {
+  const [first] = states
+  return states.length > 1 && first.tone === 'warn' && states.every((state) => state.tone === 'warn' && state.detail === first.detail) ? first.detail : null
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -298,7 +316,7 @@ export interface PreviewContext {
 }
 
 export interface Preview {
-  /** "现价 61.20 · 距止损 -11.8%". */
+  /** "现价 61.20 · 距止损 -11.76%". */
   text: string
   /** The condition already holds on verified figures: saving fires at the next check. */
   warn: string | null
@@ -344,10 +362,10 @@ export function previewLine(kind: AlertKind, threshold: string, context: Preview
     if (context.price === null) return { text: `现价不可用${context.priceReason ? `（${context.priceReason}）` : ''}`, warn: null }
     const now = `现价 ${priceText(context.price, context.ticker)}`
     if (!valid || (sign(threshold) ?? 0) <= 0) return { text: now, warn: null }
-    const gap = percentChange(context.price, threshold, 1)
+    const gap = percentChange(context.price, threshold, 2)
     const label = kind === 'stop_loss' ? '距止损' : '距目标'
     const reached = kind === 'stop_loss' ? compare(context.price, threshold)! <= 0 : compare(context.price, threshold)! >= 0
-    const text = `${now} · ${label} ${fmtPct(gap, { signed: true, digits: 1 })}`
+    const text = `${now} · ${label} ${fmtPct(gap, { signed: true })}`
     if (reached && context.priceVerified === false) return { text, warn: null, note: unverifiedNote(context.priceReason) }
     return {
       text,
@@ -386,11 +404,12 @@ export function previewLine(kind: AlertKind, threshold: string, context: Preview
 /**
  * The price the one-click stop and target levels are computed from, in words: "按现价 100.00（东财 09:40:00）";
  * amber with the backend's reason when that price is not verified (stale, previous close, time unknown,
- * an unconfirmed close). null when there is no price (no levels are offered then).
+ * an unconfirmed close). null when there is no price (no levels are offered then). `midday`: it is the
+ * morning's last price, in the midday break.
  */
-export function priceBasis(quote: QuoteObject | null | undefined, ticker: string, today: string | null): { text: string; warn: boolean } | null {
+export function priceBasis(quote: QuoteObject | null | undefined, ticker: string, today: string | null, midday: boolean): { text: string; warn: boolean } | null {
   if (!quote || quote.price === null || quote.quote.status === 'unavailable') return null
-  const line = quoteLine(quote.quote, today, quote.estimated, quote.estimated_reason)
+  const line = quoteLine(quote.quote, today, quote.estimated, quote.estimated_reason, midday)
   const chip = line.chip ?? line.estimate
   const where = [line.meta, chip && chip.tone === 'warn' ? null : chip?.label].filter(Boolean).join(' ')
   const price = priceText(quote.price, ticker)

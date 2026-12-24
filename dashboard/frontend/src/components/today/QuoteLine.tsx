@@ -9,7 +9,7 @@ import { Dot } from './cells'
  * live (amber when the price is not verified), then the row's extra chips (plans, alert rules).
  */
 export function QuoteLine({ row, today, extra }: { row: TodayRow; today: string | null; extra?: ReactNode }) {
-  const line = quoteLine(row.quote, today, row.estimated, row.estimated_reason)
+  const line = quoteLine(row.quote, today, row.estimated, row.estimated_reason, false)
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-fg-3">
       <span className="inline-flex items-center gap-x-1.5 whitespace-nowrap tabular-nums">

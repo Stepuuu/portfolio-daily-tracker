@@ -1,4 +1,4 @@
-// Queries shared by 行情, 提醒, the stock drawer and Today's alert chips. Polling follows Today's rule
+// Queries shared by 行情, 提醒, the stock page and Today's alert chips. Polling follows Today's rule
 // (features/today/session.ts) applied to the markets of the tickers on screen.
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -9,9 +9,11 @@ import { getApiErrorMessage } from '@/services/api'
 import { fetchWatchlist, WATCHLIST_KEY } from '@/services/watchlist'
 import { RULES_KEY, fetchAlertRules } from '@/services/alerts'
 import { QUOTES_KEY, fetchQuotes } from '@/services/market'
-import { watchPollMs } from '@/features/market/watchlist'
+import { todayQuery } from '@/services/today'
+import { INDEX_NAMES } from '@/features/market/indices'
+import { isMidday, watchPollMs } from '@/features/market/watchlist'
 import { identityKey, identityOf } from '@/lib/instrument'
-import { POLL_OUT_OF_SESSION_MS } from '@/features/today/session'
+import { POLL_OUT_OF_SESSION_MS, type Timed } from '@/features/today/session'
 
 /** An API error in words; the demo's English 403 becomes the shell's own reason. */
 export function errorText(error: unknown): string {
@@ -25,6 +27,16 @@ export function useSession() {
   return useTodayFeed().data?.session
 }
 
+/** The markets' session as the shell's poll of `/api/today` last brought it: asks for nothing, so every row may use it. */
+export function useKnownSession() {
+  return useQuery({ ...todayQuery, enabled: false, select: (payload) => payload.session }).data
+}
+
+/** Whether this quote of `ticker` is the morning's last price, in the midday break: then it is no close. */
+export function useMidday(ticker: string | null | undefined, quote: Timed | null | undefined): boolean {
+  return isMidday(ticker, quote, useKnownSession())
+}
+
 /** The watchlist; with quotes it polls like Today. */
 export function useWatchlist(quotes: boolean) {
   const { mode } = useAppMode()
@@ -35,7 +47,6 @@ export function useWatchlist(quotes: boolean) {
     enabled: mode !== undefined && mode !== 'lab',
     refetchInterval: quotes ? (query) => watchPollMs(query.state.data?.items.map((item) => item.ticker) ?? [], session) : 60_000,
     staleTime: quotes ? 0 : 30_000,
-    retry: 1,
   })
 }
 
@@ -67,7 +78,6 @@ export function useQuote(ticker: string | null) {
     enabled: Boolean(ticker),
     refetchInterval: () => (ticker ? watchPollMs([ticker], session) : POLL_OUT_OF_SESSION_MS),
     select: (payload) => ({ ...payload, quote: payload.quotes[0] ?? null }),
-    retry: 1,
   })
 }
 
@@ -105,5 +115,5 @@ export function useNames(tickers: string[]): Map<string, string> {
 
 /** The name of `ticker` from a names map, else null. */
 export function nameOf(names: Map<string, string>, ticker: string): string | null {
-  return names.get(identityKey(ticker) ?? ticker) ?? null
+  return names.get(identityKey(ticker) ?? ticker) ?? INDEX_NAMES[ticker.toUpperCase()] ?? null
 }

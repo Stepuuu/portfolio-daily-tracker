@@ -52,6 +52,9 @@ export interface LedgerEvent {
   fund_cny?: string
   /** Order of confirmation, on stored events. */
   _sequence?: number
+  /** On a corrected entry that keeps its original's place in the day: the original, and that place (written by the ledger). */
+  corrects?: string
+  place?: number
 }
 
 export interface Receipt {

@@ -1,6 +1,6 @@
 // Market sessions, quote sources and the polling rhythm of the Today view. Pure TypeScript (relative
 // `.ts` imports only) so node tests can load it.
-import { fmtDate } from '../../lib/format.ts'
+import { fmtDate, fmtTime } from '../../lib/format.ts'
 import type { Market, MarketSession, TodayPayload, TodaySession } from './types.ts'
 
 /** Times on the page are Beijing time, as the backend sends them. */
@@ -73,16 +73,44 @@ export function pollIntervalMs(payload: Pick<TodayPayload, 'accounts' | 'session
   return moving ? POLL_IN_SESSION_MS : POLL_OUT_OF_SESSION_MS
 }
 
+/**
+ * The break at midday: the market trades again today, so its last price is not the day's close. Hong Kong only
+ * says "closed", before the opening as well as at noon; at noon its next opening is the one at 13:00.
+ */
+function atMidday(session: MarketSession | undefined, market: Market): boolean {
+  if (!session?.is_trading_day) return false
+  if (session.phase === 'lunch_break') return true
+  const zone = { timeZone: MARKET_ZONE[market] }
+  return market === 'HK' && session.phase === 'closed' && Boolean(session.next_open)
+    && fmtDate(session.next_open, zone) === session.trading_day && fmtTime(session.next_open, zone) >= '12:00'
+}
+
+/** What a price says about itself: its status and its exchange time. */
+export interface Timed { status: string; quote_time: string | null }
+
+/**
+ * Whether a `closed` quote is the morning's last price (午间价) and not a close: its market is in the midday break and
+ * the quote is from before 13:00 of that day. The session is `/api/today`'s and can be older than the quote (that poll
+ * hangs, the quotes go on), so a price from the afternoon is a close whatever the session says. The backend calls no
+ * quote without a time `closed`; one would be a close here, as ever.
+ */
+export function isMorningPrice(market: Market, quote: Timed | null | undefined, session: TodaySession | undefined): boolean {
+  const own = marketSession(session, market)
+  if (!own || quote?.status !== 'closed' || !quote.quote_time || !atMidday(own, market)) return false
+  const zone = { timeZone: MARKET_ZONE[market] }
+  return fmtDate(quote.quote_time, zone) === own.trading_day && fmtTime(quote.quote_time, zone) < '13:00'
+}
+
 /** "盘中", "午间休市", "已收盘", "休市" (not a trading day) … for one market. */
 export function phaseLabel(session: MarketSession, market: Market): string {
   if (!session.is_trading_day) return '休市'
+  if (atMidday(session, market)) return '午间休市'
   switch (session.phase) {
     case 'pre_open': return '未开盘'
     case 'call_auction': return '集合竞价'
     case 'morning':
     case 'afternoon':
     case 'open': return '盘中'
-    case 'lunch_break': return '午间休市'
     default: {
       // HK and US say only "closed": before the open when the next open is on this trading day.
       if (market !== 'CN' && session.next_open && fmtDate(session.next_open, { timeZone: MARKET_ZONE[market] }) === session.trading_day) {

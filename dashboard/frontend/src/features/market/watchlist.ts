@@ -3,7 +3,7 @@
 // count per listing (by the backend's `identity`). Pure TypeScript (relative `.ts` imports only) so node
 // tests can load it.
 import { identityOf, type Identified } from '../../lib/instrument.ts'
-import { POLL_IN_SESSION_MS, POLL_OUT_OF_SESSION_MS, isMoving, marketOf } from '../today/session.ts'
+import { POLL_IN_SESSION_MS, POLL_OUT_OF_SESSION_MS, isMorningPrice, isMoving, marketOf, type Timed } from '../today/session.ts'
 import type { Market, QuoteObject, TodaySession } from '../today/types.ts'
 import { subtract } from './decimal.ts'
 
@@ -38,6 +38,12 @@ export function tickerMarket(ticker: string | null | undefined): Market | null {
   const text = (ticker ?? '').trim().toUpperCase()
   if (text.startsWith('IDX:')) return INDEX_MARKET[text.slice(4)] ?? 'CN'
   return marketOf(text)
+}
+
+/** Whether the quote of `ticker` is the morning's last price in the midday break (`isMorningPrice`); indexes included. */
+export function isMidday(ticker: string | null | undefined, quote: Timed | null | undefined, session: TodaySession | undefined): boolean {
+  const market = tickerMarket(ticker)
+  return market !== null && isMorningPrice(market, quote, session)
 }
 
 /**

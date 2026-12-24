@@ -11,18 +11,23 @@ import { decAdd, decCmp, decMul, decNeg, decRanks, decShift, decSub, decSum, isD
 import { ENTRY_KINDS, LEDGER_KINDS, LEDGER_KIND_LABEL, MORE_KINDS, PRIMARY_KINDS, kindLabel } from '../src/features/ledger/kinds.ts';
 import {
   B_SHARE_REFUSAL, KIND_FIELDS, TICKER_HINT, bShareRefusal, buildEvents, cashEffect, emptyValues, lotStep, parseTicker, resolveTicker,
-  tickerCurrency, validateEntry, withCurrency, withTicker,
+  sameRequest, tickerCurrency, validateEntry, withCurrency, withTicker,
 } from '../src/features/ledger/entry.ts';
 import {
-  CARD_ONLY, changeFigure, changeRows, changeValue, confirmElsewhere, confirmFailure, contributionsAsked, eventLine, eventLineShown, isOutdated, ledgerErrorText, missingContributions,
+  CARD_ONLY, changeFigure, changeRows, changeValue, confirmElsewhere, confirmFailure, contributionsAsked, correctionRefusal, eventLine, eventLineShown, isOutdated, ledgerErrorText, missingContributions,
+  movedToDayEnd,
   planCheckLines,
   planWarningCount,
   proposalStatus, receiptMessage, shownEvents, warningText,
 } from '../src/features/ledger/review.ts';
 import {
-  cashList, closedAccounts, eventCash, filterEvents, heldPosition, heldQuantity, noteMarks, noteText, rangeBounds, rangeStart, reversedIds,
+  cashList, closedAccounts, eventCash, feeEstimated, heldPosition, heldQuantity, markWarns, noteMarks, noteText, reversedIds,
   sortEvents, sourceLabel, tickerNames,
 } from '../src/features/ledger/events.ts';
+import {
+  NO_FILTER, filterCount, filterEvents, filterPart, ledgerLines, ledgerTotals, rangeDays, rangeOf, rangeStart, readFilter, writeFilter,
+} from '../src/features/ledger/filters.ts';
+import { CORRECTABLE, canCorrect, correctionDraft, correctionEvents, correctionTitle, sameEntry } from '../src/features/ledger/correction.ts';
 import { feeHint, formToProfile, fromWan, profileSummary, profileToForm, toWan } from '../src/features/ledger/fees.ts';
 import { LEDGER_KIND_LABEL as PENDING_LABEL, describeLedgerEvent } from '../src/features/pending/proposals.ts';
 
@@ -253,9 +258,9 @@ test('changes: only what moved; 无 where the item did not exist before or after
 
 test('event lines, status lines and the receipt toast', () => {
   const event = { id: 'a', kind: 'buy', date: '2026-09-02', account: '长期账户', ticker: 'NASDAQ:EXAMPLE', currency: 'USD', quantity: '0.5', price: '100', fee: '1', note: '虚构交易' };
-  assert.equal(eventLine(event), '2026-09-02 买入 NASDAQ:EXAMPLE 0.5 股 @ $100.00 · 费用 1.00 · 长期账户 · 虚构交易');
+  assert.equal(eventLine(event), '2026-09-02 买入 NASDAQ:EXAMPLE 0.5 股 @ $100.00 · 费用 $1.00 · 长期账户 · 虚构交易');
   assert.equal(eventLine({ id: 'r', kind: 'reverse', date: '2026-09-03', target_id: 'a' }, (id) => (id === 'a' ? event : undefined)),
-    '2026-09-03 冲销：2026-09-02 买入 NASDAQ:EXAMPLE 0.5 股 @ $100.00 · 费用 1.00 · 长期账户 · 虚构交易');
+    '2026-09-03 冲销：2026-09-02 买入 NASDAQ:EXAMPLE 0.5 股 @ $100.00 · 费用 $1.00 · 长期账户 · 虚构交易');
   assert.equal(eventLine({ id: 'd', kind: 'deposit', date: '2026-09-03', account: '长期账户', currency: 'USD', amount: '100', fx_rate: '7.05' }),
     '2026-09-03 入金 $100.00 · 汇率 7.05 · 长期账户');
   assert.equal(eventLine({ id: 't', kind: 'transfer', date: '2026-09-03', account: '甲', to_account: '乙', currency: 'CNY', amount: '50' }),
@@ -316,21 +321,27 @@ test('sources, filters and names', () => {
   assert.equal(sourceLabel(undefined), '手工');
   assert.equal(noteText('Opening balance from holdings dated 2026-08-31'), '期初余额取自 2026-08-31 的持仓文件');
   assert.equal(noteText('自己写的备注'), '自己写的备注');
-  const all = { account: '', kind: '', query: '', range: 'all' };
-  assert.equal(filterEvents(EVENTS, all, '2026-11-17').length, 5);
-  assert.deepEqual(filterEvents(EVENTS, { ...all, account: '长期账户' }, '2026-11-17').map((e) => e.id), ['o', 'b', 't', 'r'],
+  const all = NO_FILTER;
+  assert.equal(filterEvents(EVENTS, all).length, 5);
+  assert.deepEqual(filterEvents(EVENTS, { ...all, account: '长期账户' }).map((e) => e.id), ['o', 'b', 't', 'r'],
     'a transfer in counts, and so does the reversal of an event of the account');
-  assert.deepEqual(filterEvents(EVENTS, { ...all, kind: 'deposit' }, '2026-11-17').map((e) => e.id), ['d']);
-  assert.deepEqual(filterEvents(EVENTS, { ...all, query: 'example' }, '2026-11-17').map((e) => e.id), ['b', 'r']);
-  assert.deepEqual(filterEvents(EVENTS, { ...all, range: 'week' }, '2026-11-17').map((e) => e.id), ['d', 't', 'r']);
-  assert.deepEqual(filterEvents(EVENTS, { ...all, range: 'month' }, '2026-11-17').map((e) => e.id), ['b', 'd', 't', 'r']);
+  assert.deepEqual(filterEvents(EVENTS, { ...all, kind: 'deposit' }).map((e) => e.id), ['d']);
+  assert.deepEqual(filterEvents(EVENTS, { ...all, query: 'example' }).map((e) => e.id), ['b', 'r']);
+  // The search also reads the note (the person's words) and the source as the page names it.
+  assert.deepEqual(filterEvents(EVENTS, { ...all, query: '交割单' }).map((e) => e.id), ['t']);
+  const noted = [{ ...EVENTS[1], note: '跌深了补一点 〔费用为估算：按账户费率估算〕' }, EVENTS[4]];
+  assert.deepEqual(filterEvents(noted, { ...all, query: ' 补一点 ' }).map((e) => e.id), ['b']);
+  // Either end may be open.
+  assert.deepEqual(filterEvents(EVENTS, { ...all, from: '2026-11-16' }).map((e) => e.id), ['d', 't', 'r']);
+  assert.deepEqual(filterEvents(EVENTS, { ...all, to: '2026-11-16' }).map((e) => e.id), ['o', 'b', 'd']);
+  assert.deepEqual(filterEvents(EVENTS, { ...all, from: '2026-11-03', to: '2026-11-03' }).map((e) => e.id), ['b']);
   assert.equal(rangeStart('week', '2026-11-17'), '2026-11-16', 'weeks start on Monday');
   assert.equal(rangeStart('week', '2026-11-22'), '2026-11-16', 'Sunday belongs to the week before');
   assert.equal(rangeStart('year', '2026-11-17'), '2026-01-01');
   assert.equal(rangeStart('all', '2026-11-17'), null);
   const names = tickerNames(EVENTS, BEFORE.accounts);
   assert.equal(names['SHA:DEMO'], '示例宽基');
-  assert.deepEqual(filterEvents([{ id: 'x', kind: 'sell', date: '2026-11-17', ticker: 'SHA:DEMO' }], { ...all, query: '宽基' }, '2026-11-17', names).length, 1);
+  assert.deepEqual(filterEvents([{ id: 'x', kind: 'sell', date: '2026-11-17', ticker: 'SHA:DEMO' }], { ...all, query: '宽基' }, names).length, 1);
 });
 
 test('account lines list CNY and non-zero foreign cash; held quantity by ticker', () => {
@@ -492,9 +503,9 @@ test('the holding is checked only once the ledger at the entry’s date is known
 
 test('backend digits are shown as they are: review lines and changes', () => {
   const etf = { id: 'e', kind: 'buy', date: '2026-11-17', account: '长期账户', ticker: 'SHA:510300', currency: 'CNY', quantity: '100', price: '1.234', fee: '0.004' };
-  assert.equal(eventLine(etf), '2026-11-17 买入 SHA:510300 100 股 @ 1.234 · 费用 0.004 · 长期账户');
+  assert.equal(eventLine(etf), '2026-11-17 买入 SHA:510300 100 股 @ ¥1.234 · 费用 ¥0.004 · 长期账户');
   const estimated = { ...etf, fee: '5.01', note: '分批 〔费用为估算：按账户费率估算〕' };
-  assert.equal(eventLine(estimated), '2026-11-17 买入 SHA:510300 100 股 @ 1.234 · 费用 5.01（估算） · 长期账户 · 分批');
+  assert.equal(eventLine(estimated), '2026-11-17 买入 SHA:510300 100 股 @ ¥1.234 · 费用 ¥5.01（估算） · 长期账户 · 分批');
   const before = { date: null, accounts: { 甲: { cash_balances: { CNY: '100' }, positions: { 'SHA:1': { ticker: 'SHA:1', name: 'SHA:1', quantity: '1', cost_price: '12.345679', currency: 'CNY' } }, contributed_cny: '10', fund_cny: '0', realized: {} } } };
   const after = structuredClone(before);
   after.accounts.甲.cash_balances.CNY = '100.004';
@@ -502,23 +513,26 @@ test('backend digits are shown as they are: review lines and changes', () => {
   after.accounts.甲.positions['SHA:1'].cost_price = '12.3456789';
   const rows = changeRows({ before, after })[0].rows;
   assert.deepEqual(rows.map((row) => [changeValue(row, 'before'), changeValue(row, 'after')]), [
-    ['¥100.00', '¥100.004'], ['12.345679', '12.3456789'], ['¥10.00', '¥10.0001'],
+    ['¥100.00', '¥100.004'], ['¥12.345679', '¥12.3456789'], ['¥10.00', '¥10.0001'],
   ]);
-  // Past 8 places (an average cost that repeats, a price worked out as 成交金额 ÷ 数量): ≈ rounded to 8, the full
-  // value kept for the title and screen readers.
+  // An average cost that repeats reads as on the other pages, its full value kept for the title and screen readers.
   after.accounts.甲.positions['SHA:1'].cost_price = '61.2166666666666666666666667';
   const cost = changeRows({ before, after })[0].rows.find((row) => row.key === 'cost:SHA:1');
-  assert.deepEqual(changeFigure(cost, 'after'), { text: '≈61.21666667', full: '61.2166666666666666666666667',
-    label: '约 61.21666667，完整值 61.2166666666666666666666667' });
-  assert.deepEqual(changeFigure(cost, 'before'), { text: '12.345679' });
+  assert.deepEqual(changeFigure(cost, 'after'), { text: '¥61.217', full: '¥61.2166666666666666666666667',
+    label: '¥61.217，完整值 ¥61.2166666666666666666666667' });
+  assert.deepEqual(changeFigure(cost, 'before'), { text: '¥12.345679' });
+  // Unless the change would not be seen: then both sides keep 8 places.
+  const near = { ...cost, before: '61.21671', after: '61.2166666666666666666666667' };
+  assert.deepEqual([changeValue(near, 'before'), changeValue(near, 'after')], ['¥61.21671', '≈¥61.21666667']);
+  // A price worked out as 成交金额 ÷ 数量 is what gets booked: ≈ rounded to 8, the full value kept.
   const derived = { ...etf, ticker: 'SHA:600036', quantity: '300', price: '32.016666666666666666666666667', fee: '5.1' };
-  assert.equal(eventLine(derived), '2026-11-17 买入 SHA:600036 300 股 @ ≈32.01666667 · 费用 5.10 · 长期账户');
+  assert.equal(eventLine(derived), '2026-11-17 买入 SHA:600036 300 股 @ ≈¥32.01666667 · 费用 ¥5.10 · 长期账户');
   assert.deepEqual(eventLineShown(derived), {
-    text: '2026-11-17 买入 SHA:600036 300 股 @ ≈32.01666667 · 费用 5.10 · 长期账户',
-    full: '2026-11-17 买入 SHA:600036 300 股 @ 32.016666666666666666666666667 · 费用 5.10 · 长期账户',
-    label: '2026-11-17 买入 SHA:600036 300 股 @ 32.016666666666666666666666667 · 费用 5.10 · 长期账户',
+    text: '2026-11-17 买入 SHA:600036 300 股 @ ≈¥32.01666667 · 费用 ¥5.10 · 长期账户',
+    full: '2026-11-17 买入 SHA:600036 300 股 @ ¥32.016666666666666666666666667 · 费用 ¥5.10 · 长期账户',
+    label: '2026-11-17 买入 SHA:600036 300 股 @ ¥32.016666666666666666666666667 · 费用 ¥5.10 · 长期账户',
   });
-  assert.deepEqual(eventLineShown(etf), { text: '2026-11-17 买入 SHA:510300 100 股 @ 1.234 · 费用 0.004 · 长期账户' });
+  assert.deepEqual(eventLineShown(etf), { text: '2026-11-17 买入 SHA:510300 100 股 @ ¥1.234 · 费用 ¥0.004 · 长期账户' });
 });
 
 test('every event of a large proposal can be shown', () => {
@@ -553,12 +567,15 @@ test('流水: a transfer from the filtered account’s side, reversals of its ev
   assert.deepEqual(eventCash(EVENTS[3], '研究账户'), { amount: '-20', currency: 'CNY' });
   const later = [...EVENTS, { id: 'future', kind: 'deposit', date: '2026-11-20', account: '研究账户', currency: 'CNY', amount: '1' },
     { id: 'dec', kind: 'deposit', date: '2026-12-01', account: '研究账户', currency: 'CNY', amount: '1' }];
-  const all = { account: '', kind: '', query: '', range: 'all' };
-  assert.deepEqual(filterEvents(later, { ...all, range: 'week' }, '2026-11-17').map((e) => e.id), ['d', 't', 'r']);
-  assert.deepEqual(filterEvents(later, { ...all, range: 'month' }, '2026-11-17').map((e) => e.id), ['b', 'd', 't', 'r']);
-  assert.deepEqual(rangeBounds('week', '2026-11-17'), { start: '2026-11-16', end: '2026-11-17' });
-  assert.equal(rangeBounds('all', '2026-11-17'), null);
-  assert.equal(filterEvents(later, { ...all, range: 'week' }, null).length, later.length, 'no date presets without the backend’s today');
+  // A preset sets both ends; days after today are only under 全部.
+  assert.deepEqual(filterEvents(later, { ...NO_FILTER, ...rangeDays('week', '2026-11-17') }).map((e) => e.id), ['d', 't', 'r']);
+  assert.deepEqual(filterEvents(later, { ...NO_FILTER, ...rangeDays('month', '2026-11-17') }).map((e) => e.id), ['b', 'd', 't', 'r']);
+  assert.deepEqual(rangeDays('week', '2026-11-17'), { from: '2026-11-16', to: '2026-11-17' });
+  assert.deepEqual(rangeDays('all', '2026-11-17'), { from: '', to: '' });
+  assert.equal(rangeOf({ from: '2026-11-16', to: '2026-11-17' }, '2026-11-17'), 'week');
+  assert.equal(rangeOf({ from: '2026-11-16', to: '2026-11-16' }, '2026-11-17'), null, 'days of one’s own are no preset');
+  assert.equal(rangeOf({ from: '', to: '' }, null), 'all');
+  assert.equal(rangeOf({ from: '2026-11-16', to: '2026-11-17' }, null), null, 'no date presets without the backend’s today');
   const many = Array.from({ length: 201 }, (_, index) => ({ id: String(index), kind: 'deposit', date: `2026-${String(1 + (index % 12)).padStart(2, '0')}-${String(1 + (index % 28)).padStart(2, '0')}`, _sequence: index }));
   const oldest = sortEvents(many, 'asc').slice(0, 200);
   assert.equal(oldest[0].date, '2026-01-01');
@@ -638,4 +655,177 @@ test('a proposal the Feishu card made is confirmed on the card, not on the web',
   assert.equal(confirmElsewhere({}), null);
   assert.equal(confirmElsewhere({ confirm_on: 'something-else' }), null);
   assert.equal(sourceLabel('feishu-card'), '飞书卡片');
+});
+
+// -- 流水: the address, folded valuations, sums ------------------------------------------------------
+
+test('the filters live in the address, next to what else is there', () => {
+  const params = new URLSearchParams('proposal=p1&account=长期账户&kind=buy&q=宽基&from=2026-11-01&to=2026-11-17&order=asc');
+  const read = readFilter(params);
+  assert.deepEqual(read, { account: '长期账户', kind: 'buy', query: '宽基', from: '2026-11-01', to: '2026-11-17', order: 'asc' });
+  assert.equal(filterCount(read), 4, 'the two days are one filter; the order is none');
+  const next = writeFilter(params, { ...read, kind: '', order: 'desc' });
+  assert.equal(next.get('proposal'), 'p1', '?proposal is not touched');
+  assert.equal(next.has('kind') || next.has('order'), false, 'defaults are not written');
+  assert.equal(filterPart(new URLSearchParams('proposal=p1')), '');
+  assert.deepEqual(readFilter(new URLSearchParams(filterPart(params))), read, 'what is remembered reads the same');
+  // An old or a mistyped link filters by what it can.
+  assert.deepEqual(readFilter(new URLSearchParams('kind=nothing&from=2026-13-01&to=yesterday&order=up')), { ...NO_FILTER, order: 'desc' });
+});
+
+const VALUES = [
+  { id: 'v1', kind: 'fund_value', date: '2026-11-02', account: 'A', amount: '100.10', _sequence: 1 },
+  { id: 'w1', kind: 'fund_value', date: '2026-11-02', account: 'B', amount: '7', _sequence: 2 },
+  { id: 'v2', kind: 'fund_value', date: '2026-11-03', account: 'A', amount: '101.20', _sequence: 3 },
+  { id: 'v3', kind: 'fund_value', date: '2026-11-04', account: 'A', amount: '99', _sequence: 4 },
+  { id: 'x', kind: 'dividend', date: '2026-11-05', account: 'A', currency: 'CNY', amount: '3.30', _sequence: 5 },
+  { id: 'v4', kind: 'fund_value', date: '2026-11-06', account: 'A', amount: '98', _sequence: 6 },
+];
+
+test('consecutive fund valuations of an account are one line that opens; every event stays counted', () => {
+  const events = sortEvents(VALUES, 'desc');
+  const closed = ledgerLines(events, new Set(), new Set());
+  assert.deepEqual(closed.map((line) => line.key), ['v4', 'x', 'fold:v1', 'w1'], 'the other account’s single update keeps its line');
+  const fold = closed[2];
+  assert.deepEqual([fold.account, fold.events.map((event) => event.id), fold.open], ['A', ['v3', 'v2', 'v1'], false]);
+  assert.equal(closed.reduce((sum, line) => sum + (line.type === 'fold' ? line.events.length : 1), 0), events.length);
+  const open = ledgerLines(events, new Set(), new Set(['fold:v1']));
+  assert.deepEqual(open.map((line) => [line.key, Boolean(line.part)]),
+    [['v4', false], ['x', false], ['fold:v1', false], ['v3', true], ['v2', true], ['v1', true], ['w1', false]]);
+  // Another order and a newer valuation keep the same line open.
+  assert.equal(ledgerLines(sortEvents(VALUES, 'asc'), new Set(), new Set(['fold:v1']))[0].open, true);
+  // A reversed valuation is not hidden in a line that says the opposite.
+  assert.deepEqual(ledgerLines(events, new Set(['v2']), new Set()).map((line) => line.key), ['v4', 'x', 'v3', 'v2', 'w1', 'v1']);
+});
+
+test('the sums under the list are exact, per currency, and leave out what was reversed', () => {
+  const events = [
+    { id: '1', kind: 'buy', date: '2026-11-02', account: 'A', currency: 'CNY', quantity: '300', price: '10.0333333333', fee: '5.01' },
+    { id: '2', kind: 'buy', date: '2026-11-02', account: 'A', currency: 'CNY', quantity: '100', price: '0.1', fee: '0.2' },
+    { id: '3', kind: 'sell', date: '2026-11-03', account: 'A', currency: 'USD', quantity: '0.5', price: '100', fee: '1' },
+    { id: '4', kind: 'buy', date: '2026-11-03', account: 'A', currency: 'CNY', quantity: '9', price: '9', fee: '9' },
+    { id: '5', kind: 'reverse', date: '2026-11-04', target_id: '4' },
+    { id: '6', kind: 'fee', date: '2026-11-04', account: 'A', currency: 'CNY', amount: '36' },
+    { id: '7', kind: 'interest', date: '2026-11-04', account: 'A', currency: 'CNY', amount: '0.1' },
+    { id: '8', kind: 'dividend', date: '2026-11-04', account: 'A', currency: 'CNY', amount: '0.2' },
+    { id: '9', kind: 'fund_buy', date: '2026-11-04', account: 'A', currency: 'CNY', amount: '1000', fee: '1.5' },
+    { id: '10', kind: 'deposit', date: '2026-11-04', account: 'A', currency: 'HKD', amount: '1000' },
+    ...VALUES,
+  ];
+  const { totals, skipped } = ledgerTotals(events, reversedIds(events));
+  assert.deepEqual(totals, [
+    { currency: 'CNY', buy: '3019.99999999', sell: '0', fees: '42.71', income: '3.6' },
+    { currency: 'USD', buy: '0', sell: '50', fees: '1', income: '0' },
+  ]);
+  assert.equal(skipped, 1);
+  assert.deepEqual(ledgerTotals([], new Set()), { totals: [], skipped: 0 });
+});
+
+// -- 更正 --------------------------------------------------------------------------------------------
+
+const CARD = {
+  id: '3f2a9c01aa', kind: 'buy', date: '2026-11-16', account: '长期账户', ticker: 'SHA:600519', name: '示例蓝筹', currency: 'CNY',
+  quantity: '100', price: '1680', fee: '43.68', source: 'feishu-card', external_id: 'card-1',
+  note: '分批 〔费用为估算：按账户费率估算〕〔价格取自昨收：模拟行情 2026-11-13 15:00〕',
+};
+
+/** The form as 更正 opens it, with some of its values changed. */
+function corrected(event, overrides = {}, context = {}) {
+  const draft = correctionDraft(event);
+  const values = emptyValues({
+    kind: draft.kind, account: draft.account ?? '', date: draft.date, ticker: draft.ticker ?? '', name: draft.name ?? '', quantity: draft.quantity ?? '',
+    price: draft.price ?? '', fee: draft.fee ?? '', currency: draft.currency ?? 'CNY', amount: draft.amount ?? '', fxRate: draft.fxRate ?? '',
+    toAccount: draft.toAccount ?? '', toCurrency: draft.toCurrency ?? 'USD', receivedAmount: draft.receivedAmount ?? '',
+    allowMargin: draft.allowMargin ?? false, note: draft.note ?? '', ...overrides,
+  });
+  const full = { ...CONTEXT, feeBasis: '按账户费率估算', held: undefined, ticker: event.ticker ?? null, corrects: event, ...context };
+  return { errors: validateEntry(values, full), event: buildEvents(values, full)[0] };
+}
+
+test('更正 is one proposal: the reversal of the event and the corrected one, which is a new entry', () => {
+  assert.equal(correctionTitle(CARD), '更正 2026-11-16 买入');
+  const { errors, event } = corrected(CARD, { price: '1608' });
+  assert.deepEqual(errors, {});
+  const events = correctionEvents(CARD, event, '2026-11-17');
+  assert.deepEqual(events, [
+    { kind: 'reverse', date: '2026-11-17', target_id: CARD.id },
+    {
+      kind: 'buy', date: '2026-11-16', account: '长期账户', ticker: 'SHA:600519', name: '示例蓝筹', currency: 'CNY', quantity: '100', price: '1608', fee: '43.68',
+      note: '分批 〔费用为估算：按账户费率估算〕〔更正自 2026-11-16 买入 · 记录 3f2a9c01〕',
+    },
+  ]);
+  // The original's source and external_id stay with the original: they keep blocking a second import of the card.
+  assert.equal('source' in events[1] || 'external_id' in events[1], false);
+  // The reversal is never dated before the event it undoes.
+  assert.equal(correctionEvents({ ...CARD, date: '2026-11-20' }, event, '2026-11-17')[0].date, '2026-11-20');
+  assert.equal(correctionEvents(CARD, event, null)[0].date, '2026-11-16');
+});
+
+test('更正 keeps the marks that still hold and drops the others', () => {
+  // The price is as it was filled: its origin stays. The estimated fee is estimated again.
+  assert.equal(correctionDraft(CARD).fee, undefined);
+  assert.equal(feeEstimated(CARD), true);
+  assert.match(corrected(CARD, { quantity: '200' }).event.note, /〔费用为估算：[^〕]*〕〔价格取自昨收：模拟行情 2026-11-13 15:00〕〔更正自 /);
+  // A fee typed from the confirmation is no estimate.
+  assert.doesNotMatch(corrected(CARD, { fee: '40' }).event.note, /费用为估算/);
+  // A correction of a correction names the event it replaces, not the first one.
+  const again = { ...CARD, id: '99887766ff', note: corrected(CARD, { price: '1608' }).event.note };
+  const marks = noteMarks(corrected(again, { price: '1609' }).event.note);
+  assert.deepEqual(marks.filter((mark) => mark.startsWith('更正自')), ['更正自 2026-11-16 买入 · 记录 99887766']);
+  assert.deepEqual(marks.map(markWarns), [true, false], 'the reference is no warning');
+  assert.equal(noteText(again.note), '分批');
+});
+
+test('更正 of cash: every figure of the original is in the form; the same entry again is refused', () => {
+  const transfer = { id: 't1', kind: 'transfer', date: '2026-11-10', account: '长期账户', to_account: '研究账户', currency: 'USD', amount: '100', fx_rate: '7.1', source: 'manual' };
+  const same = corrected(transfer);
+  assert.deepEqual(same.errors, {});
+  assert.equal(sameEntry(transfer, same.event), true);
+  const moved = corrected(transfer, { amount: '100.5' }).event;
+  assert.equal(sameEntry(transfer, moved), false);
+  assert.deepEqual([moved.to_account, moved.fx_rate, moved.amount], ['研究账户', '7.1', '100.5']);
+  const fx = { id: 'f1', kind: 'fx', date: '2026-11-10', account: '长期账户', currency: 'CNY', amount: '710', to_currency: 'USD', received_amount: '100', source: 'manual' };
+  assert.equal(corrected(fx, { receivedAmount: '99.9' }).event.received_amount, '99.9');
+  // Written differently is the same: 100 and 100.00, the note's marks aside.
+  assert.equal(sameEntry(fx, { ...corrected(fx).event, amount: '710.00' }), true);
+  assert.equal(sameEntry(CARD, corrected(CARD).event), true);
+  assert.equal(sameEntry(CARD, corrected(CARD, { note: '分两批' }).event), false, 'a note can be corrected too');
+  assert.equal(sameEntry({ ...CARD, allow_margin: true }, corrected(CARD).event), false);
+});
+
+test('a preview is for what is on the form: a change of the person’s drops it, the name the form fills in does not', () => {
+  const sent = buy({ ticker: 'nasdaq:demo' });
+  assert.equal(sameRequest(sent, { ...sent }), true);
+  assert.equal(sameRequest(sent, { ...sent, ticker: 'NASDAQ:DEMO', name: '示例研究标的' }), true);
+  for (const change of [{ price: '1' }, { quantity: '1' }, { note: '改过' }, { allowMargin: true }, { ticker: 'NASDAQ:OTHER' }, { account: '别的账户' }]) {
+    assert.equal(sameRequest(sent, { ...sent, ...change }), false, JSON.stringify(change));
+  }
+});
+
+test('a refused correction names what no longer fits, which is often a later record', () => {
+  const sold = correctionRefusal('Cannot sell more shares than held');
+  assert.match(sold, /^更正后，.*卖出超过当时的持仓.*当天在它之后.*先冲销那几笔卖出/);
+  assert.notEqual(sold, ledgerErrorText('Cannot sell more shares than held'));
+  assert.match(correctionRefusal('Insufficient native cash; allow_margin is required'), /^更正后，.*现金不够.*允许融资/);
+  assert.equal(correctionRefusal('Demo mode is read-only'), ledgerErrorText('Demo mode is read-only'), 'the others as everywhere');
+});
+
+test('a corrected entry that could not keep its place in the day says so, when others followed it that day', () => {
+  const buy = { id: 'b', kind: 'buy', date: '2026-11-16', account: '甲', ticker: 'SHA:600519', _sequence: 5 };
+  const sale = { ...buy, id: 's', kind: 'sell', _sequence: 6 };
+  const history = [buy, sale, { ...sale, id: 'o', account: '乙', _sequence: 7 }, { ...sale, id: 'n', date: '2026-11-17', _sequence: 8 }];
+  const proposal = (entry) => [{ id: 'r', kind: 'reverse', date: '2026-11-17', target_id: 'b' }, { ...buy, id: 'c', _sequence: undefined, ...entry }];
+  assert.match(movedToDayEnd(proposal(), history), /^更正后的这笔算作 2026-11-16 的最后一笔：那天原记录之后还有 1 笔/);
+  // In its old place, on another day or in another account, with nothing after it, or a plain reversal: nothing to say.
+  assert.equal(movedToDayEnd(proposal({ corrects: 'b', place: 5 }), history), null);
+  assert.equal(movedToDayEnd(proposal({ date: '2026-11-15' }), history), null);
+  assert.equal(movedToDayEnd(proposal({ account: '乙' }), history), null);
+  assert.equal(movedToDayEnd(proposal(), [buy, history[2]]), null);
+  assert.equal(movedToDayEnd(proposal(), [...history, { id: 'x', kind: 'reverse', date: '2026-11-17', target_id: 's', _sequence: 9 }]), null, 'a sale taken back does not count');
+  assert.equal(movedToDayEnd(proposal().slice(0, 1), history), null);
+});
+
+test('trades and cash can be corrected; an opening, a split, a fund entry or a reversal cannot', () => {
+  assert.deepEqual(LEDGER_KINDS.filter((kind) => canCorrect({ kind })).sort(), [...CORRECTABLE].sort());
+  for (const kind of ['opening', 'split', 'reverse', 'fund_value', 'fund_buy', 'fund_sell']) assert.equal(canCorrect({ kind }), false, kind);
 });

@@ -2,6 +2,7 @@
 // generic ones (`GET /api/proposals`: alert rules, plans, lessons, watchlist changes). Pure functions for
 // the 待确认 count, the tray's groups and the one-line descriptions.
 import { fmtMoney, fmtQty } from '../../lib/format.ts'
+import { CORRECTION_MARK } from '../ledger/events.ts'
 import { LEDGER_KIND_LABEL, kindLabel } from '../ledger/kinds.ts'
 
 export interface LedgerEvent {
@@ -92,6 +93,8 @@ export function describeLedgerProposal(proposal: LedgerProposal): string {
   const [first] = proposal.events
   if (!first) return '空方案'
   const rest = proposal.events.length - 1
+  // 流水 › 更正: the reversal and the entry that replaces it are one correction, not two bookings.
+  if (rest === 1 && first.kind === 'reverse' && proposal.events[1].note?.includes(`〔${CORRECTION_MARK} `)) return `更正 ${describeLedgerEvent(proposal.events[1])}`
   if (first.kind === 'opening') {
     const accounts = new Set(proposal.events.filter((event) => event.kind === 'opening').map((event) => event.account))
     if (accounts.size > 1 && rest + 1 === accounts.size) return `${first.date.slice(5)} 期初余额 · ${accounts.size} 个账户`

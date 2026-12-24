@@ -12,7 +12,7 @@ export default function LedgerPositions() {
       {(ledger) => (
         <Panel
           padding="none"
-          title="持仓与成本"
+          title="各账户持仓"
           description="加权平均成本，买入费用计入成本；不是实时市值，实时盈亏见今日。"
         >
           <PositionsTable accounts={ledger.accounts} writeBlocked={readOnlyReason} />

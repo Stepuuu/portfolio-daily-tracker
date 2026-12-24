@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  KIND_OPTIONS, accountAfterTickerChange, conditionText, currencyOf, distanceView, fieldForError, kindLabel, previewLine, priceBasis, quickPicks,
-  holdingRules, ruleState, sourceInfo, splitThreshold, thresholdDigits, thresholdValue, tickerError, weightContext,
+  KIND_OPTIONS, accountAfterTickerChange, commonReason, conditionText, currencyOf, distanceView, fieldForError, kindLabel, previewLine, priceBasis, quickPicks,
+  holdingRules, ruleState, sameRule, sourceInfo, splitThreshold, thresholdDigits, thresholdValue, tickerError, weightContext,
 } from '../src/features/alerts/rules.ts';
 import { MONITOR_CAVEAT, dayCounts, deliveryLabel, firesToday, monitorLine, splitDay, staleDayNote, suggestsSale } from '../src/features/alerts/monitor.ts';
 
@@ -47,7 +47,8 @@ test('sources: manual, the assistant, and plans, whose rules are read-only here'
 });
 
 test('distance: how far the price must move, 已达到 when the condition holds, unknown without a trusted quote', () => {
-  assert.deepEqual(distanceView(rule('stop_loss', '54')), { now: '61.20', gap: '差 11.8%', tone: 'plain', title: undefined });
+  assert.deepEqual(distanceView(rule('stop_loss', '54')), { now: '61.20', gap: '距 -11.76%', tone: 'plain', title: undefined });
+  assert.equal(distanceView(rule('target_price', '66', { distance: '4.8', distance_pct: '7.84' })).gap, '距 +7.84%', 'the same signed form as on the plans page');
   const reached = distanceView(rule('stop_loss', '62', { distance: '-0.8', distance_pct: '-1.31', condition_met: true }));
   assert.equal(reached.gap, '已达到');
   assert.equal(reached.tone, 'warn');
@@ -75,8 +76,8 @@ test('已达到 is the backend\'s own comparison, never a distance rounded to 0,
   const rounded = distanceView(rule('day_change_pct', '5', { unit: 'pct_points', distance: '0.00', distance_pct: '0.00', condition_met: false }));
   assert.notEqual(rounded.gap, '已达到');
   const price = distanceView(rule('stop_loss', '21.01049999', { price: '21.0105', distance: '0.00000001', distance_pct: '0.000000048' }));
-  assert.equal(price.gap, '差 0.000000048%');
-  assert.equal(distanceView(rule('stop_loss', '54', { distance_pct: '7.04' })).gap, '差 7.0%', 'an ordinary gap reads as before');
+  assert.equal(price.gap, '距 -0.000000048%');
+  assert.equal(distanceView(rule('stop_loss', '54', { distance_pct: '7.04' })).gap, '距 -7.04%');
   const exact = distanceView(rule('day_change_pct', '5', { unit: 'pct_points', distance: '0.00', distance_pct: '0.00', condition_met: true }));
   assert.equal(exact.gap, '已达到');
   assert.equal(exact.tone, 'warn');
@@ -121,8 +122,8 @@ test('the dialog promises a fire only on the comparison the monitor makes, not o
 
 test('the dialog line shows the price and the distance as the threshold is typed', () => {
   const context = { ticker: 'SHA:DEMO', price: '61.20', changePct: '0.66', weight: { state: 'value', pct: '57.9', estimated: false, reason: null } };
-  assert.deepEqual(previewLine('stop_loss', '54', context), { text: '现价 61.20 · 距止损 -11.8%', warn: null });
-  assert.deepEqual(previewLine('target_price', '66', context), { text: '现价 61.20 · 距目标 +7.8%', warn: null });
+  assert.deepEqual(previewLine('stop_loss', '54', context), { text: '现价 61.20 · 距止损 -11.76%', warn: null });
+  assert.deepEqual(previewLine('target_price', '66', context), { text: '现价 61.20 · 距目标 +7.84%', warn: null });
   assert.equal(previewLine('stop_loss', '', context).text, '现价 61.20');
   assert.equal(previewLine('stop_loss', 'abc', context).text, '现价 61.20');
   assert.match(previewLine('stop_loss', '62', context).warn, /止损价或以下/);
@@ -237,6 +238,17 @@ test('a rule the monitor skips says so, with the backend\'s reason and since whe
   assert.match(ruleState(skipped, false, '2026-11-18').detail, /自 11-17 10:05 起/);
   assert.notEqual(distanceView(skipped).gap, '已达到');
   assert.equal(distanceView(skipped).tone, 'warn');
+  // Switched off: reached or not, nothing about it asks for attention.
+  assert.deepEqual([distanceView({ ...skipped, enabled: false }).gap, distanceView({ ...skipped, enabled: false }).tone], ['已达到 · 未检查', 'muted']);
+  const off = rule('stop_loss', '54', { checked_now: false, skip_code: 'demo', skip_reason: '演示模式不检查' });
+  assert.equal(distanceView(off).tone, 'warn');
+  assert.equal(distanceView({ ...off, enabled: false }).tone, 'muted');
+  // The reason several rules share is said once; one rule, or different reasons, keep their own.
+  const states = [ruleState(off, false), ruleState(off, false)];
+  assert.equal(commonReason(states), '演示模式不检查');
+  assert.equal(commonReason(states.slice(0, 1)), null);
+  assert.equal(commonReason([...states, ruleState(skipped, false)]), null);
+  assert.equal(commonReason([]), null);
   const unknown = ruleState(rule('stop_loss', '54', { checked_now: false, skip_code: 'brand_new_code', skip_reason: null }), false);
   assert.equal(unknown.tone, 'warn');
   assert.doesNotMatch(`${unknown.label}${unknown.detail ?? ''}`, /brand_new_code|正常/);
@@ -396,4 +408,12 @@ test('a holding\'s alert chip counts the enabled rules of its listing that cover
   assert.deepEqual(holdingRules(rules, 'NYSE:BRK-B', 'A').map((rule) => rule.id), [1, 2]);
   assert.deepEqual(holdingRules(rules, 'NYSE:BRK-B', 'B').map((rule) => rule.id), [1, 3]);
   assert.deepEqual(holdingRules(rules, 'NYSE:BRK-B').map((rule) => rule.id), [1, 2, 3], 'no account given: every account');
+});
+
+test('one rule in any spelling: what a save without an answer is looked up by', () => {
+  const stored = { ticker: 'HKG:00700', kind: 'stop_loss', threshold: '300', account: null };
+  assert.ok(sameRule(stored, { ticker: 'HKG:700', kind: 'stop_loss', threshold: '300.00', account: null }));
+  assert.ok(!sameRule(stored, { ticker: 'HKG:700', kind: 'target_price', threshold: '300', account: null }));
+  assert.ok(!sameRule(stored, { ticker: 'HKG:700', kind: 'stop_loss', threshold: '301', account: null }));
+  assert.ok(!sameRule(stored, { ticker: 'HKG:700', kind: 'stop_loss', threshold: '300', account: '波段账户' }));
 });

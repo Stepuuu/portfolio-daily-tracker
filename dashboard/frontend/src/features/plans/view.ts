@@ -7,8 +7,9 @@ import {
   UNAVAILABLE, fmtDateTime, fmtLong, fmtMoney, fmtPct, fmtPrice, fmtQty, fmtTime, shownText, type Shown, type ShownPick,
 } from '../../lib/format.ts'
 import { compare } from '../market/decimal.ts'
+import { isMidday } from '../market/watchlist.ts'
 import { quoteLine, type QuoteLine } from '../today/quoteStatus.ts'
-import type { Quote } from '../today/types.ts'
+import type { Quote, TodaySession } from '../today/types.ts'
 import type { Deviation, LinkRelation, Plan, PlanMarket, PlanStatus } from './types.ts'
 
 export type Tone = 'neutral' | 'accent' | 'warn' | 'up' | 'down'
@@ -166,8 +167,8 @@ export function targetDistance(plan: Pick<Plan, 'target_price'>, market: PlanMar
 
 /**
  * The text of the chip on a holding's row in Today: "计划 · 距止损 -11.76%". Reached and the distance are the
- * backend's (`stop_reached`, `distance_to_stop_pct`), never inferred from a rounded percentage; amber when
- * reached or within 5 %. The stop first, else the target, else just 计划.
+ * backend's (`stop_reached`, `distance_to_stop_pct`), never inferred from a rounded percentage; amber only when
+ * the stop or the target is reached. The stop first, else the target, else just 计划.
  */
 export function chipText(plan: Pick<Plan, 'stop_price' | 'target_price'>, market: PlanMarket | null | undefined): { text: string; warn: boolean; reason: string | null } {
   const missing = market ? market.price_reason ?? '行情不可用' : '行情尚未取得'
@@ -175,10 +176,10 @@ export function chipText(plan: Pick<Plan, 'stop_price' | 'target_price'>, market
     if (market?.stop_reached) return { text: '计划 · 已触及止损', warn: true, reason: null }
     const pct = market?.distance_to_stop_pct ?? null
     if (pct === null) return { text: `计划 · 距止损 ${UNAVAILABLE}`, warn: false, reason: missing }
-    return { text: `计划 · 距止损 ${fmtPct(`-${pct}`, { signed: true, exact: true })}`, warn: near(pct), reason: null }
+    return { text: `计划 · 距止损 ${fmtPct(`-${pct}`, { signed: true, exact: true })}`, warn: false, reason: null }
   }
   if (plan.target_price !== null) {
-    if (market?.target_reached) return { text: '计划 · 已到目标', warn: false, reason: null }
+    if (market?.target_reached) return { text: '计划 · 已到目标', warn: true, reason: null }
     const pct = market?.distance_to_target_pct ?? null
     if (pct === null) return { text: `计划 · 距目标 ${UNAVAILABLE}`, warn: false, reason: missing }
     return { text: `计划 · 距目标 ${fmtPct(`+${pct}`, { signed: true, exact: true })}`, warn: false, reason: null }
@@ -197,14 +198,21 @@ export function quantityLine(market: PlanMarket | null | undefined, plan: Pick<P
   return { text: planned ? `持有 ${held} 股 / 计划 ${planned}` : `持有 ${held} 股`, reason: null }
 }
 
-/** "占组合 8.2% / 计划 15%"; `estimated` marks a figure built on unverified quotes. */
+/** The position alone, "1,000 股", for a table that has the planned size in a column of its own; 未持有 for none. */
+export function heldQuantity(market: PlanMarket | null | undefined): { text: string; reason: string | null } {
+  if (!market) return { text: UNAVAILABLE, reason: '行情尚未取得' }
+  if (market.position_quantity === null) return { text: UNAVAILABLE, reason: market.weight_reason }
+  return { text: compare(market.position_quantity, '0') === 0 ? '未持有' : `${fmtQty(market.position_quantity)} 股`, reason: null }
+}
+
+/** "占比 8.2% / 计划 15%", of the whole portfolio; `estimated` marks a figure built on unverified quotes. */
 export function weightLine(market: PlanMarket | null | undefined, plan: Pick<Plan, 'planned_weight_pct'>): { text: string; estimated: boolean; reason: string | null } {
   if (!market) return { text: UNAVAILABLE, estimated: false, reason: '行情尚未取得' }
   const planned = plan.planned_weight_pct === null ? null : `计划 ${fmtQty(plan.planned_weight_pct)}%`
   if (market.weight_pct === null) {
     return { text: planned ? `${UNAVAILABLE} / ${planned}` : UNAVAILABLE, estimated: false, reason: market.weight_reason }
   }
-  const now = `占组合 ${fmtPct(market.weight_pct, { exact: true })}`
+  const now = `占比 ${fmtPct(market.weight_pct, { exact: true })}`
   return { text: planned ? `${now} / ${planned}` : now, estimated: market.weight_estimated, reason: market.weight_estimated ? market.weight_reason : null }
 }
 
@@ -264,12 +272,13 @@ export function alertRuleText(rule: { kind: string; threshold: string; enabled: 
 }
 
 /**
- * A price in the plan's currency, with the symbol unless it is CNY: every digit the backend has, at least
- * the market's two or three; null when the plan has none (the caller says 未填).
+ * A price in the plan's currency, with the symbol unless it is CNY (or `symbol` is false, where 现价 beside it
+ * has one): every digit the backend has, at least the market's two or three; null when the plan has none (the
+ * caller says 未填).
  */
-export function planPrice(value: string | null, currency: string, pick: ShownPick = shownText): string | null {
+export function planPrice(value: string | null, currency: string, pick: ShownPick = shownText, symbol = currency !== 'CNY'): string | null {
   if (value === null) return null
-  return pick(fmtLong(value, (v) => fmtPrice(v, currency, 'stock', { symbol: currency !== 'CNY', exact: true })))
+  return pick(fmtLong(value, (v) => fmtPrice(v, currency, 'stock', { symbol, exact: true })))
 }
 
 export interface LossView {
@@ -327,11 +336,12 @@ type ChipPlan = Pick<Plan, 'id' | 'ticker' | 'account' | 'status' | 'stop_price'
 /**
  * The chip on a Today row of `ticker` in `account`: the active plan of that listing (any spelling) and account
  * (a plan for every account covers it), with the backend's distance and reached flags from the plan's
- * `market` (`GET /api/plans?market=1`). Amber when the stop is reached or near, or the quote is not verified;
- * the title names the quote's source and time. null while loading and for a row without a plan. When the
- * plans cannot be read the chip says 计划 不可用 instead of disappearing; a failed refresh keeps the answer.
+ * `market` (`GET /api/plans?market=1`). Amber when the stop or the target is reached, which asks for a decision;
+ * the title names the quote's source and time and says when it is not verified (the row's own quote chip is amber
+ * then). null while loading and for a row without a plan. When the plans cannot be read the chip says 计划 不可用,
+ * amber, instead of disappearing; a failed refresh keeps the answer.
  */
-export function planChipView(items: ChipPlan[] | undefined, failed: string | null, ticker: string, account: string | null | undefined): ChipView | null {
+export function planChipView(items: ChipPlan[] | undefined, failed: string | null, ticker: string, account: string | null | undefined, session: TodaySession | undefined): ChipView | null {
   if (!items) return failed ? { text: '计划 不可用', warn: true, planId: null, title: `交易计划读取失败：${failed}。点击重试` } : null
   const covering = items.filter((item) => item.status === 'active' && sameListing(item.ticker, ticker)
     && (item.account === null || item.account === (account ?? null)))
@@ -341,21 +351,22 @@ export function planChipView(items: ChipPlan[] | undefined, failed: string | nul
     || ((item.activated_at ?? '') === (latest.activated_at ?? '') && item.id > latest.id) ? item : latest))
   const market = plan.market ?? null
   const chip = chipText(plan, market)
-  const line = market ? marketQuoteLine(market, null) : null
+  const line = market ? marketQuoteLine(market, null, isMidday(plan.ticker, market.quote, session)) : null
   const title = ['查看交易计划', line?.meta && `行情 ${line.meta}`, line?.chip && chipWords(line.chip), line?.estimate && chipWords(line.estimate), chip.reason]
     .filter(Boolean).join('；')
-  return { text: chip.text, warn: chip.warn || line?.chip?.tone === 'warn' || Boolean(line?.estimate), planId: plan.id, title }
+  return { text: chip.text, warn: chip.warn, planId: plan.id, title }
 }
 
 // -- a price on the plans page -----------------------------------------------------------------------
 
 /**
  * The quote line of a plan's price, as Today's row has it: the backend's `price_estimated` (a stale quote, a New
- * York close before it settles) turns the status chip amber, or adds an amber 估算, exactly as on Today.
+ * York close before it settles) turns the status chip amber, or adds an amber 估算, exactly as on Today. `midday`:
+ * it is the morning's last price.
  */
-export function marketQuoteLine(market: Pick<PlanMarket, 'quote' | 'price_estimated' | 'price_estimated_reason'>, today: string | null): QuoteLine | null {
+export function marketQuoteLine(market: Pick<PlanMarket, 'quote' | 'price_estimated' | 'price_estimated_reason'>, today: string | null, midday: boolean): QuoteLine | null {
   if (!market.quote) return null
-  return quoteLine(market.quote as unknown as Quote, today, market.price_estimated === true, market.price_estimated_reason ?? null)
+  return quoteLine(market.quote as unknown as Quote, today, market.price_estimated === true, market.price_estimated_reason ?? null, midday)
 }
 
 const chipWords = (chip: { label: string; title?: string }) => (chip.title ? `${chip.label}：${chip.title}` : chip.label)
@@ -376,11 +387,11 @@ export interface PriceView {
  * quote's own status) when the quote is not verified, and 可能不是最新 when the detail's latest refresh failed
  * (`outdated`: when the shown data was read, and why the refresh failed), so an old price never looks current.
  */
-export function priceView(market: PlanMarket | null | undefined, currency: string, outdated: { at: number; error: string } | null, today: string | null): PriceView {
+export function priceView(market: PlanMarket | null | undefined, currency: string, outdated: { at: number; error: string } | null, today: string | null, midday: boolean): PriceView {
   if (!market) return { text: UNAVAILABLE, tone: 'neutral', label: null, title: '行情尚未取得' }
   if (market.price === null) return { text: UNAVAILABLE, tone: 'neutral', label: null, title: market.price_reason ?? '行情不可用' }
   const text = planPrice(market.price, currency) ?? UNAVAILABLE
-  const line = marketQuoteLine(market, today)
+  const line = marketQuoteLine(market, today, midday)
   const parts = [line?.meta && `行情 ${line.meta}`, line?.chip && chipWords(line.chip), line?.estimate && chipWords(line.estimate)]
   let label = line?.chip && line.chip.tone === 'warn' ? line.chip.label : line?.estimate ? line.estimate.label : null
   let tone: PriceView['tone'] = label ? 'warn' : 'neutral'

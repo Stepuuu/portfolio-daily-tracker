@@ -45,6 +45,9 @@ test('one-line descriptions', () => {
   const opening = (account) => ({ kind: 'opening', date: '2026-09-01', account });
   assert.equal(describeLedgerProposal({ id: 'p', revision: 0, events: [opening('长期账户'), opening('研究账户')] }), '09-01 期初余额 · 2 个账户');
   assert.equal(describeLedgerProposal({ id: 'p', revision: 0, events: [] }), '空方案');
+  const reverse = { kind: 'reverse', date: '2026-11-17' };
+  assert.equal(describeLedgerProposal({ id: 'p', revision: 1, events: [reverse, { ...buy, note: '分批 〔更正自 2026-11-16 买入 · 记录 3f2a9c01〕' }] }), '更正 11-17 买入 贵州茅台 100 股');
+  assert.equal(describeLedgerProposal({ id: 'p', revision: 1, events: [reverse, { ...buy, note: '更正自己的想法' }] }), '11-17 冲销一笔记录 等 2 笔', 'only the mark the form writes');
 });
 
 test('generic proposals are grouped 提醒, 计划, 教训, 自选, 其他', () => {

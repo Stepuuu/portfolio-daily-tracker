@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  UNFILLED, alertRuleText, buyDraft, changedFields, defaultFilter, deviationTone, duePlans, entryRange, isEnded, listingKey, marketState,
+  UNFILLED, alertRuleText, buyDraft, changedFields, defaultFilter, deviationTone, duePlans, entryRange, heldQuantity, isEnded, listingKey, marketState,
   matchesFilter, maxLossView, planChipView, planName, planPrice, planSummary, plannedSize, plansOfListing, priceView, quantityLine,
   relationLabel, sameListing, statusChip, stopDistance, targetDistance, tradeText, weightLine,
 } from '../src/features/plans/view.ts';
 import {
   addDays, currencyOf, editRequest, emptyForm, estimateMaxLoss, formFromPlan, formToBody, missingFields,
 } from '../src/features/plans/form.ts';
+import { UnknownOutcome, lostAnswer, notConfirmed, planHolds, readBack, storedNote, storedPlan } from '../src/features/plans/readBack.ts';
 import { longLine } from '../src/lib/format.ts';
 
 function plan(overrides = {}) {
@@ -98,9 +99,14 @@ test('distance texts come from the market block: the move needed, the reason whe
 
 test('position against the plan says what is unknown', () => {
   assert.deepEqual(quantityLine(market(), plan()), { text: '持有 1,000 股 / 计划 1,200 股', reason: null });
+  // The table has a column for each of the two.
+  assert.deepEqual(heldQuantity(market()), { text: '1,000 股', reason: null });
+  assert.equal(heldQuantity(market({ position_quantity: '0' })).text, '未持有');
+  assert.deepEqual(heldQuantity(market({ position_quantity: null, weight_reason: '账本不可读' })), { text: '不可用', reason: '账本不可读' });
+  assert.equal(heldQuantity(null).text, '不可用');
   assert.deepEqual(quantityLine(market({ position_quantity: null, weight_reason: '账本没有已确认的持仓' }), plan()), { text: '计划 1,200 股', reason: '账本没有已确认的持仓' });
-  assert.equal(weightLine(market(), plan({ planned_weight_pct: '15' })).text, '占组合 8.20% / 计划 15%');
-  assert.equal(weightLine(market({ weight_pct: '57.94' }), plan()).text, '占组合 57.94%');
+  assert.equal(weightLine(market(), plan({ planned_weight_pct: '15' })).text, '占比 8.20% / 计划 15%');
+  assert.equal(weightLine(market({ weight_pct: '57.94' }), plan()).text, '占比 57.94%');
   assert.equal(weightLine(market({ weight_pct: null, weight_reason: '组合总值不可用' }), plan()).text, '不可用');
   const estimated = weightLine(market({ weight_estimated: true, weight_reason: '汇率未核实' }), plan());
   assert.deepEqual([estimated.estimated, estimated.reason], [true, '汇率未核实']);
@@ -110,6 +116,7 @@ test('plan prices and the max loss keep the backend\'s digits', () => {
   assert.equal(planPrice('54', 'CNY'), '54.00');
   assert.equal(planPrice('3.456', 'CNY'), '3.456');
   assert.equal(planPrice('382.4', 'HKD'), 'HK$382.400');
+  assert.equal(planPrice('382.4', 'HKD', undefined, false), '382.400', 'in the list, where 现价 beside it has the currency');
   assert.equal(planPrice('31.555', 'USD'), '$31.555');
   assert.equal(planPrice(null, 'CNY'), null);
   assert.equal(maxLossView(plan({ max_loss: { ...plan().max_loss, amount: '8400.125', amount_cny: '8400.125' } })).text, '¥8,400.125');
@@ -122,7 +129,7 @@ test('an open plan\'s market block: pending while loading, 不可用 with the re
   assert.deepEqual(marketState(plan({ status: 'draft' }), undefined, undefined), { kind: 'pending', reason: null });
   assert.deepEqual(marketState(plan(), undefined, undefined), { kind: 'pending', reason: null });
   // A failed detail request is not "still loading" forever.
-  assert.deepEqual(marketState(plan(), undefined, '上游服务错误 (503)'), { kind: 'failed', reason: '行情读取失败：上游服务错误 (503)' });
+  assert.deepEqual(marketState(plan(), undefined, '服务器出错（503），请稍后再试'), { kind: 'failed', reason: '行情读取失败：服务器出错（503），请稍后再试' });
   const detail = { ...plan(), market: market() };
   assert.deepEqual(marketState(plan(), detail, undefined), { kind: 'ready', reason: null });
   // A refresh that failed after an answer keeps the answer.
@@ -353,7 +360,10 @@ test('the Today chip: the plan of the row\'s listing and account; reached and di
   // Price 100 and stop 99.999 are 0.00 % apart but the stop is not reached: the backend's flag decides.
   const close = market({ price: '100', distance_to_stop: '0.001', distance_to_stop_pct: '0.00', stop_reached: false });
   assert.deepEqual([planChipView([plan({ stop_price: '99.999', market: close })], null, 'SHA:DEMO', 'A').text,
-    planChipView([plan({ stop_price: '99.999', market: close })], null, 'SHA:DEMO', 'A').warn], ['计划 · 距止损 0.00%', true]);
+    planChipView([plan({ stop_price: '99.999', market: close })], null, 'SHA:DEMO', 'A').warn], ['计划 · 距止损 0.00%', false]);
+  // Amber asks for a decision: only when the stop or the target is reached.
+  assert.equal(planChipView([plan({ market: market({ stop_reached: true, distance_to_stop_pct: '-1.00' }) })], null, 'SHA:DEMO', 'A').warn, true);
+  assert.equal(planChipView([plan({ stop_price: null, market: market({ target_reached: true }) })], null, 'SHA:DEMO', 'A').warn, true);
   assert.equal(planChipView([plan({ market: market({ stop_reached: true, distance_to_stop_pct: '-1.00' }) })], null, 'SHA:DEMO', 'A').text, '计划 · 已触及止损');
   assert.equal(planChipView([plan({ stop_price: null, market: market() })], null, 'SHA:DEMO', 'A').text, '计划 · 距目标 +7.84%');
   assert.equal(planChipView([plan({ stop_price: null, market: market({ target_reached: true }) })], null, 'SHA:DEMO', 'A').text, '计划 · 已到目标');
@@ -362,13 +372,13 @@ test('the Today chip: the plan of the row\'s listing and account; reached and di
   const none = planChipView([plan({ market: market({ price: null, distance_to_stop_pct: null, stop_reached: null, price_reason: '停牌' }) })], null, 'SHA:DEMO', 'A');
   assert.deepEqual([none.text, none.warn], ['计划 · 距止损 不可用', false]);
   assert.match(none.title, /停牌/);
-  // A stale quote: amber, with its source and time.
+  // A stale quote is said in the title, with its source and time; the row's own quote chip is the amber one.
   const stale = planChipView([plan({ market: market({ quote: { status: 'stale', reason: '行情已超过 20 分钟未更新', source: 'fake', quote_time: '2026-11-17T09:40:00+08:00' } }) })], null, 'SHA:DEMO', 'A');
-  assert.equal(stale.warn, true);
+  assert.equal(stale.warn, false);
   assert.match(stale.title, /已过期 09:40/);
   // The plans cannot be read: the chip says so instead of disappearing; a failed refresh keeps the answer.
-  assert.deepEqual(planChipView(undefined, '上游服务错误 (503)', 'SHA:DEMO', 'A'),
-    { text: '计划 不可用', warn: true, planId: null, title: '交易计划读取失败：上游服务错误 (503)。点击重试' });
+  assert.deepEqual(planChipView(undefined, '服务器出错（503），请稍后再试', 'SHA:DEMO', 'A'),
+    { text: '计划 不可用', warn: true, planId: null, title: '交易计划读取失败：服务器出错（503），请稍后再试。点击重试' });
   assert.equal(planChipView(undefined, null, 'SHA:DEMO', 'A'), null, 'still loading');
   assert.equal(planChipView([plan({ market: market() })], 'x', 'SHA:DEMO', 'A').text, '计划 · 距止损 -11.76%');
 });
@@ -380,9 +390,9 @@ test('an open plan\'s price: the backend\'s digits with source and time; amber w
   assert.match(live.title, /10:32/);
   const stale = priceView(market({ price: '3.456', quote: { status: 'stale', reason: null, source: 'fake', quote_time: '2026-11-17T09:40:00+08:00' } }), 'CNY', null, today);
   assert.deepEqual([stale.text, stale.tone, stale.label], ['3.456', 'warn', '已过期 09:40']);
-  const failed = priceView(market(), 'CNY', { at: Date.parse('2026-11-17T10:30:00+08:00'), error: '上游服务错误 (503)' }, today);
+  const failed = priceView(market(), 'CNY', { at: Date.parse('2026-11-17T10:30:00+08:00'), error: '服务器出错（503），请稍后再试' }, today);
   assert.deepEqual([failed.text, failed.tone, failed.label], ['61.20', 'warn', '可能不是最新']);
-  assert.match(failed.title, /刷新失败：上游服务错误 \(503\)/);
+  assert.match(failed.title, /刷新失败：服务器出错（503），请稍后再试/);
   assert.match(failed.title, /10:30/);
   const none = priceView(market({ price: null, price_reason: '停牌' }), 'CNY', null, today);
   assert.deepEqual([none.text, none.tone, none.title], ['不可用', 'neutral', '停牌']);
@@ -402,7 +412,7 @@ test('a provisional US close is amber with its qualifier on the plan, as on Toda
   const settled = priceView(market({ price: '201.70', quote, price_estimated: false, price_estimated_reason: null }), 'USD', null, today);
   assert.deepEqual([settled.tone, settled.label], ['neutral', null]);
   const chip = planChipView([plan({ ticker: 'NASDAQ:EXAMPLE', market: pending })], null, 'NASDAQ:EXAMPLE', 'A');
-  assert.equal(chip.warn, true);
+  assert.equal(chip.warn, false, 'a price that is not final is no decision');
   assert.match(chip.title, /收盘价尚未最终确定/);
 });
 
@@ -424,4 +434,93 @@ test('/plans?ticker= shows the plans of that listing, and of an account when one
   assert.deepEqual(plansOfListing(items, 'HKG:00700').map((item) => item.id), [1, 2]);
   assert.deepEqual(plansOfListing(items, 'hkg:0700', 'B').map((item) => item.id), [2]);
   assert.deepEqual(plansOfListing(items, null).map((item) => item.id), [1, 2, 3]);
+});
+
+// -- holdings without a plan ---------------------------------------------------------------------------------
+
+const { presetFromLink, presetOf, unplannedHoldings } = await import('../src/features/plans/holdings.ts');
+const row = (ticker, weight, more = {}) => ({
+  ticker, name: `示例 ${ticker}`, quantity: '100', weight_pct: weight, total_pnl_pct: '1.5', estimated: false, estimated_reason: null, ...more,
+});
+const LEDGER = { accounts: [
+  { name: '示例长期', positions: [row('SHA:DEMO', '9.99'), row('HKG:00700', '10.01', { quantity: '300' }), row('NYSE:DEMO.B', null)] },
+  { name: '示例波段', positions: [row('HKG:700', '31.2', { estimated: true, estimated_reason: '汇率已过期', quantity: '40' }), row('SHE:DEMO', '0', { name: 'SHE:DEMO' })] },
+] };
+
+test('holdings without an open plan, the heaviest first; an unknown weight comes last and is not 0', () => {
+  const tickers = (plans) => unplannedHoldings(LEDGER, plans).map((item) => `${item.account}:${item.ticker}`);
+  assert.deepEqual(tickers([]), ['示例波段:HKG:700', '示例长期:HKG:00700', '示例长期:SHA:DEMO', '示例波段:SHE:DEMO', '示例长期:NYSE:DEMO.B']);
+  assert.equal(unplannedHoldings(LEDGER, []).at(-1).weight, null);
+  assert.equal(unplannedHoldings(LEDGER, [])[0].estimated, '汇率已过期');
+  assert.equal(unplannedHoldings(LEDGER, [])[3].name, null, 'a name that is only the ticker is none');
+  // A draft or active plan covers its listing in any spelling, in its account; one for every account covers all.
+  assert.deepEqual(tickers([plan({ ticker: 'HKG:0700', account: '示例长期', status: 'draft' })]).slice(0, 2), ['示例波段:HKG:700', '示例长期:SHA:DEMO']);
+  assert.ok(!tickers([plan({ ticker: 'HKG:0700', account: null })]).some((key) => key.includes('HKG')));
+  // An ended plan covers nothing.
+  assert.equal(tickers([plan({ ticker: 'SHA:DEMO', account: null, status: 'closed' }), plan({ ticker: 'SHA:DEMO', account: null, status: 'cancelled' })]).length, 5);
+});
+
+test('the form starts with the ticker, the account and the quantity, and nothing else', () => {
+  assert.deepEqual(presetOf(unplannedHoldings(LEDGER, [])[0]), { ticker: 'HKG:700', account: '示例波段', sizeMode: 'quantity', size: '40' });
+  assert.deepEqual(presetOf({ ticker: 'SHA:DEMO', account: 'A', quantity: null }), { ticker: 'SHA:DEMO', account: 'A' });
+  const form = emptyForm('2026-11-17', presetOf(unplannedHoldings(LEDGER, [])[0]));
+  assert.deepEqual([form.thesis, form.invalidation, form.entryLow, form.entryHigh, form.stop, form.target], ['', '', '', '', '', '']);
+  assert.ok(missingFields(form).thesis, 'it cannot be saved as it is');
+});
+
+test('/plans?new= takes what the ledger knows; anything else in the address is ignored', () => {
+  assert.deepEqual(presetFromLink('SHA:DEMO', null, LEDGER), { ticker: 'SHA:DEMO', account: '示例长期', sizeMode: 'quantity', size: '100' }, 'the only account that holds it');
+  assert.deepEqual(presetFromLink('hkg:00700', '示例波段', LEDGER), { ticker: 'HKG:700', account: '示例波段', sizeMode: 'quantity', size: '40' });
+  assert.deepEqual(presetFromLink('HKG:00700', null, LEDGER), { ticker: 'HKG:00700' }, 'two accounts hold it: the person chooses');
+  assert.deepEqual(presetFromLink('SHA:DEMO', '没有的账户', LEDGER), { ticker: 'SHA:DEMO', account: '示例长期', sizeMode: 'quantity', size: '100' });
+  assert.deepEqual(presetFromLink('SHA:DEMO', '示例波段', LEDGER), { ticker: 'SHA:DEMO', account: '示例波段' }, 'an account that does not hold it');
+  assert.deepEqual(presetFromLink('NASDAQ:OTHER', null, LEDGER), { ticker: 'NASDAQ:OTHER' });
+  assert.deepEqual(presetFromLink('SHA:DEMO', '示例长期', undefined), { ticker: 'SHA:DEMO' }, 'the holdings cannot be read');
+  for (const bad of [null, '', 'DEMO', '<b>', 'SHA:DEMO&x=1', '//x']) assert.equal(presetFromLink(bad, null, LEDGER), null, String(bad));
+});
+
+// -- a save without an answer ------------------------------------------------------------------------
+
+const NOTE = { ticker: 'HKG:700', thesis: '示例判断', invalidation: '示例条件', review_on: '2027-01-21' };
+
+test('a lost answer is told from a refusal: only a 4xx says that nothing was stored', () => {
+  assert.deepEqual([400, 403, 409, 422].map(lostAnswer), [false, false, false, false]);
+  assert.deepEqual([undefined, 408, 500, 502, 503, 504].map(lostAnswer), [true, true, true, true, true, true]);
+});
+
+test('reading back: the record as soon as it shows, absent only when a read was answered', async () => {
+  const waited = [];
+  const wait = async (ms) => { waited.push(ms); };
+  const answers = [() => undefined, () => { throw new Error('offline'); }, () => 'record'];
+  assert.deepEqual(await readBack(async () => answers.shift()(), [0, 10, 20], wait), { state: 'stored', record: 'record' });
+  assert.deepEqual(waited, [10, 20]);
+  assert.deepEqual(await readBack(async () => undefined, [0, 10], wait), { state: 'absent' });
+  assert.deepEqual(await readBack(async () => { throw new Error('offline'); }, [0, 10], wait), { state: 'unreadable' });
+  // Neither says that it was not saved, and both say what pressing again does.
+  for (const state of ['absent', 'unreadable']) {
+    const text = new UnknownOutcome(notConfirmed(state, '条笔记', '保存笔记')).message;
+    assert.match(text, /再按「保存笔记」.*会先核对，已经存入就不会重复/);
+    assert.doesNotMatch(text, /没有保存|失败/);
+  }
+});
+
+test('the stored note of a lost answer: the same words in any spelling of the ticker, never one from before', () => {
+  const stored = { ...NOTE, id: 'b', ticker: 'HKG:0700', thesis: '示例判断' };
+  assert.equal(storedNote([stored], { ...NOTE, thesis: ' 示例判断\n' }, new Set()), stored);
+  assert.equal(storedNote([stored], NOTE, new Set(['b'])), undefined, 'the same note written earlier is not this one');
+  assert.equal(storedNote([stored], { ...NOTE, review_on: '2027-01-22' }, new Set()), undefined);
+  assert.equal(storedNote([stored], { ...NOTE, invalidation: '另一个条件' }, new Set()), undefined);
+});
+
+test('the stored plan of a lost answer: every field, with its numbers compared as numbers', () => {
+  const sent = { ...formToBody(formFromPlan(plan())), stop_price: '54.00', planned_quantity: '1200' };
+  assert.ok(planHolds(plan(), sent));
+  assert.ok(!planHolds(plan(), { ...sent, stop_price: '53' }));
+  assert.ok(!planHolds(plan(), { ...sent, target_price: null }), 'an empty field is not a number');
+  assert.ok(!planHolds(plan(), { ...sent, account: '波段账户' }));
+  assert.equal(storedPlan([plan()], sent, new Set())?.id, 7);
+  assert.equal(storedPlan([plan()], sent, new Set([7])), undefined, 'a plan from before is not this one');
+  // The list had not been read before: only a draft can be the new plan.
+  assert.equal(storedPlan([plan()], sent, null), undefined);
+  assert.equal(storedPlan([plan({ status: 'draft' })], sent, null)?.id, 7);
 });

@@ -372,15 +372,22 @@ function ResetPanel() {
 }
 
 export function PreferencesSection() {
-  const memory = useQuery({ queryKey: MEMORY_KEY, queryFn: fetchMemory, retry: false })
+  const { mode, demo } = useAppMode()
+  // The demo runs without the assistant and has no memory to read: it is not asked for.
+  const memory = useQuery({ queryKey: MEMORY_KEY, queryFn: fetchMemory, enabled: mode !== undefined && !demo, retry: false })
   return (
     <>
-      {memory.isPending && <Panel title="交易画像"><Skeleton lines={4} /></Panel>}
-      {memory.isError && (
+      {demo && (
+        <Panel title="交易画像">
+          <EmptyState title="助手的记忆不可用" description="演示模式没有助手，也就没有它的记忆。" />
+        </Panel>
+      )}
+      {!demo && memory.isPending && <Panel title="交易画像"><Skeleton lines={4} /></Panel>}
+      {!demo && memory.isError && (
         <Panel title="交易画像">
           <EmptyState
             title="助手的记忆不可用"
-            description={`${getApiErrorMessage(memory.error)}。记忆只在助手服务运行时可读（演示模式和研究模式没有）。`}
+            description={`${getApiErrorMessage(memory.error)}。记忆只在助手服务运行时可读。`}
             action={<Button size="sm" onClick={() => void memory.refetch()}>重试</Button>}
           />
         </Panel>

@@ -7,20 +7,26 @@
 // form and is discarded, never shown. A preview left behind (返回修改, 取消, closing the tab) is discarded
 // with a request that outlives the page; one that cannot be discarded is retried later, and the backend
 // lets an abandoned manual preview expire after 2 hours.
+//
+// 更正 opens the same dialog on a booked event (`corrects`): one preview then holds the reversal of that event and
+// the corrected one, so both are booked or neither (features/ledger/correction.ts).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Eye } from 'lucide-react'
-import { Button, Dialog, InlineAlert } from '@/components/ui'
+import { Button, Dialog, InlineAlert, LongValue, Skeleton, numeric } from '@/components/ui'
 import { getApiErrorMessage } from '@/services/api'
 import { abandonLedgerProposal, proposeEvents } from '@/services/ledger'
 import { browserStorage, rememberEntry } from '@/lib/entryDefaults'
+import { correctionTitle } from '@/features/ledger/correction'
 import { KIND_FIELDS, entryCurrency, parseTicker, type EntryValues, type EventInput } from '@/features/ledger/entry'
+import { sourceLabel, tickerNames } from '@/features/ledger/events'
 import { kindLabel } from '@/features/ledger/kinds'
-import { ledgerErrorText } from '@/features/ledger/review'
-import type { Proposal } from '@/features/ledger/types'
+import { correctionRefusal, eventLineShown, ledgerErrorText } from '@/features/ledger/review'
+import type { LedgerEvent, Proposal } from '@/features/ledger/types'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useShell } from '@/components/shell/shellStore'
 import { EntryForm } from './EntryForm'
 import { NO_PROPOSAL, ProposalReview, ProposalReviewActions, useProposalReview } from './ProposalReview'
+import { useLedgerEvents } from './useLedger'
 
 /**
  * What the dialog opens with (plan `EntryPrefill`). Every field is optional; what is given wins over the
@@ -38,9 +44,20 @@ export interface EntryDraft {
   currency?: string
   quantity?: string
   price?: string
+  /** The fee of a trade; left out, the estimate is offered. */
+  fee?: string
+  /** Of a cash entry. */
+  amount?: string
+  fxRate?: string
+  toAccount?: string
+  toCurrency?: string
+  receivedAmount?: string
+  allowMargin?: boolean
   /** YYYY-MM-DD. */
   date?: string
   note?: string
+  /** 更正: the id of the booked event this entry replaces (features/ledger/correction.ts `correctionDraft`). */
+  corrects?: string
   /** The trade plan the entry comes from (shown; the preview checks plans by ticker on its own). */
   planId?: string | number
   /** Where it was opened: `import`, `screenshot` and `assistant` become the events' `source`. */
@@ -55,14 +72,6 @@ export interface EntryDialogProps {
   onClose: () => void
   /** Prefill from where the dialog was opened (a holdings row's 买 / 卖), else empty. */
   draft?: EntryDraft | null
-}
-
-/** "买入 示例宽基 SHA:DEMO · 长期账户". */
-export function describeDraft(draft: EntryDraft | null | undefined): string {
-  if (!draft) return ''
-  const subject = [draft.name, draft.ticker].filter(Boolean).join(' ')
-  const head = [draft.kind ? kindLabel(draft.kind) : '', subject].filter(Boolean).join(' ')
-  return [head, draft.account].filter(Boolean).join(' · ')
 }
 
 // Previews this page left behind whose discard did not reach the backend; tried again on the next preview.
@@ -86,6 +95,10 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
   const [error, setError] = useState<string | null>(null)
   const [session, setSession] = useState({ open, draft, count: 0 })
   const confirmRef = useRef<HTMLButtonElement>(null)
+  // 更正: the event as booked, whatever the draft says.
+  const corrects = open ? draft?.corrects : undefined
+  const history = useLedgerEvents(Boolean(corrects))
+  const original = corrects ? history.data?.find((event) => event.id === corrects) : undefined
   const lastField = useRef<HTMLElement | null>(null)
   // The session whose answers may still land: changes when the dialog closes or opens again.
   const live = useRef<number | null>(open ? session.count : null)
@@ -105,7 +118,8 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
   }, [open, session.count])
 
   const finish = () => {
-    if (values) {
+    // A correction says nothing about what is entered next.
+    if (values && !corrects) {
       rememberEntry(browserStorage(), {
         account: values.account, kind: values.kind,
         currency: KIND_FIELDS[values.kind].currency === 'choose' ? values.currency : undefined,
@@ -117,7 +131,7 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
   const review = useProposalReview(proposal ?? NO_PROPOSAL, {
     onConfirmed: finish,
     toastAction: () => {
-      if (!values) return undefined
+      if (!values || corrects) return undefined
       const next = { account: values.account, date: values.date, kind: values.kind === 'opening' ? undefined : values.kind }
       return { label: '再记一笔', onClick: () => useShell.getState().openEntry(next) }
     },
@@ -138,7 +152,7 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
   }, [pending])
 
   const token = session.count
-  const preview = async (events: EventInput[], entered: EntryValues) => {
+  const preview = async (events: EventInput[], entered: EntryValues, current: () => boolean) => {
     setError(null)
     retryAbandoned()
     try {
@@ -146,13 +160,19 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
       // Closed or reopened meanwhile: this answer belongs to no form on screen.
       if (live.current !== token) {
         void abandon(result.id)
-        return
+        return true
+      }
+      // What was changed while it was made is not in it: never confirm one thing with another on the form.
+      if (!current()) {
+        void abandon(result.id)
+        return false
       }
       setValues(entered)
       setProposal(result)
     } catch (exc) {
-      if (live.current === token) setError(ledgerErrorText(getApiErrorMessage(exc)))
+      if (live.current === token) setError((corrects ? correctionRefusal : ledgerErrorText)(getApiErrorMessage(exc)))
     }
+    return true
   }
 
   /** Leaving the review without booking drops the preview, so it does not wait in 待确认. */
@@ -188,7 +208,7 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
         variant="primary"
         icon={Eye}
         loading={busy}
-        disabledReason={readOnlyReason}
+        disabledReason={readOnlyReason ?? (corrects && !original ? '还没有读到要更正的记录' : undefined)}
         tipAlign="end"
         aria-keyshortcuts="Enter"
       >
@@ -201,18 +221,22 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
     <Dialog
       open={open}
       onClose={close}
-      title={reviewing ? '核对入账' : '记一笔'}
-      description={reviewing && values ? subtitle(values) : undefined}
+      title={reviewing ? '核对入账' : corrects ? correctionTitle({ kind: draft?.kind ?? '', date: draft?.date ?? '' }) : '记一笔'}
+      description={reviewing && values ? `${corrects ? '更正 · ' : ''}${subtitle(values)}` : corrects ? '原记录会被冲销，改好的记录按新的一笔入账；两步一起确认，要么都入账，要么都不入账。' : undefined}
       size="md"
       closeOnBackdrop={false}
+      askBeforeDiscard
       footer={footer}
     >
       <div hidden={reviewing}>
         {error && <InlineAlert tone="warn" title="无法预览" className="mb-4">{error}</InlineAlert>}
+        {corrects && <Replaced event={original} loading={history.isPending} error={history.isError ? getApiErrorMessage(history.error) : null} events={history.data} />}
+        {(!corrects || original) && (
         <EntryForm
           key={session.count}
           id={formId}
           draft={draft ?? {}}
+          original={original}
           onPreview={preview}
           onBusyChange={(next) => {
             if (live.current === token) setBusy(next)
@@ -220,10 +244,26 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
           onClose={close}
           lastFieldRef={lastField}
         />
+        )}
       </div>
       {proposal && <ProposalReview proposal={proposal} review={review} onBack={back} />}
     </Dialog>
   )
+}
+
+/** The booked event a correction starts from, or why it is not there. */
+function Replaced({ event, events, loading, error }: { event: LedgerEvent | undefined; events: LedgerEvent[] | undefined; loading: boolean; error: string | null }) {
+  if (event) {
+    return (
+      <p className="mb-4 rounded-md bg-surface-2 px-3 py-2 text-table text-fg-2">
+        <span className="mr-2 text-fg-3">原记录</span>
+        <span className={numeric}><LongValue value={eventLineShown(event, undefined, tickerNames(events ?? []))} /></span>
+        <span className="text-fg-3"> · 来源 {sourceLabel(event.source)}</span>
+      </p>
+    )
+  }
+  if (loading) return <div role="status" aria-label="正在读取原记录" className="mb-4"><Skeleton lines={3} /></div>
+  return <InlineAlert tone="warn" title="读不到要更正的记录" className="mb-4">{error ?? '流水里已经没有这笔记录，请关闭后重新打开流水。'}</InlineAlert>
 }
 
 function subtitle(values: EntryValues): string {

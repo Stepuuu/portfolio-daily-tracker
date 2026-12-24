@@ -5,29 +5,40 @@
 // price, the distances and the position; ended plans show their own numbers only. A field the user left
 // empty reads 未填写. Prices keep the backend's digits and name their source and time; a quote that is not
 // verified, or a detail whose latest refresh failed, is amber, so an old price never looks current.
-// `?plan=<id>` opens that plan's drawer; `?ticker=EXCH:CODE` (and `&account=`) shows that listing's plans.
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+// `?plan=<id>` opens that plan's drawer; `?ticker=EXCH:CODE` (and `&account=`) shows that listing's plans;
+// `?new=EXCH:CODE` (and `&account=`) opens the form for that holding (features/plans/link.ts). The holdings that no
+// plan covers are listed too, the heaviest first: they are what an empty page is about.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ClipboardList, Plus, X } from 'lucide-react'
 import {
-  Badge, LongValue, Button, DataTable, EmptyState, InlineAlert, Panel, SegmentedControl, Skeleton, cx, toast, type Column,
+  Badge, LongValue, Button, DataTable, EmptyState, InlineAlert, Page, Panel, SegmentedControl, Skeleton, cx, focusRing, toast, type Column,
 } from '@/components/ui'
+import { stockHref } from '@/components/stock'
+import { codeOf } from '@/lib/instrument'
 import { fmtDate, fmtTime, longLine, longLineOrNull, type Shown } from '@/lib/format'
 import { getApiErrorMessage } from '@/services/api'
 import { activatePlan } from '@/services/plans'
 import { useShell } from '@/components/shell/shellStore'
 import { useAppMode } from '@/components/shell/useAppMode'
+import { useTodayFeed } from '@/components/shell/useTodayFeed'
 import { PlanHost } from '@/components/plans/PlanHost'
 import { PlanName } from '@/components/plans/PlanName'
-import { useOpenDetails, usePlanList, useRefreshPlans, useTodayLookup } from '@/features/plans/hooks'
+import { UnplannedHoldings } from '@/components/plans/UnplannedHoldings'
+import { presetFromLink, unplannedHoldings } from '@/features/plans/holdings'
+import { useOpenDetails, usePlanList, useRefreshPlans } from '@/features/plans/hooks'
 import { usePlanUi } from '@/features/plans/store'
 import type { PlanDetail, PlanItem } from '@/features/plans/types'
 import {
-  FILTERS, UNFILLED, buyDraft, defaultFilter, entryRange, isEnded, marketState, matchesFilter, maxLossView, planName, plansOfListing,
+  FILTERS, UNFILLED, buyDraft, defaultFilter, entryRange, heldQuantity, isEnded, marketState, matchesFilter, maxLossView, planName, plansOfListing,
   planSummary, planPrice, plannedSize, priceView, quantityLine, statusChip, stopDistance, targetDistance, type DistanceText,
   type PlanFilter, type PriceView,
 } from '@/features/plans/view'
+import { useNames } from '@/components/market/hooks'
+import { isMidday } from '@/features/market/watchlist'
 import { DISPLAY_ZONE } from '@/features/today/session'
+
+const WHY = '写下理由、什么情况说明判断错了，以及入场区间、止损、目标和仓位；启用后会自动设提醒，并在账本里对照你的成交。'
 
 const Unavailable = ({ title }: { title?: string }) => <span title={title} className="text-fg-3">不可用</span>
 const Unfilled = ({ title }: { title?: string }) => <span title={title} className="text-fg-3">{UNFILLED}</span>
@@ -74,8 +85,10 @@ export default function Plans() {
   const list = usePlanList()
   const items = list.data?.items
   const { details, errors, outdated } = useOpenDetails(items)
-  const lookup = useTodayLookup()
-  const { readOnlyReason } = useAppMode()
+  // An open plan's name comes with its detail; an ended one has none, and its stock may no longer be held.
+  const names = useNames(useMemo(() => (items ?? []).filter((plan) => isEnded(plan.status)).map((plan) => plan.ticker), [items]))
+  const { mode, readOnlyReason } = useAppMode()
+  const feed = useTodayFeed()
   const openPlan = usePlanUi((state) => state.openPlan)
   const openForm = usePlanUi((state) => state.openForm)
   const openEntry = useShell((state) => state.openEntry)
@@ -108,6 +121,24 @@ export default function Plans() {
     }
   }, [params, openPlan, setParams])
 
+  // `?new=`: once the holdings are read (or cannot be), the form opens with what is known of this one. In the demo it
+  // says why it does not.
+  const known = mode !== undefined && !feed.isPending
+  const followed = useRef<URLSearchParams | null>(null)
+  useEffect(() => {
+    // One link is followed once: this runs again when the holdings change before the address does.
+    if (!params.has('new') || !known || followed.current === params) return
+    followed.current = params
+    const next = new URLSearchParams(params)
+    next.delete('new')
+    next.delete('account')
+    setParams(next, { replace: true })
+    const preset = presetFromLink(params.get('new'), params.get('account'), feed.data)
+    if (!preset) toast.warn('链接里的代码不正确，没有打开计划表单。')
+    else if (readOnlyReason) toast.info(`${readOnlyReason}：不能新建计划。`)
+    else openForm({ mode: 'new', preset })
+  }, [params, known, feed.data, readOnlyReason, openForm, setParams])
+
   const rows = useMemo(() => listed.filter((plan) => matchesFilter(plan, filter)), [listed, filter])
   const filterLabel = FILTERS.find((item) => item.value === filter)?.label ?? ''
   const emptyTitle = !listing ? `没有${filterLabel}的计划`
@@ -118,8 +149,8 @@ export default function Plans() {
     return { detail, pending: state.kind === 'pending', failed: state.kind === 'failed' ? state.reason : null }
   }
 
-  const nameOf = (plan: PlanItem) => planName(plan, lookup.names, details.get(plan.id)?.market)
-  const priceOf = (plan: PlanItem, detail: PlanDetail | undefined) => priceView(detail?.market, plan.currency, outdated.get(plan.id) ?? null, today)
+  const nameOf = (plan: PlanItem) => planName(plan, names, details.get(plan.id)?.market)
+  const priceOf = (plan: PlanItem, detail: PlanDetail | undefined) => priceView(detail?.market, plan.currency, outdated.get(plan.id) ?? null, today, isMidday(plan.ticker, detail?.market?.quote, feed.data?.session))
 
   const activate = async (plan: PlanItem) => {
     setActivating(plan.id)
@@ -138,9 +169,19 @@ export default function Plans() {
     {
       key: 'ticker', header: '标的', label: '标的',
       render: (plan) => (
-        <div className="flex min-w-0 flex-col py-1">
-          <PlanName ticker={plan.ticker} name={nameOf(plan)} />
-          {plan.account && <span className="truncate text-caption text-fg-3">{plan.account}</span>}
+        <div className="flex min-w-0 max-w-[12.5rem] flex-col items-start py-1.5">
+          <button
+            type="button"
+            title={`打开计划：${nameOf(plan) ?? codeOf(plan.ticker)}`}
+            onClick={() => openPlan(plan.id)}
+            className={cx('max-w-full truncate rounded-sm text-left font-medium text-fg underline-offset-4 hover:text-accent hover:underline', focusRing)}
+          >
+            {nameOf(plan) ?? codeOf(plan.ticker)}
+          </button>
+          <span className="max-w-full truncate text-caption text-fg-3">
+            <Link to={stockHref(plan.ticker)} title="查看走势和持仓" className={cx('rounded-sm tabular-nums underline-offset-4 hover:text-accent hover:underline', focusRing)}>{plan.ticker}</Link>
+            {` · ${plan.account ?? '全部账户'}`}
+          </span>
           {plan.conflicts && plan.conflicts.length > 0 && (
             <span className="text-caption text-warn" title="同一标的同一账户只能有一个启用中的计划；成交按最近启用的计划对照">
               {`与计划 ${plan.conflicts.map((other) => `#${other}`).join('、')} 重复启用`}
@@ -154,10 +195,12 @@ export default function Plans() {
       key: 'status', header: '状态',
       render: (plan) => { const chip = statusChip(plan); return <Badge tone={chip.tone}>{chip.label}</Badge> },
     },
-    { key: 'entry', header: '入场区间', numeric: true, hideBelow: 'md', render: (plan) => shownOr(longLineOrNull((pick) => entryRange(plan, pick))) },
-    { key: 'stop', header: '止损', numeric: true, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.stop_price, plan.currency, pick))) },
-    { key: 'target', header: '目标', numeric: true, hideBelow: 'sm', render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.target_price, plan.currency, pick))) },
-    { key: 'size', header: '计划仓位', numeric: true, hideBelow: 'md', render: (plan) => shownOr(longLineOrNull((pick) => plannedSize(plan, pick))) },
+    // The widths are what the columns need with a long name and five-digit prices: the list never scrolls sideways.
+    // What a narrower table leaves out is in the plan's own drawer, the figures that are only planned first.
+    { key: 'entry', header: '入场区间', numeric: true, hideUnder: 1070, render: (plan) => shownOr(longLineOrNull((pick) => entryRange(plan, pick))) },
+    { key: 'stop', header: '止损', numeric: true, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.stop_price, plan.currency, pick, false))) },
+    { key: 'target', header: '目标', numeric: true, hideUnder: 740, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.target_price, plan.currency, pick, false))) },
+    { key: 'size', header: '计划仓位', numeric: true, hideUnder: 1150, render: (plan) => shownOr(longLineOrNull((pick) => plannedSize(plan, pick))) },
     {
       key: 'price', header: '现价', numeric: true, hideBelow: 'md',
       render: (plan) => {
@@ -178,7 +221,7 @@ export default function Plans() {
       },
     },
     {
-      key: 'toTarget', header: '距目标', numeric: true, hideBelow: 'lg',
+      key: 'toTarget', header: '距目标', numeric: true, hideUnder: 860,
       render: (plan) => {
         if (isEnded(plan.status)) return <NotCompared />
         const { detail, pending, failed } = marketOf(plan)
@@ -187,17 +230,17 @@ export default function Plans() {
       },
     },
     {
-      key: 'held', header: '持仓 / 计划', numeric: true, hideBelow: 'lg',
+      key: 'held', header: '持仓', numeric: true, hideUnder: 1230,
       render: (plan) => {
         if (isEnded(plan.status)) return <NotCompared />
         const { detail, pending, failed } = marketOf(plan)
         if (pending) return <Skeleton w={48} className="ml-auto" />
         if (failed) return <Unavailable title={failed} />
-        const line = quantityLine(detail?.market, plan)
-        return line.text === '不可用' ? <Unavailable title={line.reason ?? undefined} /> : <span title={line.reason ?? undefined}>{line.text}</span>
+        const held = heldQuantity(detail?.market)
+        return held.text === '不可用' ? <Unavailable title={held.reason ?? undefined} /> : held.text
       },
     },
-    { key: 'loss', header: '最大亏损', numeric: true, hideBelow: 'lg', render: (plan) => <LossCell plan={plan} /> },
+    { key: 'loss', header: '最大亏损', numeric: true, hideUnder: 940, render: (plan) => <LossCell plan={plan} /> },
     {
       key: 'review', header: '复查日', numeric: true, hideBelow: 'md',
       render: (plan) => {
@@ -251,20 +294,30 @@ export default function Plans() {
   }
 
   const total = items?.length ?? 0
+  // The rows on screen first, then what the filter leaves out.
+  const countLine = listing ? `${listing} 有 ${listed.length} 个计划${rows.length < listed.length ? `，显示${filterLabel}的 ${rows.length} 个` : ''}（全部标的共 ${total} 个）`
+    : rows.length < total ? `${filterLabel} ${rows.length} 个，全部 ${total} 个` : `共 ${total} 个计划`
   const noPlans = items !== undefined && total === 0
+  // Without the plans or the holdings nobody knows which holding lacks a plan: nothing is listed then.
+  const unplanned = useMemo(() => (items && feed.data ? unplannedHoldings(feed.data, items) : []), [items, feed.data])
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-4 text-body text-fg">
+    <Page className="gap-4 text-body text-fg">
       <h1 className="sr-only">计划</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        {noPlans && unplanned.length > 0 ? (
+          <div className="min-w-0 flex-1 basis-72">
+            <p className="text-title text-fg">还没有交易计划</p>
+            <p className="max-w-[720px] text-table text-fg-3">{WHY}</p>
+          </div>
+        ) : <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl<PlanFilter> ariaLabel="计划筛选" options={FILTERS} value={filter} onChange={setChosen} />
           {listing && (
             <Button size="sm" variant="secondary" icon={X} onClick={clearListing} title="显示所有标的的计划">
               {`只看 ${listing}${listingAccount ? `（${listingAccount}）` : ''}`}
             </Button>
           )}
-        </div>
+        </div>}
         <Button variant="primary" icon={Plus} disabledReason={reason} tipAlign="end" onClick={() => openForm({ mode: 'new' })}>新建计划</Button>
       </div>
 
@@ -279,12 +332,12 @@ export default function Plans() {
         </InlineAlert>
       )}
 
-      {noPlans ? (
+      {noPlans ? unplanned.length === 0 && !feed.isPending && (
         <Panel>
           <EmptyState
             icon={ClipboardList}
             title="还没有交易计划"
-            description="买入前写下理由、什么情况说明判断错了，以及入场区间、止损、目标和仓位；启用后会自动设提醒，并在账本里对照你的成交。"
+            description={WHY}
             action={<Button variant="primary" icon={Plus} disabledReason={reason} onClick={() => openForm({ mode: 'new' })}>新建计划</Button>}
           />
         </Panel>
@@ -295,7 +348,7 @@ export default function Plans() {
             columns={columns}
             rows={rows}
             rowKey={(plan) => String(plan.id)}
-            loading={list.isLoading}
+            loading={list.isPending}
             mobile="cards"
             card={card}
             onRowClick={(plan) => openPlan(plan.id)}
@@ -318,11 +371,20 @@ export default function Plans() {
               </>
             )}
             empty={<EmptyState title={emptyTitle} description={listing ? '换一个分类，或显示所有标的的计划。' : '换一个分类，或新建计划。'} />}
-            footer={items ? `${listing ? `${listing} 有 ${listed.length} 个计划（共 ${total} 个）` : `共 ${total} 个计划`}；距止损、距目标是价格要走多远才到，不是盈亏。` : undefined}
+            footer={items ? `${countLine}；距止损、距目标是价格要走多远才到，不是盈亏。` : undefined}
           />
         </Panel>
       ) : null}
+      {items && !listing && (unplanned.length > 0 || (noPlans && feed.isPending)) && (
+        <Panel
+          padding="none"
+          title={feed.data ? `${unplanned.length} 项持仓还没有计划` : '没有计划的持仓'}
+          description="按占比（占整个组合）从大到小；「写计划」会带入标的、账户和现有股数。"
+        >
+          <UnplannedHoldings holdings={unplanned} loading={feed.isPending} />
+        </Panel>
+      )}
       <PlanHost />
-    </div>
+    </Page>
   )
 }

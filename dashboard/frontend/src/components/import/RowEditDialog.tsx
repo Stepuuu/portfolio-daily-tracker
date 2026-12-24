@@ -107,7 +107,7 @@ function RowEditor({ row, statement, columns = [], onClose, patch, busy, disable
   )
 
   return (
-    <Dialog open onClose={onClose} title={`处理第 ${row.row} 行`} size="md" closeOnBackdrop={false} footer={footer}>
+    <Dialog open onClose={onClose} title={`处理第 ${row.row} 行`} size="md" closeOnBackdrop={false} askBeforeDiscard footer={footer}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1 text-table">
           <p className="text-fg-3">文件里的这一行</p>

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw } from 'lucide-react'
-import { Button, Dialog, EmptyState, InlineAlert, Panel, Skeleton, TableSkeleton, cx, numeric, toast } from '@/components/ui'
+import { Button, Dialog, EmptyState, InlineAlert, Page, Panel, Skeleton, TableSkeleton, cx, numeric, toast } from '@/components/ui'
 import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { deleteImport, importKey, proposeImport } from '@/services/imports'
 import { proposalKey } from '@/services/ledger'
@@ -115,6 +115,8 @@ export default function LedgerImport() {
 
   // A retry of a refused propose calls the mutation through a ref (it cannot name itself while being defined).
   const proposeAgain = useRef<() => void>(() => {})
+  // One request at a time: the second click of a double click comes before the button is drawn as busy.
+  const asked = useRef(false)
   const propose = useMutation({
     mutationFn: () => proposeImport(url.session!),
     onSuccess: async (result) => {
@@ -135,7 +137,12 @@ export default function LedgerImport() {
     },
   })
 
-  proposeAgain.current = () => propose.mutate()
+  const proposeOnce = () => {
+    if (asked.current) return
+    asked.current = true
+    propose.mutate(undefined, { onSettled: () => { asked.current = false } })
+  }
+  proposeAgain.current = proposeOnce
 
   const remove = useMutation({
     mutationFn: () => deleteImport(url.session!),
@@ -191,6 +198,7 @@ export default function LedgerImport() {
       return (
         <UploadStep
           accounts={accounts}
+          accountsLoading={ledger.isPending}
           readOnlyReason={readOnlyReason}
           onUploaded={onUploaded}
           current={session}
@@ -246,7 +254,7 @@ export default function LedgerImport() {
           onReload={reload}
           reconAck={reconAck}
           onReconAck={setReconAck}
-          onPropose={() => propose.mutate()}
+          onPropose={proposeOnce}
           proposing={propose.isPending}
           proposeFailure={proposing}
           onResume={pending && !pending.stale ? () => go({ step: 4 }) : undefined}
@@ -278,7 +286,7 @@ export default function LedgerImport() {
         onBack={() => go({ step: 3 })}
         onNextBatch={() => {
           setPrepared(null)
-          propose.mutate()
+          proposeOnce()
         }}
         proposing={propose.isPending}
         proposeFailure={proposing}
@@ -289,7 +297,7 @@ export default function LedgerImport() {
   }
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-6 text-body text-fg">
+    <Page className="text-body text-fg">
       <h1 className="sr-only">账本 · 导入</h1>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <StepIndicator current={lost ? 1 : step} reachable={reachable} onSelect={(target) => go({ step: target })} />
@@ -333,6 +341,6 @@ export default function LedgerImport() {
           )}
         </div>
       </Dialog>
-    </div>
+    </Page>
   )
 }

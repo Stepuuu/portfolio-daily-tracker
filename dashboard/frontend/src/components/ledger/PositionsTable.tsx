@@ -1,25 +1,21 @@
 // 持仓与成本: what each account holds by the confirmed ledger, at weighted average cost (buy fees included),
 // with each account's realized profit (also for an account with nothing left open). Not market value: live
-// prices are on 今日. Every figure keeps the ledger's digits up to 8 places (an average cost that repeats is
-// ≈ rounded to 8, the full value on hover); sorting compares the exact decimals.
+// prices are on 今日. Quantities keep the ledger's digits; an average cost and what is worked out from it are
+// shortened with the exact value one tap away. Sorting compares the exact decimals.
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, DataTable, EmptyState, LongValue, buttonClass, cx, numeric, type Column } from '@/components/ui'
-import { fmtLong, fmtMoney, fmtPrice, fmtQty, toneOf, type Shown } from '@/lib/format'
+import { fmtAmount, fmtCost, fmtLong, fmtQty, toneOf } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { instrumentKind } from '@/features/today/rows'
 import { decMul, decRanks } from '@/features/ledger/decimal'
 import { closedAccounts } from '@/features/ledger/events'
 import type { LedgerAccount, LedgerPosition } from '@/features/ledger/types'
 import { useShell } from '@/components/shell/shellStore'
+import { StockLink } from '@/components/stock'
 import { holdingLink } from '@/features/backtest/model'
 
 type Row = LedgerPosition & { account: string; basis: string | null }
-
-/** Money in a column that mixes currencies: every currency named by its symbol, CNY included. */
-function money(value: string | null, currency: string, signed = false): Shown {
-  return fmtLong(value, (v) => fmtMoney(v, currency, { exact: true, signed }))
-}
 
 function columns(rows: Row[]): Column<Row>[] {
   const index = new Map(rows.map((row, position) => [row, position]))
@@ -30,18 +26,18 @@ function columns(rows: Row[]): Column<Row>[] {
     {
       key: 'name', header: '标的', sortValue: (row) => row.name,
       render: (row) => (
-        <span className="whitespace-nowrap">
-          {row.name !== row.ticker && <span className="mr-1.5 text-fg">{row.name}</span>}
-          <span className={row.name !== row.ticker ? 'text-fg-3' : 'text-fg'}>{row.ticker}</span>
+        <span className="flex min-w-60 items-baseline gap-1.5">
+          <StockLink ticker={row.ticker} name={row.name} />
+          {row.name !== row.ticker && <span className="shrink-0 text-caption text-fg-3">{row.ticker}</span>}
         </span>
       ),
     },
     { key: 'quantity', header: '数量', numeric: true, render: (row) => <LongValue value={fmtLong(row.quantity, fmtQty)} />, sortValue: rank(quantityRank) },
     {
-      key: 'cost', header: '加权成本', numeric: true,
-      render: (row) => <LongValue value={fmtLong(row.cost_price, (v) => fmtPrice(v, row.currency, instrumentKind(row.ticker), { symbol: true, exact: true }))} />,
+      key: 'cost', header: '成本', numeric: true,
+      render: (row) => <LongValue value={fmtCost(row.cost_price, row.currency, instrumentKind(row.ticker))} />,
     },
-    { key: 'basis', header: '成本金额', numeric: true, render: (row) => <LongValue value={money(row.basis, row.currency)} />, sortValue: rank(basisRank) },
+    { key: 'basis', header: '成本金额', numeric: true, render: (row) => <LongValue value={fmtAmount(row.basis, row.currency)} />, sortValue: rank(basisRank) },
     { key: 'currency', header: '币种', hideBelow: 'sm', render: (row) => <span className="text-fg-2">{row.currency}</span> },
   ]
 }
@@ -50,8 +46,8 @@ function RealizedList({ entries }: { entries: [string, string][] }) {
   return (
     <>
       {entries.map(([unit, value], index) => (
-        <span key={unit} className={pnlTextClass(toneOf(value))}>
-          {index > 0 && ' · '}<LongValue value={money(value, unit, true)} />
+        <span key={unit} className={cx('whitespace-nowrap', index > 0 && 'ml-2', pnlTextClass(toneOf(value)))}>
+          <LongValue value={fmtAmount(value, unit, { signed: true })} />
         </span>
       ))}
     </>
@@ -101,20 +97,17 @@ export function PositionsTable({ accounts, loading = false, writeBlocked }: Posi
           ),
         }}
         card={(row) => (
-          // One figure per line: an average cost past 8 places (≈ and 8 places) does not fit half a phone card.
-          <div className="flex flex-col gap-1">
-            <span className="min-w-0 break-words text-body font-medium">
-              {row.name !== row.ticker && <span className="mr-1.5 text-fg">{row.name}</span>}
-              <span className={row.name !== row.ticker ? 'font-normal text-fg-3' : 'text-fg'}>{row.ticker}</span>
-            </span>
-            <dl className={cx('flex flex-col gap-0.5 text-table', numeric)}>
-              {table.filter((column) => column.key !== 'name').map((column) => (
-                <div key={column.key} className="flex min-w-0 items-baseline justify-between gap-3">
-                  <dt className="shrink-0 text-caption text-fg-3">{column.header}</dt>
-                  <dd className="min-w-0 break-all text-right">{column.render(row)}</dd>
-                </div>
-              ))}
-            </dl>
+          <div className={cx('flex flex-col gap-0.5', numeric)}>
+            <div className="flex items-baseline justify-between gap-3 text-body">
+              <StockLink ticker={row.ticker} name={row.name} />
+              <span className="shrink-0"><LongValue value={fmtAmount(row.basis, row.currency)} /></span>
+            </div>
+            <p className="flex items-baseline justify-between gap-3 text-table text-fg-3">
+              <span>{row.name !== row.ticker ? row.ticker : ''}</span>
+              <span className="shrink-0">
+                <LongValue value={fmtLong(row.quantity, fmtQty)} /> × <LongValue value={fmtCost(row.cost_price, row.currency, instrumentKind(row.ticker))} />
+              </span>
+            </p>
           </div>
         )}
         rowActions={(row) => {

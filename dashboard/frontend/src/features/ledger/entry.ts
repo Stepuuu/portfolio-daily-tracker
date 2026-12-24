@@ -6,8 +6,11 @@
 // accepted reference FX rate keep their origin. The ledger has no field for that origin, so it travels in
 // the event's note as marks such as 〔费用为估算：按账户费率估算〕 (`provenanceMarks`); events.ts
 // (`noteText`, `noteMarks`) shows them apart from the person's own words.
+import { correctionMark } from './correction.ts'
 import { decAdd, decCmp, decMul, decNeg, decPositive, decSign, decSub, isDecimal } from './decimal.ts'
+import { noteMarks } from './events.ts'
 import type { EntryKind } from './kinds.ts'
+import type { LedgerEvent } from './types.ts'
 
 export type Currency = 'CNY' | 'HKD' | 'USD'
 export const CURRENCIES: Currency[] = ['CNY', 'HKD', 'USD']
@@ -138,10 +141,10 @@ export interface OpeningPositionInput {
   cost: string
 }
 
-/** A price filled from a quote (按现价 / 按昨收): where it came from, kept while the price is unchanged. */
+/** A price filled from a quote (按现价 / 按收盘价 / 按昨收): where it came from, kept while the price is unchanged. */
 export interface PriceFill {
   ticker: string
-  basis: 'price' | 'prev_close'
+  basis: 'price' | 'close' | 'prev_close'
   value: string
   /** The quote source, already in words ("模拟行情"). */
   source: string | null
@@ -226,6 +229,15 @@ export function withCurrency(values: EntryValues, currency: Currency): EntryValu
   return { ...values, currency, fxRate: '', rateFill: null }
 }
 
+/**
+ * Whether two states of the form ask for the same booking. The name, and a code written out in full, may be filled in
+ * by the form itself while a preview is on its way: no change of the person's.
+ */
+export function sameRequest(a: EntryValues, b: EntryValues): boolean {
+  const asked = (values: EntryValues) => JSON.stringify({ ...values, name: '', ticker: parseTicker(values.ticker) ?? values.ticker.trim() })
+  return a === b || asked(a) === asked(b)
+}
+
 // ------------------------------------------------------------------------------------------------
 // Validation
 
@@ -245,6 +257,8 @@ export interface EntryContext {
   feeBasis?: string | null
   /** Where the dialog was opened from; becomes the events' `source` for imports and recognitions. */
   source?: string
+  /** The booked event this entry replaces (更正): the note names it and keeps what still holds of its marks. */
+  corrects?: LedgerEvent | null
 }
 
 export type EntryErrors = Partial<Record<string, string>>
@@ -383,21 +397,35 @@ function origin(source: string | null, time: string | null): string {
   return [source, stamp(time)].filter(Boolean).join(' ') || '来源不明'
 }
 
+/** What a filled price is called, in the field's hint and in the mark. */
+export const PRICE_BASIS: Record<PriceFill['basis'], string> = { price: '现价', close: '收盘价', prev_close: '昨收' }
+
+/** Marks of the replaced event whose figure the correction leaves as it was. */
+function keptMarks(values: EntryValues, original: LedgerEvent): string[] {
+  const same = (a: string, b: string | undefined) => isDecimal(a) && decCmp(a, b ?? null) === 0
+  return noteMarks(original.note).filter((mark) => (
+    (mark.startsWith('价格取自') && KIND_FIELDS[values.kind].trade && !values.priceFill && parseTicker(values.ticker) === original.ticker && same(values.price, original.price))
+    || (mark.startsWith('汇率取自') && needsFxRate(values) && !values.rateFill && values.currency === original.currency && same(values.fxRate, original.fx_rate))
+  )).map((mark) => `〔${mark}〕`)
+}
+
 /**
  * The booking marks of an entry, without brackets' surroundings: 〔费用为估算：按账户费率估算〕 for a fee left
  * to the estimate, 〔价格取自昨收：模拟行情 2026-11-16 15:00，估算〕 for a price filled from a quote, 〔汇率取自
- * 参考汇率：模拟行情 2026-11-19 10:32〕 for an accepted reference rate (its time says which day's rate it is).
+ * 参考汇率：模拟行情 2026-11-19 10:32〕 for an accepted reference rate (its time says which day's rate it is). A
+ * correction also names the event it replaces.
  */
-export function provenanceMarks(values: EntryValues, context: Pick<EntryContext, 'feeEstimate' | 'feeBasis'>): string[] {
+export function provenanceMarks(values: EntryValues, context: Pick<EntryContext, 'feeEstimate' | 'feeBasis' | 'corrects'>): string[] {
   const fields = KIND_FIELDS[values.kind]
   const marks: string[] = []
   if (fields.trade && !values.fee && context.feeEstimate !== null) marks.push(`〔费用为估算：${context.feeBasis || '按费率估算'}〕`)
   const price = values.priceFill
   if (fields.trade && price && price.value === values.price) {
-    marks.push(`〔价格取自${price.basis === 'price' ? '现价' : '昨收'}：${origin(price.source, price.time)}${price.estimated ? '，估算' : ''}〕`)
+    marks.push(`〔价格取自${PRICE_BASIS[price.basis]}：${origin(price.source, price.time)}${price.estimated ? '，估算' : ''}〕`)
   }
   const rate = values.rateFill
   if (needsFxRate(values) && rate && rate.value === values.fxRate) marks.push(`〔汇率取自参考汇率：${origin(rate.source, rate.time)}〕`)
+  if (context.corrects) marks.push(...keptMarks(values, context.corrects), correctionMark(context.corrects))
   return marks
 }
 

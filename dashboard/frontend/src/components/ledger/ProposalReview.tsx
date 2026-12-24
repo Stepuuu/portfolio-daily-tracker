@@ -20,10 +20,10 @@ import type { ToastAction } from '@/lib/toast'
 import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { confirmLedgerProposal, discardLedgerProposal, fetchProposal, proposalKey } from '@/services/ledger'
 import {
-  SHOWN_EVENTS, confirmElsewhere, confirmFailure, eventLineShown, isOutdated, ledgerErrorText, proposalStatus, receiptMessage,
+  SHOWN_EVENTS, confirmElsewhere, confirmFailure, eventLineShown, isOutdated, ledgerErrorText, movedToDayEnd, proposalStatus, receiptMessage,
   shownEvents, warningText,
 } from '@/features/ledger/review'
-import { noteMarks, tickerNames } from '@/features/ledger/events'
+import { markWarns, noteMarks, tickerNames } from '@/features/ledger/events'
 import type { Proposal, Receipt } from '@/features/ledger/types'
 import { useAppMode } from '@/components/shell/useAppMode'
 import type { LedgerReviewProps } from '@/components/shell/PendingTray'
@@ -91,6 +91,8 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
   const [receipts, setReceipts] = useState<Record<string, Receipt>>({})
   // The proposal on screen now; answers for any other id are not attached to it.
   const shown = useRef(proposal.id)
+  // The two clicks of a double click both come before the buttons are drawn as busy.
+  const sent = useRef(new Set<string>())
   const latest = useRef(options)
   useLayoutEffect(() => {
     shown.current = proposal.id
@@ -140,6 +142,7 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
         void readBack(id)
       }
     },
+    onSettled: (_receipt, _error, id) => void sent.current.delete(id),
   })
   const discard = useMutation({
     mutationFn: (id: string) => discardLedgerProposal(id),
@@ -162,6 +165,7 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
         // The error line below still says why nothing was discarded.
       }
     },
+    onSettled: (_done, _error, id) => void sent.current.delete(id),
   })
   // A new preview starts without the last one's result or error.
   const { reset: resetConfirm } = confirm
@@ -189,12 +193,16 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
     proposal: receipt ? { ...proposal, receipt } : proposal,
     confirm: () => {
       const id = proposal.id
-      if (!id || done || elsewhere || confirm.isPending || own?.state === 'checking') return
+      if (!id || done || elsewhere || confirm.isPending || own?.state === 'checking' || sent.current.has(id)) return
+      sent.current.add(id)
       settle(null, id)
       confirm.mutate(id)
     },
     discard: () => {
-      if (proposal.id && !discard.isPending) discard.mutate(proposal.id)
+      const id = proposal.id
+      if (!id || discard.isPending || sent.current.has(id)) return
+      sent.current.add(id)
+      discard.mutate(id)
     },
     confirming,
     discarding,
@@ -242,6 +250,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
     return (id: string) => byId.get(id)
   }, [history.data])
   const names = useMemo(() => tickerNames(history.data ?? [], ledger.data?.accounts), [history.data, ledger.data])
+  const moved = useMemo(() => (proposal.receipt ? null : movedToDayEnd(proposal.events, history.data ?? [])), [proposal, history.data])
   const shown = shownEvents(proposal.events, expanded)
   const outcome = review.outcome
   return (
@@ -260,7 +269,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
                   <LongValue value={eventLineShown(event, lookup, names)} />
                   {marks.length > 0 && (
                     <span className="mt-0.5 flex flex-wrap gap-1">
-                      {marks.map((mark) => <Badge key={mark} tone="warn">{mark}</Badge>)}
+                      {marks.map((mark) => <Badge key={mark} tone={markWarns(mark) ? 'warn' : 'neutral'}>{mark}</Badge>)}
                     </span>
                   )}
                 </li>
@@ -276,6 +285,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
       </div>
 
       <ChangesTable before={proposal.before} after={proposal.after} />
+      {moved && <p className={cx('text-table text-fg-2', numeric)}>{moved}</p>}
 
       {proposal.warnings.length > 0 && (
         <ul aria-label="提示" className="flex flex-col gap-1 text-table text-warn">
