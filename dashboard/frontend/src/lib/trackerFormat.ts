@@ -1,34 +1,34 @@
-// Number formatters for the daily tracker page. A missing value (null, undefined, NaN, Infinity)
-// is shown as "—": it must never turn into "0.00" or "+0.00%", which would be a false number.
+// Amounts in 万 for 收益与回撤, where many large figures stand side by side or inside a sentence. Under 1万 the full
+// amount is shown, and the full value is always one tap away (`full`, for LongValue). Decimal strings are formatted digit
+// by digit by lib/format.ts; a missing value is "不可用", never a zero.
+import { UNAVAILABLE, fmtAmount, fmtCompact, type NumericInput, type Shown } from './format.ts'
 
-export const NO_VALUE = '—'
-
-type Num = number | null | undefined
-
-function isValue(n: Num): n is number {
-  return typeof n === 'number' && Number.isFinite(n)
+/** "¥1,310.17万", "¥9,812.40"; signed "+¥44.83万". */
+export function fmtWan(value: NumericInput, options: { signed?: boolean } = {}): Shown {
+  const exact = fmtAmount(value, 'CNY', options)
+  const text = fmtCompact(value, 'CNY', options)
+  if (text === UNAVAILABLE || !/[万亿]$/.test(text)) return exact
+  const full = exact.full ?? exact.text
+  return { text, full, label: full }
 }
 
-const formatters = new Map<number, Intl.NumberFormat>()
-function formatter(digits: number): Intl.NumberFormat {
-  let f = formatters.get(digits)
-  if (!f) {
-    f = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-    formatters.set(digits, f)
+/**
+ * A formatter for amounts that stand under each other: one unit for all of them, 万 as soon as one of them has five
+ * digits before the point ("¥0.98万" beside "¥3.94万"), else the full amounts. With `full` (a wide screen) always the
+ * full amounts.
+ */
+export function wanColumn(values: NumericInput[], full = false): (value: NumericInput, options?: { signed?: boolean }) => Shown {
+  const wan = !full && values.some((value) => /[万亿]$/.test(fmtCompact(value)))
+  return (value, options = {}) => {
+    const exact = fmtAmount(value, 'CNY', options)
+    if (!wan || exact.text === UNAVAILABLE) return exact
+    const whole = exact.full ?? exact.text
+    const text = fmtCompact(value, 'CNY', { ...options, unit: '万' })
+    // A few yuan would read as nothing.
+    if (/\D0\.00万$/.test(text)) return exact
+    return { text, full: whole, label: whole }
   }
-  return f
 }
 
-export const fmt = (n: Num, digits = 2): string => (isValue(n) ? formatter(digits).format(n) : NO_VALUE)
-
-/** Amount in units of 10,000 (万). */
-export const fmtWan = (n: Num): string => (isValue(n) ? `${fmt(n / 10000, 2)}万` : NO_VALUE)
-
-/** Percentage with an explicit "+" for gains. */
-export const fmtPct = (n: Num): string => (isValue(n) ? `${n >= 0 ? '+' : ''}${fmt(n, 2)}%` : NO_VALUE)
-
-/** Percentage without a sign prefix (weights, drawdown). */
-export const fmtPlainPct = (n: Num, digits = 2): string => (isValue(n) ? `${fmt(n, digits)}%` : NO_VALUE)
-
-/** Signed amount in 万 ("+1.20万"); "—" when missing. */
-export const fmtSignedWan = (n: Num): string => (isValue(n) ? `${n >= 0 ? '+' : ''}${fmtWan(n)}` : NO_VALUE)
+/** `fmtWan` with "+" before a gain. */
+export const fmtSignedWan = (value: NumericInput): Shown => fmtWan(value, { signed: true })
