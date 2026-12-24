@@ -2,6 +2,7 @@
 // other edit is refused with 422), plus the two edits every row accepts: 跳过 (kind "skip") and 撤销修改
 // (reset). A need this page does not know is shown by name, so nothing the backend asks for is hidden.
 // Pure TypeScript.
+import { t } from '../../lib/i18n.ts'
 import type { ImportRow, RowEdit, Statement } from './types.ts'
 
 /** Kinds a transactions row can be given (the PATCH contract); "skip" is its own button. */
@@ -20,18 +21,18 @@ export interface EditSpec {
 }
 
 const SPECS: Record<string, Omit<EditSpec, 'need'>> = {
-  kind: { control: 'kind', label: '类型' },
-  ticker: { control: 'ticker', label: '代码', hint: '选择正式代码' },
-  quantity: { control: 'quantity', label: '数量', hint: '按股数（股、张、份）填写，不是手' },
-  price: { control: 'price', label: '价格', hint: '成交价，按成交回报填写' },
-  fee: { control: 'money', label: '费用', hint: '成交单上的全部费用；确实没有费用填 0' },
-  amount: { control: 'money', label: '金额', hint: '这一行的资金金额，填正数' },
-  currency: { control: 'currency', label: '结算币种' },
-  fx_rate: { control: 'rate', label: '汇率', hint: '1 单位外币折合多少人民币' },
-  date: { control: 'date', label: '日期' },
-  allow_margin: { control: 'flag', label: '允许融资', hint: '现金不足时记为负余额' },
-  mapping: { control: 'mapping', label: '列对应' },
-  account: { control: 'account', label: '账户识别' },
+  kind: { control: 'kind', label: t('类型') },
+  ticker: { control: 'ticker', label: t('代码'), hint: t('选择正式代码') },
+  quantity: { control: 'quantity', label: t('数量'), hint: t('按股数（股、张、份）填写，不是手') },
+  price: { control: 'price', label: t('价格'), hint: t('成交价，按成交回报填写') },
+  fee: { control: 'money', label: t('费用'), hint: t('成交单上的全部费用；确实没有费用填 0') },
+  amount: { control: 'money', label: t('金额'), hint: t('这一行的资金金额，填正数') },
+  currency: { control: 'currency', label: t('结算币种') },
+  fx_rate: { control: 'rate', label: t('汇率'), hint: t('1 单位外币折合多少人民币') },
+  date: { control: 'date', label: t('日期') },
+  allow_margin: { control: 'flag', label: t('允许融资'), hint: t('现金不足时记为负余额') },
+  mapping: { control: 'mapping', label: t('列对应') },
+  account: { control: 'account', label: t('账户识别') },
 }
 
 /** Controls that hold a value sent in the PATCH (the others are links to step 2 or a name). */
@@ -81,7 +82,7 @@ export function rowEditPayload(row: Pick<ImportRow, 'row' | 'needs'>, values: Ed
       filled += 1
     }
   }
-  if (filled === 0) return { error: '请至少填写一项需要处理的内容，或把这一行设为跳过。' }
+  if (filled === 0) return { error: t('请至少填写一项需要处理的内容，或把这一行设为跳过。') }
   return { edit: edit as unknown as RowEdit }
 }
 

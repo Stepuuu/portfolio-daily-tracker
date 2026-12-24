@@ -10,6 +10,8 @@ from typing import Any, Dict, Optional, List
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
+from core.texts import msg
+
 router = APIRouter()
 
 
@@ -75,7 +77,7 @@ def get_service():
     from backend.main import get_agent_service
     service = get_agent_service()
     if service is None:
-        raise HTTPException(status_code=503, detail="服务尚未初始化")
+        raise HTTPException(status_code=503, detail=msg("服务尚未初始化"))
     return service
 
 

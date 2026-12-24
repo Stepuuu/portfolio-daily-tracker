@@ -12,10 +12,11 @@ import sys
 
 from core.lab_data import frames_from_records, validate_records
 from core.lab_store import encode
+from core.texts import msg
 
-ERROR_VALUE = "实验参数或数据不满足方法要求（例如样本太短、参数超出范围）"
-ERROR_FIELD = "实验缺少必要的数据列或参数"
-ERROR_TYPE = "实验的数据或参数类型不正确"
+ERROR_VALUE = msg("实验参数或数据不满足方法要求（例如样本太短、参数超出范围）")
+ERROR_FIELD = msg("实验缺少必要的数据列或参数")
+ERROR_TYPE = msg("实验的数据或参数类型不正确")
 ERROR_TEXTS = (ERROR_VALUE, ERROR_FIELD, ERROR_TYPE)
 
 

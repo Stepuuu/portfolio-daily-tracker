@@ -117,3 +117,50 @@ def test_a_synthetic_snapshot_has_no_zero_for_what_it_did_not_compute(client, tm
     assert (summary['month_start_value'], summary['month_market_change'], summary['month_return_pct']) == (1000, 100, 10)
     first = client.get('/api/tracker/snapshot', params={'date': '2026-08-31'}).json()['summary']
     assert flow(first) == (None, None, None) and first['prev_date'] is None
+
+
+# -- the reasons a snapshot stores -----------------------------------------------
+
+ENGLISH = {'X-Tracker-Language': 'en'}
+
+
+@pytest.fixture
+def whole(client, tmp_path, monkeypatch):
+    """The whole application on the same directory: it is what puts an answer into the language asked for."""
+    monkeypatch.setenv('PORTFOLIO_DIR', str(tmp_path))
+    monkeypatch.setenv('TRACKER_QUOTE_SOURCE', 'fake')
+    from backend.main import app
+    return TestClient(app, base_url='http://localhost')
+
+
+def test_an_english_page_gets_the_engines_stored_reasons_in_english(whole, tmp_path):
+    price, rate, own = '行情时间 09-09 15:01（北京时间）', '汇率时间早于最近一个交易时段，按最后取得的汇率换算', '示例：自己写的原因'
+    both = f'{price}；汇率 HKD/CNY：{rate}'
+    positions = [{'ticker': 'SHA:DEMO1', 'estimated': True, 'estimated_reason': both}, {'ticker': 'SHA:DEMO2', 'estimated': True, 'estimated_reason': own},
+                 {'ticker': 'SHA:DEMO3', 'estimated': False}]
+    stored = {'date': '2026-09-09', 'groups': {'示例账户': {'positions': positions}},
+              'summary': {'estimated_reasons': [f'SHA:DEMO1：{both}', f'SHA:DEMO2：{own}', f'汇率 HKD/CNY：{rate}']}}
+    path = tmp_path / 'snapshots/2026-09-09.json'
+    path.write_text(json.dumps(stored, ensure_ascii=False), encoding='utf-8')
+    before = path.read_bytes()
+
+    chinese = whole.get('/api/tracker/snapshot').json()
+    assert [row.get('estimated_reason') for row in chinese['groups']['示例账户']['positions']] == [both, own, None]
+    assert chinese['summary'] == stored['summary']
+
+    english = whole.get('/api/tracker/snapshot', headers=ENGLISH).json()
+    first, second, third = english['groups']['示例账户']['positions']
+    assert first['estimated_reason_original'] == both and 'HKD/CNY' in first['estimated_reason'] and '15:01' in first['estimated_reason']
+    assert first['estimated_reason'].isascii()
+    assert second['estimated_reason'] == own                       # what somebody wrote is not touched
+    assert 'estimated_reason' not in third
+    reasons = english['summary']['estimated_reasons']
+    assert english['summary']['estimated_reasons_original'] == stored['summary']['estimated_reasons']
+    assert reasons[0].startswith('SHA:DEMO1: ') and reasons[0].isascii() and reasons[2].isascii()
+    assert own in reasons[1]
+    assert path.read_bytes() == before
+
+
+def test_a_day_without_a_record_is_said_in_both_languages(whole):
+    assert whole.get('/api/tracker/snapshot').json()['detail'] == '没有快照数据'
+    assert whole.get('/api/tracker/snapshot', headers=ENGLISH).json()['detail'].isascii()

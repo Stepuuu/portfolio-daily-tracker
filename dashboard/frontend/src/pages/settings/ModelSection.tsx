@@ -15,6 +15,7 @@ import { CHAT_CONFIG_KEY, PartialSave, fetchChatConfig, saveChatModel, type Chat
 import { SETUP_LLM_KEY, fetchLlmSettings } from '@/services/setup'
 import { LLM_FEATURES } from '@/features/setup/llm'
 import type { LlmCurrent } from '@/features/setup/types'
+import { t } from '@/lib/i18n'
 
 function ChatModelForm({ config }: { config: ChatConfig }) {
   const client = useQueryClient()
@@ -35,9 +36,11 @@ function ChatModelForm({ config }: { config: ChatConfig }) {
     setFailure(null)
     try {
       const changed = await saveChatModel(config, group, model)
-      toast.success(changed.length ? `已保存对话模型：${config.api_groups[group]?.name ?? group} / ${chosen?.name ?? model}` : '没有需要保存的改动')
+      toast.success(changed.length
+        ? t('已保存对话模型：{group} / {model}', { group: config.api_groups[group]?.name ?? group, model: chosen?.name ?? model })
+        : t('没有需要保存的改动'))
     } catch (error) {
-      setFailure(error instanceof PartialSave ? `${error.message}：${getApiErrorMessage(error.reason)}` : getApiErrorMessage(error))
+      setFailure(error instanceof PartialSave ? t('{message}：{error}', { message: error.message, error: getApiErrorMessage(error.reason) }) : getApiErrorMessage(error))
     } finally {
       setSaving(false)
       await client.invalidateQueries({ queryKey: CHAT_CONFIG_KEY })
@@ -48,7 +51,7 @@ function ChatModelForm({ config }: { config: ChatConfig }) {
   return (
     <form onSubmit={(event) => void save(event)} noValidate className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="API 组">
+        <Field label={t('API 组')}>
           <Select
             value={group}
             disabled={saving}
@@ -59,32 +62,33 @@ function ChatModelForm({ config }: { config: ChatConfig }) {
             options={Object.entries(config.api_groups).map(([key, value]) => ({ value: key, label: value.name }))}
           />
         </Field>
-        <Field label="模型" hint={chosen?.description || config.api_groups[group]?.description || undefined}>
+        <Field label={t('模型')} hint={chosen?.description || config.api_groups[group]?.description || undefined}>
           <Select
             value={model}
             disabled={saving || !models.length}
             onChange={(event) => setModel(event.target.value)}
-            options={models.map((item) => ({ value: item.id, label: `${item.name}${item.supports_vision ? ' · 支持图片' : ''}` }))}
+            options={models.map((item) => ({ value: item.id, label: `${item.name}${item.supports_vision ? t(' · 支持图片') : ''}` }))}
           />
         </Field>
       </div>
-      {failure && <InlineAlert tone="warn" title="没有全部保存">{failure}</InlineAlert>}
-      {lab && !writeBlocked && <p className="text-table text-fg-3">{NO_ASSISTANT_REASON}。</p>}
+      {failure && <InlineAlert tone="warn" title={t('没有全部保存')}>{failure}</InlineAlert>}
+      {lab && !writeBlocked && <p className="text-table text-fg-3">{t('{reason}。', { reason: NO_ASSISTANT_REASON })}</p>}
       <div>
         <Button type="submit" variant="primary" loading={saving} disabled={!group || !model} disabledReason={readOnlyReason}>
-          保存
+          {t('保存')}
         </Button>
       </div>
     </form>
   )
 }
 
-/** Whether a key is in place, never any part of it (the backend does not send it). */
+/** The provider and whether a key is in place, never any part of it (the backend does not send it). */
 function keyText(current: LlmCurrent): string {
-  if (current.key.source === 'env' && current.key.env) return `使用环境变量 ${current.key.env} 中的密钥`
-  if (current.key.configured) return '已保存（不显示）'
-  if (current.local) return '本机服务，可以不填'
-  return '还没有保存'
+  const provider = current.group_name
+  if (current.key.source === 'env' && current.key.env) return t('服务商 {provider} · 密钥使用环境变量 {env} 中的密钥', { provider, env: current.key.env })
+  if (current.key.configured) return t('服务商 {provider} · 密钥已保存（不显示）', { provider })
+  if (current.local) return t('服务商 {provider} · 密钥本机服务，可以不填', { provider })
+  return t('服务商 {provider} · 密钥还没有保存', { provider })
 }
 
 function KeyLine() {
@@ -95,19 +99,19 @@ function KeyLine() {
       <div className="flex flex-wrap items-center gap-2 text-table text-fg-2">
         <KeyRound size={14} aria-hidden className="text-fg-3" />
         {llm.isPending && <Skeleton w={240} />}
-        {llm.isError && <span>服务商和密钥：不可用（{getApiErrorMessage(llm.error)}）</span>}
+        {llm.isError && <span>{t('服务商和密钥：不可用（{error}）', { error: getApiErrorMessage(llm.error) })}</span>}
         {llm.data && (current ? (
           <>
-            <span>服务商 {current.group_name} · 密钥{keyText(current)}</span>
-            {current.key.configured || current.local ? <Badge tone="accent">已配置</Badge> : <Badge>未配置</Badge>}
+            <span>{keyText(current)}</span>
+            {current.key.configured || current.local ? <Badge tone="accent">{t('已配置')}</Badge> : <Badge>{t('未配置')}</Badge>}
           </>
-        ) : <span>还没有配置模型。</span>)}
+        ) : <span>{t('还没有配置模型。')}</span>)}
       </div>
       <p className="text-table text-fg-3">
-        换服务商、填写或更换 API 密钥在设置向导的 AI 助手一步；密钥只写入后端的配置文件，不会再显示。
+        {t('换服务商、填写或更换 API 密钥在设置向导的 AI 助手一步；密钥只写入后端的配置文件，不会再显示。')}
       </p>
       <Link to="/setup?step=ai" className={cx(buttonClass({ size: 'sm' }), 'w-fit')}>
-        在设置向导中修改服务商或密钥
+        {t('在设置向导中修改服务商或密钥')}
       </Link>
     </div>
   )
@@ -117,11 +121,11 @@ export function ModelSection() {
   const config = useQuery({ queryKey: CHAT_CONFIG_KEY, queryFn: fetchChatConfig })
   return (
     <>
-      <Panel title="对话模型" description={`对话助手使用的模型；${LLM_FEATURES}也用它。研究工作台的每个实验另选模型连接。`}>
+      <Panel title={t('对话模型')} description={t('对话助手使用的模型；{features}也用它。研究工作台的每个实验另选模型连接。', { features: LLM_FEATURES })}>
         <div className="flex flex-col gap-4">
           {config.isPending && <Skeleton lines={3} />}
           {config.isError && (
-            <InlineAlert tone="warn" title="读不到模型设置" action={<Button size="sm" onClick={() => void config.refetch()}>重试</Button>}>
+            <InlineAlert tone="warn" title={t('读不到模型设置')} action={<Button size="sm" onClick={() => void config.refetch()}>{t('重试')}</Button>}>
               {getApiErrorMessage(config.error)}
             </InlineAlert>
           )}

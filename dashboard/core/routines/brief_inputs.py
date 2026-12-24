@@ -39,27 +39,28 @@ from core.market.quotes import CLOSED, DELAYED, LIVE, PREV_CLOSE_ONLY, STALE, TI
 from core.market.search import identity_key
 from core.market.today import effective_events, events_in_force, moment, read_ledger
 from core.market.valuation import quantized, quote_estimate
+from core.texts import Msg, kept, msg, recognised, templates_of
 
 logger = logging.getLogger(__name__)
 
 CENT = Decimal('0.01')
 HUNDRED = Decimal(100)
-MARKET_NAMES = {CN: 'A股', HK: '港股', US: '美股'}
-PLACE = {CN: '', HK: '香港', US: '纽约'}
-SOURCE_LEDGER = '账本'
-SOURCE_ALERTS = '提醒记录'
-SOURCE_PLANS = '交易计划'
-SOURCE_JOURNAL = '研究笔记'
-SOURCE_PROPOSALS = '待确认方案'
+MARKET_NAMES = {CN: msg('A股'), HK: msg('港股'), US: msg('美股')}
+PLACE = {CN: '', HK: msg('香港'), US: msg('纽约')}
+SOURCE_LEDGER = msg('账本')
+SOURCE_ALERTS = msg('提醒记录')
+SOURCE_PLANS = msg('交易计划')
+SOURCE_JOURNAL = msg('研究笔记')
+SOURCE_PROPOSALS = msg('待确认方案')
 SOURCE_RUNS = '例行任务记录'
 MAX_ITEMS = 30
 LEDGER_FILE = 'ledger.sqlite3'
 LEDGER_WAIT_SECONDS = 5.0
 # Fixed reasons: what SQLite or the file said goes to the log only.
-LEDGER_UNREADABLE = '账本暂时无法读取'
-LEDGER_DAMAGED = '账本文件已损坏或结构不完整，无法读取'
-LEDGER_UNREPLAYABLE = '账本无法按日期回放'
-JOURNAL_UNREADABLE = '研究笔记暂时无法读取'
+LEDGER_UNREADABLE = msg('账本暂时无法读取')
+LEDGER_DAMAGED = msg('账本文件已损坏或结构不完整，无法读取')
+LEDGER_UNREPLAYABLE = msg('账本无法按日期回放')
+JOURNAL_UNREADABLE = msg('研究笔记暂时无法读取')
 MAX_JOURNAL = 2000
 
 
@@ -111,7 +112,7 @@ def grouped(text: Optional[str], signed: bool = False, min_places: int = 2) -> s
     """'12345.6' -> '12,345.60'; ``signed`` adds '+' to positive values. Display only."""
     number = dec(text)
     if number is None:
-        return '不可用'
+        return msg('不可用')
     places = max(min_places, -number.as_tuple().exponent if number.as_tuple().exponent < 0 else 0)
     body = f'{abs(number):,.{places}f}'
     sign = '-' if number < 0 else ('+' if signed and number > 0 else '')
@@ -119,7 +120,7 @@ def grouped(text: Optional[str], signed: bool = False, min_places: int = 2) -> s
 
 
 def pct_text(text: Optional[str], signed: bool = True) -> str:
-    return '不可用' if dec(text) is None else grouped(text, signed=signed) + '%'
+    return msg('不可用') if dec(text) is None else grouped(text, signed=signed) + '%'
 
 
 def percent_of(part: Optional[Decimal], whole: Optional[Decimal]) -> Optional[Decimal]:
@@ -135,7 +136,7 @@ def money_text(text: Optional[str], currency: str, signed: bool = False) -> str:
     """'¥1,234.50' / '+HK$12.00'; 不可用 for None."""
     number = dec(text)
     if number is None:
-        return '不可用'
+        return msg('不可用')
     body = grouped(text, signed=False)
     sign = '-' if number < 0 else ('+' if signed and number > 0 else '')
     return f'{sign}{CURRENCY_SYMBOL.get(currency, currency + " ")}{body.lstrip("-")}'
@@ -146,7 +147,7 @@ def money_text(text: Optional[str], currency: str, signed: bool = False) -> str:
 def quote_status(quote: Optional[LiveQuote]) -> dict:
     """``{code, reason, estimated}`` for a fact computed from ``quote``."""
     if quote is None:
-        return {'code': UNAVAILABLE, 'reason': '没有行情', 'estimated': False}
+        return {'code': UNAVAILABLE, 'reason': msg('没有行情'), 'estimated': False}
     flagged = quote_estimate(quote)
     reason = quote.reason
     if flagged is not None:
@@ -189,22 +190,26 @@ def local_clock(quote: Optional[LiveQuote], market: Optional[str], seconds: bool
 def price_phrase(quote: Optional[LiveQuote], market: Optional[str]) -> str:
     """What the price of ``quote`` is: '11-16 收盘价', '盘中价 10:32', '已过期的价格（11-14 15:00）' ..."""
     if quote is None or quote.price is None:
-        return '没有价格'
+        return msg('没有价格')
     session = quote.session_date.isoformat()[5:] if quote.session_date else ''
     place = PLACE.get(market or '', '')
     when = local_clock(quote, market)
     if quote.status == CLOSED:
         # A New York close seen before it settles is not the official close yet (quotes.CLOSE_NOT_FINAL).
-        return f'{place}{session} 收盘价' + ('（尚未最终确定）' if quote.close_pending else '')
+        close = msg('{place}{session} 收盘价', place=place, session=session) if place else msg('{session} 收盘价', session=session)
+        return close + msg('（尚未最终确定）') if quote.close_pending else close
     if quote.status in (LIVE, DELAYED):
-        return f'{place}盘中价 {when}'.strip() + ('（延迟）' if quote.status == DELAYED else '')
+        price = msg('{place}盘中价', place=place) if place else msg('盘中价')
+        price = msg('{price} {time}', price=price, time=when) if when else price
+        return price + msg('（延迟）') if quote.status == DELAYED else price
     if quote.status == PREV_CLOSE_ONLY:
-        return '昨收价（今日尚无成交）'
+        return msg('昨收价（今日尚无成交）')
     if quote.status == STALE:
-        return f'最后价格（{session} {when}，已过期）'.replace('（ ', '（')
+        return (msg('最后价格（{day} {time}，已过期）', day=session, time=when) if session
+                else msg('最后价格（{time}，已过期）', time=when))
     if quote.status == TIME_UNKNOWN:
-        return '价格（时间未知）'
-    return '价格'
+        return msg('价格（时间未知）')
+    return msg('价格')
 
 
 # -- the ledger: one read --------------------------------------------------------
@@ -305,7 +310,7 @@ def read_snapshot(source=Ellipsis, *, timeout: float = LEDGER_WAIT_SECONDS) -> O
         logger.warning('brief: the ledger could not be read: %s', type(exc).__name__)
         raise InputUnavailable(LEDGER_UNREADABLE) from None
     if read is None:
-        raise InputUnavailable('账本正在写入，未能读到同一版本')
+        raise InputUnavailable(msg('账本正在写入，未能读到同一版本'))
     revision, events = read
     previews: Optional[List[dict]]
     try:
@@ -389,7 +394,7 @@ def ledger_view(snapshot: Optional[LedgerSnapshot], as_of: str) -> LedgerView:
 
 
 def ledger_source(view: LedgerView) -> str:
-    return f'{SOURCE_LEDGER}（版本 {view.revision}）'
+    return msg('账本（版本 {revision}）', revision=view.revision)
 
 
 def pending_ledger_previews(view: Optional[LedgerView], as_of: datetime) -> Optional[int]:
@@ -433,13 +438,10 @@ class Level:
     plan_ids: List[int] = field(default_factory=list)
     rule_ids: List[int] = field(default_factory=list)
 
-    @property
-    def label(self) -> str:
-        return '止损' if self.kind == 'stop' else '目标'
-
     def origin(self) -> str:
-        parts = [f'计划 #{plan_id}' for plan_id in self.plan_ids] + [f'提醒 #{rule_id}' for rule_id in self.rule_ids]
-        return '、'.join(parts)
+        parts = ([msg('计划 #{plan_id}', plan_id=plan_id) for plan_id in self.plan_ids]
+                 + [msg('提醒 #{rule_id}', rule_id=rule_id) for rule_id in self.rule_ids])
+        return msg('、').join(parts)
 
     def covers(self, account: Optional[str]) -> bool:
         """Whether this level is about the holding in ``account`` (``None``: a subject in no account)."""
@@ -602,6 +604,22 @@ def fired_rules() -> List[dict]:
     return found
 
 
+def alert_text(event: Mapping) -> str:
+    """The text of a fired alert: the log holds plain Chinese, which is made translatable again line by line."""
+    from core.alerts import messages
+    from core.market import quotes
+    text = event.get('body') or event.get('title') or ''
+    templates = [template for template in templates_of(messages.alert, messages._condition_sentence, messages.clock_text,
+                                                      quotes.assess) if template not in ('{label}{sentence}', '\n')]
+    templates.append(messages.NOT_AN_ORDER.key)
+    first, *others = text.split('\n')
+    subject = messages.label(event['ticker'], event.get('name'))
+    sentence = recognised(first[len(subject):], templates) if first.startswith(subject) else first
+    if isinstance(sentence, Msg):
+        first = msg('{label}{sentence}', label=subject, sentence=sentence)
+    return kept(msg('\n').join([first, *(recognised(line, templates) for line in others)]), text)
+
+
 def alert_value_unit(event: Mapping) -> Optional[str]:
     if event['kind'] in ('day_change_pct', 'position_weight_max'):
         return 'pct'
@@ -662,7 +680,8 @@ def journal_entries(directory=None, *, ticker: Optional[str] = None, match: Opti
 
 # -- proposals ------------------------------------------------------------------
 
-PROPOSAL_LABELS = {'alert_rule': '提醒规则', 'trade_plan': '交易计划', 'watchlist_add': '自选', 'lesson': '教训'}
+PROPOSAL_LABELS = {'alert_rule': msg('提醒规则'), 'trade_plan': msg('交易计划'), 'watchlist_add': msg('自选'),
+                   'lesson': msg('教训')}
 
 
 def pending_proposals(as_of: datetime) -> List[dict]:
@@ -688,8 +707,8 @@ def pending_proposals(as_of: datetime) -> List[dict]:
 
 
 def short(text: Optional[str], limit: int = 60) -> str:
-    text = ' '.join(str(text or '').split())
-    return text if len(text) <= limit else text[:limit - 1] + '…'
+    line = ' '.join(str(text or '').split())
+    return kept(text, line if len(line) <= limit else line[:limit - 1] + '…') if text else line
 
 
 def day_text(day: str) -> str:

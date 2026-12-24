@@ -33,6 +33,7 @@ from backtesting.engine import MarketDataUnavailableError, RunCancelled
 from backtesting.service import (
     BacktestService, Plan, RunSpec, RunTask, TaskRegistry, UserError, new_run_id, validation_error,
 )
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +44,9 @@ MIN_TRAIN_BARS = 120           # about half a year; the Sharpe ratio itself need
 MIN_TEST_BARS = 60
 FEW_TEST_TRADES = 5            # fewer closed out-of-sample trades say nothing about the parameters
 FEW_TRAIN_TRADES = 5           # and a pick that rests on fewer closed trades is picked by luck
-METRICS = {"sharpe_ratio": "夏普比率", "total_return": "总收益", "calmar_ratio": "收益回撤比"}
+METRICS = {"sharpe_ratio": msg("夏普比率"), "total_return": msg("总收益"), "calmar_ratio": msg("收益回撤比")}
 # A one-time entry has nothing to repeat out of sample.
-UNSUPPORTED_PRESETS = {"stop_target": "「止损止盈（持仓）」只买入一次，不适合做参数搜索；请在快速回测里使用"}
+UNSUPPORTED_PRESETS = {"stop_target": msg("「止损止盈（持仓）」只买入一次，不适合做参数搜索；请在快速回测里使用")}
 
 
 class SweepSpec(BaseModel):
@@ -82,7 +83,7 @@ class SweepPlan:
 
 def parse_sweep(body: Any) -> SweepSpec:
     if not isinstance(body, dict):
-        raise UserError("请求体必须是 JSON 对象")
+        raise UserError(msg("请求体必须是 JSON 对象"))
     try:
         return SweepSpec.model_validate(body)
     except ValidationError as exc:
@@ -98,24 +99,24 @@ def plan_sweep(service: BacktestService, spec: SweepSpec) -> SweepPlan:
         raise UserError(UNSUPPORTED_PRESETS[spec.preset])
     module = service.presets_loader()
     if module is None:
-        raise UserError("预设方法尚未安装", 503)
+        raise UserError(msg("预设方法尚未安装"), 503)
     info = next((item for item in module.describe() if item["id"] == spec.preset), None)
     if info is None:
-        raise UserError(f"没有这个方法: {spec.preset}")
+        raise UserError(msg("没有这个方法: {preset}", preset=spec.preset))
     known = {param["key"]: param for param in info["params"]}
     for key, values in spec.grid.items():
         if key not in known:
-            raise UserError(f"方法「{info['name']}」没有参数 {key}")
+            raise UserError(msg("方法「{name}」没有参数 {key}", name=info['name'], key=key))
         if not values:
-            raise UserError(f"「{known[key]['label']}」至少要有一个候选值")
+            raise UserError(msg("「{label}」至少要有一个候选值", label=known[key]['label']))
         if not all(math.isfinite(value) for value in values):
-            raise UserError(f"「{known[key]['label']}」的候选值必须是数字")
+            raise UserError(msg("「{label}」的候选值必须是数字", label=known[key]['label']))
 
     keys = list(spec.grid)
     choices = [list(dict.fromkeys(_number(value) for value in spec.grid[key])) for key in keys]
     total = math.prod(len(values) for values in choices)
     if total > MAX_COMBOS:
-        raise UserError(f"一共 {total} 组参数，最多 {MAX_COMBOS} 组；请减少候选值")
+        raise UserError(msg("一共 {total} 组参数，最多 {most} 组；请减少候选值", total=total, most=MAX_COMBOS))
     combos, skipped, refusal = [], 0, None
     for values in itertools.product(*choices):
         params = {**spec.params, **dict(zip(keys, values))}
@@ -131,12 +132,12 @@ def plan_sweep(service: BacktestService, spec: SweepSpec) -> SweepPlan:
 
     texts = list(dict.fromkeys(text.strip() for text in spec.tickers if text.strip()))
     if not texts:
-        raise UserError("请至少填写一个标的")
+        raise UserError(msg("请至少填写一个标的"))
     if len(texts) > MAX_TICKERS:
-        raise UserError(f"一次最多比较 {MAX_TICKERS} 个标的，现在有 {len(texts)} 个")
+        raise UserError(msg("一次最多比较 {most} 个标的，现在有 {count} 个", most=MAX_TICKERS, count=len(texts)))
     if len(texts) * len(combos) * 2 > MAX_RUNS:
-        raise UserError(f"{len(texts)} 个标的 × {len(combos)} 组参数 × 两段 = {len(texts) * len(combos) * 2} 次回测，"
-                        f"最多 {MAX_RUNS} 次；请减少标的或候选值")
+        raise UserError(msg("{stocks} 个标的 × {sets} 组参数 × 两段 = {runs} 次回测，最多 {most} 次；请减少标的或候选值",
+                            stocks=len(texts), sets=len(combos), runs=len(texts) * len(combos) * 2, most=MAX_RUNS))
 
     plans, seen = [], set()
     for text in texts:
@@ -150,7 +151,7 @@ def plan_sweep(service: BacktestService, spec: SweepSpec) -> SweepPlan:
             except ValidationError as exc:
                 raise validation_error(exc) from None
             except UserError as exc:
-                raise UserError(f"{text}：{exc.message}", exc.status, exc.errors) from None
+                raise UserError(msg("{ticker}：{message}", ticker=text, message=exc.message), exc.status, exc.errors) from None
         ticker = made[0].symbol.ticker
         if ticker in seen:
             continue
@@ -194,7 +195,7 @@ def _ranked(rows: List[Dict[str, Any]], part: str, metric: str) -> List[int]:
 
 
 def _percent(value: Optional[float]) -> str:
-    return "不可用" if value is None else f"{value * 100:+.1f}%"
+    return msg("不可用") if value is None else f"{value * 100:+.1f}%"
 
 
 def verdict(best: Dict[str, Any], hold: Optional[float], rank: int, count: int) -> Dict[str, Any]:
@@ -208,30 +209,32 @@ def verdict(best: Dict[str, Any], hold: Optional[float], rank: int, count: int) 
         return {"code": code, "text": text, "closed_trades": trades}
 
     if train is not None and not train["fills"]:
-        return says("unknown", "训练期没有一组参数交易过，挑不出参数：排第一只是因为在搜索范围里列在最前，样本外的结果也说明不了它好不好。")
+        return says("unknown", msg("训练期没有一组参数交易过，挑不出参数：排第一只是因为在搜索范围里列在最前，样本外的结果也说明不了它好不好。"))
     said = _out_of_sample(test, hold, rank, count, says)
     if train is not None and train["closed_trades"] < FEW_TRAIN_TRADES:
-        said["text"] += (f"另外，它在训练期只完成 {train['closed_trades']} 笔交易（少于 {FEW_TRAIN_TRADES} 笔），"
-                         "排到第一本身就可能是碰巧。")
+        said["text"] += msg("另外，它在训练期只完成 {trades} 笔交易（少于 {few} 笔），排到第一本身就可能是碰巧。",
+                            trades=train["closed_trades"], few=FEW_TRAIN_TRADES)
     return said
 
 
 def _out_of_sample(test: Dict[str, Any], hold: Optional[float], rank: int, count: int, says) -> Dict[str, Any]:
     trades = test["closed_trades"]
     if not test["fills"]:
-        return says("no_trades", "样本外一次都没有交易，无法检验这组参数。")
+        return says("no_trades", msg("样本外一次都没有交易，无法检验这组参数。"))
     if hold is None or test["total_return"] is None:
-        return says("unknown", "样本外缺少可比较的收益，无法判断。")
-    compared = f"样本外收益 {_percent(test['total_return'])}，同期一直持有 {_percent(hold)}"
+        return says("unknown", msg("样本外缺少可比较的收益，无法判断。"))
+    compared = msg("样本外收益 {own}，同期一直持有 {hold}", own=_percent(test["total_return"]), hold=_percent(hold))
     if trades < FEW_TEST_TRADES:
-        done = (f"样本外只完成 {trades} 笔交易（少于 {FEW_TEST_TRADES} 笔）" if trades
-                else "样本外买入后到最后还没有卖出，没有一笔完整交易")
-        return says("few_trades", f"{done}，结果多半是运气，说明不了这组参数好不好。{compared}。")
+        done = msg("样本外只完成 {trades} 笔交易（少于 {few} 笔）", trades=trades, few=FEW_TEST_TRADES) if trades \
+            else msg("样本外买入后到最后还没有卖出，没有一笔完整交易")
+        return says("few_trades", msg("{done}，结果多半是运气，说明不了这组参数好不好。{compared}。", done=done,
+                                      compared=compared))
     if count >= 4 and rank > count / 2:
-        return says("unstable", f"{compared}；训练期第一的参数在样本外只排第 {rank}/{count}，很可能是碰巧挑中的。")
+        return says("unstable", msg("{compared}；训练期第一的参数在样本外只排第 {rank}/{count}，很可能是碰巧挑中的。",
+                                    compared=compared, rank=rank, count=count))
     if test["total_return"] <= hold:
-        return says("behind", f"{compared}，没有跑赢一直持有。")
-    return says("ahead", f"{compared}，跑赢了一直持有；这只是一段历史，不代表以后也会这样。")
+        return says("behind", msg("{compared}，没有跑赢一直持有。", compared=compared))
+    return says("ahead", msg("{compared}，跑赢了一直持有；这只是一段历史，不代表以后也会这样。", compared=compared))
 
 
 def summarise(rows: List[Dict[str, Any]], train: Dict[str, Any], test: Dict[str, Any], metric: str) -> Dict[str, Any]:
@@ -263,7 +266,7 @@ class SweepService:
         try:
             self.registry.add(task)
         except UserError:
-            raise UserError("已有一个参数搜索在运行，请等它完成或取消后再试", 429) from None
+            raise UserError(msg("已有一个参数搜索在运行，请等它完成或取消后再试"), 429) from None
         threading.Thread(target=self._work, args=(task, plan), daemon=True, name=f"sweep-{plan.sweep_id}").start()
         return task
 
@@ -277,7 +280,7 @@ class SweepService:
         except BaseException:              # logged, never echoed; the worker always ends in a final state
             logger.exception("[Backtest] sweep %s failed", plan.sweep_id)
             final = {"status": "failed", "error": {
-                "status": 500, "message": "参数搜索内部错误，详情见服务端日志"}}
+                "status": 500, "message": msg("参数搜索内部错误，详情见服务端日志")}}
         task.update(**final, finished_at=datetime.now().isoformat(timespec="seconds"))
         task.done_event.set()
         self.registry.evict()
@@ -300,10 +303,10 @@ class SweepService:
             except UserError as exc:
                 entry["error"] = exc.message
             except (MarketDataUnavailableError, BarsUnavailableError) as exc:
-                entry["error"] = f"没有取到行情：{exc}"
+                entry["error"] = msg("没有取到行情：{exc}", exc=exc)
             except Exception:              # one instrument's failure leaves the others' results
                 logger.exception("[Backtest] sweep %s failed for %s", plan.sweep_id, ticker)
-                entry["error"] = "回测内部错误，详情见服务端日志"
+                entry["error"] = msg("回测内部错误，详情见服务端日志")
             results.append(entry)
             done += step
         spec = plan.spec
@@ -320,12 +323,13 @@ class SweepService:
 
     @staticmethod
     def _caveats(plan: SweepPlan) -> List[str]:
-        notes = ["样本外只检验一次才有意义：看过结果再回头改参数，样本外也就变成了训练数据。",
-                 "结果已扣除佣金、税费和滑点；两段各自从全额本金、空仓开始。"]
+        notes = [msg("样本外只检验一次才有意义：看过结果再回头改参数，样本外也就变成了训练数据。"),
+                 msg("结果已扣除佣金、税费和滑点；两段各自从全额本金、空仓开始。")]
         if len(plan.combos) > 1:
-            notes.insert(0, f"每个标的试了 {len(plan.combos)} 组参数，试得越多，训练期第一名越可能只是运气，请以样本外为准。")
+            notes.insert(0, msg("每个标的试了 {count} 组参数，试得越多，训练期第一名越可能只是运气，请以样本外为准。",
+                                count=len(plan.combos)))
         if plan.skipped:
-            notes.append(f"有 {plan.skipped} 组参数互相矛盾（例如买入线高于卖出线），已跳过。")
+            notes.append(msg("有 {skipped} 组参数互相矛盾（例如买入线高于卖出线），已跳过。", skipped=plan.skipped))
         return notes
 
     def _run(self, plan: Plan, task: RunTask, start: str, end: str) -> Dict[str, Any]:
@@ -344,11 +348,12 @@ class SweepService:
         days = [row["date"] for row in whole["equity"]]
         cut = int(len(days) * plan.spec.train_ratio)
         if cut < MIN_TRAIN_BARS or len(days) - cut < MIN_TEST_BARS:
-            raise UserError(f"只有 {len(days)} 个交易日，切开后训练期 {cut} 天、样本外 {len(days) - cut} 天；"
-                            f"至少需要 {MIN_TRAIN_BARS} 天和 {MIN_TEST_BARS} 天，请选更长的区间")
+            raise UserError(msg("只有 {days} 个交易日，切开后训练期 {train} 天、样本外 {test} 天；至少需要 {train_least} 天和 "
+                                "{test_least} 天，请选更长的区间", days=len(days), train=cut, test=len(days) - cut,
+                                train_least=MIN_TRAIN_BARS, test_least=MIN_TEST_BARS))
         if whole["facts"]["same_stock_return"] is None and not whole["facts"]["fills"]:
             # Usually one lot costs more than the capital: every combination would show 0%.
-            raise UserError(f"{whole['facts']['same_stock_reason']}请调大本金后再试。")
+            raise UserError(whole["facts"]["same_stock_reason"] + msg("请调大本金后再试。"))
         advance(1)
         rows, train, test = [], None, None
         holds: Dict[str, Dict[str, Any]] = {}          # 一直持有, simulated once per part

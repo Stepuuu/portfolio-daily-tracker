@@ -7,7 +7,7 @@ import { decCmp, decSign, decSub, decSum } from '../ledger/decimal.ts'
 import { detailsOf, twoLines, type EstimateSummary } from '../performance/estimates.ts'
 import { instrumentKind } from '../today/rows.ts'
 import type { ReviewPoint, ReviewTrade, SellRow, TradeRange, TradeReviewPayload, TradeRow, TradeSummaryPayload } from './types.ts'
-import { t } from '../../lib/i18n.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 // ---------------------------------------------------------------------------------------------
 // The address of the overview
@@ -247,7 +247,7 @@ export interface RealizedRow {
 }
 
 const CURRENCY_ORDER = ['CNY', 'HKD', 'USD']
-export const CURRENCY_NAME: Record<string, string> = { CNY: t('人民币'), HKD: t('港元'), USD: t('美元') }
+export const CURRENCY_NAME: Record<string, string> = { CNY: t('人民币'), HKD: t('港元'), USD: tc('currency', '美元') }
 
 /** One row for each currency; they are never added up. */
 export function realizedRows({ realized }: TradeSummaryPayload): RealizedRow[] {

@@ -1,6 +1,7 @@
 // The saved conversations with the assistant (对话历史): what the list and a day show, and the messages a
 // continued day puts back into the chat. Pure TypeScript, so node tests can load it.
 import type { ChatMessage } from '../types/index.ts'
+import { locale } from './i18n.ts'
 
 /** One saved day, as GET /api/chat/conversations lists it. */
 export interface ConversationFile {
@@ -21,16 +22,16 @@ export interface ConversationTurn {
 /** The address of a picture that was sent with a question. */
 export const conversationImage = (path: string) => `/api/chat/conversation-images/${path}`
 
-/** "2026年12月22日星期二". The day itself, not midnight UTC, which is the day before west of Greenwich. */
+/** "2026年12月22日星期二"; in English "Tuesday, December 22, 2026". The day itself, not midnight UTC, which is the day before west of Greenwich. */
 export function conversationDay(date: string): string {
   const day = new Date(`${date}T00:00:00`)
-  return Number.isNaN(day.getTime()) ? date : day.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
+  return Number.isNaN(day.getTime()) ? date : day.toLocaleDateString(locale() === 'en' ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 }
 
 /** "10:05"; empty when the turn has no readable time. */
 export function conversationTime(timestamp: string): string {
   const time = new Date(timestamp)
-  return Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  return Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString(locale() === 'en' ? 'en-GB' : 'zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
 export function fileSize(bytes: number): string {

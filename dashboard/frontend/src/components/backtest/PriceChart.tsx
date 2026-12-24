@@ -8,8 +8,9 @@ import { CHART_AXIS, CHART_TOP, ChartFrame, cx, numeric, usePlotHeight, useWidth
 import { crisp, dateTicks, evenLabels, labelWidth, valueAxis } from '@/lib/chart'
 import { axisNumber } from '@/lib/format'
 import { drawnPrices, markerAt, markerOffset, priceData, priceGeometry, type PriceMarker } from '@/features/backtest/chart'
-import { adjustText, endMarkOf, markerCounts, markerLines, priceSummary } from '@/features/backtest/result'
+import { adjustInline, endMarkOf, markerCounts, markerLines, priceSummary } from '@/features/backtest/result'
 import type { RunResult } from '@/features/backtest/types'
+import { t } from '@/lib/i18n'
 
 /** Room for a marker's shape above the highest and below the lowest price. */
 const PAD = 14
@@ -121,7 +122,7 @@ function Plot({ result }: { result: RunResult }) {
           ) : null)))}
         </svg>
       ) : (
-        <p className="py-8 text-table text-fg-3">{count < 2 ? '不足两个交易日，画不出价格走势。' : ' '}</p>
+        <p className="py-8 text-table text-fg-3">{count < 2 ? t('不足两个交易日，画不出价格走势。') : ' '}</p>
       )}
       {geometry && reading && (
         <div
@@ -142,29 +143,31 @@ export function PriceChart({ result }: { result: RunResult }) {
   const counts = useMemo(() => markerCounts(priceData(result)), [result])
   const facts = result.facts
   const available = Boolean(result.prices?.length)
+  const marks = [
+    t('买入 {count} 次', { count: counts.buy }), t('卖出 {count} 次', { count: counts.sell }),
+    counts.endMark > 0 && t('期末估值 {count} 次', { count: counts.endMark }),
+    counts.unfilled > 0 && t('没有成交 {count} 个', { count: counts.unfilled }),
+    counts.undrawn > 0 && t('{count} 个日期不在价格数据里，没有画出', { count: counts.undrawn }),
+  ].filter(Boolean).join(' · ')
   return (
     <div data-chart="price" className="min-w-0">
       <ChartFrame
-        title="价格与买卖点"
+        title={t('价格与买卖点')}
         state={available ? 'ready' : 'empty'}
         height={available ? undefined : 48}
-        message="不可用：这条结果里没有价格数据（较早保存的记录没有这一项）。"
+        message={t('不可用：这条结果里没有价格数据（较早保存的记录没有这一项）。')}
         caption={available && (
           <span className={numeric}>
-            买入 {counts.buy} 次 · 卖出 {counts.sell} 次
-            {counts.endMark > 0 && ` · 期末估值 ${counts.endMark} 次`}
-            {counts.unfilled > 0 && ` · 没有成交 ${counts.unfilled} 个`}
-            {counts.undrawn > 0 && ` · ${counts.undrawn} 个日期不在价格数据里，没有画出`}
-            。收盘价为{adjustText(facts.adjust)}价，和成交价同一口径；悬停或用方向键查看每个点。
+            {t('{marks}。收盘价为{adjust}价，和成交价同一口径；悬停或用方向键查看每个点。', { marks, adjust: adjustInline(facts.adjust) })}
           </span>
         )}
       >
-        <ul aria-label="图例" className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-table text-fg-2">
-          <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-4 bg-fg-3" />收盘价</li>
-          <li className="inline-flex items-center gap-1.5"><LegendShape kind="buy" />买入</li>
-          <li className="inline-flex items-center gap-1.5"><LegendShape kind="sell" />卖出</li>
-          {counts.endMark > 0 && <li className="inline-flex items-center gap-1.5"><LegendShape kind="end_mark" />期末估值（没有卖出）</li>}
-          {counts.unfilled > 0 && <li className="inline-flex items-center gap-1.5"><LegendShape kind="unfilled" />没有成交</li>}
+        <ul aria-label={t('图例')} className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-table text-fg-2">
+          <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-4 bg-fg-3" />{t('收盘价')}</li>
+          <li className="inline-flex items-center gap-1.5"><LegendShape kind="buy" />{t('买入')}</li>
+          <li className="inline-flex items-center gap-1.5"><LegendShape kind="sell" />{t('卖出')}</li>
+          {counts.endMark > 0 && <li className="inline-flex items-center gap-1.5"><LegendShape kind="end_mark" />{t('期末估值（没有卖出）')}</li>}
+          {counts.unfilled > 0 && <li className="inline-flex items-center gap-1.5"><LegendShape kind="unfilled" />{t('没有成交')}</li>}
         </ul>
         <Plot result={result} />
       </ChartFrame>

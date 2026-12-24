@@ -25,6 +25,7 @@ from typing import Optional
 
 from backtesting.data import symbols as _symbols
 from backtesting.data.symbols import SymbolError
+from core.texts import msg
 
 A_SHARE, HK, US = "a_share", "hk", "us"
 STOCK, FUND, INDEX = "stock", "fund", "index"
@@ -65,7 +66,7 @@ def _listing(text: str) -> Listing:
         found = _unrouted_listing(text)
         if found is None:
             raise SymbolError(
-                f"无法确定 {text!r} 属于哪个市场, 不能套用整手、涨跌停、T+1 和费用规则 ({exc})") from None
+                msg("无法确定 {text} 属于哪个市场, 不能套用整手、涨跌停、T+1 和费用规则 ({exc})", text=f"{text!r}", exc=exc)) from None
         return found
     return Listing(sym.ticker, _MARKETS[sym.market], _EXCHANGES.get(sym.exchange, ""), sym.code,
                    _KINDS.get(sym.kind, STOCK))
@@ -304,7 +305,7 @@ class LotRule:
         return max(fits, default=0)
 
 
-HK_LOT_NOTE = "港股每手股数因股票而异（100 至数千股），默认按 100 股，请按实际每手股数设置"
+HK_LOT_NOTE = msg("港股每手股数因股票而异（100 至数千股），默认按 100 股，请按实际每手股数设置")
 
 
 def lot_rule(symbol: str, market: str = "auto", override: Optional[int] = None) -> LotRule:

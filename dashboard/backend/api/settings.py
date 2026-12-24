@@ -15,13 +15,23 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Dict, Any
 from pydantic import BaseModel
 
+from backend.language import Answer
 from config import DEFAULT_API_GROUP, get_config
+from core.texts import msg
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 LEDGER_ACTIVE_CASH = "账本已启用：现金请在交易账本中记录（入金、出金、换汇），这里的旧版现金设置已停用。"
-CALENDAR_MARKETS = {"CN": "A 股", "HK": "港股", "US": "美股"}
+CALENDAR_MARKETS = {"CN": msg("A 股"), "HK": msg("港股"), "US": msg("美股")}
+#: What the app itself writes into config.json (``Config._default_config``, ``core.llm_setup.PRESETS``), where it is plain
+#: Chinese: an English page gets it in English. Any other name or description is the person's and stays as it is.
+SHIPPED = {text: text for text in (
+    msg("Anthropic 官方"), msg("OpenAI 官方"), msg("Claude 官方 API"), msg("GPT 官方 API"), msg("DeepSeek 官方 API（OpenAI 兼容）"),
+    msg("任何 OpenAI 兼容接口（Ollama、vLLM、LiteLLM 或第三方聚合服务）"),
+    msg("Claude 官方模型"), msg("OpenAI 官方模型"), msg("Anthropic，适合较难的问题"), msg("Anthropic，速度与能力均衡"),
+    msg("OpenAI，快且便宜"), msg("DeepSeek，性价比高"),
+)}
 
 
 # 延迟导入避免循环依赖
@@ -29,7 +39,7 @@ def get_agent_service():
     from backend.main import agent_service
     if agent_service is None:
         from fastapi import HTTPException
-        raise HTTPException(status_code=503, detail="服务尚未初始化")
+        raise HTTPException(status_code=503, detail=msg("服务尚未初始化"))
     return agent_service
 
 
@@ -90,12 +100,24 @@ async def get_config_info():
         for m in config.get_available_models()
     ]
     
-    return ConfigResponse(
+    answer = ConfigResponse(
         current_api_group=current_api_group,
         current_model=current_model,
         api_groups=api_groups,
         available_models=available_models
     )
+    # The model has checked it; answered as it is, so that a shipped text can still be put into English.
+    return Answer(_shipped(answer.model_dump()))
+
+
+def _shipped(value: Any) -> Any:
+    """``value`` with the texts of ``SHIPPED`` in place of their stored copies (names and descriptions only)."""
+    if isinstance(value, list):
+        return [_shipped(item) for item in value]
+    if isinstance(value, dict):
+        return {key: SHIPPED.get(item, item) if key in ("name", "description") else _shipped(item)
+                for key, item in value.items()}
+    return value
 
 
 class SwitchModelRequest(BaseModel):
@@ -113,7 +135,7 @@ async def switch_model(request: SwitchModelRequest, service = Depends(get_agent_
         await service.reload_llm()
         return {"success": True, "model": request.model_id, "reloaded": True}
     else:
-        return {"success": False, "error": "模型不可用"}
+        return {"success": False, "error": msg("模型不可用")}
 
 
 class SwitchAPIGroupRequest(BaseModel):
@@ -131,7 +153,7 @@ async def switch_api_group(request: SwitchAPIGroupRequest, service = Depends(get
         await service.reload_llm()
         return {"success": True, "group": request.group_name, "reloaded": True}
     else:
-        return {"success": False, "error": "API 组不存在"}
+        return {"success": False, "error": msg("API 组不存在")}
 
 
 class UpdateCashRequest(BaseModel):
@@ -160,4 +182,4 @@ def calendar_coverage():
                             for market, label in CALENDAR_MARKETS.items()}}
     except Exception as exc:
         logger.warning("the trading calendar is unavailable: %s", type(exc).__name__)
-        raise HTTPException(503, "暂时读不到交易日历，请稍后重试。") from None
+        raise HTTPException(503, msg("暂时读不到交易日历，请稍后重试。")) from None

@@ -5,6 +5,7 @@ import { reportDay, reportsOf } from '@/features/reports/library'
 import { codeOf } from '@/lib/instrument'
 import { GistLine, NO_DAY, reportHref } from './ReportTable'
 import { useCachedReports } from './useReports'
+import { t } from '@/lib/i18n'
 
 export interface StockReportsProps {
   /** `EXCH:CODE`. */
@@ -26,17 +27,17 @@ export function StockReports({ ticker }: StockReportsProps) {
   const all = `/reports?q=${encodeURIComponent(codeOf(ticker))}`
   if (own.length === 0) {
     return (
-      <Panel title="公司研报">
+      <Panel title={t('公司研报')}>
         {complete
-          ? <EmptyState inline title="没有这只股票的研报。" />
-          : <Link to={all} className={buttonClass({ size: 'sm' })}>查看相关研报</Link>}
+          ? <EmptyState inline title={t('没有这只股票的研报。')} />
+          : <Link to={all} className={buttonClass({ size: 'sm' })}>{t('查看相关研报')}</Link>}
       </Panel>
     )
   }
   return (
     <Panel
-      title="公司研报"
-      actions={(own.length > SHOWN || !complete) && <Link to={all} className={buttonClass({ size: 'sm', variant: 'ghost' })}>{complete ? `全部 ${own.length} 份` : '查看全部'}</Link>}
+      title={t('公司研报')}
+      actions={(own.length > SHOWN || !complete) && <Link to={all} className={buttonClass({ size: 'sm', variant: 'ghost' })}>{complete ? t('全部 {count} 份', { count: own.length }) : t('查看全部')}</Link>}
     >
       <ul className="-my-2 divide-y divide-line">
         {own.slice(0, SHOWN).map((item) => (

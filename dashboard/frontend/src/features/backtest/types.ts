@@ -524,9 +524,13 @@ export interface StrategySource {
   builtin: boolean
 }
 
-/** A refused request: the service's Chinese `detail` and, for RunSpec checks, `errors` per field. */
+/**
+ * A refused request: the service's `detail` and, for RunSpec checks, `errors` per field, in the language of the page.
+ * `original` is the Chinese text beside an English one, for what is decided by its words (model.ts `refusalErrors`).
+ */
 export interface ApiRefusal {
   status: number | undefined
   message: string
+  original?: string
   errors: { field: string; message: string }[]
 }

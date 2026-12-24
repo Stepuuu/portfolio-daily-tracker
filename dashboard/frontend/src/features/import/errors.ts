@@ -1,7 +1,8 @@
 // What a refused import request means for the person: a title of its own per status code, the backend's
-// Chinese `detail` as the text, and the one next step that helps (retry, reload the session, refresh the
+// `detail` as the text, and the one next step that helps (retry, reload the session, refresh the
 // preview, go back to the preview, start over). The status codes are the ones the API contract lists
 // (backend/api/imports.py and the ledger's confirm). Pure TypeScript.
+import { t } from '../../lib/i18n.ts'
 
 export type NextStep =
   /** Send the same request again (the ledger or store was busy, or no answer came). */
@@ -25,7 +26,7 @@ export interface Failure {
   next: NextStep
 }
 
-const GONE = '这次导入已过期或已删除'
+const GONE = t('这次导入已过期或已删除')
 
 function gone(status: number | undefined): boolean {
   return status === 404
@@ -37,29 +38,29 @@ function busy(status: number | undefined): boolean {
 
 /** POST /parse: 413 too large, 415 unreadable type, 422 invalid, 503 busy. */
 export function uploadFailure(status: number | undefined, message: string): Failure {
-  if (status === 413) return { status, title: '文件太大', message, next: 'none' }
-  if (status === 415) return { status, title: '无法读取这种文件', message, next: 'none' }
-  if (status === 422) return { status, title: '这个文件不能导入', message, next: 'none' }
-  if (status === 403) return { status, title: '现在不能导入', message, next: 'none' }
-  if (status === 409) return { status, title: '导入数据的版本不匹配', message, next: 'none' }
-  if (busy(status)) return { status, title: '没有上传成功', message, next: 'retry' }
-  return { status, title: '没有上传成功', message, next: 'none' }
+  if (status === 413) return { status, title: t('文件太大'), message, next: 'none' }
+  if (status === 415) return { status, title: t('无法读取这种文件'), message, next: 'none' }
+  if (status === 422) return { status, title: t('这个文件不能导入'), message, next: 'none' }
+  if (status === 403) return { status, title: t('现在不能导入'), message, next: 'none' }
+  if (status === 409) return { status, title: t('导入数据的版本不匹配'), message, next: 'none' }
+  if (busy(status)) return { status, title: t('没有上传成功'), message, next: 'retry' }
+  return { status, title: t('没有上传成功'), message, next: 'none' }
 }
 
 /** GET /{id}: 404 expired or deleted. */
 export function readFailure(status: number | undefined, message: string): Failure {
   if (gone(status)) return { status, title: GONE, message, next: 'restart' }
-  return { status, title: '读取导入记录失败', message, next: 'retry' }
+  return { status, title: t('读取导入记录失败'), message, next: 'retry' }
 }
 
 /** PATCH /{id}: 422 refused (nothing changed), 409 edited elsewhere (reload), 503 ledger busy (retry), 404 gone. */
 export function patchFailure(status: number | undefined, message: string): Failure {
-  if (status === 422) return { status, title: '没有保存这项修改', message, next: 'none' }
-  if (status === 409) return { status, title: '导入记录在别处被修改了', message, next: 'reload' }
+  if (status === 422) return { status, title: t('没有保存这项修改'), message, next: 'none' }
+  if (status === 409) return { status, title: t('导入记录在别处被修改了'), message, next: 'reload' }
   if (gone(status)) return { status, title: GONE, message, next: 'restart' }
-  if (status === 503) return { status, title: '账本正忙，修改没有保存', message, next: 'retry' }
-  if (busy(status)) return { status, title: '修改没有保存', message, next: 'retry' }
-  return { status, title: '修改没有保存', message, next: 'reload' }
+  if (status === 503) return { status, title: t('账本正忙，修改没有保存'), message, next: 'retry' }
+  if (busy(status)) return { status, title: t('修改没有保存'), message, next: 'retry' }
+  return { status, title: t('修改没有保存'), message, next: 'reload' }
 }
 
 /**
@@ -67,11 +68,11 @@ export function patchFailure(status: number | undefined, message: string): Failu
  * prepared (the preview is refreshed; ask again); 422 the ledger refused the events; 503 busy; 404 gone.
  */
 export function proposeFailure(status: number | undefined, message: string): Failure {
-  if (status === 409) return { status, title: '没有生成入账预览', message, next: 'again' }
-  if (status === 422) return { status, title: '账本不接受这批记录', message, next: 'none' }
+  if (status === 409) return { status, title: t('没有生成入账预览'), message, next: 'again' }
+  if (status === 422) return { status, title: t('账本不接受这批记录'), message, next: 'none' }
   if (gone(status)) return { status, title: GONE, message, next: 'restart' }
-  if (busy(status)) return { status, title: '没有生成入账预览', message, next: 'retry' }
-  return { status, title: '没有生成入账预览', message, next: 'again' }
+  if (busy(status)) return { status, title: t('没有生成入账预览'), message, next: 'retry' }
+  return { status, title: t('没有生成入账预览'), message, next: 'again' }
 }
 
 /** What the ledger review (`useProposalReview`) learned from the last 确认入账 of a preview. */
@@ -91,21 +92,21 @@ export interface ConfirmOutcomeLike {
 export function confirmFailure(outcome: ConfirmOutcomeLike | null | undefined, unconfirmable: boolean): Failure | null {
   if (!outcome) return null
   const final = outcome.state === 'refused' || (outcome.state === 'not_booked' && unconfirmable)
-  return final ? { status: undefined, title: '没有入账：这份入账预览已作废', message: outcome.message ?? '', next: 'back' } : null
+  return final ? { status: undefined, title: t('没有入账：这份入账预览已作废'), message: outcome.message ?? '', next: 'back' } : null
 }
 
 /** DELETE /{id}: 404 gone already, 409 changed by another request meanwhile (discard again). */
 export function deleteFailure(status: number | undefined, message: string): Failure {
   if (gone(status)) return { status, title: GONE, message, next: 'restart' }
-  if (status === 409) return { status, title: '导入记录刚刚被修改了，没有放弃', message, next: 'retry' }
-  return { status, title: '没有放弃这次导入', message, next: busy(status) ? 'retry' : 'none' }
+  if (status === 409) return { status, title: t('导入记录刚刚被修改了，没有放弃'), message, next: 'retry' }
+  return { status, title: t('没有放弃这次导入'), message, next: busy(status) ? 'retry' : 'none' }
 }
 
 export const NEXT_LABEL: Record<NextStep, string | null> = {
-  retry: '重试',
-  reload: '重新载入',
-  again: '重新生成入账预览',
-  back: '回到预览',
-  restart: '重新开始',
+  retry: t('重试'),
+  reload: t('重新载入'),
+  again: t('重新生成入账预览'),
+  back: t('回到预览'),
+  restart: t('重新开始'),
   none: null,
 }

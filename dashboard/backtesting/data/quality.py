@@ -6,6 +6,7 @@ from typing import Any, List, Optional
 
 import pandas as pd
 import numpy as np
+from core.texts import msg
 
 
 REQUIRED_DAILY_COLUMNS = ("open", "high", "low", "close", "volume")
@@ -44,7 +45,7 @@ class DataQualityReport:
     def raise_if_failed(self) -> None:
         if self.errors:
             details = "; ".join(self.errors)
-            raise DataQualityError(f"数据质量检查失败 {self.symbol}: {details}")
+            raise DataQualityError(msg("数据质量检查失败 {symbol}: {details}", symbol=self.symbol, details=details))
 
 
 def validate_daily_bars(

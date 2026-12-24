@@ -89,8 +89,8 @@ async def refused(request, exc):
 @app.exception_handler(RequestValidationError)
 async def validated_request_error(request, exc):
     if request.url.path.startswith("/api/lab/"):
-        return JSONResponse(status_code=422, content={"detail": [
-            {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+        return Answer(status_code=422, content={"detail": [
+            {"loc": list(error["loc"]), "msg": lab.problem(error), "type": error["type"]}
             for error in exc.errors()]})
     return await request_validation_exception_handler(request, exc)
 

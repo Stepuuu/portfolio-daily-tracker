@@ -316,7 +316,7 @@ const GATED = {
   'components/lab/LabConnections.tsx': { handlers: ['async function saveDraft'], controls: ['保存连接'] },
   'pages/settings/PreferencesSection.tsx': {
     handlers: ['async function save', 'async function submit'],
-    controls: ['type="submit" variant="primary"', 'icon={Plus}', 'label={`删除「${trigger}」`}', 'label={`删除教训', '>确认</Button>', '>放弃</Button>', '>删除</Button>', '清空助手记忆</Button>'],
+    controls: ['type="submit" variant="primary"', 'icon={Plus}', "label={t('删除「{text}」'", "label={t('删除教训", ">{t('确认')}</Button>", ">{t('放弃')}</Button>", ">{t('删除')}</Button>", "{t('清空助手记忆')}</Button>"],
   },
   'pages/settings/AutomationSection.tsx': { handlers: [], controls: ['icon={Play}'] },
   'components/today/HoldingsTable.tsx': { handlers: [], controls: ['问助手'] },

@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { FileCheck2, Trash2 } from 'lucide-react'
 import { Button, InlineAlert, Panel, cx, numeric } from '@/components/ui'
+import { t } from '@/lib/i18n'
 import { allImported, nothingToBook, proposeState } from '@/features/import/flow'
 import { reconAckKey, reconNeedsAck } from '@/features/import/reconcile'
 import { skippedLine } from '@/features/import/rows'
@@ -62,22 +63,22 @@ export function PreviewStep(props: PreviewStepProps) {
   const skipped = skippedLine(session)
   const nothing = nothingToBook(session)
   const pending = session.batches?.pending
-  const reason = disabledReason ?? (busy ? undefined : propose.reason ?? (acked ? undefined : '请先在“对账”里确认差异'))
+  const reason = disabledReason ?? (busy ? undefined : propose.reason ?? (acked ? undefined : t('请先在“对账”里确认差异')))
   const blocked = busy || Boolean(disabledReason)
 
   return (
-    <Panel title="预览与去重" description="每一行入账后的样子；已导入、可能重复和需处理的行默认不入账。">
+    <Panel title={t('预览与去重')} description={t('每一行入账后的样子；已导入、可能重复和需处理的行默认不入账。')}>
       <div className="flex flex-col gap-4">
         <FileSummary session={session} compact onEditMapping={onEditMapping} />
         {notice && <FailureAlert failure={notice} onReload={onReload} />}
         {failure && <FailureAlert failure={failure} onReload={onReload} />}
         {pending && !pending.stale && onResume && (
-          <InlineAlert tone="info" title={`第 ${pending.number} 批的入账预览还没有确认`} action={<Button size="sm" onClick={onResume}>继续核对</Button>}>
-            修改这里的任何内容都会撤回那份预览。
+          <InlineAlert tone="info" title={t('第 {number} 批的入账预览还没有确认', { number: pending.number })} action={<Button size="sm" onClick={onResume}>{t('继续核对')}</Button>}>
+            {t('修改这里的任何内容都会撤回那份预览。')}
           </InlineAlert>
         )}
         {nothing && allImported(session) && (
-          <InlineAlert tone="info" title="全部已导入">这个文件里的记录已经都在账本里，不会重复入账。</InlineAlert>
+          <InlineAlert tone="info" title={t('全部已导入')}>{t('这个文件里的记录已经都在账本里，不会重复入账。')}</InlineAlert>
         )}
 
         {holdings?.mode === 'opening' && (
@@ -102,12 +103,12 @@ export function PreviewStep(props: PreviewStepProps) {
         />
 
         {skipped.length > 0 && (
-          <p aria-label="跳过的行" className={cx('text-table text-fg-2', numeric)}>
-            <span className="text-fg-3">不入账：</span>{skipped.map((item) => item.text).join(' · ')}
+          <p aria-label={t('跳过的行')} className={cx('text-table text-fg-2', numeric)}>
+            <span className="text-fg-3">{t('不入账：')}</span>{skipped.map((item) => item.text).join(' · ')}
           </p>
         )}
         {session.warnings.length > 0 && (
-          <ul aria-label="提示" className="flex flex-col gap-1 text-table text-fg-2">
+          <ul aria-label={t('提示')} className="flex flex-col gap-1 text-table text-fg-2">
             {session.warnings.map((warning) => <li key={warning} className="break-words">{warning}</li>)}
           </ul>
         )}
@@ -124,12 +125,12 @@ export function PreviewStep(props: PreviewStepProps) {
           </Line>
         )}
 
-        <BlockerList blockers={session.blockers} title="生成入账预览前需要处理" />
+        <BlockerList blockers={session.blockers} title={t('生成入账预览前需要处理')} />
         {proposeFailure && <FailureAlert failure={proposeFailure} onAgain={onPropose} onReload={onReload} />}
 
         <div className="flex flex-col gap-2 border-t border-line pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="ghost" icon={Trash2} disabled={busy || proposing} disabledReason={disabledReason} onClick={onDiscard}>放弃这次导入</Button>
+            <Button variant="ghost" icon={Trash2} disabled={busy || proposing} disabledReason={disabledReason} onClick={onDiscard}>{t('放弃这次导入')}</Button>
             <Button
               variant="primary"
               icon={FileCheck2}

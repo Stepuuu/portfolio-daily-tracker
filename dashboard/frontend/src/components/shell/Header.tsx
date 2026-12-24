@@ -16,7 +16,7 @@ import { useNavModel, useWideNav } from './useNavModel'
 import { usePending } from './usePending'
 import { useTodayFeed } from './useTodayFeed'
 import { TIP_BELOW } from './tips'
-import { t } from '@/lib/i18n'
+import { t, tc } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
 
 function SessionChip() {
@@ -48,7 +48,7 @@ function HeaderTotals() {
   const dayShown = fmtAmount(day, 'CNY', { signed: true })
   return (
     <dl className={cx('ml-auto mr-2 hidden h-12 items-center gap-x-2 whitespace-nowrap text-table xl:flex', numeric)}>
-      <dt className="text-fg-3">{t('总资产')}</dt>
+      <dt className="text-fg-3">{tc('header', '总资产')}</dt>
       <dd title={totalShown.full} className={total === null ? 'text-fg-3' : 'text-fg'}>{totalShown.text}</dd>
       <dt className="ml-3 text-fg-3">{t('今日')}</dt>
       <dd title={dayShown.full} className={day === null ? 'text-fg-3' : pnlTextClass(toneOf(day))}>{dayShown.text}</dd>

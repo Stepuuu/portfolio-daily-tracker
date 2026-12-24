@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from backtesting.data.symbols import STOCK, Symbol
+from core.texts import msg
 
 DEMO_SOURCE = "demo.synthetic"
 EPOCH = "2015-01-05"
@@ -134,7 +135,7 @@ class DemoLoader:
     def get_daily(self, symbol, start_date, end_date, adjust="qfq") -> pd.DataFrame:
         ticker = symbol.ticker if isinstance(symbol, Symbol) else str(symbol).strip().upper()
         if ticker.startswith("IDX:") or ":" not in ticker:
-            raise DemoDataError(f"演示模式没有 {ticker} 的行情")
+            raise DemoDataError(msg("演示模式没有 {ticker} 的行情", ticker=ticker))
         # Like a real source, today's bar is not complete yet.
         last = min(pd.Timestamp(end_date), pd.Timestamp(self._now()).normalize() - pd.Timedelta(days=1))
         frame = synthetic_bars(ticker, start_date, last)

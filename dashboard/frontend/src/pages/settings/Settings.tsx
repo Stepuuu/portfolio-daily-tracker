@@ -15,6 +15,7 @@ import { BackupSection } from './BackupSection'
 import { DataSection } from './DataSection'
 import { ModelSection } from './ModelSection'
 import { PreferencesSection } from './PreferencesSection'
+import { t } from '@/lib/i18n'
 
 const BODY: Record<SectionId, ComponentType> = {
   accounts: AccountsSection,
@@ -38,9 +39,9 @@ export default function Settings() {
   const Body = current ? BODY[current.id] : null
   return (
     <Page narrow>
-      <h1 className="sr-only">设置</h1>
+      <h1 className="sr-only">{t('设置')}</h1>
       <div className="grid min-w-0 gap-6 md:grid-cols-[192px_minmax(0,1fr)] md:items-start">
-        <nav aria-label="设置分区" className="hidden md:sticky md:top-0 md:block">
+        <nav aria-label={t('设置分区')} className="hidden md:sticky md:top-0 md:block">
           <ul className="flex flex-col gap-0.5">
             {sections.map((section) => (
               <li key={section.id}>
@@ -60,7 +61,7 @@ export default function Settings() {
           </ul>
         </nav>
         <div className="md:hidden">
-          <Field label="设置分区">
+          <Field label={t('设置分区')}>
             <Select
               value={current?.id ?? ''}
               onChange={(event) => navigate(settingsPath(event.target.value as SectionId))}

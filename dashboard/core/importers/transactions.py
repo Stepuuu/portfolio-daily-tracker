@@ -69,42 +69,42 @@ import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
 
-from core.ledger import LedgerError, decimal_text, normalize, valid_date
+from core.ledger import B_SHARE_REFUSAL, LedgerError, decimal_text, normalize, valid_date
 from core.importers import ImportFailure, accounts, codes, dedupe
 from core.importers.mapping import (CURRENCY_WORDS, OTHER_CURRENCIES, SUPPORTED_CURRENCIES, TEMPLATE_COLUMNS, Unit,
                                     apply_unit, column_units, header_matches, normalize_header)
 from core.importers.values import (LIMITS, UnsettledPoint, bounded, cell_comma, cell_currency, clean, decimal, money,
                                    parse_date, parse_time, text)
+from core.texts import msg
 
-STATUS_LABELS = {'new': '新', 'imported': '已导入', 'changed': '与已入账记录不同', 'possible_duplicate': '可能重复',
-                 'review': '需处理', 'skipped': '跳过', 'unsupported': '不支持', 'merged': '已合并'}
+STATUS_LABELS = {'new': msg('新'), 'imported': msg('已导入'), 'changed': msg('与已入账记录不同'), 'possible_duplicate': msg('可能重复'),
+                 'review': msg('需处理'), 'skipped': msg('跳过'), 'unsupported': msg('不支持'), 'merged': msg('已合并')}
 BOOKABLE = ('new', 'possible_duplicate')
 
 CATEGORY_LABELS = {
-    'buy': '买入', 'sell': '卖出', 'dividend': '分红', 'tax': '红利税', 'deposit': '银行转证券',
-    'withdrawal': '证券转银行', 'interest': '利息', 'fee': '费用', 'repo': '逆回购', 'split': '送转股',
-    'ipo': '新股入账', 'ipo_payment': '中签缴款', 'rights': '配股', 'fund': '基金/ETF 申赎', 'margin': '融资融券',
-    'conversion': '债转股', 'correction': '冲正 / 撤销', 'unknown': '未知业务', 'skip': '跳过', 'footer': '合计行',
-    'template': '模板行', 'position': '持仓',
+    'buy': msg('买入'), 'sell': msg('卖出'), 'dividend': msg('分红'), 'tax': msg('红利税'), 'deposit': msg('银行转证券'),
+    'withdrawal': msg('证券转银行'), 'interest': msg('利息'), 'fee': msg('费用'), 'repo': msg('逆回购'), 'split': msg('送转股'),
+    'ipo': msg('新股入账'), 'ipo_payment': msg('中签缴款'), 'rights': msg('配股'), 'fund': msg('基金/ETF 申赎'), 'margin': msg('融资融券'),
+    'conversion': msg('债转股'), 'correction': msg('冲正 / 撤销'), 'unknown': msg('未知业务'), 'skip': msg('跳过'), 'footer': msg('合计行'),
+    'template': msg('模板行'), 'position': msg('持仓'),
 }
 # A review row says what to fill in (``needs``: a row edit, "mapping" or "account"), or that it cannot be fixed on the
-# import page, with this phrase and what to do instead (tests/test_importer_page_gaps.py).
-NOT_HERE = '这一行无法在这里修改'
-TEMPLATE_NOT_HERE = NOT_HERE + '（导入模板的行只能填写费用或设为跳过）。'
+# import page, with the words 这一行无法在这里修改 and what to do instead (tests/test_importer_page_gaps.py; the page finds
+# the sentence by these words, features/import/rows.ts).
+TEMPLATE_NOT_HERE = msg('这一行无法在这里修改（导入模板的行只能填写费用或设为跳过）。')
 REVIEW_HINTS = {
-    'ipo': '新股入账：请选择正式代码，按发行价记为买入并填写费用（通常为 0，需要手工填写）。'
-           '如果中签缴款那一行已经记为买入，请把这一行设为跳过。',
-    'ipo_payment': '中签缴款：资金已扣除，股份在“新股入账”那一行到账。建议在新股入账行记为买入，这一行设为跳过。',
-    'rights': '配股：请核对配股价和数量，选择正式代码后记为买入。',
-    'fund': 'ETF / 基金申购赎回：账本按买卖或基金合计记账，需要手工选择类型并核对金额。',
-    'margin': '融资融券业务：请逐笔核对后手工处理（融资买入可记为买入并选择允许融资）。',
-    'conversion': '债转股：请手工处理（卖出债券、买入股票）。',
+    'ipo': msg('新股入账：请选择正式代码，按发行价记为买入并填写费用（通常为 0，需要手工填写）。如果中签缴款那一行已经记为买入，请把这一行设为跳过。'),
+    'ipo_payment': msg('中签缴款：资金已扣除，股份在“新股入账”那一行到账。建议在新股入账行记为买入，这一行设为跳过。'),
+    'rights': msg('配股：请核对配股价和数量，选择正式代码后记为买入。'),
+    'fund': msg('ETF / 基金申购赎回：账本按买卖或基金合计记账，需要手工选择类型并核对金额。'),
+    'margin': msg('融资融券业务：请逐笔核对后手工处理（融资买入可记为买入并选择允许融资）。'),
+    'conversion': msg('债转股：请手工处理（卖出债券、买入股票）。'),
 }
 EDIT_KINDS = ('buy', 'sell', 'dividend', 'fee', 'deposit', 'withdrawal', 'interest', 'skip')
 # A row that corrects or reverses an earlier one. It is never turned into an ordinary trade or cash flow.
 CORRECTION_WORDS = ('冲正', '红冲', '冲红', '冲销', '冲回', '撤销', '更正')
-CORRECTION_HINT = ('这一行是冲正 / 撤销记录（“{action}”），用来更正之前的一笔，不能当作普通买卖或资金变动入账。'
-                   '如果被更正的那一笔已经入账，请在账本里冲销它；如果它也在这个文件里，请把两行都设为跳过。')
+CORRECTION_HINT = msg('这一行是冲正 / 撤销记录（“{action}”），用来更正之前的一笔，不能当作普通买卖或资金变动入账。如果被更正的那一笔已经入账，请在账本里冲销它；如果它也在这个文件里，'
+                      '请把两行都设为跳过。')
 CHINA_CURRENCIES = {'人民币': 'CNY', 'RMB': 'CNY', 'CNY': 'CNY', '人民币元': 'CNY', '港币': 'HKD', '港元': 'HKD',
                     'HKD': 'HKD', '美元': 'USD', 'USD': 'USD', '美金': 'USD'}
 # Which side of a row a money column describes: the instrument's (price, turnover) or the settlement's.
@@ -114,7 +114,7 @@ CONNECT_WORDS = ('港股通', '沪港通', '深港通')
 CENT = Decimal('0.01')
 MAX_QUANTITY = Decimal('1e12')
 MAX_PRICE = Decimal('1e9')
-UNCOMPUTABLE = '这一行的数字无法计算（数值过大、过小或小数位数过多）。请核对文件，或填写数量、价格和金额。'
+UNCOMPUTABLE = msg('这一行的数字无法计算（数值过大、过小或小数位数过多）。请核对文件，或填写数量、价格和金额。')
 HKD_CNY_BAND = (Decimal('0.70'), Decimal('0.98'))
 
 
@@ -309,30 +309,31 @@ EVENT_CONSTRUCTOR = 'transactions._event'
 
 # Which edits each kind of statement uses; any other is refused rather than silently ignored.
 EDIT_FIELDS = {'holdings': ('include', 'kind', 'ticker', 'quantity', 'price'), 'template': ('include', 'kind', 'fee')}
-_EDIT_NAMES = {'quantity': '数量', 'price': '价格', 'amount': '金额', 'fx_rate': '汇率', 'fee': '费用'}
-EDIT_LABELS = {**_EDIT_NAMES, 'include': '是否入账', 'kind': '类型', 'ticker': '代码', 'currency': '币种', 'date': '日期',
-               'allow_margin': '允许融资'}
+_EDIT_NAMES = {'quantity': msg('数量'), 'price': msg('价格'), 'amount': msg('金额'), 'fx_rate': msg('汇率'), 'fee': msg('费用')}
+EDIT_LABELS = {**_EDIT_NAMES, 'include': msg('是否入账'), 'kind': msg('类型'), 'ticker': msg('代码'), 'currency': msg('币种'), 'date': msg('日期'),
+               'allow_margin': msg('允许融资')}
 
 
 def _positive(value, field_name, row, *, allow_zero=False) -> str:
     what = _EDIT_NAMES[field_name]
     if not isinstance(value, str):
-        raise ImportFailure(f'第 {row} 行：{what}必须是数字字符串，例如 "5.00"。')
+        raise ImportFailure(msg('第 {row} 行：{what}必须是数字字符串，例如 "5.00"。', row=row, what=what))
     try:
         number = decimal(value)
     except ValueError as exc:
-        raise ImportFailure(f'第 {row} 行：{what} {exc}') from None
+        raise ImportFailure(msg('第 {row} 行：{what} {problem}', row=row, what=what, problem=exc)) from None
     if number is None or number < 0 or (number == 0 and not allow_zero):
-        raise ImportFailure(f'第 {row} 行：{what}必须{"不小于" if allow_zero else "大于"} 0。')
+        raise ImportFailure(msg('第 {row} 行：{what}必须不小于 0。', row=row, what=what) if allow_zero else
+                            msg('第 {row} 行：{what}必须大于 0。', row=row, what=what))
     if number > LIMITS[field_name]:
-        raise ImportFailure(f'第 {row} 行：{what}不能超过 {text(LIMITS[field_name])}。')
+        raise ImportFailure(msg('第 {row} 行：{what}不能超过 {limit}。', row=row, what=what, limit=text(LIMITS[field_name])))
     return text(number)
 
 
 def validate_edit(row: int, raw: dict, current: dict, statement: str = 'transactions') -> dict:
     """The row's edits after applying ``raw`` (a PATCH ``rows`` item) to ``current``; ImportFailure when invalid."""
     if not isinstance(raw, dict):
-        raise ImportFailure(f'第 {row} 行：修改必须是一个对象。')
+        raise ImportFailure(msg('第 {row} 行：修改必须是一个对象。', row=row))
     if raw.get('reset'):
         current = {}
     edit = dict(current)
@@ -344,43 +345,45 @@ def validate_edit(row: int, raw: dict, current: dict, statement: str = 'transact
             edit.pop(key, None)
             continue
         if allowed is not None and key not in allowed:
-            what = '持仓文件' if statement == 'holdings' else '导入模板'
-            raise ImportFailure(f'第 {row} 行：{what}的行不能修改{EDIT_LABELS.get(key, "这一项")}'
-                                f'（只能修改{"、".join(EDIT_LABELS[k] for k in allowed)}）。')
+            what = msg('持仓文件') if statement == 'holdings' else msg('导入模板')
+            raise ImportFailure(msg('第 {row} 行：{what}的行不能修改{field}（只能修改{fields}）。', row=row, what=what,
+                                    field=EDIT_LABELS.get(key, msg('这一项')),
+                                    fields=msg('、').join(EDIT_LABELS[k] for k in allowed)))
         if key in ('include', 'allow_margin'):
             if not isinstance(value, bool):
-                raise ImportFailure(f'第 {row} 行：{EDIT_LABELS[key]}只能选择是或否。')
+                raise ImportFailure(msg('第 {row} 行：{field}只能选择是或否。', row=row, field=EDIT_LABELS[key]))
             edit[key] = value
         elif key == 'ticker':
             try:
                 edit[key] = codes.check_ticker(value)
             except LedgerError as exc:
-                raise ImportFailure(f'第 {row} 行：代码无效（{exc}）。') from None
+                raise ImportFailure(msg('第 {row} 行：代码无效（{problem}）。', row=row, problem=exc)) from None
         elif key == 'kind':
             kinds = EDIT_KINDS if allowed is None else ('skip',)
             if value not in kinds:
-                raise ImportFailure(f'第 {row} 行：类型只能是{"、".join(CATEGORY_LABELS[k] for k in kinds)}。')
+                raise ImportFailure(msg('第 {row} 行：类型只能是{kinds}。', row=row,
+                                        kinds=msg('、').join(CATEGORY_LABELS[k] for k in kinds)))
             edit[key] = value
         elif key in ('quantity', 'price', 'amount', 'fx_rate', 'fee'):
             edit[key] = _positive(value, key, row, allow_zero=key == 'fee')
         elif key == 'currency':
             if value not in SUPPORTED_CURRENCIES:
-                raise ImportFailure(f'第 {row} 行：币种只能是 CNY、HKD 或 USD。')
+                raise ImportFailure(msg('第 {row} 行：币种只能是 CNY、HKD 或 USD。', row=row))
             edit[key] = value
         elif key == 'date':
             try:
                 edit[key] = valid_date(value)
             except LedgerError:
-                raise ImportFailure(f'第 {row} 行：日期的格式应为 2026-11-12。') from None
+                raise ImportFailure(msg('第 {row} 行：日期的格式应为 2026-11-12。', row=row)) from None
         else:
-            raise ImportFailure(f'第 {row} 行：不能修改这一项（{str(key)[:40]}）。')
+            raise ImportFailure(msg('第 {row} 行：不能修改这一项（{field}）。', row=row, field=str(key)[:40]))
     return edit
 
 
 def checked_edits(row: int, stored, statement: str) -> Tuple[dict, Dict[str, str]]:
     """(the stored edits of one row that today's rules accept, {field: why the others are refused})."""
     if not isinstance(stored, dict):
-        return {}, {'edits': f'第 {row} 行：保存的修改格式不对'}
+        return {}, {'edits': msg('第 {row} 行：保存的修改格式不对', row=row)}
     valid, problems = {}, {}
     for key, value in stored.items():
         try:
@@ -394,8 +397,8 @@ def refuse_stored_edits(row: 'Row') -> bool:
     """Make a row whose stored edits were refused 需处理 (its own values are not used instead); True if so."""
     if not row.edit_problems:
         return False
-    row.set('review', '之前保存的修改无法使用：' + '；'.join(row.edit_problems.values()) +
-            '。请重新填写这几项，或撤销这一行的修改。', needs=list(row.edit_problems))
+    row.set('review', msg('之前保存的修改无法使用：{problems}。请重新填写这几项，或撤销这一行的修改。',
+                          problems=msg('；').join(row.edit_problems.values())), needs=list(row.edit_problems))
     return True
 
 
@@ -417,7 +420,7 @@ def _unit_value(number, name: str, index: Optional[int], header: List[str], unit
     text_header = header[index] if index < len(header) else ''
     if unit.lot:
         if kind != 'quantity' or unit.scale != 1:
-            raise ValueError(f'表头“{text_header}”的单位“{unit.text}”无法用于这一列')
+            raise ValueError(msg('表头“{header}”的单位“{unit}”无法用于这一列', header=text_header, unit=unit.text))
         lots.add(name)
         return number
     return apply_unit(number, unit, kind, text_header, RESOLUTION.get(name, CENT))
@@ -483,12 +486,14 @@ def read(row: Row, header: List[str], mapping: dict, units: Optional[Dict[int, U
             number = _unit_value(decimal(cells[index], cell_comma(comma, native, index)), 'fees', index, header, units,
                                  set())
         except ValueError as exc:
-            row.parse_errors['fees'] = f'{header[index] if index < len(header) else "费用"}：{exc}'
+            row.parse_errors['fees'] = msg('{header}：{problem}', problem=exc,
+                                           header=header[index] if index < len(header) else msg('费用'))
             continue
         if number is not None:
             fees.append((normalize_header(header[index]) if index < len(header) else '', abs(number)))
             if number < 0:
-                values['negative_fee'] = f'{header[index] if index < len(header) else "费用"} {text(number)}'
+                values['negative_fee'] = msg('{header} {amount}', amount=text(number),
+                                             header=header[index] if index < len(header) else msg('费用'))
     values['fees'] = fees
     values.setdefault('negative_fee', None)
     values['fee_columns'] = bool(mapping.get('fees'))
@@ -527,7 +532,7 @@ def _evidence(cells, header, mapping: dict, units: Dict[int, Unit], column_text:
     evidence: Dict[str, Dict[str, str]] = {'cash': {}, 'trade': {}, 'fee': {}}
     stated = _currency(column_text)
     if stated:
-        evidence['cash'].setdefault(stated, f'币种列“{column_text[:20]}”')
+        evidence['cash'].setdefault(stated, msg('币种列“{currency}”', currency=column_text[:20]))
     sides = [(name, 'trade' if name in TRADE_SIDE else 'cash') for name in TRADE_SIDE + CASH_SIDE]
     indices = [(mapping.get(name), side) for name, side in sides] + [(i, 'fee') for i in mapping.get('fees') or []]
     for index, side in indices:
@@ -535,11 +540,11 @@ def _evidence(cells, header, mapping: dict, units: Dict[int, Unit], column_text:
             continue
         unit = units.get(index)
         if unit is not None and unit.currency:
-            evidence[side].setdefault(unit.currency, f'表头“{header[index]}”')
+            evidence[side].setdefault(unit.currency, msg('表头“{header}”', header=header[index]))
         if index < len(cells):
             symbol = cell_currency(cells[index])
             if symbol:
-                evidence[side].setdefault(symbol, f'金额“{clean(cells[index])[:30]}”')
+                evidence[side].setdefault(symbol, msg('金额“{cell}”', cell=clean(cells[index])[:30]))
     evidence['settlement'] = dict(evidence['cash'])
     for code, where in evidence['fee'].items():
         evidence['cash'].setdefault(code, where)
@@ -568,21 +573,22 @@ def currency_sides(row: Row, v: dict, fees_apart: bool = False) -> Tuple[Optiona
             elif not others and side == 'trade' and market in ('USD', 'HKD'):
                 found = {market: found['$']}   # the listing's price is in its own market's dollar
             elif not others:
-                problems.append(f'{found["$"]}带“$”符号，无法确定是美元还是港币')
+                problems.append(msg('{where}带“$”符号，无法确定是美元还是港币', where=found["$"]))
                 out.append(None)
                 continue
         unsupported = [code for code in found if code not in SUPPORTED_CURRENCIES and code != '$']
         if unsupported:
-            problems.append('；'.join(f'{found[code]}的币种 {code} 不受支持（账本只支持人民币、港币和美元）'
+            problems.append(msg('；').join(msg('{where}的币种 {code} 不受支持（账本只支持人民币、港币和美元）', where=found[code], code=code)
                                      for code in unsupported))
             out.append(None)
             continue
         if len(found) > 1:
-            problems.append('币种不一致：' + '，'.join(f'{where}是 {code}' for code, where in found.items()))
+            problems.append(msg('币种不一致：{evidence}', evidence=msg('，').join(
+                msg('{where}是 {code}', where=where, code=code) for code, where in found.items())))
             out.append(None)
             continue
         out.append(next(iter(found), None))
-    return out[0], out[1], '；'.join(problems) + '。请核对币种。' if problems else None
+    return out[0], out[1], msg('；').join(problems) + msg('。请核对币种。') if problems else None
 
 
 # -- classification ----------------------------------------------------------
@@ -597,19 +603,19 @@ def classify(action: str, resolution: Optional[codes.Resolution], cash: Optional
     if not a:
         return ('repo', '') if resolution is not None and resolution.status == 'repo' else ('blank', '')
     if '指定' in a or a == '撤指':
-        return 'skip', '指定交易'
+        return 'skip', msg('指定交易')
     if any(word in a for word in CORRECTION_WORDS):
         return 'correction', ''
     if any(word in a for word in ('撤单', '废单', '已撤', '部撤')):
-        return 'skip', '撤单 / 废单'
+        return 'skip', msg('撤单 / 废单')
     if '配号' in a:
-        return 'skip', '申购配号'
+        return 'skip', msg('申购配号')
     if '托管' in a:
-        return 'skip', '转托管'
+        return 'skip', msg('转托管')
     if '冻结' in a or '解冻' in a:
-        return 'skip', '资金冻结 / 解冻'
+        return 'skip', msg('资金冻结 / 解冻')
     if '中签通知' in a:
-        return 'skip', '中签通知'
+        return 'skip', msg('中签通知')
     if resolution is not None and resolution.status == 'repo' or any(w in a for w in ('逆回购', '回购', '购回', '拆出')):
         return 'repo', ''
     if any(word in a for word in ('融资', '融券', '还款', '还券')):
@@ -622,7 +628,7 @@ def classify(action: str, resolution: Optional[codes.Resolution], cash: Optional
         return 'rights', ''
     if any(word in a for word in ('申购', '赎回', '认购', '场外')):
         if '申购' in a and 'ETF' not in a and '基金' not in a and not cash:
-            return 'skip', '新股申购（未扣款）'
+            return 'skip', msg('新股申购（未扣款）')
         return 'fund', ''
     if '债转股' in a or ('转股' in a and '转增' not in a):
         return 'conversion', ''
@@ -692,7 +698,7 @@ def fee_rule(parts: List[Tuple[str, Decimal]]) -> Tuple[List[Tuple[Decimal, str]
     duplicates = sorted({name for name in names if names.count(name) > 1})
     sets = [parts]
     if duplicates:
-        problems.append(f'费用列“{"、".join(duplicates)}”出现了不止一次，可能重复计算')
+        problems.append(msg('费用列“{columns}”出现了不止一次，可能重复计算', columns=msg('、').join(duplicates)))
         first = {}
         for name, value in parts:
             first.setdefault(name, value)
@@ -703,13 +709,13 @@ def fee_rule(parts: List[Tuple[str, Decimal]]) -> Tuple[List[Tuple[Decimal, str]
         readings, sure = _fee_readings(chosen, problems if index == 0 else [])
         certain = certain and sure
         for total, description in readings:
-            candidates.append((total, '费用列合计' if not candidates else description))
+            candidates.append((total, msg('费用列合计') if not candidates else description))
     unique, seen = [], set()
     for total, description in candidates:
         if total not in seen:
             seen.add(total)
             unique.append((total, description))
-    return unique, None if certain else '；'.join(dict.fromkeys(problems))
+    return unique, None if certain else msg('；').join(dict.fromkeys(problems))
 
 
 def _fee_readings(parts, problems: List[str]) -> Tuple[List[Tuple[Decimal, str]], bool]:
@@ -727,7 +733,7 @@ def _fee_readings(parts, problems: List[str]) -> Tuple[List[Tuple[Decimal, str]]
     reg_parts = total(set(REGULATORY_PARTS)) if present(*REGULATORY_PARTS) else None
     certain = True
     if reg_total is not None and reg_parts is not None and reg_total != reg_parts:
-        problems.append(f'交易规费 {money(reg_total)} 不等于经手费和证管费之和 {money(reg_parts)}')
+        problems.append(msg('交易规费 {total} 不等于经手费和证管费之和 {parts}', total=money(reg_total), parts=money(reg_parts)))
         regulatory = [reg_parts, reg_total, reg_parts + reg_total]
         certain = False
     else:
@@ -737,41 +743,42 @@ def _fee_readings(parts, problems: List[str]) -> Tuple[List[Tuple[Decimal, str]]
         if gross is not None and net is not None:
             included = gross - net
             if reg is None and included >= 0 or reg is not None and included == reg:
-                commission.append((gross, '佣金（已含规费）'))
+                commission.append((gross, msg('佣金（已含规费）')))
             elif reg is not None and included == 0:
-                commission.append((gross + reg, '佣金 + 规费'))
+                commission.append((gross + reg, msg('佣金 + 规费')))
             else:
-                problems.append(f'佣金 {money(gross)}、净佣金 {money(net)}' + (f'和规费 {money(reg)}' if reg is not None else '')
-                                + ' 对不上')
+                problems.append(msg('佣金 {gross}、净佣金 {net} 对不上', gross=money(gross), net=money(net)) if reg is None else
+                                msg('佣金 {gross}、净佣金 {net}和规费 {levies} 对不上', gross=money(gross), net=money(net),
+                                    levies=money(reg)))
                 certain = False
-                commission.append((gross, '佣金（已含规费）'))
+                commission.append((gross, msg('佣金（已含规费）')))
                 if reg is not None:
-                    commission += [(gross + reg, '佣金 + 规费'), (net + reg, '净佣金 + 规费')]
+                    commission += [(gross + reg, msg('佣金 + 规费')), (net + reg, msg('净佣金 + 规费'))]
         elif gross is not None:
             if reg is None:
-                commission.append((gross, '佣金'))
+                commission.append((gross, msg('佣金')))
             else:
-                problems.append('文件同时有“佣金”和规费列，但没有“净佣金”：无法判断佣金是否已含规费')
+                problems.append(msg('文件同时有“佣金”和规费列，但没有“净佣金”：无法判断佣金是否已含规费'))
                 certain = False
-                commission += [(gross + reg, '佣金 + 规费'), (gross, '佣金（已含规费）')]
+                commission += [(gross + reg, msg('佣金 + 规费')), (gross, msg('佣金（已含规费）'))]
         elif net is not None:
             if reg is None:
-                problems.append('只有“净佣金”（不含规费），文件里没有规费列')
+                problems.append(msg('只有“净佣金”（不含规费），文件里没有规费列'))
                 certain = False
-            commission.append((net + (reg or 0), '净佣金 + 规费'))
+            commission.append((net + (reg or 0), msg('净佣金 + 规费')))
         else:
-            commission.append((reg or Decimal(0), '规费'))
+            commission.append((reg or Decimal(0), msg('规费')))
     readings: List[Tuple[Decimal, str]] = []
     if handling is not None and (gross is not None or net is not None):
-        problems.append('“手续费”和“佣金”同时出现，可能是同一笔费用的合计与明细')
+        problems.append(msg('“手续费”和“佣金”同时出现，可能是同一笔费用的合计与明细'))
         certain = False
         readings += [(handling + value + others, description) for value, description in commission]
-        readings.append((handling, '手续费列（已含其他费用）'))
-        readings += [(value + others, description + '，不计手续费') for value, description in commission]
+        readings.append((handling, msg('手续费列（已含其他费用）')))
+        readings += [(value + others, description + msg('，不计手续费')) for value, description in commission]
     elif handling is not None:
         readings += [(handling + value + others, description) for value, description in commission]
         if len(parts) > 1:
-            readings.append((handling, '手续费列（已含其他费用）'))
+            readings.append((handling, msg('手续费列（已含其他费用）')))
     else:
         readings += [(value + others, description) for value, description in commission]
     return readings, certain
@@ -794,36 +801,37 @@ def trade_fee(fees, has_fee_columns, cash, turnover, side, negative: Optional[st
         derived = abs(cash) - turnover if side == 'buy' else turnover - abs(cash)
     candidates, uncertain = fee_rule(fees)
     if candidates and negative and derived is None:
-        return None, None, None, (f'费用列是负数（{negative}），无法判断是费用还是返还，文件里也没有发生金额可以核对。'
-                                  '请填写这一笔的费用。')
+        return None, None, None, (msg('费用列是负数（{negative}），无法判断是费用还是返还，文件里也没有发生金额可以核对。请填写这一笔的费用。', negative=negative))
     if candidates:
         if derived is not None:
             for total, description in candidates:
                 if total == derived:
-                    note = None if description == '费用列合计' else f'费用取{description}，与发生金额一致'
+                    note = None if description == '费用列合计' else msg('费用取{description}，与发生金额一致',
+                                                                   description=description)
                     return total, 'columns', note, None
             for total, description in candidates:
                 if abs(total - derived) <= CENT and derived >= 0:
                     # The cash is the broker's: the fee is what it leaves, and the columns only confirm it.
                     if earlier is not None:
                         earlier['fee'] = total
-                    return derived, 'derived', (f'费用列（{description}）是 {money(total)}，按 |发生金额| − 成交金额 是 '
-                                                f'{text(derived)}，相差不到 1 分：费用记 {text(derived)}，使现金与券商一致'), None
-            return None, None, None, (f'费用列合计 {money(candidates[0][0])} 与按发生金额推算的 {money(derived)} 不一致。'
-                                      '请核对费用列，或直接填写这一笔的费用。')
+                    return derived, 'derived', (msg('费用列（{description}）是 {money}，按 |发生金额| − 成交金额 是 {fee}，相差不到 1 分：'
+                                                    '费用记 {fee}，使现金与券商一致', description=description,
+                                                    money=money(total), fee=text(derived))), None
+            return None, None, None, (msg('费用列合计 {total} 与按发生金额推算的 {derived} 不一致。请核对费用列，或直接填写这一笔的费用。',
+                                          total=money(candidates[0][0]), derived=money(derived)))
         if uncertain:
-            return None, None, None, (f'{uncertain}；文件里没有发生金额可以核对。'
-                                      '请填写这一笔的费用，或在列对应里只保留不重复的费用列。')
+            return None, None, None, (msg('{uncertain}；文件里没有发生金额可以核对。请填写这一笔的费用，或在列对应里只保留不重复的费用列。',
+                                          uncertain=uncertain))
         return candidates[0][0], 'columns', None, None
     if derived is not None:
         if derived < 0:
-            return None, None, None, f'按发生金额推算的费用是负数（{money(derived)}），请核对金额列或填写费用。'
+            return None, None, None, msg('按发生金额推算的费用是负数（{money}），请核对金额列或填写费用。', money=money(derived))
         if derived > max(turnover * Decimal('0.01'), Decimal(50)):
-            return None, None, None, f'按发生金额推算的费用 {money(derived)} 过高，可能对错了金额列。请核对或填写费用。'
-        return derived, 'derived', '费用按 |发生金额| − 成交金额 推算', None
+            return None, None, None, msg('按发生金额推算的费用 {money} 过高，可能对错了金额列。请核对或填写费用。', money=money(derived))
+        return derived, 'derived', msg('费用按 |发生金额| − 成交金额 推算'), None
     if has_fee_columns:
-        return None, None, None, '这一行的费用列都是空的，也无法用发生金额推算。请填写费用（确实没有费用请填 0）。'
-    return None, None, None, '文件里没有费用列，也无法用发生金额和成交金额推算费用。请填写费用（确实没有费用请填 0）。'
+        return None, None, None, msg('这一行的费用列都是空的，也无法用发生金额推算。请填写费用（确实没有费用请填 0）。')
+    return None, None, None, msg('文件里没有费用列，也无法用发生金额和成交金额推算费用。请填写费用（确实没有费用请填 0）。')
 
 
 # ``core.ledger.replay`` computes quantity × price ± fee in Python's default decimal context.
@@ -853,20 +861,20 @@ def exact_price(turnover: Decimal, quantity: Decimal) -> Tuple[Optional[Decimal]
 def _derived_price(row: Row, quantity: Decimal, turnover: Decimal, stated: Optional[Decimal]) -> Optional[Decimal]:
     price, places = exact_price(turnover, quantity)
     if price is None:
-        row.set('review', f'成交金额 {money(turnover)} ÷ 数量 {text(quantity)} 除不尽，账本无法用一个价格精确记出这笔成交金额。'
-                          '请填写价格（现金将按 数量 × 价格 记）。', needs=['price'])
+        row.set('review', msg('成交金额 {money} ÷ 数量 {quantity} 除不尽，账本无法用一个价格精确记出这笔成交金额。请填写价格（现金将按 数量 × 价格 记）。',
+                              money=money(turnover), quantity=text(quantity)), needs=['price'])
         return None
     with localcontext() as context:   # what rules version 2 booked: the quotient rounded to 10 places
         context.prec = 60
         earlier = (turnover / quantity).quantize(Decimal('1e-10'))
     if earlier != price:
         row.earlier['price'] = earlier
-    rounded = f'文件的成交价格 {text(stated)} 是四舍五入后的价格，' if stated is not None else '文件没有成交价格，'
+    rounded = msg('文件的成交价格 {price} 是四舍五入后的价格，', price=text(stated)) if stated is not None else msg('文件没有成交价格，')
     if places <= 10:
-        row.notes.append(rounded + f'成交均价按 成交金额 ÷ 数量 = {text(price)} 记，使现金与券商一致')
+        row.notes.append(rounded + msg('成交均价按 成交金额 ÷ 数量 = {price} 记，使现金与券商一致', price=text(price)))
     else:
-        row.notes.append(rounded + f'成交金额 ÷ 数量 除不尽：成交均价记为 {places} 位小数，使 数量 × 价格 恰好等于成交金额 '
-                                   f'{money(turnover)}，现金与券商一致到分')
+        row.notes.append(rounded + msg('成交金额 ÷ 数量 除不尽：成交均价记为 {places} 位小数，使 数量 × 价格 恰好等于成交金额 {money}，现金与券商一致到分',
+                                       places=places, money=money(turnover)))
     return price
 
 
@@ -881,8 +889,8 @@ def _price(row: Row, quantity: Decimal, price: Optional[Decimal], turnover: Opti
         half_unit = Decimal(5).scaleb(min(exponent if isinstance(exponent, int) else 0, -2) - 1)
         tolerance = quantity * half_unit + CENT
         if abs(quantity * price - turnover) > tolerance:
-            row.set('review', f'数量 × 价格 = {money(quantity * price)}，与成交金额 {money(turnover)} 不符'
-                              '（可能是“手”和“股/张”的单位不同，或对错了列）。请核对。', needs=['quantity', 'price'])
+            row.set('review', msg('数量 × 价格 = {product}，与成交金额 {turnover} 不符（可能是“手”和“股/张”的单位不同，或对错了列）。请核对。',
+                                  product=money(quantity * price), turnover=money(turnover)), needs=['quantity', 'price'])
             return None
         if ledger_product(quantity, price) == turnover:
             return price
@@ -891,7 +899,7 @@ def _price(row: Row, quantity: Decimal, price: Optional[Decimal], turnover: Opti
         return price
     if turnover is not None:
         return _derived_price(row, quantity, turnover, None)
-    row.set('review', '缺少成交价格和成交金额。', needs=['price'])
+    row.set('review', msg('缺少成交价格和成交金额。'), needs=['price'])
     return None
 
 
@@ -925,37 +933,37 @@ def _currency(text_value: str) -> Optional[str]:
     return word[:20]
 
 
-EVENT_NUMBERS = {'quantity': '数量', 'price': '价格', 'fee': '费用', 'amount': '金额', 'received_amount': '到账金额',
-                 'fx_rate': '汇率', 'ratio': '比例'}
+EVENT_NUMBERS = {'quantity': msg('数量'), 'price': msg('价格'), 'fee': msg('费用'), 'amount': msg('金额'), 'received_amount': msg('到账金额'),
+                 'fx_rate': msg('汇率'), 'ratio': msg('比例')}
 # The row edit that sets an event number (a split's ratio comes from its 到账数量; a 换汇 amount from the trade).
 NUMBER_NEEDS = {'received_amount': 'amount', 'ratio': 'quantity'}
 # ``core.ledger``'s refusals in the page's words: a row message never shows the ledger's English.
 LEDGER_REASONS = (
-    ('excessive decimal precision', '数字的小数位数超出了账本能记录的范围'),
-    ('within supported bounds', '数字超出了账本能记录的范围'),
-    ('An explicit numeric amount is required', '缺少数字'),
-    ('Invalid numeric amount', '数字无法读取'),
-    ('invalid sign', '数字的正负号不对'),
-    ('Date must be', '日期无效'),
-    ('Invalid calendar date', '日期无效'),
-    ('Currency must be', '币种只能是人民币、港币或美元'),
-    ('exchange-qualified ticker', '证券代码无效'),
-    ('maximum 240 characters', '有一项文字为空或超过 240 个字'),
-    ('Unsupported event kind', '账本不支持这种记录'),
-    ('Event is too large', '这条记录太长'),
-    ("does not match the ticker's market", '成交币种与证券所在的市场不符'),
-    ('Insufficient native cash', '现金不足'),
-    ('Cannot sell more shares than held', '卖出超过了持仓'),
-    ('Split requires an existing position', '送转股需要已有持仓'),
-    ('Create an opening balance', '账户还没有期初余额'),
-    ('Account already exists', '账户已经有期初余额'),
-    ('Duplicate opening position', '期初中同一代码出现了两次'),
-    ('two different currencies', '换汇需要两种不同的币种'),
-    ('Aggregate fund', '基金合计只能用人民币'),
-    ('Insufficient CNY cash for fund purchase', '人民币现金不足，无法申购'),
-    ('Fund redemption exceeds', '赎回金额超过了账本记录的基金市值'),
-    ('Transfer requires', '转账需要另一个已有的账户'),
-    ('Reversal', '冲销的目标记录无效'),
+    ('excessive decimal precision', msg('数字的小数位数超出了账本能记录的范围')),
+    ('within supported bounds', msg('数字超出了账本能记录的范围')),
+    ('An explicit numeric amount is required', msg('缺少数字')),
+    ('Invalid numeric amount', msg('数字无法读取')),
+    ('invalid sign', msg('数字的正负号不对')),
+    ('Date must be', msg('日期无效')),
+    ('Invalid calendar date', msg('日期无效')),
+    ('Currency must be', msg('币种只能是人民币、港币或美元')),
+    ('exchange-qualified ticker', msg('证券代码无效')),
+    ('maximum 240 characters', msg('有一项文字为空或超过 240 个字')),
+    ('Unsupported event kind', msg('账本不支持这种记录')),
+    ('Event is too large', msg('这条记录太长')),
+    ("does not match the ticker's market", msg('成交币种与证券所在的市场不符')),
+    ('Insufficient native cash', msg('现金不足')),
+    ('Cannot sell more shares than held', msg('卖出超过了持仓')),
+    ('Split requires an existing position', msg('送转股需要已有持仓')),
+    ('Create an opening balance', msg('账户还没有期初余额')),
+    ('Account already exists', msg('账户已经有期初余额')),
+    ('Duplicate opening position', msg('期初中同一代码出现了两次')),
+    ('two different currencies', msg('换汇需要两种不同的币种')),
+    ('Aggregate fund', msg('基金合计只能用人民币')),
+    ('Insufficient CNY cash for fund purchase', msg('人民币现金不足，无法申购')),
+    ('Fund redemption exceeds', msg('赎回金额超过了账本记录的基金市值')),
+    ('Transfer requires', msg('转账需要另一个已有的账户')),
+    ('Reversal', msg('冲销的目标记录无效')),
 )
 
 
@@ -963,8 +971,10 @@ def ledger_reason(exc: Exception) -> str:
     """Why the ledger refused an event, in Chinese (its own Chinese messages, such as the B share refusal, as they are)."""
     message = str(exc)
     if re.search(r'[\u4e00-\u9fff]', message):
+        if getattr(message, 'key', None) == B_SHARE_REFUSAL.key:   # the same sentence without its full stop
+            return msg('{ticker} 是 B 股，以 {currency} 交易；账本按人民币记录沪深标的，暂不支持记入 B 股', **message.values)
         return message.rstrip('。')
-    return next((chinese for needle, chinese in LEDGER_REASONS if needle in message), '账本拒绝了这条记录')
+    return next((chinese for needle, chinese in LEDGER_REASONS if needle in message), msg('账本拒绝了这条记录'))
 # Kinds whose fee the ledger would take as 0 when it is missing (``core.ledger.replay``): the fee must be explicit.
 FEE_KINDS = ('buy', 'sell', 'fund_buy', 'fund_sell')
 
@@ -973,16 +983,18 @@ def number_check(fields: dict) -> Optional[Tuple[str, str]]:
     """(why the numbers of an event cannot be booked, the field): beyond ``values.LIMITS``, or not positive (a fee:
     negative). Every event of a broker or template row passes here (``_event``, ``interpret_template``)."""
     if fields.get('kind') in FEE_KINDS and fields.get('fee') is None:
-        return '买卖缺少费用：账本会把没有费用的买卖记为费用 0。请填写费用（确实没有费用请填 0）。', 'fee'
+        return msg('买卖缺少费用：账本会把没有费用的买卖记为费用 0。请填写费用（确实没有费用请填 0）。'), 'fee'
     for name, label in EVENT_NUMBERS.items():
         if fields.get(name) is None:
             continue
         number = Decimal(str(fields[name]))
         if abs(number) > LIMITS[name]:
-            return f'{label} {text(number)} 超出可处理的范围（最大 {text(LIMITS[name])}）。请核对。', name
+            return msg('{label} {value} 超出可处理的范围（最大 {limit}）。请核对。', label=label, value=text(number),
+                       limit=text(LIMITS[name])), name
         zero = name == 'fee' or (name == 'amount' and fields.get('kind') == 'fund_value')   # a fund total may be 0
         if number < 0 or (number == 0 and not zero):
-            return f'{label}必须{"不小于" if zero else "大于"} 0（这一行是 {text(number)}）。请核对。', name
+            return (msg('{label}必须不小于 0（这一行是 {value}）。请核对。', label=label, value=text(number)) if zero else
+                    msg('{label}必须大于 0（这一行是 {value}）。请核对。', label=label, value=text(number))), name
     return None
 
 
@@ -1008,7 +1020,7 @@ def _event(row: Row, ctx: Context, suffix: str, **fields) -> Optional[dict]:
     try:
         return normalize(raw)
     except LedgerError as exc:
-        row.set('review', f'账本无法接受这一行：{ledger_reason(exc)}。{NOT_HERE}：请核对文件，或把它设为跳过。')
+        row.set('review', msg('账本无法接受这一行：{reason}。这一行无法在这里修改：请核对文件，或把它设为跳过。', reason=ledger_reason(exc)))
         return None
 
 
@@ -1017,25 +1029,25 @@ def _needs_ticker(row: Row) -> bool:
     if row.ticker:
         return False
     if res is None or not row.code:
-        row.set('review', '缺少证券代码。', needs=['ticker'])
+        row.set('review', msg('缺少证券代码。'), needs=['ticker'])
     elif res.status == 'unsupported':
         row.set('unsupported', res.message)
     else:
         if res.choices:
             row.choices['ticker'] = res.choices
-        row.set('review', res.message or '请选择正式代码。', needs=['ticker'])
+        row.set('review', res.message or msg('请选择正式代码。'), needs=['ticker'])
     return True
 
 
 def _opposite_sign(row: Row, v: dict, side: str, overridden: bool) -> Optional[str]:
     """Why the file's signs contradict the action (a correction in disguise), or None."""
     if side == 'buy' and v['quantity'] is not None and v['quantity'] < 0 and _edit_decimal(row, 'quantity') is None:
-        return (f'“{row.action}”的成交数量是负数（{text(v["quantity"])}）：买入的股份应当增加，这一行可能是冲正或撤销。'
-                '请核对；确认是买入时请填写正数数量。')
+        return msg('“{action}”的成交数量是负数（{quantity}）：买入的股份应当增加，这一行可能是冲正或撤销。请核对；确认是买入时请填写正数数量。', action=row.action,
+                   quantity=text(v["quantity"]))
     cash = row.cash_change
     if not overridden and cash and (cash > 0) == (side == 'buy'):
-        return (f'发生金额 {money(cash)} 的方向与“{row.action}”相反（买入是资金减少，卖出是资金增加），'
-                '这一行可能是冲正或撤销。请核对。')
+        return msg('发生金额 {money} 的方向与“{action}”相反（买入是资金减少，卖出是资金增加），这一行可能是冲正或撤销。请核对。', money=money(cash),
+                   action=row.action)
     return None
 
 
@@ -1054,18 +1066,18 @@ def _trade(row: Row, v: dict, ctx: Context, side: str, overridden: bool):
     if quantity is None:
         quantity = abs(v['quantity']) if v['quantity'] is not None else None
         if quantity and 'quantity' in v['lots']:
-            quantity = _in_shares(row, quantity, '成交数量')
+            quantity = _in_shares(row, quantity, msg('成交数量'))
             if quantity is None:
                 return
     if not quantity:
-        row.set('review', '缺少成交数量。', needs=['quantity'])
+        row.set('review', msg('缺少成交数量。'), needs=['quantity'])
         return
     if quantity > MAX_QUANTITY:
-        row.set('review', f'成交数量 {text(quantity)} 超出可处理的范围。', needs=['quantity'])
+        row.set('review', msg('成交数量 {quantity} 超出可处理的范围。', quantity=text(quantity)), needs=['quantity'])
         return
     if codes.whole_units(row.ticker) and quantity != quantity.to_integral_value():
-        row.set('review', f'成交数量 {text(quantity)} 不是整数：{row.ticker} 以整股（张、份）成交，这个数字可能读错了'
-                          '（单位或小数点）。请核对。', needs=['quantity'])
+        row.set('review', msg('成交数量 {quantity} 不是整数：{ticker} 以整股（张、份）成交，这个数字可能读错了（单位或小数点）。请核对。', quantity=text(quantity),
+                              ticker=row.ticker), needs=['quantity'])
         return
     row.quantity = quantity
     edited_price = _edit_decimal(row, 'price')
@@ -1075,24 +1087,23 @@ def _trade(row: Row, v: dict, ctx: Context, side: str, overridden: bool):
             turnover = None   # the price the person gave replaces the turnover whose sign is unclear
         elif not (side == 'buy' and row.cash_change is not None and row.cash_change < 0):
             # 成交金额 is a magnitude; signed like cash it is negative only on a buy whose cash also goes out.
-            row.set('review', f'成交金额是负数（{text(turnover)}），与“{row.action}”的方向对不上（卖出的资金应当增加），'
-                              '也没有发生金额能说明它是按资金流向记的符号。请核对，或填写价格。', needs=['price'])
+            row.set('review', msg('成交金额是负数（{turnover}），与“{action}”的方向对不上（卖出的资金应当增加），也没有发生金额能说明它是按资金流向记的符号。请核对，或填写价格。',
+                                  turnover=text(turnover), action=row.action), needs=['price'])
             return
         else:
             turnover = abs(turnover)
     row.turnover = turnover
     if edited_price is None and v['price'] is not None and v['price'] < 0:
-        row.set('review', f'成交价格是负数（{text(v["price"])}）：价格不可能为负，这一行可能是冲正或对错了列。请核对，'
-                          '确认后填写价格。', needs=['price'])
+        row.set('review', msg('成交价格是负数（{price}）：价格不可能为负，这一行可能是冲正或对错了列。请核对，确认后填写价格。', price=text(v["price"])), needs=['price'])
         return
     price = edited_price if edited_price is not None else v['price']
     price = _price(row, quantity, price, None if edited_price is not None else turnover)
     if price is None:
         if row.status == 'new':
-            row.set('review', '缺少成交价格。', needs=['price'])
+            row.set('review', msg('缺少成交价格。'), needs=['price'])
         return
     if price > MAX_PRICE:
-        row.set('review', f'成交价格 {text(price)} 超出可处理的范围（数量的单位可能不对）。', needs=['quantity', 'price'])
+        row.set('review', msg('成交价格 {price} 超出可处理的范围（数量的单位可能不对）。', price=text(price)), needs=['quantity', 'price'])
         return
     row.price = price
     # The file's own price, or one worked out as 成交金额 ÷ 数量 because the file's was rounded or missing.
@@ -1110,18 +1121,18 @@ def _trade(row: Row, v: dict, ctx: Context, side: str, overridden: bool):
         return
     connect = exchange == 'HKG' and (stated == 'CNY' or connect_words)
     if exchange == 'HKG' and not connect and stated is None:
-        row.set('review', '港股成交，但无法确定结算币种：如是港股通（人民币结算），请确认文件包含币种或“港股通”字样；'
-                          '如是港币账户，请在币种列标明港币。', needs=['currency'])
+        row.set('review', msg('港股成交，但无法确定结算币种：如是港股通（人民币结算），请确认文件包含币种或“港股通”字样；如是港币账户，请在币种列标明港币。'), needs=['currency'])
         return
     if trade_side is not None and trade_side != row.currency:
-        row.set('review', f'{row.ticker} 以 {row.currency} 交易，但成交价格或成交金额标明的币种是 {trade_side}。'
-                          f'如果代码选错了，请重新选择代码；否则{NOT_HERE}，请核对文件，或把它设为跳过。', needs=['ticker'])
+        row.set('review', msg('{ticker} 以 {currency} 交易，但成交价格或成交金额标明的币种是 {trade_side}。如果代码选错了，请重新选择代码；否则这一行无法在这里修改，'
+                              '请核对文件，或把它设为跳过。', ticker=row.ticker, currency=row.currency, trade_side=trade_side), needs=['ticker'])
         return
     if connect and stated not in (None, 'CNY'):
-        row.set('review', f'港股通以人民币结算，但这一行的币种是 {stated}。请核对。', needs=['currency'])
+        row.set('review', msg('港股通以人民币结算，但这一行的币种是 {stated}。请核对。', stated=stated), needs=['currency'])
         return
     if not connect and stated is not None and stated != row.currency:
-        row.set('review', f'{row.ticker} 以 {row.currency} 交易，但这一行的币种是 {stated}。请核对代码，或填写这一行的币种。',
+        row.set('review', msg('{ticker} 以 {currency} 交易，但这一行的币种是 {stated}。请核对代码，或填写这一行的币种。', ticker=row.ticker,
+                              currency=row.currency, stated=stated),
                 needs=['ticker', 'currency'])
         return
     cash = row.cash_change
@@ -1155,11 +1166,12 @@ def _in_shares(row: Row, lots: Decimal, what: str) -> Optional[Decimal]:
     """A quantity in 手 converted with the instrument's lot; review when the lot is not certain."""
     lot = codes.lot_size(row.ticker)
     if lot is None:
-        row.set('review', f'{what}的单位是“手”，但无法确定 {row.ticker or row.code} 每手多少股 / 张'
-                          '（只有 A 股股票和 ETF 确定是 100；债券、基金、港股、美股各不相同）。请填写以股或张为单位的数量。',
+        row.set('review', msg('{what}的单位是“手”，但无法确定 {ticker} 每手多少股 / 张（只有 A 股股票和 ETF 确定是 100；债券、基金、港股、美股各不相同）。'
+                              '请填写以股或张为单位的数量。', what=what, ticker=row.ticker or row.code),
                 needs=['quantity'])
         return None
-    row.notes.append(f'{what} {text(lots)} 手 × {lot} = {text(lots * lot)} 股')
+    row.notes.append(msg('{what} {lots} 手 × {lot} = {shares} 股', what=what, lots=text(lots), lot=lot,
+                         shares=text(lots * lot)))
     return lots * lot
 
 
@@ -1170,15 +1182,15 @@ def _fee_currency(v: dict) -> Tuple[Optional[str], Optional[str]]:
         return None, None
     if len(found) == 1 and found <= {'HKD', 'CNY'}:
         return found.pop(), None
-    where = '、'.join(f'{w}' for w in (v.get('evidence') or {}).get('fee', {}).values())
-    return None, f'港股通的费用列标明的币种无法使用（{where}）：只能是人民币或港币。请填写这一笔的人民币费用。'
+    where = msg('、').join((v.get('evidence') or {}).get('fee', {}).values())
+    return None, msg('港股通的费用列标明的币种无法使用（{where}）：只能是人民币或港币。请填写这一笔的人民币费用。', where=where)
 
 
 def _connect(row: Row, v: dict, ctx: Context, side: str, quantity: Decimal, price: Decimal, edited_fee):
     """港股通: the cash column is CNY, prices and turnover are HKD."""
     cash = row.cash_change
     if cash is None or cash == 0:
-        row.set('review', '港股通成交缺少人民币清算金额（发生金额），无法换算。请在列对应里选择发生金额列。', needs=['mapping'])
+        row.set('review', msg('港股通成交缺少人民币清算金额（发生金额），无法换算。请在列对应里选择发生金额列。'), needs=['mapping'])
         return
     hkd_turnover = ledger_product(quantity, price)   # exactly 成交金额 (see "Cash to the cent")
     rate, problem = _rate(row, v)
@@ -1195,11 +1207,11 @@ def _connect(row: Row, v: dict, ctx: Context, side: str, quantity: Decimal, pric
             return
         candidates, uncertain = fee_rule(v['fees'])
         if not candidates:
-            row.set('review', '港股通成交缺少费用列，无法用人民币金额推算费用。请填写人民币费用。', needs=['fee'])
+            row.set('review', msg('港股通成交缺少费用列，无法用人民币金额推算费用。请填写人民币费用。'), needs=['fee'])
             return
         if (uncertain or v.get('negative_fee')) and rate is None:
-            row.set('review', f'{uncertain or "费用列是负数（" + v["negative_fee"] + "）"}，没有结算汇率可以核对。'
-                              '请填写这一笔的人民币费用。', needs=['fee'])
+            row.set('review', msg('{uncertain}，没有结算汇率可以核对。请填写这一笔的人民币费用。', uncertain=uncertain or
+                                  msg('费用列是负数（{negative}）', negative=v['negative_fee'])), needs=['fee'])
             return
         fee_cny, source = candidates[0][0], 'columns'
         sign = 1 if side == 'buy' else -1
@@ -1226,8 +1238,9 @@ def _connect(row: Row, v: dict, ctx: Context, side: str, quantity: Decimal, pric
     if rate is not None:
         expected = hkd_turnover * rate + (fee_cny if side == 'buy' else -fee_cny)
         if abs(expected - abs(cash)) > Decimal('0.05'):
-            row.set('review', f'港股通：成交金额 HK${money(hkd_turnover)} × 汇率 {rate} ± 费用 ¥{money(fee_cny)} = '
-                              f'¥{money(expected)}，与清算金额 ¥{money(abs(cash))} 不符。请核对汇率和费用。',
+            row.set('review', msg('港股通：成交金额 HK${turnover} × 汇率 {rate} ± 费用 ¥{fee} = ¥{expected}，与清算金额 ¥{settled} 不符。'
+                                  '请核对汇率和费用。', turnover=money(hkd_turnover), rate=rate, fee=money(fee_cny),
+                                  expected=money(expected), settled=money(abs(cash))),
                     needs=['fx_rate', 'fee'])
             return
     else:
@@ -1235,8 +1248,8 @@ def _connect(row: Row, v: dict, ctx: Context, side: str, quantity: Decimal, pric
     # 港股通 opened in 2014; HKD/CNY has stayed within about 0.78-0.93 since. Outside the band the
     # amount is probably not CNY (an HKD amount gives about 1.0), so the row is not booked.
     if not HKD_CNY_BAND[0] < rate < HKD_CNY_BAND[1]:
-        row.set('review', f'换算出的港币兑人民币汇率是 {text(rate.quantize(Decimal("1e-6")))}，不在合理范围内。'
-                          '请核对发生金额是否为人民币清算金额：填写人民币清算金额，或在币种里选择它实际的币种。',
+        row.set('review', msg('换算出的港币兑人民币汇率是 {rate}，不在合理范围内。请核对发生金额是否为人民币清算金额：填写人民币清算金额，或在币种里选择它实际的币种。',
+                              rate=text(rate.quantize(Decimal("1e-6")))),
                 needs=['amount', 'currency'])
         return
     if fee_hkd is None:
@@ -1244,8 +1257,8 @@ def _connect(row: Row, v: dict, ctx: Context, side: str, quantity: Decimal, pric
     row.fee, row.fee_source = fee_cny, source
     row.currency, row.cash_currency = 'HKD', 'CNY'
     rate_text = text(rate.quantize(Decimal('1e-6')) if rate.as_tuple().exponent < -6 else rate)
-    row.notes.append(f'港股通：人民币清算 ¥{money(abs(cash))}；费用 ¥{money(fee_cny)} 按汇率 {rate_text} 折合 HK${money(fee_hkd)}，'
-                     '拆成换汇和港币成交两笔')
+    row.notes.append(msg('港股通：人民币清算 ¥{settled}；费用 ¥{fee} 按汇率 {rate} 折合 HK${fee_hkd}，拆成换汇和港币成交两笔',
+                         settled=money(abs(cash)), fee=money(fee_cny), rate=rate_text, fee_hkd=money(fee_hkd)))
     margin = True if row.edits.get('allow_margin') else None
     if side == 'buy':
         fx = _event(row, ctx, ':fx', kind='fx', currency='CNY', amount=abs(cash), to_currency='HKD',
@@ -1255,7 +1268,7 @@ def _connect(row: Row, v: dict, ctx: Context, side: str, quantity: Decimal, pric
         events = [fx, trade]
     else:
         if hkd_turnover - fee_hkd <= 0:
-            row.set('review', '港股通卖出金额不足以支付费用，请核对费用。', needs=['fee'])
+            row.set('review', msg('港股通卖出金额不足以支付费用，请核对费用。'), needs=['fee'])
             return
         trade = _event(row, ctx, ':trade', kind='sell', ticker=row.ticker, currency='HKD', quantity=quantity,
                        price=price, fee=fee_hkd)
@@ -1287,26 +1300,28 @@ def _cash_flow(row: Row, v: dict, ctx: Context, category: str):
     netted = bool(fees and edited is None and category in ('dividend', 'interest') and v['turnover'] and value
                   and abs(v['turnover']) - fees == abs(value))
     if fees and edited is None and _edit_decimal(row, 'fee') is None and not netted:
-        row.set('review', f'{CATEGORY_LABELS[category]}这一行有费用 {money(fees)}：无法判断发生金额是否已扣除它。'
-                          '请核对后填写实际到账的金额，或设为跳过。', needs=['amount'])
+        row.set('review', msg('{category}这一行有费用 {money}：无法判断发生金额是否已扣除它。请核对后填写实际到账的金额，或设为跳过。',
+                              category=CATEGORY_LABELS[category], money=money(fees)), needs=['amount'])
         return
     if netted:
-        row.notes.append(f'{CATEGORY_LABELS[category]} {money(abs(v["turnover"]))} − 扣除 {money(fees)} = 到账 '
-                         f'{money(abs(value))}：按到账金额记')
+        row.notes.append(msg('{category} {gross} − 扣除 {withheld} = 到账 {net}：按到账金额记',
+                             category=CATEGORY_LABELS[category], gross=money(abs(v["turnover"])),
+                             withheld=money(fees), net=money(abs(value))))
     if (edited is None and not netted and value is not None and v['turnover'] and abs(v['turnover']) != abs(value)):
-        row.set('review', f'成交金额 {money(v["turnover"])} 与发生金额 {money(value)} 不一致，无法确定{CATEGORY_LABELS[category]}'
-                          '的金额。请核对后填写金额。', needs=['amount'])
+        row.set('review', msg('成交金额 {turnover} 与发生金额 {cash} 不一致，无法确定{category}的金额。请核对后填写金额。',
+                              turnover=money(v["turnover"]), cash=money(value),
+                              category=CATEGORY_LABELS[category]), needs=['amount'])
         return
     from_turnover = False
     if value is None and category == 'dividend' and v['turnover'] is not None:
         value, from_turnover = v['turnover'], True
-        row.notes.append('分红金额取自成交金额列')
+        row.notes.append(msg('分红金额取自成交金额列'))
     if value is None or value == 0:
-        row.set('review', '缺少发生金额。', needs=['amount'])
+        row.set('review', msg('缺少发生金额。'), needs=['amount'])
         return
     sign = _CASH_SIGN[category]
     if edited is None and (value > 0) != (sign > 0):
-        row.set('review', f'金额 {money(value)} 的正负与业务“{row.action}”的方向不一致。请核对。', needs=['amount'])
+        row.set('review', msg('金额 {money} 的正负与业务“{action}”的方向不一致。请核对。', money=money(value), action=row.action), needs=['amount'])
         return
     value = abs(value)
     ticker = None
@@ -1321,23 +1336,26 @@ def _cash_flow(row: Row, v: dict, ctx: Context, category: str):
     if from_turnover and not row.edits.get('currency'):
         # The amount is the turnover column's: its currency evidence is the trade side's (and the 币种 column's).
         if trade_side and stated and trade_side != stated:
-            row.set('review', f'币种不一致：成交金额是 {trade_side}，这一行的币种或发生金额是 {stated}。请核对币种。',
+            row.set('review', msg('币种不一致：成交金额是 {trade_side}，这一行的币种或发生金额是 {stated}。请核对币种。', trade_side=trade_side,
+                                  stated=stated),
                     needs=['currency'])
             return
         stated = trade_side or stated
     if stated is None and not ticker and ctx.currencies - {'CNY'}:
-        others = '、'.join(sorted(ctx.currencies - {'CNY'}))
-        row.set('review', f'这个文件里有以 {others} 标明的金额，这一行没有标明币种，不能当作人民币。请核对币种。',
+        others = msg('、').join(sorted(ctx.currencies - {'CNY'}))
+        row.set('review', msg('这个文件里有以 {others} 标明的金额，这一行没有标明币种，不能当作人民币。请核对币种。', others=others),
                 needs=['currency'])
         return
     unit = stated or 'CNY'
     if stated is None and ticker and not ticker.startswith(('SHA:', 'SHE:')):
         connect = ticker.startswith('HKG:') and any(w in f"{row.action}{v['market']}" for w in CONNECT_WORDS)
         if not connect:
-            row.set('review', f'{ticker} 的{CATEGORY_LABELS[category]}没有标明币种。请核对币种。', needs=['currency'])
+            row.set('review', msg('{ticker} 的{category}没有标明币种。请核对币种。', ticker=ticker,
+                                  category=CATEGORY_LABELS[category]), needs=['currency'])
             return
     if ticker and ticker.startswith(('SHA:', 'SHE:')) and unit != 'CNY':
-        row.set('review', f'{ticker} 是 A 股，{CATEGORY_LABELS[category]}以人民币结算，但这一行的币种是 {unit}。请核对币种。',
+        row.set('review', msg('{ticker} 是 A 股，{category}以人民币结算，但这一行的币种是 {unit}。请核对币种。', ticker=ticker,
+                              category=CATEGORY_LABELS[category], unit=unit),
                 needs=['currency'])
         return
     row.currency = unit
@@ -1348,7 +1366,7 @@ def _cash_flow(row: Row, v: dict, ctx: Context, category: str):
             row.set('review', problem, needs=['fx_rate'])
             return
         if rate is None:
-            row.set('review', f'{unit} 入金 / 出金需要汇率（每 1 {unit} 折合人民币）才能计入累计净投入。', needs=['fx_rate'])
+            row.set('review', msg('{unit} 入金 / 出金需要汇率（每 1 {unit} 折合人民币）才能计入累计净投入。', unit=unit), needs=['fx_rate'])
             return
     event = _event(row, ctx, '', kind=_CASH_KIND[category], currency=unit, amount=value, ticker=ticker, fx_rate=rate)
     if event:
@@ -1362,7 +1380,7 @@ def _rate(row: Row, v: dict) -> Tuple[Optional[Decimal], Optional[str]]:
     if edited:
         return edited, None
     if v['fx_rate'] is not None and v['fx_rate'] <= 0:
-        return None, f'汇率是 {text(v["fx_rate"])}，不是正数：文件里的汇率无法使用。请核对，或填写汇率。'
+        return None, msg('汇率是 {rate}，不是正数：文件里的汇率无法使用。请核对，或填写汇率。', rate=text(v["fx_rate"]))
     return v['fx_rate'], None
 
 
@@ -1386,7 +1404,7 @@ def _resolve(row: Row, v: dict, ctx: Context, file_has_a_codes: bool, mapping: d
     if edited:
         row.ticker = codes.held_spelling(edited, ctx.known_tickers)   # HKG:700 books into a held HKG:00700
         row.currency = codes.MARKETS[edited.split(':')[0]]
-        row.notes.append('代码由你选择')
+        row.notes.append(msg('代码由你选择'))
     elif row.resolution is not None and row.resolution.status == 'ok':
         row.ticker, row.currency = row.resolution.ticker, row.resolution.currency
         if row.resolution.note:
@@ -1441,17 +1459,18 @@ def interpret(table, mapping: dict, ctx: Context, edits: Dict[str, dict]) -> Lis
         rows.append(row)
         if _is_footer(cells):
             row.category = 'footer'
-            row.set('skipped', '合计 / 汇总行')
+            row.set('skipped', msg('合计 / 汇总行'))
             continue
         if second_table is not None:
-            row.set('review', f'第 {second_table} 行起是另一个表格（表头的列与第 {table.header_index + 1} 行不同），'
-                              f'不能按这里的列对应读取。{NOT_HERE}：请把它另存为单独的文件后导入，或设为跳过。')
+            row.set('review', msg('第 {row} 行起是另一个表格（表头的列与第 {header_row} 行不同），不能按这里的列对应读取。这一行无法在这里修改：'
+                                  '请把它另存为单独的文件后导入，或设为跳过。', row=second_table,
+                                  header_row=table.header_index + 1))
             continue
         extra = [clean(c) for c in cells[len(header):] if clean(c)]
         if extra and table.kind in ('text', 'html'):
-            row.set('review', f'这一行比表头多出 {len(cells) - len(header)} 列（“{extra[0][:20]}”）：可能是数字里的逗号或'
-                              f'分隔符把单元格拆开了，各列的值已经错位。{NOT_HERE}：请核对文件（数字加引号，或另存为制表符'
-                              '分隔）后重新导入，或设为跳过。')
+            row.set('review', msg('这一行比表头多出 {count} 列（“{extra}”）：可能是数字里的逗号或分隔符把单元格拆开了，各列的值已经错位。这一行无法在这里修改：'
+                                  '请核对文件（数字加引号，或另存为制表符分隔）后重新导入，或设为跳过。', count=len(cells) - len(header),
+                                  extra=extra[0][:20]))
             continue
         v = read(row, header, mapping, units, ctx.comma, table.native(row.row))
         values[row.index] = v
@@ -1468,8 +1487,8 @@ def interpret(table, mapping: dict, ctx: Context, edits: Dict[str, dict]) -> Lis
         if cash_side and cash_side != 'CNY':
             row.currency = cash_side
         if ctx.whitespace and len(cells) != len(header):
-            row.set('review', f'这一行有 {len(cells)} 列，表头有 {len(header)} 列（空格分隔的文本里名称可能含空格）。'
-                              f'{NOT_HERE}：请另存为制表符或 CSV 后重新导入，或设为跳过。')
+            row.set('review', msg('这一行有 {count} 列，表头有 {expected} 列（空格分隔的文本里名称可能含空格）。这一行无法在这里修改：请另存为制表符或 CSV 后重新导入，'
+                                  '或设为跳过。', count=len(cells), expected=len(header)))
     file_has_a_codes = any(len(codes.bare(r.code)) == 6 and codes.bare(r.code).isdigit() for r in rows)
     period = statement_period(table.title_rows)
     ctx.accounts = accounts.decide(rows, ctx.account_choice, ctx.account, ctx.identities)
@@ -1495,21 +1514,22 @@ def interpret(table, mapping: dict, ctx: Context, edits: Dict[str, dict]) -> Lis
         blocking = {k: m for k, m in row.parse_errors.items() if k not in _INFORMATIONAL}
         for name, message in row.parse_errors.items():
             if name in _INFORMATIONAL:
-                row.notes.append(f'{_FIELD_NAMES.get(name, name)}无法读取（{message}），已忽略')
+                row.notes.append(msg('{field}无法读取（{problem}），已忽略', field=_FIELD_NAMES.get(name, name),
+                                     problem=message))
         if blocking:
             # The edits that stand in for the unreadable cells (EDIT_REPAIRS); a cell no edit replaces cannot be fixed
             # here.
             needs = [edit for edit, cells in EDIT_REPAIRS.items() if set(cells) & set(blocking)]
             unrepaired = [k for k in blocking if not any(k in cells for cells in EDIT_REPAIRS.values())]
-            row.set('review', '；'.join(f'{_FIELD_NAMES.get(k, k)}：{m}' for k, m in blocking.items()) +
-                    (f'。{NOT_HERE}：请核对文件后重新导入，或把它设为跳过。' if unrepaired or not needs else ''), needs=needs)
+            row.set('review', msg('；').join(msg('{field}：{problem}', field=_FIELD_NAMES.get(k, k), problem=m) for k, m in blocking.items()) +
+                    (msg('。这一行无法在这里修改：请核对文件后重新导入，或把它设为跳过。') if unrepaired or not needs else ''), needs=needs)
             continue
         if not row.date:
-            row.set('review', '缺少成交日期。', needs=['date'])
+            row.set('review', msg('缺少成交日期。'), needs=['date'])
             continue
         if period and not period[0] <= row.date <= period[1] and not row.edits.get('date'):
-            row.set('review', f'日期 {row.date} 不在文件标题标明的期间（{period[0]} 至 {period[1]}）内：可能是另一份文件的行，'
-                              '或日期读错了。请核对后填写日期，或设为跳过。', needs=['date'])
+            row.set('review', msg('日期 {date} 不在文件标题标明的期间（{start} 至 {end}）内：可能是另一份文件的行，或日期读错了。请核对后填写日期，或设为跳过。',
+                                  date=row.date, start=period[0], end=period[1]), needs=['date'])
             continue
         try:
             _resolve(row, v, ctx, file_has_a_codes, mapping)
@@ -1520,7 +1540,7 @@ def interpret(table, mapping: dict, ctx: Context, edits: Dict[str, dict]) -> Lis
             lot = codes.lot_size(row.ticker)
             row.share_balance = row.share_balance * lot if lot else None
             if not lot:
-                row.notes.append('股份余额的单位是“手”，无法确定每手股数，未用于对账')
+                row.notes.append(msg('股份余额的单位是“手”，无法确定每手股数，未用于对账'))
     _chronological(rows)
     _pair_repos(rows, values, ctx)
     return rows
@@ -1531,9 +1551,9 @@ def interpret(table, mapping: dict, ctx: Context, edits: Dict[str, dict]) -> Lis
 # trade: |发生金额|, its sign from the side; for a dividend also instead of 成交金额).
 EDIT_REPAIRS = {'date': ('date',), 'quantity': ('quantity',), 'price': ('price', 'turnover'), 'fee': ('fees',),
                 'amount': ('cash_change', 'income', 'expense', 'turnover'), 'fx_rate': ('fx_rate',)}
-_FIELD_NAMES = {'date': '日期', 'time': '时间', 'quantity': '数量', 'price': '价格', 'turnover': '成交金额',
-                'cash_change': '发生金额', 'income': '收入金额', 'expense': '支出金额', 'cash_balance': '资金余额',
-                'share_balance': '股份余额', 'fx_rate': '汇率', 'fees': '费用'}
+_FIELD_NAMES = {'date': msg('日期'), 'time': msg('时间'), 'quantity': msg('数量'), 'price': msg('价格'), 'turnover': msg('成交金额'),
+                'cash_change': msg('发生金额'), 'income': msg('收入金额'), 'expense': msg('支出金额'), 'cash_balance': msg('资金余额'),
+                'share_balance': msg('股份余额'), 'fx_rate': msg('汇率'), 'fees': msg('费用')}
 _INFORMATIONAL = {'time', 'cash_balance', 'share_balance'}  # used for ordering and reconciliation only
 _TICKER_CATEGORIES = {'buy', 'sell', 'dividend', 'tax', 'split', 'ipo', 'ipo_payment', 'rights', 'fund', 'margin',
                       'conversion', 'unknown', 'blank'}
@@ -1545,7 +1565,7 @@ def _build(row: Row, v: dict, ctx: Context):
     row.category = category
     if kind == 'skip':
         row.category = 'skip'
-        row.set('skipped', '你选择了跳过这一行')
+        row.set('skipped', msg('你选择了跳过这一行'))
         return
     if kind:
         category = {'fee': 'fee'}.get(kind, kind)
@@ -1561,10 +1581,10 @@ def _build(row: Row, v: dict, ctx: Context):
     if category == 'blank':
         side = _side_from_sign(row, v)
         if side is None:
-            row.set('review', '缺少业务类型（买入 / 卖出等），也无法从金额正负判断。请选择类型。', needs=['kind'])
+            row.set('review', msg('缺少业务类型（买入 / 卖出等），也无法从金额正负判断。请选择类型。'), needs=['kind'])
             return
         row.category = category = side
-        row.notes.append('没有业务类型，按金额正负判断为' + CATEGORY_LABELS[side])
+        row.notes.append(msg('没有业务类型，按金额正负判断为{category}', category=CATEGORY_LABELS[side]))
     if category == 'repo':
         return  # paired in _pair_repos
     if category == 'correction':
@@ -1578,27 +1598,28 @@ def _build(row: Row, v: dict, ctx: Context):
         if _needs_ticker(row):
             return
         if v['quantity'] is not None and v['quantity'] < 0 and _edit_decimal(row, 'quantity') is None:
-            row.set('review', f'送转股的到账数量是负数（{text(v["quantity"])}），这一行可能是冲正。请核对。', needs=['quantity'])
+            row.set('review', msg('送转股的到账数量是负数（{quantity}），这一行可能是冲正。请核对。', quantity=text(v["quantity"])), needs=['quantity'])
             return
-        moved = [f'{label} {money(amount)}' for label, amount in
-                 (('发生金额', row.cash_change), ('成交金额', v['turnover']),
-                  ('费用', sum((a for _n, a in v['fees']), Decimal(0)))) if amount]
+        moved = [msg('{label} {amount}', label=label, amount=money(amount)) for label, amount in
+                 ((msg('发生金额'), row.cash_change), (msg('成交金额'), v['turnover']),
+                  (msg('费用'), sum((a for _n, a in v['fees']), Decimal(0)))) if amount]
         if moved and _edit_decimal(row, 'quantity') is None:
-            row.set('review', f'送转股这一行有资金变动（{"、".join(moved)}）：送股和转增不会有资金变动，这一行可能同时含有'
-                              '分红或费用。请核对，分开记录。', needs=['kind', 'amount'])
+            row.set('review', msg('送转股这一行有资金变动（{amounts}）：送股和转增不会有资金变动，这一行可能同时含有分红或费用。请核对，分开记录。',
+                                  amounts=msg('、').join(moved)), needs=['kind', 'amount'])
             return
         added = _edit_decimal(row, 'quantity')
         if added is None and v['quantity']:
             added = abs(v['quantity'])
             if 'quantity' in v['lots']:
-                added = _in_shares(row, added, '到账数量')
+                added = _in_shares(row, added, msg('到账数量'))
                 if added is None:
                     return
         if not added:
-            row.set('review', '送转股缺少到账数量。', needs=['quantity'])
+            row.set('review', msg('送转股缺少到账数量。'), needs=['quantity'])
             return
         if codes.whole_units(row.ticker) and added != added.to_integral_value():
-            row.set('review', f'送转股的到账数量 {text(added)} 不是整数：{row.ticker} 以整股计（零碎股按现金发放）。请核对。',
+            row.set('review', msg('送转股的到账数量 {quantity} 不是整数：{ticker} 以整股计（零碎股按现金发放）。请核对。', quantity=text(added),
+                                  ticker=row.ticker),
                     needs=['quantity'])
             return
         row.quantity = row.split_added = added  # the ratio is set when the rows are checked against the ledger
@@ -1607,7 +1628,7 @@ def _build(row: Row, v: dict, ctx: Context):
             row.choices['ticker'] = row.resolution.choices
         row.set('review', REVIEW_HINTS[category], needs=['kind', 'ticker', 'price', 'fee'])
     else:
-        row.set('review', f'无法识别的业务“{row.action}”。请选择类型，或设为跳过。', needs=['kind'])
+        row.set('review', msg('无法识别的业务“{action}”。请选择类型，或设为跳过。', action=row.action), needs=['kind'])
 
 
 def _side_from_sign(row: Row, v: dict) -> Optional[str]:
@@ -1795,31 +1816,29 @@ def _pair_repos(rows: List[Row], values: Dict[int, dict], ctx: Context):
     for group_lends, group_backs in groups.values():
         if not group_backs:
             for lend in group_lends:
-                lend.set('review', '逆回购借出后没有找到到期购回的记录（可能在下一期的文件里）。这笔不入账；'
-                                   '请在导入包含购回记录的文件后再核对。', needs=['kind'])
+                lend.set('review', msg('逆回购借出后没有找到到期购回的记录（可能在下一期的文件里）。这笔不入账；请在导入包含购回记录的文件后再核对。'), needs=['kind'])
             continue
         if not group_lends:
             for back in group_backs:
                 if back.row in implausible:
-                    back.set('review', f'与这一行代码相同的逆回购借出记录，按金额算出的净收益 {money(implausible[back.row])} '
-                                       '不在合理范围内（相对本金和天数过高或为负），无法确认是同一笔。请核对后手工记为利息，或跳过。',
+                    back.set('review', msg('与这一行代码相同的逆回购借出记录，按金额算出的净收益 {money} 不在合理范围内（相对本金和天数过高或为负），无法确认是同一笔。'
+                                           '请核对后手工记为利息，或跳过。', money=money(implausible[back.row])),
                              needs=['kind', 'amount'])
                 else:
-                    back.set('review', '没有找到对应的逆回购借出记录（可能在上一期的文件里）。请核对后手工记为利息，或跳过。',
+                    back.set('review', msg('没有找到对应的逆回购借出记录（可能在上一期的文件里）。请核对后手工记为利息，或跳过。'),
                              needs=['kind', 'amount'])
             continue
         pairs = _repo_matching(group_lends, group_backs, edges)
         if pairs is None:
-            numbers = '、'.join(str(r.row) for r in sorted(group_lends + group_backs, key=lambda r: r.row))
+            numbers = msg('、').join(str(r.row) for r in sorted(group_lends + group_backs, key=lambda r: r.row))
             for row in group_lends + group_backs:
-                row.set('review', f'逆回购配对不唯一：第 {numbers} 行的借出和购回金额可以有不止一种对应方式，'
-                                  '算出的利息不同。请核对后手工记为利息，或跳过。', needs=['kind', 'amount'])
+                row.set('review', msg('逆回购配对不唯一：第 {rows} 行的借出和购回金额可以有不止一种对应方式，算出的利息不同。请核对后手工记为利息，或跳过。',
+                                      rows=numbers), needs=['kind', 'amount'])
             continue
         used = {id(lend) for lend, _back in pairs}
         for lend in group_lends:
             if id(lend) not in used:
-                lend.set('review', '逆回购借出后没有找到到期购回的记录（可能在下一期的文件里）。这笔不入账；'
-                                   '请在导入包含购回记录的文件后再核对。', needs=['kind'])
+                lend.set('review', msg('逆回购借出后没有找到到期购回的记录（可能在下一期的文件里）。这笔不入账；请在导入包含购回记录的文件后再核对。'), needs=['kind'])
         for lend, back in pairs:
             _book_repo(lend, back, ctx)
 
@@ -1845,14 +1864,16 @@ def _repo_cash(row: Row) -> Optional[str]:
     edited = _edit_decimal(row, 'amount')
     if edited is not None:
         if stated is None and not row.cash_change:
-            return f'逆回购“{row.action}”没有写明是借出还是购回，修改后的金额无法确定方向。请在类型里选择，或修改原文件。'
+            return msg('逆回购“{action}”没有写明是借出还是购回，修改后的金额无法确定方向。请在类型里选择，或修改原文件。', action=row.action)
         lend = stated == 'lend' if stated else row.cash_change < 0
         row.cash_change = -edited if lend else edited
     if row.cash_change is None or row.cash_change == 0:
-        return '逆回购这一行缺少发生金额，无法计算利息。'
+        return msg('逆回购这一行缺少发生金额，无法计算利息。')
     if stated is not None and (row.cash_change < 0) != (stated == 'lend'):
-        return (f'“{row.action}”是逆回购{"借出" if stated == "lend" else "购回"}，但发生金额 {money(row.cash_change)} 的方向相反'
-                '（借出是资金减少，购回是资金增加）。这一行不参与配对，请核对金额。')
+        wrong = (msg('“{action}”是逆回购借出，但发生金额 {money} 的方向相反（借出是资金减少，购回是资金增加）。这一行不参与配对，请核对金额。')
+                 if stated == 'lend' else
+                 msg('“{action}”是逆回购购回，但发生金额 {money} 的方向相反（借出是资金减少，购回是资金增加）。这一行不参与配对，请核对金额。'))
+        return wrong.format(action=row.action, money=money(row.cash_change))
     return None
 
 
@@ -1863,7 +1884,7 @@ def _repo_currency(row: Row, v: dict) -> Optional[str]:
         return problem
     other = next((code for code in (cash, trade) if code not in (None, 'CNY')), None)
     if other:
-        return f'逆回购以人民币结算，但这一行的币种是 {other}。请核对币种。'
+        return msg('逆回购以人民币结算，但这一行的币种是 {other}。请核对币种。', other=other)
     return None
 
 
@@ -1888,14 +1909,14 @@ def _book_repo(match: Row, row: Row, ctx: Context):
     net = row.cash_change + match.cash_change
     match.pair_row, row.pair_row = row.row, match.row
     if net <= 0:
-        row.set('review', f'逆回购净收益不是正数（{money(net)}），请核对两行的发生金额。', needs=['amount'])
-        match.set('review', f'与第 {row.row} 行配对的逆回购净收益不是正数，请核对两行的发生金额。', needs=['amount'])
+        row.set('review', msg('逆回购净收益不是正数（{money}），请核对两行的发生金额。', money=money(net)), needs=['amount'])
+        match.set('review', msg('与第 {row} 行配对的逆回购净收益不是正数，请核对两行的发生金额。', row=row.row), needs=['amount'])
         return
     match.merged_into = row.row
-    match.set('merged', f'逆回购借出，与第 {row.row} 行的购回合并为利息 {money(net)}')
+    match.set('merged', msg('逆回购借出，与第 {row} 行的购回合并为利息 {money}', row=row.row, money=money(net)))
     match.include = False
-    row.notes.append(f'逆回购：第 {match.row} 行借出 {money(match.cash_change)}，本行购回 {money(row.cash_change)}，'
-                     f'净收益 {money(net)} 记为利息')
+    row.notes.append(msg('逆回购：第 {row} 行借出 {lent}，本行购回 {returned}，净收益 {net} 记为利息', row=match.row,
+                         lent=money(match.cash_change), returned=money(row.cash_change), net=money(net)))
     label = row.name or row.code
     event = _event(row, ctx, ':repo', kind='interest', currency='CNY', amount=net, note=f'逆回购 {label} 净收益'[:240])
     if event:
@@ -1913,13 +1934,13 @@ def _template_instrument(raw: dict, known=()) -> Optional[str]:
     try:
         ticker = raw['ticker'] = codes.held_spelling(codes.check_ticker(raw['ticker']), known)
     except LedgerError as exc:
-        return f'代码 {raw["ticker"][:30]} 无效（{exc}）。请修改文件后重新导入。'
+        return msg('代码 {ticker} 无效（{problem}）。请修改文件后重新导入。', ticker=raw["ticker"][:30], problem=exc)
     market = codes.MARKETS[ticker.split(':')[0]]
     unit, kind = raw.get('currency'), raw.get('kind')
     if kind in ('buy', 'sell') and unit and unit != market:
-        return f'{ticker} 以 {market} 交易，但这一行的币种是 {unit}。请修改文件后重新导入。'
+        return msg('{ticker} 以 {market} 交易，但这一行的币种是 {unit}。请修改文件后重新导入。', ticker=ticker, market=market, unit=unit)
     if kind in ('dividend', 'fee') and ticker.startswith(('SHA:', 'SHE:')) and unit and unit != 'CNY':
-        return f'{ticker} 是 A 股，分红和费用以人民币结算，但这一行的币种是 {unit}。请修改文件后重新导入。'
+        return msg('{ticker} 是 A 股，分红和费用以人民币结算，但这一行的币种是 {unit}。请修改文件后重新导入。', ticker=ticker, unit=unit)
     return None
 
 
@@ -1930,15 +1951,16 @@ TEMPLATE_UNPRICED = ('split', 'reverse', 'opening')
 def _template_currency(raw: dict) -> Optional[str]:
     """A template row states its currency, and a symbol in a money cell (US$100) must name the same one."""
     if raw.get('kind') not in TEMPLATE_UNPRICED and not raw.get('currency'):
-        return '模板行缺少币种：金额的币种不能默认为人民币。请修改文件后重新导入。'
+        return msg('模板行缺少币种：金额的币种不能默认为人民币。请修改文件后重新导入。')
     for name, column in TEMPLATE_MONEY.items():
         symbol = cell_currency(raw.get(name))
         expected = raw.get(column)
         if symbol is None or symbol == '$' and expected in ('USD', 'HKD'):
             continue
         if symbol != expected:
-            return (f'{name}“{clean(raw.get(name))[:30]}”标明的币种是 {"$（美元还是港币？）" if symbol == "$" else symbol}，'
-                    f'但这一行的{column}是 {expected or "空"}。请修改文件后重新导入。')
+            return msg('{name}“{cell}”标明的币种是 {stated}，但这一行的{column}是 {expected}。请修改文件后重新导入。', name=name,
+                       cell=clean(raw.get(name))[:30], stated=msg('$（美元还是港币？）') if symbol == "$" else symbol,
+                       column=column, expected=expected or msg('空'))
     return None
 
 
@@ -1952,7 +1974,7 @@ def _template_numbers(raw: dict, comma: str = 'thousands', native=frozenset()) -
         try:
             number = bounded(raw[name], name, 'thousands' if name in native else comma)
         except ValueError as exc:
-            return f'{name}（{label}）：{exc}'
+            return msg('{name}（{label}）：{problem}', name=name, label=label, problem=exc)
         if number is None:
             del raw[name]
         else:
@@ -1979,22 +2001,22 @@ def interpret_template(table, mapping: dict, ctx: Context, edits: Dict[str, dict
         if refuse_stored_edits(row):
             continue
         if row.edits.get('kind') == 'skip':
-            row.set('skipped', '你选择了跳过这一行')
+            row.set('skipped', msg('你选择了跳过这一行'))
             continue
         if not row.external_id:
-            row.set('review', '模板行缺少编号（external_id 列）：没有编号就无法识别重复导入。请修改文件后重新导入。'
+            row.set('review', msg('模板行缺少编号（external_id 列）：没有编号就无法识别重复导入。请修改文件后重新导入。')
                     + TEMPLATE_NOT_HERE)
             continue
         if seen[row.external_id] > 1:
-            row.set('review', f'编号（external_id）“{row.external_id[:60]}” 在文件里出现了 {seen[row.external_id]} 次：'
-                              '同一个编号只能对应一条记录。请修改文件后重新导入，或把多余的行设为跳过。' + TEMPLATE_NOT_HERE)
+            row.set('review', msg('编号（external_id）“{external_id}” 在文件里出现了 {seen} 次：同一个编号只能对应一条记录。请修改文件后重新导入，'
+                                  '或把多余的行设为跳过。', external_id=row.external_id[:60], seen=seen[row.external_id]) + TEMPLATE_NOT_HERE)
             continue
         if raw.get('kind') in ('opening', 'reverse'):
-            row.set('review', '期初和冲销请在账本里用各自的预览记录，不能通过导入。' + TEMPLATE_NOT_HERE)
+            row.set('review', msg('期初和冲销请在账本里用各自的预览记录，不能通过导入。') + TEMPLATE_NOT_HERE)
             continue
         if raw.get('account', ctx.account) != ctx.account:
-            row.set('review', f'这一行的账户是“{raw.get("account")}”，与所选账户“{ctx.account}”不同。请修改文件，'
-                              '或在导入时选择那个账户。' + TEMPLATE_NOT_HERE)
+            row.set('review', msg('这一行的账户是“{account}”，与所选账户“{chosen}”不同。请修改文件，或在导入时选择那个账户。',
+                                  account=raw.get("account"), chosen=ctx.account) + TEMPLATE_NOT_HERE)
             continue
         raw['account'] = ctx.account
         raw['source'] = ctx.source
@@ -2013,7 +2035,7 @@ def interpret_template(table, mapping: dict, ctx: Context, edits: Dict[str, dict
         try:
             event = normalize(raw)
         except LedgerError as exc:
-            row.set('review', f'账本无法接受这一行：{ledger_reason(exc)}。' + TEMPLATE_NOT_HERE)
+            row.set('review', msg('账本无法接受这一行：{reason}。', reason=ledger_reason(exc)) + TEMPLATE_NOT_HERE)
             continue
         row.date, row.ticker = event['date'], event.get('ticker')
         row.events = [event]

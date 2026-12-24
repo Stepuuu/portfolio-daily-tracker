@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List, Literal
 from datetime import datetime
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 import sys
 
@@ -71,7 +71,10 @@ from backtesting import service as service_module
 from backtesting import sweep as sweep_module
 from backtesting.data.quality import DataQualityError
 from backtesting.data.symbols import SymbolError
+from backtesting.saved_texts import strategy_text, told
 from backtesting.service import BacktestService, UserError
+from backend.language import Answer
+from core.texts import current, msg
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
@@ -198,7 +201,7 @@ def _read_custom_strategy_file(path: str):
     except (OSError, RuntimeError):
         inside = False
     if not inside or not _CUSTOM_STRATEGY_FILENAME.fullmatch(resolved.name):
-        raise HTTPException(status_code=404, detail="策略文件不存在")
+        raise HTTPException(status_code=404, detail=msg("策略文件不存在"))
     return resolved.read_text(encoding="utf-8"), str(resolved)
 
 
@@ -236,7 +239,7 @@ def _get_strategy_class(name: str):
         matches = [value for key, value in registry.items() if key.lower() == name.lower()]
         entry = matches[0] if len(matches) == 1 else None
     if entry is None:
-        raise ValueError(f"未知策略: {name}. 可用策略: {list(registry.keys())}")
+        raise ValueError(msg("未知策略: {name}. 可用策略: {known}", name=name, known=list(registry.keys())))
     return entry["cls"]
 
 
@@ -274,26 +277,26 @@ SERVICE = BacktestService(
 SWEEPS = sweep_module.SweepService(SERVICE)
 
 
-def _user_error(exc: UserError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status, content={"detail": exc.message, "errors": exc.errors})
+def _user_error(exc: UserError) -> Answer:
+    return Answer(status_code=exc.status, content={"detail": exc.message, "errors": exc.errors})
 
 
 async def _json_body(request: Request, required: bool = True):
     raw = await request.body()
     if not raw.strip():
         if required:
-            raise UserError("请求体不能为空，需要 JSON 对象")
+            raise UserError(msg("请求体不能为空，需要 JSON 对象"))
         return {}
     try:
         return json.loads(raw)
     except (ValueError, UnicodeDecodeError):
-        raise UserError("请求体不是有效的 JSON") from None
+        raise UserError(msg("请求体不是有效的 JSON")) from None
     except RecursionError:
-        raise UserError("请求体嵌套太深") from None
+        raise UserError(msg("请求体嵌套太深")) from None
 
 
 def _not_found(run_id: str) -> UserError:
-    return UserError(f"没有找到回测 {run_id}（只保留最近的运行；已保存的运行可在历史记录里打开）", 404)
+    return UserError(msg("没有找到回测 {run_id}（只保留最近的运行；已保存的运行可在历史记录里打开）", run_id=run_id), 404)
 
 
 # ================================================================== #
@@ -308,7 +311,7 @@ async def start_run(request: Request):
         task = SERVICE.start(plan)
     except UserError as exc:
         return _user_error(exc)
-    return JSONResponse(status_code=202, content={
+    return Answer(status_code=202, content={
         "run_id": task.id, "status": task.status, "poll": f"/api/backtest/runs/{task.id}"})
 
 
@@ -343,8 +346,9 @@ async def cancel_run(run_id: str):
     if task is None:
         return _user_error(_not_found(run_id))
     if task.finished:
-        state = {"completed": "完成", "failed": "失败", "cancelled": "取消"}[task.status]
-        return _user_error(UserError(f"回测已经{state}，不能再取消", 409))
+        said = {"completed": msg("回测已经完成，不能再取消"), "failed": msg("回测已经失败，不能再取消"),
+                "cancelled": msg("回测已经取消，不能再取消")}[task.status]
+        return _user_error(UserError(said, 409))
     SERVICE.registry.cancel(run_id)
     return {**task.snapshot(with_result=False), "cancel_requested": True}
 
@@ -355,7 +359,7 @@ async def reflect_run(run_id: str):
         task = await asyncio.to_thread(SERVICE.reflect, run_id)
     except UserError as exc:
         return _user_error(exc)
-    return JSONResponse(status_code=202, content={"run_id": run_id, "reflection": dict(task.reflection)})
+    return Answer(status_code=202, content={"run_id": run_id, "reflection": dict(task.reflection)})
 
 
 # ================================================================== #
@@ -363,7 +367,7 @@ async def reflect_run(run_id: str):
 # ================================================================== #
 
 def _sweep_not_found() -> UserError:
-    return UserError("没有找到这次参数搜索（结果只保留在内存里，服务重启后需要重新运行）", 404)
+    return UserError(msg("没有找到这次参数搜索（结果只保留在内存里，服务重启后需要重新运行）"), 404)
 
 
 @router.post("/sweeps", summary="启动一次参数搜索 (SweepSpec), 返回 sweep_id", status_code=202)
@@ -374,7 +378,7 @@ async def start_sweep(request: Request):
         task = SWEEPS.start(plan)
     except UserError as exc:
         return _user_error(exc)
-    return JSONResponse(status_code=202, content={
+    return Answer(status_code=202, content={
         "sweep_id": task.id, "status": task.status, "runs": plan.runs, "poll": f"/api/backtest/sweeps/{task.id}"})
 
 
@@ -400,14 +404,14 @@ async def export_run(run_id: str, format: str = "csv", part: Optional[str] = Non
     from backtesting.export import to_csv, to_json
     fmt = (format or "").lower()
     if fmt not in ("csv", "json"):
-        return _user_error(UserError("format 只能是 csv 或 json"))
+        return _user_error(UserError(msg("format 只能是 csv 或 json")))
     if part is not None and part not in EXPORT_PARTS:
-        return _user_error(UserError(f"part 只能是 {' / '.join(EXPORT_PARTS)}"))
+        return _user_error(UserError(msg("part 只能是 {parts}", parts=" / ".join(EXPORT_PARTS))))
     task = await asyncio.to_thread(SERVICE.find, run_id)
     if task is None:
         return _user_error(_not_found(run_id))
     if task.status != "completed" or not task.result:
-        return _user_error(UserError("回测还没有完成，完成后才能导出", 409))
+        return _user_error(UserError(msg("回测还没有完成，完成后才能导出"), 409))
     name = f"backtest-{run_id}{'-' + part if part else ''}"
     if fmt == "json":
         return Response(content=to_json(task.result, part), media_type="application/json",
@@ -419,7 +423,7 @@ async def export_run(run_id: str, format: str = "csv", part: Optional[str] = Non
 @router.get("/defaults", summary="标的的市场、货币、每手股数和费率假设")
 async def get_defaults(ticker: Optional[str] = None):
     if ticker is None or not ticker.strip():
-        return _user_error(UserError("请提供标的代码 ticker，例如 SHA:600519、0700.HK、AAPL"))
+        return _user_error(UserError(msg("请提供标的代码 ticker，例如 SHA:600519、0700.HK、AAPL")))
     try:
         return await asyncio.to_thread(SERVICE.defaults, ticker)
     except UserError as exc:
@@ -435,8 +439,8 @@ async def list_presets():
         return {"available": True, "presets": list(module.describe())}
     except Exception as exc:
         logger.warning("[Backtest] presets.describe failed (%s)", type(exc).__name__)
-        return JSONResponse(status_code=503, content={
-            "available": False, "presets": [], "detail": "预设方法列表暂时不可用"})
+        return Answer(status_code=503, content={
+            "available": False, "presets": [], "detail": msg("预设方法列表暂时不可用")})
 
 
 # ================================================================== #
@@ -586,7 +590,7 @@ async def preview_data(symbol: str, limit: int = 50, offset: int = 0, adjust: Op
             "total_rows": total, "data": [dict(r) for r in rows]}
 
 
-ADJUST_NAMES = {"qfq": "前复权", "": "不复权", "hfq": "后复权"}
+ADJUST_NAMES = {"qfq": msg("前复权"), "": msg("不复权"), "hfq": msg("后复权")}
 
 
 def _clock() -> datetime:
@@ -618,7 +622,7 @@ def download_data(req: DataDownloadRequest):
         from backtesting.data.symbols import resolve
         sym = resolve(req.symbol)         # an unknown form is a 422 before any network call
     except SymbolError as e:
-        raise HTTPException(status_code=422, detail=f"数据下载失败: {e}")
+        raise HTTPException(status_code=422, detail=msg("数据下载失败: {e}", e=e))
     adjust = (req.adjust or "").strip().lower()
     adjust = "" if adjust == "none" or not sym.adjustable else adjust
     adjustments = [adjust]
@@ -658,7 +662,8 @@ def _download_one(loader, store, req: DataDownloadRequest, adjust: str) -> int:
             # What the provider raised (its class and message) goes to the log;
             # the person gets a fixed classification.
             from core.provider_errors import log_failure
-            raise HTTPException(status_code=502, detail=f"数据下载失败：{log_failure(logger, 'backtest download', e)}") from None
+            raise HTTPException(status_code=502, detail=msg("数据下载失败：{why}", why=log_failure(
+                logger, "backtest download", e))) from None
         require_valid_daily_bars(df, symbol=req.symbol, adjust=adjust)
         df = DataCleaner(df).add_returns().result
         rows = store.save_daily(req.symbol, df, adjust)
@@ -668,11 +673,12 @@ def _download_one(loader, store, req: DataDownloadRequest, adjust: str) -> int:
         raise
     except (SymbolError, DataQualityError) as e:
         # An unknown symbol form, or bars that fail the quality check: the application's own words.
-        raise HTTPException(status_code=422, detail=f"数据下载失败: {e}")
+        raise HTTPException(status_code=422, detail=msg("数据下载失败: {e}", e=e))
     except Exception as e:
         # Storing the bars failed: the class and message go to the log only.
         from core.provider_errors import log_failure
-        raise HTTPException(status_code=502, detail=f"数据下载失败：{log_failure(logger, 'backtest download', e)}") from None
+        raise HTTPException(status_code=502, detail=msg("数据下载失败：{why}", why=log_failure(
+            logger, "backtest download", e))) from None
 
 
 def _held(store, key: str, sym, adjust: str, end_date: str) -> Dict[str, Any]:
@@ -700,8 +706,8 @@ class CsvRefused(ValueError):
     """A CSV the import refuses; the message is the route's own Chinese text."""
 
 
-CSV_UNREADABLE = ("CSV 导入失败: 文件内容无法读取。请检查日期 (YYYY-MM-DD) 和数字的写法, 每行都要有 "
-                  "date, open, high, low, close, volume")
+CSV_UNREADABLE = msg("CSV 导入失败: 文件内容无法读取。请检查日期 (YYYY-MM-DD) 和数字的写法, "
+                     "每行都要有 date, open, high, low, close, volume")
 
 
 @router.post("/data/import-csv", summary="从CSV导入数据")
@@ -719,11 +725,12 @@ async def import_csv(file: UploadFile = File(...), symbol: str = Form(...), adju
     from backtesting.data.store import DataStore
     content = await file.read(MAX_CSV_BYTES + 1)
     if len(content) > MAX_CSV_BYTES:
-        raise HTTPException(status_code=413, detail=f"CSV 导入失败: 文件超过 {MAX_CSV_BYTES // 1024 // 1024} MB; 一次请只导入一个标的的日线")
+        raise HTTPException(status_code=413, detail=msg("CSV 导入失败: 文件超过 {size} MB; 一次请只导入一个标的的日线",
+                                                        size=MAX_CSV_BYTES // 1024 // 1024))
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="CSV 导入失败: 文件不是 UTF-8 编码; 请另存为 UTF-8 (CSV UTF-8) 后再导入")
+        raise HTTPException(status_code=400, detail=msg("CSV 导入失败: 文件不是 UTF-8 编码; 请另存为 UTF-8 (CSV UTF-8) 后再导入"))
     adjust = adjust.strip().lower()
     if adjust == "none":
         adjust = ""
@@ -733,11 +740,11 @@ async def import_csv(file: UploadFile = File(...), symbol: str = Form(...), adju
         header = [name.strip() for name in next(csv.reader(StringIO(text)), [])]
         duplicates = sorted({name for name in header if header.count(name) > 1})
         if duplicates:
-            raise CsvRefused(f"CSV 表头有重复列名: {', '.join(duplicates)}; 请删除或重命名重复的列")
+            raise CsvRefused(msg("CSV 表头有重复列名: {names}; 请删除或重命名重复的列", names=", ".join(duplicates)))
         required = ["date", "open", "high", "low", "close", "volume"]
         missing = [c for c in required if c not in header]
         if missing:
-            raise CsvRefused(f"CSV 缺少必要列: {missing}")
+            raise CsvRefused(msg("CSV 缺少必要列: {missing}", missing=missing))
         df = pd.read_csv(StringIO(text), parse_dates=["date"])
         df = df.set_index("date")
         # Row order carries no information once dates are unique (the store returns
@@ -761,11 +768,11 @@ async def import_csv(file: UploadFile = File(...), symbol: str = Form(...), adju
         answer = {"symbol": symbol, "rows_imported": rows, "filename": file.filename, "adjust": adjust,
                   "sorted_by_date": sorted_by_date, "provisional_dates": provisional}
         if provisional:
-            answer["provisional_note"] = (f"{'、'.join(provisional)} 的行情在导入时还没有收盘确定, 是临时数据, "
-                                          f"没有导入; 收盘后再导入这一天")
+            answer["provisional_note"] = msg("{days} 的行情在导入时还没有收盘确定, 是临时数据, 没有导入; 收盘后再导入这一天",
+                                             days=msg("、").join(provisional))
         return answer
     except (CsvRefused, DataQualityError) as e:          # the application's own words
-        raise HTTPException(status_code=400, detail=f"CSV 导入失败: {e}")
+        raise HTTPException(status_code=400, detail=msg("CSV 导入失败: {e}", e=e))
     except Exception as e:
         # What pandas or the store raised (its class and message) goes to the log; the person gets a fixed text.
         from core.provider_errors import log_failure
@@ -794,10 +801,10 @@ async def list_strategies():
         instance = cls()
         strategies.append({
             "id": key,
-            "name": instance.name,
+            "name": strategy_text(instance.name),
             "class": cls.__name__,
             "parameters": instance.parameters,
-            "description": (cls.__doc__ or "").strip(),
+            "description": strategy_text((cls.__doc__ or "").strip()),
             "builtin": entry.get("builtin", True),
             "file": entry.get("file", ""),
         })
@@ -809,7 +816,7 @@ async def get_strategy_source(strategy_id: str):
     registry = _get_strategy_registry()
     entry = registry.get(strategy_id)
     if not entry:
-        raise HTTPException(status_code=404, detail=f"策略不存在: {strategy_id}")
+        raise HTTPException(status_code=404, detail=msg("策略不存在: {strategy_id}", strategy_id=strategy_id))
     cls = entry["cls"]
     if not entry.get("builtin", True):
         # Custom modules are loaded from a file path and are not in sys.modules, so
@@ -820,17 +827,17 @@ async def get_strategy_source(strategy_id: str):
             source = inspect.getsource(cls)
             module_file = inspect.getfile(cls)
         except (OSError, TypeError):
-            source = "# 源码不可用"
+            source = msg("# 源码不可用")
             module_file = ""
     instance = cls()
     return {
         "id": strategy_id,
-        "name": instance.name,
+        "name": strategy_text(instance.name),
         "class_name": cls.__name__,
         "source_code": source,
         "file_path": module_file,
         "parameters": instance.parameters,
-        "description": (cls.__doc__ or "").strip(),
+        "description": strategy_text((cls.__doc__ or "").strip()),
         "builtin": entry.get("builtin", True),
     }
 
@@ -897,6 +904,9 @@ async def delete_custom_strategy(filename: str):
 async def list_history(strategy: Optional[str] = None, symbol: Optional[str] = None, limit: int = 50, offset: int = 0):
     history = _get_history_store(reading=True)
     runs = history.list_runs(strategy_name=strategy, symbol=symbol, limit=limit, offset=offset)
+    if current.get() == "en":
+        runs = [{**run, "headline_zh": told(run["headline_zh"]),
+                 "strategy_name": strategy_text(run["strategy_name"], run["preset"])} for run in runs]
     stats = history.get_stats()
     return {"runs": runs, "stats": stats}
 
@@ -928,7 +938,7 @@ async def delete_history(run_id: str):
     history = _get_history_store()
     ok = history.delete_run(run_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="未找到回测记录")
+        raise HTTPException(status_code=404, detail=msg("未找到回测记录"))
     return {"deleted": run_id}
 
 
@@ -938,15 +948,15 @@ async def rerun_history(run_id: str, request: Request):
     try:
         body = await _json_body(request, required=False)
         if not isinstance(body, dict) or set(body) - {"save"} or not isinstance(body.get("save", False), bool):
-            raise UserError("请求体只能是 {\"save\": true/false}")
+            raise UserError(msg('请求体只能是 {"save": true/false}'))
         saved = await asyncio.to_thread(lambda: _get_history_store().get_run(run_id))
         if not saved:
-            raise UserError(f"未找到回测记录: {run_id}", 404)
+            raise UserError(msg("未找到回测记录: {run_id}", run_id=run_id), 404)
         plan = await asyncio.to_thread(SERVICE.plan_rerun, saved, save=bool(body.get("save", False)))
         task = SERVICE.start(plan, kind="rerun")
     except UserError as exc:
         return _user_error(exc)
-    return JSONResponse(status_code=202, content={
+    return Answer(status_code=202, content={
         "run_id": task.id, "rerun_of": run_id, "status": task.status, "poll": f"/api/backtest/runs/{task.id}"})
 
 

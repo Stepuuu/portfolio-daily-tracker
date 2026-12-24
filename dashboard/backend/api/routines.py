@@ -21,6 +21,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Path, Query
 
 from core.routines import load_kinds, scheduler
+from core.texts import msg
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -34,18 +35,18 @@ def _guard(operation):
     except HTTPException:
         raise
     except scheduler.UnknownRoutine:
-        raise HTTPException(404, "没有这个例行任务。") from None
+        raise HTTPException(404, msg("没有这个例行任务。")) from None
     except scheduler.RunRefused as exc:
         raise HTTPException(409, str(exc)) from None
     except Exception as exc:
         logger.warning("routines API failed: %s", type(exc).__name__)
-        raise HTTPException(503, "暂时无法读取或保存例行任务记录，请稍后重试。") from None
+        raise HTTPException(503, msg("暂时无法读取或保存例行任务记录，请稍后重试。")) from None
 
 
 def _require_known(kind: str) -> None:
     load_kinds()
     if kind not in {routine.kind for routine in scheduler.registered()}:
-        raise HTTPException(404, "没有这个例行任务。")
+        raise HTTPException(404, msg("没有这个例行任务。"))
 
 
 def _snapshot_settings() -> dict:
@@ -77,6 +78,6 @@ def run_now(kind: str = Path(..., pattern=KIND_PATTERN)):
     _require_known(kind)
     running = scheduler.current()
     if running is None or not running.alive():
-        raise HTTPException(409, "后台调度器未运行：例行任务只在后端运行期间执行，研究模式（TRACKER_LAB_ONLY=1）不运行。")
+        raise HTTPException(409, msg("后台调度器未运行：例行任务只在后端运行期间执行，研究模式（TRACKER_LAB_ONLY=1）不运行。"))
     row = _guard(lambda: running.request_run(kind))
-    return {"accepted": True, "run": row, "message": "已安排运行，稍后刷新状态查看结果。"}
+    return {"accepted": True, "run": row, "message": msg("已安排运行，稍后刷新状态查看结果。")}

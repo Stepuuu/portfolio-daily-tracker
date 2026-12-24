@@ -26,45 +26,46 @@ from typing import Callable, Dict, List, Optional, Sequence
 from core import desk_store
 from core.importers import ImportFailure
 from core.importers.values import cell_comma, clean, decimal, parse_date
+from core.texts import msg
 
 # field: (label, synonyms in priority order). The first synonym found wins.
 TRANSACTION_FIELDS: Dict[str, tuple] = {
-    'date': ('日期', ['成交日期', '发生日期', '业务日期', '交易日期', '日期', '清算日期', '交收日期', '交割日期', '记账日期']),
-    'time': ('时间', ['成交时间', '发生时间', '时间', '委托时间']),
-    'code': ('代码', ['证券代码', '股票代码', '代码', '证券编码', '基金代码', '产品代码']),
-    'name': ('名称', ['证券名称', '股票名称', '证券简称', '名称', '股票简称', '基金名称', '产品名称']),
-    'action': ('业务', ['业务名称', '操作', '摘要', '交易类别', '委托类别', '买卖标志', '业务类型', '买卖方向',
-                       '委托方向', '业务标志', '交易类型', '买卖类别', '业务摘要']),
-    'quantity': ('成交数量', ['成交数量', '成交股数', '发生数量', '数量', '成交量']),
-    'price': ('成交价格', ['成交均价', '成交价格', '成交价', '价格', '成交单价']),
-    'turnover': ('成交金额', ['成交金额', '成交额']),
-    'cash_change': ('发生金额', ['发生金额', '清算金额', '收付金额', '资金发生数', '变动金额', '发生额', '交收金额']),
-    'income': ('收入金额', ['收入金额', '存入金额', '收入']),
-    'expense': ('支出金额', ['支出金额', '付出金额', '取出金额', '支出']),
+    'date': (msg('日期'), ['成交日期', '发生日期', '业务日期', '交易日期', '日期', '清算日期', '交收日期', '交割日期', '记账日期']),
+    'time': (msg('时间'), ['成交时间', '发生时间', '时间', '委托时间']),
+    'code': (msg('代码'), ['证券代码', '股票代码', '代码', '证券编码', '基金代码', '产品代码']),
+    'name': (msg('名称'), ['证券名称', '股票名称', '证券简称', '名称', '股票简称', '基金名称', '产品名称']),
+    'action': (msg('业务'), ['业务名称', '操作', '摘要', '交易类别', '委托类别', '买卖标志', '业务类型', '买卖方向',
+                            '委托方向', '业务标志', '交易类型', '买卖类别', '业务摘要']),
+    'quantity': (msg('成交数量'), ['成交数量', '成交股数', '发生数量', '数量', '成交量']),
+    'price': (msg('成交价格'), ['成交均价', '成交价格', '成交价', '价格', '成交单价']),
+    'turnover': (msg('成交金额'), ['成交金额', '成交额']),
+    'cash_change': (msg('发生金额'), ['发生金额', '清算金额', '收付金额', '资金发生数', '变动金额', '发生额', '交收金额']),
+    'income': (msg('收入金额'), ['收入金额', '存入金额', '收入']),
+    'expense': (msg('支出金额'), ['支出金额', '付出金额', '取出金额', '支出']),
     # A bare 余额 is not mapped: some exports use it for shares, others for cash.
-    'cash_balance': ('资金余额', ['资金余额', '剩余金额', '本次资金余额', '资金本次余额']),
-    'share_balance': ('股份余额', ['股份余额', '剩余数量', '本次股票余额', '股票余额']),
+    'cash_balance': (msg('资金余额'), ['资金余额', '剩余金额', '本次资金余额', '资金本次余额']),
+    'share_balance': (msg('股份余额'), ['股份余额', '剩余数量', '本次股票余额', '股票余额']),
     # Identity columns. A plain row counter (序号) is deliberately not one: it changes between exports.
-    'trade_id': ('成交编号', ['成交编号', '成交号码']),
-    'serial': ('流水号', ['流水号', '资金流水号']),
-    'contract': ('合同编号', ['合同编号', '委托编号', '委托序号', '合同序号', '申请编号']),
-    'market': ('交易市场', ['交易市场', '市场', '交易所', '市场名称', '交易板块']),
-    'shareholder': ('股东代码', ['股东代码', '股东账户', '股东账号', '证券账户', '股东代号']),
-    'fund_account': ('资金账号', ['资金账号', '资金账户', '资产账号', '资产账户', '客户号', '客户代码', '账户', '账号']),
-    'currency': ('币种', ['币种', '结算币种', '币别', '货币', '货币类型', '币种名称']),
-    'fx_rate': ('汇率', ['结算汇率', '参考汇率', '汇率', '成交汇率']),
+    'trade_id': (msg('成交编号'), ['成交编号', '成交号码']),
+    'serial': (msg('流水号'), ['流水号', '资金流水号']),
+    'contract': (msg('合同编号'), ['合同编号', '委托编号', '委托序号', '合同序号', '申请编号']),
+    'market': (msg('交易市场'), ['交易市场', '市场', '交易所', '市场名称', '交易板块']),
+    'shareholder': (msg('股东代码'), ['股东代码', '股东账户', '股东账号', '证券账户', '股东代号']),
+    'fund_account': (msg('资金账号'), ['资金账号', '资金账户', '资产账号', '资产账户', '客户号', '客户代码', '账户', '账号']),
+    'currency': (msg('币种'), ['币种', '结算币种', '币别', '货币', '货币类型', '币种名称']),
+    'fx_rate': (msg('汇率'), ['结算汇率', '参考汇率', '汇率', '成交汇率']),
 }
 
 HOLDING_FIELDS: Dict[str, tuple] = {
     'code': TRANSACTION_FIELDS['code'],
     'name': TRANSACTION_FIELDS['name'],
-    'hold_quantity': ('持仓数量', ['股票余额', '持仓数量', '实际数量', '证券数量', '持股数量', '当前持仓', '股份余额',
-                                  '参考持股', '当前数量', '持有数量']),
-    'available': ('可用数量', ['可用余额', '可用数量', '可卖数量', '可用股份']),
-    'cost_price': ('成本价', ['成本价', '参考成本价', '摊薄成本价', '买入均价', '成本价格', '持仓均价', '平均成本']),
-    'market_price': ('市价', ['市价', '最新价', '当前价', '现价', '收盘价']),
-    'market_value': ('市值', ['市值', '最新市值', '参考市值', '证券市值']),
-    'pnl': ('浮动盈亏', ['浮动盈亏', '参考盈亏', '持仓盈亏', '盈亏']),
+    'hold_quantity': (msg('持仓数量'), ['股票余额', '持仓数量', '实际数量', '证券数量', '持股数量', '当前持仓', '股份余额',
+                                       '参考持股', '当前数量', '持有数量']),
+    'available': (msg('可用数量'), ['可用余额', '可用数量', '可卖数量', '可用股份']),
+    'cost_price': (msg('成本价'), ['成本价', '参考成本价', '摊薄成本价', '买入均价', '成本价格', '持仓均价', '平均成本']),
+    'market_price': (msg('市价'), ['市价', '最新价', '当前价', '现价', '收盘价']),
+    'market_value': (msg('市值'), ['市值', '最新市值', '参考市值', '证券市值']),
+    'pnl': (msg('浮动盈亏'), ['浮动盈亏', '参考盈亏', '持仓盈亏', '盈亏']),
     'market': TRANSACTION_FIELDS['market'],
     'shareholder': TRANSACTION_FIELDS['shareholder'],
     'fund_account': TRANSACTION_FIELDS['fund_account'],
@@ -80,31 +81,31 @@ FEE_HEADERS = ['手续费', '佣金', '净佣金', '印花税', '过户费', '�
 TEMPLATE_COLUMNS = ['external_id', 'date', 'kind', 'account', 'ticker', 'currency', 'quantity', 'price', 'fee',
                     'amount', 'fx_rate', 'to_account', 'to_currency', 'received_amount', 'ratio', 'note']
 
-TEMPLATE_LABELS = {'external_id': '编号', 'date': '日期', 'kind': '类型', 'account': '账户', 'ticker': '代码',
-                   'currency': '币种', 'quantity': '数量', 'price': '价格', 'fee': '费用', 'amount': '金额',
-                   'fx_rate': '汇率', 'to_account': '转入账户', 'to_currency': '目标币种', 'received_amount': '到账金额',
-                   'ratio': '比例', 'note': '备注'}
+TEMPLATE_LABELS = {'external_id': msg('编号'), 'date': msg('日期'), 'kind': msg('类型'), 'account': msg('账户'), 'ticker': msg('代码'),
+                   'currency': msg('币种'), 'quantity': msg('数量'), 'price': msg('价格'), 'fee': msg('费用'), 'amount': msg('金额'),
+                   'fx_rate': msg('汇率'), 'to_account': msg('转入账户'), 'to_currency': msg('目标币种'), 'received_amount': msg('到账金额'),
+                   'ratio': msg('比例'), 'note': msg('备注')}
 STATEMENTS = ('transactions', 'holdings', 'template')
 
 PRESETS = [
     # id, label, statement, headers that must all be present (normalized)
-    {'id': 'ths_trades', 'label': '同花顺交割单', 'statement': 'transactions',
+    {'id': 'ths_trades', 'label': msg('同花顺交割单'), 'statement': 'transactions',
      'headers': ['成交日期', '证券代码', '证券名称', '操作', '成交数量', '成交均价', '成交金额']},
-    {'id': 'eastmoney_trades', 'label': '东方财富交割单', 'statement': 'transactions',
+    {'id': 'eastmoney_trades', 'label': msg('东方财富交割单'), 'statement': 'transactions',
      'headers': ['业务名称', '证券代码', '证券名称', '成交数量', '成交价格', '成交金额', '发生金额']},
-    {'id': 'tdx_trades', 'label': '通达信交割单', 'statement': 'transactions',
+    {'id': 'tdx_trades', 'label': msg('通达信交割单'), 'statement': 'transactions',
      'headers': ['成交日期', '业务名称', '证券代码', '成交价格', '成交数量', '清算金额', '剩余金额']},
-    {'id': 'statement_cash', 'label': '资金对账单', 'statement': 'transactions',
+    {'id': 'statement_cash', 'label': msg('资金对账单'), 'statement': 'transactions',
      'headers': ['发生日期', '业务名称', '发生金额', '资金余额']},
-    {'id': 'ths_holdings', 'label': '同花顺持仓', 'statement': 'holdings',
+    {'id': 'ths_holdings', 'label': msg('同花顺持仓'), 'statement': 'holdings',
      'headers': ['证券代码', '证券名称', '股票余额', '可用余额', '成本价', '市值']},
-    {'id': 'tdx_holdings', 'label': '通达信持仓', 'statement': 'holdings',
+    {'id': 'tdx_holdings', 'label': msg('通达信持仓'), 'statement': 'holdings',
      'headers': ['证券代码', '证券名称', '证券数量', '成本价', '当前价', '最新市值']},
-    {'id': 'template', 'label': '本系统模板', 'statement': 'template',
+    {'id': 'template', 'label': msg('本系统模板'), 'statement': 'template',
      'headers': ['external_id', 'date', 'kind', 'account']},
 ]
-GENERIC = {'id': 'generic', 'label': '通用表格', 'statement': None, 'headers': []}
-UNVERIFIED = '预设未经你的券商文件验证'
+GENERIC = {'id': 'generic', 'label': msg('通用表格'), 'statement': None, 'headers': []}
+UNVERIFIED = msg('预设未经你的券商文件验证')
 
 _SUFFIX = re.compile(r'[(（\[【][^)）\]】]*[)）\]】]$')
 
@@ -196,23 +197,25 @@ def apply_unit(value, unit: Optional[Unit], kind: str, header: str, resolution):
     if value is None or unit is None:
         return value
     if unit.kind == 'percent':
-        raise ValueError(f'表头“{header}”的单位是百分比，不是{"数量" if kind == "quantity" else "金额"}')
+        raise ValueError(msg('表头“{header}”的单位是百分比，不是数量', header=header) if kind == 'quantity' else
+                         msg('表头“{header}”的单位是百分比，不是金额', header=header))
     if kind == 'quantity' and unit.kind == 'money':
-        raise ValueError(f'表头“{header}”的单位是金额，不是数量')
+        raise ValueError(msg('表头“{header}”的单位是金额，不是数量', header=header))
     if kind != 'quantity' and unit.kind == 'quantity':
-        raise ValueError(f'表头“{header}”的单位是“{unit.text}”，不是金额')
+        raise ValueError(msg('表头“{header}”的单位是“{unit}”，不是金额', header=header, unit=unit.text))
     if kind == 'rate' and unit.scale != 1:
-        raise ValueError(f'表头“{header}”的单位“{unit.text}”无法用于汇率')
+        raise ValueError(msg('表头“{header}”的单位“{unit}”无法用于汇率', header=header, unit=unit.text))
     if unit.scale == 1:
         return value
     exponent = value.as_tuple().exponent
     step = (type(value)(1).scaleb(exponent) if isinstance(exponent, int) else value) * unit.scale
     if step > resolution:
-        raise ValueError(f'表头“{header}”的单位是“{unit.text}”，换算后只精确到 {format(step, ",f")} '
-                         f'{"股" if kind == "quantity" else "元"}，可能是四舍五入后的数字')
+        coarse = (msg('表头“{header}”的单位是“{unit}”，换算后只精确到 {step} 股，可能是四舍五入后的数字') if kind == 'quantity' else
+                  msg('表头“{header}”的单位是“{unit}”，换算后只精确到 {step} 元，可能是四舍五入后的数字'))
+        raise ValueError(coarse.format(header=header, unit=unit.text, step=format(step, ',f')))
     scaled = value * unit.scale
     if abs(scaled) > MAX_ABS:
-        raise ValueError(f'表头“{header}”的单位是“{unit.text}”，换算后超出可处理的范围')
+        raise ValueError(msg('表头“{header}”的单位是“{unit}”，换算后超出可处理的范围', header=header, unit=unit.text))
     return scaled
 
 
@@ -310,7 +313,7 @@ def identify(headers: Sequence[str], statement: str) -> dict:
 def validate(mapping, column_count: int, statement: str) -> dict:
     """A mapping from the client: known fields, indices in range, no column twice."""
     if not isinstance(mapping, dict):
-        raise ImportFailure('列对应必须是一个对象')
+        raise ImportFailure(msg('列对应必须是一个对象'))
     known = set(fields_for(statement))
     result, used = {}, set()
     for field, value in mapping.items():
@@ -318,24 +321,24 @@ def validate(mapping, column_count: int, statement: str) -> dict:
             if value is None:
                 value = []
             if not isinstance(value, list) or any(isinstance(i, bool) or not isinstance(i, int) for i in value):
-                raise ImportFailure('费用列必须是列序号的数组')
+                raise ImportFailure(msg('费用列必须是列序号的数组'))
             indices = list(dict.fromkeys(value))
             for index in indices:
                 if not 0 <= index < column_count:
-                    raise ImportFailure(f'费用列序号 {index} 超出范围')
+                    raise ImportFailure(msg('费用列序号 {index} 超出范围', index=index))
                 if index in used:
-                    raise ImportFailure(f'第 {index + 1} 列被对应了两次')
+                    raise ImportFailure(msg('第 {index} 列被对应了两次', index=index + 1))
                 used.add(index)
             result['fees'] = indices
             continue
         if field not in known:
-            raise ImportFailure(f'未知的字段：{field}')
+            raise ImportFailure(msg('未知的字段：{field}', field=field))
         if value is None:
             continue
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < column_count:
-            raise ImportFailure(f'字段 {field} 的列序号无效')
+            raise ImportFailure(msg('字段 {field} 的列序号无效', field=field))
         if value in used:
-            raise ImportFailure(f'第 {value + 1} 列被对应了两次')
+            raise ImportFailure(msg('第 {index} 列被对应了两次', index=value + 1))
         used.add(value)
         result[field] = value
     if statement == 'transactions':
@@ -450,18 +453,18 @@ def column_conflicts(headers: Sequence[str], data, mapping: dict, statement: str
             by_name.setdefault(names[index], []).append(index)
     repeated = sorted(i for group in by_name.values() if len(group) > 1 for i in group)
     if repeated:
-        out.append({'field': 'fees', 'label': '费用', 'columns': repeated, 'chosen': None, 'rows': [],
+        out.append({'field': 'fees', 'label': msg('费用'), 'columns': repeated, 'chosen': None, 'rows': [],
                     'resolved': 'fees' in chosen})
     return out
 
 
 def conflict_message(conflict: dict, headers: Sequence[str]) -> str:
-    columns = '、'.join(f'“{headers[i]}”（第 {i + 1} 列）' for i in conflict['columns'])
+    columns = msg('、').join(msg('“{header}”（第 {index} 列）', header=headers[i], index=i + 1) for i in conflict['columns'])
     if conflict['field'] == 'fees':
-        return (f'费用列 {columns} 名称相同，合计时会重复计算。请在列对应里选择要计入的费用列。')
+        return msg('费用列 {columns} 名称相同，合计时会重复计算。请在列对应里选择要计入的费用列。', columns=columns)
     rows = conflict['rows']
-    return (f'{columns} 都可以作为“{conflict["label"]}”，而且数值不同（例如第 {rows[0]} 行）。'
-            f'现在用的是第 {conflict["chosen"] + 1} 列；请在列对应里确认或改选“{conflict["label"]}”的列。')
+    return msg('{columns} 都可以作为“{label}”，而且数值不同（例如第 {row} 行）。现在用的是第 {chosen} 列；请在列对应里确认或改选“{label}”的列。',
+               columns=columns, label=conflict["label"], row=rows[0], chosen=conflict["chosen"] + 1)
 
 
 def describe(headers: Sequence[str], mapping: dict, statement: str) -> List[dict]:
@@ -473,7 +476,7 @@ def describe(headers: Sequence[str], mapping: dict, statement: str) -> List[dict
     out = []
     for index, header in enumerate(headers):
         field = labels.get(index)
-        label = '费用' if field == 'fees' else (catalog[field][0] if field in catalog else None)
+        label = msg('费用') if field == 'fees' else (catalog[field][0] if field in catalog else None)
         out.append({'index': index, 'header': header, 'field': field, 'field_label': label})
     return out
 
@@ -484,7 +487,7 @@ def catalog(statement: str) -> List[dict]:
     items = [{'field': field, 'label': label, 'required': field in required}
              for field, (label, _words) in fields_for(statement).items()]
     if statement == 'transactions':
-        items.append({'field': 'fees', 'label': '费用（可多列，合计）', 'required': False})
+        items.append({'field': 'fees', 'label': msg('费用（可多列，合计）'), 'required': False})
     return items
 
 

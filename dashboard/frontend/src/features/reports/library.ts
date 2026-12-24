@@ -2,6 +2,7 @@
 // claim before the whole list has arrived. Pure TypeScript; node tests load it.
 import { codeOf, inferInstrument, sameTicker } from '../../lib/instrument.ts'
 import type { ReportItem } from './types'
+import { t } from '../../lib/i18n.ts'
 
 // ---------------------------------------------------------------------------------------------
 // One report
@@ -16,7 +17,7 @@ export function reportDay(title: string): string | null {
 /** One line of Markdown as plain words: no list mark, no emphasis, a link's text only. */
 export function plainLine(line: string): string {
   return line
-    .replace(/^\s*(?:[-*+]|\d+[.)、]|>|#{1,6})\s+/, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)、]|>|#{1,6})\s+/, '') // zh-ok: a list mark of the report
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*|__|`|~~/g, '')
     .replace(/\s+/g, ' ')
@@ -24,7 +25,7 @@ export function plainLine(line: string): string {
 }
 
 /** What the report service writes where it could not make a summary: "本次研究已完成，但摘要生成不足，请直接阅读全文。" */
-const NO_SUMMARY = /^本次研究已完成.*(?:摘要|全文)/
+const NO_SUMMARY = /^本次研究已完成.*(?:摘要|全文)/ // zh-ok: the report's own words
 
 /** The summary without the service's stand-in for one; empty when nothing else is there. */
 export const realSummary = (summary: string | null): string =>
@@ -45,7 +46,7 @@ export function firstSentence(content: string): string {
     if (/^\s*(?:```|~~~)/.test(line)) code = !code
     else if (!code && !NO_SENTENCE.test(line)) {
       // "核心结论：" only announces what follows; "一、公司概况" is a heading without its mark.
-      const sentence = /^(.{5,}?[。！？])/.exec(plainLine(line))?.[1]
+      const sentence = /^(.{5,}?[。！？])/.exec(plainLine(line))?.[1] // zh-ok: where a sentence of the report ends
       if (sentence) return sentence
     }
   }
@@ -89,11 +90,11 @@ export function feishuHref(url: string | null | undefined): string | null {
   }
 }
 
-const PUBLISH: Record<string, string> = { published: '已发布', publishing: '发布中', failed: '发布失败', not_published: '未发布' }
+const PUBLISH: Record<string, string> = { published: t('已发布'), publishing: t('发布中'), failed: t('发布失败'), not_published: t('未发布') }
 
 /** Where the Feishu copy stands, in words. */
 export function feishuState(item: Pick<ReportItem, 'publish_status'>): string {
-  return PUBLISH[item.publish_status ?? 'not_published'] ?? '未发布'
+  return PUBLISH[item.publish_status ?? 'not_published'] ?? t('未发布')
 }
 
 /**
@@ -323,7 +324,7 @@ export function libraryState(
 /** The line over the list: how much of it there is, and what the filters cover. */
 export function libraryLine(state: LibraryState, shown: number, filtering: boolean): string {
   const items = state.items ?? []
-  if (!state.complete) return filtering ? `已读到的 ${items.length} 份里筛出 ${shown} 份` : `先显示最近 ${items.length} 份`
-  const total = `共 ${items.length} 份 · ${companyCount(items)} 家公司`
-  return filtering ? `筛出 ${shown} 份，${total}` : total
+  if (!state.complete) return filtering ? t('已读到的 {count} 份里筛出 {shown} 份', { count: items.length, shown }) : t('先显示最近 {count} 份', { count: items.length })
+  const total = t('共 {count} 份 · {companies} 家公司', { count: items.length, companies: companyCount(items) })
+  return filtering ? t('筛出 {shown} 份，{total}', { shown, total }) : total
 }

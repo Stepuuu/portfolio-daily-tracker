@@ -59,6 +59,7 @@ from core.routines import briefs, scheduler
 from core.routines import brief_inputs as inputs
 from core.routines.brief_inputs import (InputUnavailable, day_text, grouped, pct_text, plain, price_phrase,
                                         quote_status, quote_time, short, two)
+from core.texts import kept, msg
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,8 @@ NEWS_LIMIT = 10
 NEWS_SHOWN = 5
 NEWS_TICKERS = 20
 NEWS_BUDGET_SECONDS = 40.0
-FAKE_NEWS_REASON = '模拟行情模式（TRACKER_QUOTE_SOURCE=fake）不联网查询公告与新闻'
+FAKE_NEWS_REASON = msg('模拟行情模式（TRACKER_QUOTE_SOURCE=fake）不联网查询公告与新闻')
+INDICES = {CN: msg('A股指数'), HK: msg('港股指数'), US: msg('美股指数')}
 
 
 def due(clock):
@@ -84,30 +86,30 @@ async def run(trading_date: str):
     return await briefs.produce(KIND, trading_date, build, store=False)
 
 
-def _guarded(reader, what: str):
-    """``(value, problem)``: a reader's result, or the (fixed) reason it could not be read."""
+def _guarded(reader, problem: str):
+    """``(value, problem)``: a reader's result, or why it could not be read (its own fixed reason, or ``problem``)."""
     try:
         return reader(), None
     except InputUnavailable as exc:
         return None, str(exc)
     except Exception as exc:
-        logger.warning('premarket brief: %s could not be read: %s', what, type(exc).__name__)
-        return None, f'{what}暂时无法读取'
+        logger.warning('premarket brief: %s: %s', problem, type(exc).__name__)
+        return None, problem
 
 
 # -- collecting (blocking; runs in a worker thread) ------------------------------
 
 def read_ledger_view(ledger, trading_date: str):
     """``(view, problem)``: the ledger read once and replayed as of ``trading_date``, or why it could not be."""
-    snapshot, problem = _guarded(lambda: inputs.read_snapshot(ledger), '账本')
+    snapshot, problem = _guarded(lambda: inputs.read_snapshot(ledger), inputs.LEDGER_UNREADABLE)
     if problem is not None:
         return None, problem
-    return _guarded(lambda: inputs.ledger_view(snapshot, trading_date), '账本')
+    return _guarded(lambda: inputs.ledger_view(snapshot, trading_date), inputs.LEDGER_UNREADABLE)
 
 
 def _collect(trading_date: str, runtime, ledger, now: datetime) -> dict:
     view, ledger_problem = read_ledger_view(ledger, trading_date)
-    watched, watch_problem = _guarded(watchlist.list_items, '自选')
+    watched, watch_problem = _guarded(watchlist.list_items, msg('自选暂时无法读取'))
     names: Dict[str, str] = dict(view.names) if view else {}
     for item in watched or []:
         if item.get('name'):
@@ -116,7 +118,7 @@ def _collect(trading_date: str, runtime, ledger, now: datetime) -> dict:
     held_listings = {inputs.listing(ticker) for ticker in held_tickers}
     watched_only = [item['ticker'] for item in watched or [] if inputs.listing(item['ticker']) not in held_listings]
     subjects = list(dict.fromkeys(held_tickers + watched_only))
-    levels, levels_problem = _guarded(lambda: inputs.active_levels(subjects), '止损和目标')
+    levels, levels_problem = _guarded(lambda: inputs.active_levels(subjects), msg('止损和目标暂时无法读取'))
     index_tickers = [ticker for _, group in OVERNIGHT for ticker in group]
     tickers = list(dict.fromkeys(index_tickers + subjects))
     quotes: Dict[str, LiveQuote] = runtime.quotes.get(tickers) if tickers else {}
@@ -124,17 +126,17 @@ def _collect(trading_date: str, runtime, ledger, now: datetime) -> dict:
         if quote.name:
             names.setdefault(ticker, quote.name)
     held = view.held(names) if view else []
-    plans_due, plans_problem = _guarded(lambda: _plans_due(trading_date), '交易计划')
-    journal_due, journal_problem = _guarded(lambda: _journal_due(trading_date), '研究笔记')
+    plans_due, plans_problem = _guarded(lambda: _plans_due(trading_date), msg('交易计划暂时无法读取'))
+    journal_due, journal_problem = _guarded(lambda: _journal_due(trading_date), inputs.JOURNAL_UNREADABLE)
     first = runtime.clock.previous_trading_day(CN, inputs.as_date(trading_date)).isoformat()
-    alerts, alerts_problem = _guarded(lambda: recent_alerts(first, trading_date), '提醒记录')
-    pending, pending_problem = _guarded(lambda: inputs.pending_proposals(now), '待确认方案')
+    alerts, alerts_problem = _guarded(lambda: recent_alerts(first, trading_date), msg('提醒记录暂时无法读取'))
+    pending, pending_problem = _guarded(lambda: inputs.pending_proposals(now), msg('待确认方案暂时无法读取'))
     ledger_pending, ledger_pending_problem = None, ledger_problem
     if ledger_problem is None:
         ledger_pending, ledger_pending_problem = _guarded(lambda: inputs.pending_ledger_previews(view, now),
-                                                          '账本待确认记录')
+                                                          msg('账本待确认记录暂时无法读取'))
         if ledger_pending is None and ledger_pending_problem is None:
-            ledger_pending_problem = '账本的待确认记录暂时无法读取'
+            ledger_pending_problem = msg('账本的待确认记录暂时无法读取')
     return {'view': view, 'ledger_problem': ledger_problem, 'watched': watched, 'watch_problem': watch_problem,
             'watched_only': watched_only, 'held': held, 'names': names, 'levels': levels,
             'levels_problem': levels_problem, 'quotes': quotes, 'plans_due': plans_due, 'plans_problem': plans_problem,
@@ -191,7 +193,7 @@ def _overnight(quotes: Dict[str, LiveQuote], clock, now: datetime) -> dict:
             expected = clock.previous_trading_day(market, expected)
         holiday = closed_weekday(clock, market)
         if holiday is not None:
-            notes.append(f'{inputs.MARKET_NAMES[market]} {holiday.isoformat()[5:]} 休市')
+            notes.append(msg('{market} {day} 休市', market=inputs.MARKET_NAMES[market], day=holiday.isoformat()[5:]))
         sessions = []
         for ticker in tickers:
             quote = quotes.get(ticker)
@@ -201,18 +203,20 @@ def _overnight(quotes: Dict[str, LiveQuote], clock, now: datetime) -> dict:
             close, change = item['price'], item['change_pct']
             status = quote_status(quote)
             if close is None:
-                reason = (quote.reason if quote is not None else None) or '没有行情'
-                facts.append(briefs.fact(label, None, f'不可用：{reason}', source=quote.source if quote else None,
+                reason = (quote.reason if quote is not None else None) or msg('没有行情')
+                facts.append(briefs.fact(label, None, msg('不可用：{reason}', reason=reason),
+                                         source=quote.source if quote else None,
                                          as_of=quote_time(quote), unit='pct', status=status, ref={'ticker': ticker},
                                          metric='index_change_pct'))
                 continue
             phrase = price_phrase(quote, market)
-            text = f'{grouped(close)} 点 {pct_text(change)}（{phrase}）' if change is not None else \
-                f'{grouped(close)} 点（{phrase}；缺少前收盘价，涨跌幅不可用）'
+            text = (msg('{close} 点 {change}（{phrase}）', close=grouped(close), change=pct_text(change), phrase=phrase)
+                    if change is not None else
+                    msg('{close} 点（{phrase}；缺少前收盘价，涨跌幅不可用）', close=grouped(close), phrase=phrase))
             if quote.session_date is not None:
                 sessions.append(quote.session_date)
                 if quote.session_date < expected:
-                    text += f'；{expected.isoformat()[5:]} 没有新的收盘价（可能休市或数据未更新）'
+                    text += msg('；{day} 没有新的收盘价（可能休市或数据未更新）', day=expected.isoformat()[5:])
             facts.append(briefs.fact(label, change, text, source=quote.source, as_of=quote_time(quote), unit='pct',
                                      status=status, ref={'ticker': ticker}, metric='index_change_pct', signed=True,
                                      figures={'close': close, 'prev_close': item['prev_close']}))
@@ -221,21 +225,25 @@ def _overnight(quotes: Dict[str, LiveQuote], clock, now: datetime) -> dict:
         if len(reasons) == 1 and all(item['value'] is None and not item.get('figures') for item in group):
             # One outage for the whole market: one row that says so, not one per index.
             del facts[-len(tickers):]
-            names = '、'.join(item['label'] for item in group)
-            facts.append(briefs.fact(f'{inputs.MARKET_NAMES[market]}指数', None, f'{reasons.pop()}（{names}）',
+            names = msg('、').join(item['label'] for item in group)
+            facts.append(briefs.fact(INDICES[market], None, msg('{reason}（{indices}）', reason=reasons.pop(), indices=names),
                                      source=group[0]['source'], as_of=group[0]['as_of'], unit='pct',
                                      status=group[0]['status'], metric='index_change_pct'))
         if sessions:
-            latest = max(sessions)
-            place = {US: '纽约', HK: '香港', CN: ''}[market]
-            if latest < expected:
-                notes.append(f'{inputs.MARKET_NAMES[market]}最近一个交易时段是{place} {latest.isoformat()[5:]}，'
-                             f'{expected.isoformat()[5:]} 没有新数据（可能休市）')
+            last = max(sessions)
+            name, place = inputs.MARKET_NAMES[market], inputs.PLACE[market]
+            latest, wanted = last.isoformat()[5:], expected.isoformat()[5:]
+            if last < expected:
+                notes.append(msg('{market}最近一个交易时段是{place} {latest}，{expected} 没有新数据（可能休市）',
+                                 market=name, place=place, latest=latest, expected=wanted) if place else
+                             msg('{market}最近一个交易时段是 {latest}，{expected} 没有新数据（可能休市）',
+                                 market=name, latest=latest, expected=wanted))
             else:
-                notes.append(f'{inputs.MARKET_NAMES[market]}：{place}{latest.isoformat()[5:]} 交易时段')
+                notes.append(msg('{market}：{place}{latest} 交易时段', market=name, place=place, latest=latest) if place
+                             else msg('{market}：{latest} 交易时段', market=name, latest=latest))
     unusable = all(item['value'] is None for item in facts)
-    return briefs.section('overnight', '隔夜与上一交易日行情', facts, note='；'.join(notes) or None,
-                          status=briefs.unavailable_status('指数行情全部不可用') if unusable else None)
+    return briefs.section('overnight', msg('隔夜与上一交易日行情'), facts, note=msg('；').join(notes) or None,
+                          status=briefs.unavailable_status(msg('指数行情全部不可用')) if unusable else None)
 
 
 Subject = Tuple[str, str, Optional[str]]   # (ticker, name as shown, account or None for a watched listing)
@@ -256,29 +264,33 @@ def level_facts(subjects: Sequence[Subject], levels: Dict[str, List[inputs.Level
         quote = quotes.get(ticker)
         market = inputs.market_of(ticker)
         for level in found:
-            label = f'{name} {level.label} {grouped(plain(level.threshold))}'
+            stop, at = level.kind == 'stop', grouped(plain(level.threshold))
+            label = (msg('{name} 止损 {price}', name=name, price=at) if stop
+                     else msg('{name} 目标 {price}', name=name, price=at))
             ref = {'ticker': ticker, 'account': account or level.account,
                    'plan_id': level.plan_ids[0] if level.plan_ids else None,
                    'alert_rule_id': level.rule_ids[0] if level.rule_ids else None}
-            origin = f'（{level.origin()}）' if level.origin() else ''
+            origin = msg('（{origin}）', origin=level.origin()) if level.origin() else ''
             if quote is None or not quote.usable:
                 if only_reached:
                     continue
-                reason = (quote.reason if quote is not None else None) or '没有行情'
-                facts.append(briefs.fact(label, None, f'不可用：{reason}', source=quote.source if quote else None,
+                reason = (quote.reason if quote is not None else None) or msg('没有行情')
+                facts.append(briefs.fact(label, None, msg('不可用：{reason}', reason=reason),
+                                         source=quote.source if quote else None,
                                          as_of=quote_time(quote), unit='pct', status=quote_status(quote), ref=ref,
                                          metric='distance_pct'))
                 continue
             gap, pct, reached = inputs.distance(level, quote.price)
             if only_reached and not reached:
                 continue
-            phrase, price = price_phrase(quote, market), grouped(plain(quote.price))
-            if not reached:
-                text = f'{phrase} {price}，距{level.label}还有 {two(pct)}%{origin}'
-            elif level.kind == 'stop':
-                text = f'{phrase} {price}，已低于止损（{two(pct)}%）{origin}'
+            said = {'phrase': price_phrase(quote, market), 'price': grouped(plain(quote.price)), 'percent': two(pct),
+                    'origin': origin}
+            if stop:
+                text = (msg('{phrase} {price}，已低于止损（{percent}%）{origin}', **said) if reached
+                        else msg('{phrase} {price}，距止损还有 {percent}%{origin}', **said))
             else:
-                text = f'{phrase} {price}，已达到或高于目标（{two(pct)}%）{origin}'
+                text = (msg('{phrase} {price}，已达到或高于目标（{percent}%）{origin}', **said) if reached
+                        else msg('{phrase} {price}，距目标还有 {percent}%{origin}', **said))
             facts.append(briefs.fact(label, two(pct), text, source=quote.source, as_of=quote_time(quote), unit='pct',
                                      status=quote_status(quote), ref=ref, metric='distance_pct',
                                      figures={'price': plain(quote.price), 'threshold': plain(level.threshold),
@@ -290,7 +302,7 @@ def level_facts(subjects: Sequence[Subject], levels: Dict[str, List[inputs.Level
 def held_subjects(view, held) -> List[Subject]:
     """``(ticker, name, account)`` per holding; the name names the account when the ledger has several."""
     several = view is not None and len(view.accounts()) > 1
-    return list(dict.fromkeys((ticker, f'{name}（{account}）' if several else name, account)
+    return list(dict.fromkeys((ticker, msg('{name}（{account}）', name=name, account=account) if several else name, account)
                               for account, ticker, name in held))
 
 
@@ -300,36 +312,40 @@ def _levels(data: dict, now: datetime) -> dict:
     watched = [(ticker, data['names'].get(ticker, ticker), None) for ticker in data['watched_only']]
     problems = [problem for problem in (data['ledger_problem'], data['watch_problem'], data['levels_problem']) if problem]
     if data['levels'] is None:
-        return briefs.section('levels', '止损与目标距离', [briefs.fact(
-            '止损与目标', None, f'不可用：{data["levels_problem"]}', source=inputs.SOURCE_PLANS, as_of=stamp,
+        return briefs.section('levels', msg('止损与目标距离'), [briefs.fact(
+            msg('止损与目标'), None, msg('不可用：{reason}', reason=data['levels_problem']), source=inputs.SOURCE_PLANS,
+            as_of=stamp,
             unit='pct', status=briefs.unavailable_status(data['levels_problem']), metric='distance_pct')],
             status=briefs.unavailable_status(data['levels_problem']))
     facts, bare = level_facts(held + watched, data['levels'], data['quotes'])
     if bare:
-        facts.append(briefs.fact('未设止损或目标', len(bare), '、'.join(name for _, name, _ in bare[:inputs.MAX_ITEMS]),
+        facts.append(briefs.fact(msg('未设止损或目标'), len(bare),
+                                 msg('、').join(name for _, name, _ in bare[:inputs.MAX_ITEMS]),
                                  source=inputs.SOURCE_PLANS, as_of=stamp, unit='count', metric='without_levels_count',
-                                 items=[{'text': f'{name}（{ticker}）', 'ref': {'ticker': ticker, 'account': account}}
+                                 items=[{'text': msg('{name}（{ticker}）', name=name, ticker=ticker),
+                                         'ref': {'ticker': ticker, 'account': account}}
                                         for ticker, name, account in bare[:inputs.MAX_ITEMS]]))
     if not held and not watched and not problems:
-        facts.append(briefs.fact('持仓与自选', 0, '没有持仓，也没有自选', source=inputs.SOURCE_LEDGER, as_of=stamp,
-                                 unit='count', metric='subject_count'))
+        facts.append(briefs.fact(msg('持仓与自选'), 0, msg('没有持仓，也没有自选'), source=inputs.SOURCE_LEDGER,
+                                 as_of=stamp, unit='count', metric='subject_count'))
     for problem in problems:
         if problem != data['levels_problem']:
-            facts.append(briefs.fact('数据缺失', None, f'不可用：{problem}', source=None, as_of=stamp, unit='count',
-                                     status=briefs.unavailable_status(problem), metric='subject_count'))
+            facts.append(briefs.fact(msg('数据缺失'), None, msg('不可用：{reason}', reason=problem), source=None,
+                                     as_of=stamp, unit='count', status=briefs.unavailable_status(problem),
+                                     metric='subject_count'))
     # What the rows' prices are: a catch-up run after an opening has intraday prices for that market.
     codes = [(item['status'] or {}).get('code') for item in facts
              if item['metric'] == 'distance_pct' and item['value'] is not None]
     trading = sum(1 for code in codes if code in (LIVE, DELAYED))
     if not trading:
-        prices = '盘前的最新价是上一交易时段的收盘价。'
+        prices = msg('盘前的最新价是上一交易时段的收盘价。')
     elif trading == len(codes):
-        prices = '生成时市场已开盘，最新价是盘中价，不是收盘价。'
+        prices = msg('生成时市场已开盘，最新价是盘中价，不是收盘价。')
     else:
-        prices = '生成时部分市场已开盘：这些品种的最新价是盘中价，其余是上一交易时段的收盘价；每行写明价格的性质。'
-    note = ('来源：启用中的止损/目标提醒和启用中的交易计划，按上市品种（不论代码写法）和它们适用的账户对应到持仓，'
-            '同一账户同一价格只列一次。百分比 = 价格到止损或目标的距离 ÷ 最新价；负数表示已越过。' + prices)
-    return briefs.section('levels', '止损与目标距离', facts, note=note)
+        prices = msg('生成时部分市场已开盘：这些品种的最新价是盘中价，其余是上一交易时段的收盘价；每行写明价格的性质。')
+    note = msg('来源：启用中的止损/目标提醒和启用中的交易计划，按上市品种（不论代码写法）和它们适用的账户对应到持仓，'
+               '同一账户同一价格只列一次。百分比 = 价格到止损或目标的距离 ÷ 最新价；负数表示已越过。') + prices
+    return briefs.section('levels', msg('止损与目标距离'), facts, note=note)
 
 
 def _reviews(data: dict, trading_date: str, now: datetime) -> dict:
@@ -338,42 +354,47 @@ def _reviews(data: dict, trading_date: str, now: datetime) -> dict:
     plans_due, journal_due = data['plans_due'] or [], data['journal_due'] or []
     total = len(plans_due) + len(journal_due)
     if problems:
-        facts.append(briefs.fact('到期复查', None, '不可用：' + '；'.join(problems), source=None, as_of=stamp,
-                                 unit='count', status=briefs.unavailable_status('；'.join(problems)),
-                                 metric='review_due_count'))
+        reason = msg('；').join(problems)
+        facts.append(briefs.fact(msg('到期复查'), None, msg('不可用：{reason}', reason=reason), source=None, as_of=stamp,
+                                 unit='count', status=briefs.unavailable_status(reason), metric='review_due_count'))
     else:
-        facts.append(briefs.fact('到期复查', total, f'{total} 项' if total else '没有到期的复查', source='交易计划、研究笔记',
-                                 as_of=stamp, unit='count', metric='review_due_count'))
+        facts.append(briefs.fact(msg('到期复查'), total,
+                                 msg('{count} 项', count=total) if total else msg('没有到期的复查'),
+                                 source=msg('交易计划、研究笔记'), as_of=stamp, unit='count', metric='review_due_count'))
 
     def overdue(day: str) -> str:
         days = (inputs.as_date(trading_date) - inputs.as_date(day)).days
-        return '今天到期' if days == 0 else f'已过 {days} 天'
+        return msg('今天到期') if days == 0 else msg('已过 {days} 天', days=days)
 
     names = data['names']
     for plan in plans_due:
         name = names.get(plan['ticker'], plan['ticker'])
-        facts.append(briefs.fact(f'计划 #{plan["id"]} {name}', plan['review_on'],
-                                 f'复查日 {plan["review_on"]}（{overdue(plan["review_on"])}，{plan["status_label"]}）：'
-                                 f'{short(plan["thesis"])}', source=inputs.SOURCE_PLANS, as_of=stamp, unit='date',
+        facts.append(briefs.fact(msg('计划 #{plan_id} {name}', plan_id=plan['id'], name=name), plan['review_on'],
+                                 msg('复查日 {day}（{due}，{status}）：{thesis}', day=plan['review_on'],
+                                     due=overdue(plan['review_on']), status=plan['status_label'],
+                                     thesis=short(plan['thesis'])),
+                                 source=inputs.SOURCE_PLANS, as_of=stamp, unit='date',
                                  ref={'plan_id': plan['id'], 'ticker': plan['ticker']}, metric='review_due'))
     for entry in journal_due:
         ticker = entry.get('ticker') or ''
-        facts.append(briefs.fact(f'研究笔记 {names.get(ticker, ticker)}', entry['review_on'],
-                                 f'复查日 {entry["review_on"]}（{overdue(entry["review_on"])}）：{short(entry.get("thesis"))}',
+        facts.append(briefs.fact(msg('研究笔记 {name}', name=names.get(ticker, ticker)), entry['review_on'],
+                                 msg('复查日 {day}（{due}）：{thesis}', day=entry['review_on'],
+                                     due=overdue(entry['review_on']), thesis=short(entry.get('thesis'))),
                                  source=inputs.SOURCE_JOURNAL, as_of=stamp, unit='date',
                                  ref={'journal_id': entry['id'], 'ticker': ticker or None}, metric='review_due'))
-    return briefs.section('reviews', '到期复查', facts,
-                          note=f'启用中或草稿状态的交易计划和研究笔记，复查日在最近 {REVIEW_WINDOW_DAYS} 天内（含今天）。')
+    return briefs.section('reviews', msg('到期复查'), facts,
+                          note=msg('启用中或草稿状态的交易计划和研究笔记，复查日在最近 {days} 天内（含今天）。',
+                                   days=REVIEW_WINDOW_DAYS))
 
 
 def _alerts(data: dict, now: datetime, names: Dict[str, str]) -> dict:
     stamp = briefs.stamp(now)
-    title = '最近触发的提醒'
+    title = msg('最近触发的提醒')
     first = data['alerts_first']
     if data['alerts'] is None:
         problem = data['alerts_problem']
         return briefs.section('alerts', title, [briefs.fact(
-            '最近触发的提醒', None, f'不可用：{problem}', source=inputs.SOURCE_ALERTS, as_of=stamp, unit='count',
+            title, None, msg('不可用：{reason}', reason=problem), source=inputs.SOURCE_ALERTS, as_of=stamp, unit='count',
             status=briefs.unavailable_status(problem), metric='recent_alert_count')],
             status=briefs.unavailable_status(problem))
     found = data['alerts']
@@ -386,25 +407,41 @@ def _alerts(data: dict, now: datetime, names: Dict[str, str]) -> dict:
     for rule in older:
         read = rule['event']['read'] if rule['event'] is not None else False
         unread = None if unread is None or read is None else unread + (0 if read else 1)
-    parts = [f'上一交易日（{day_text(first)}）以来触发 {found["total"]} 条']
-    if older:
-        parts.append(f'更早触发、仍处于触发状态 {len(older)} 条')
-    read_text = '通知已读状态未知' if unread is None else (f'其中 {unread} 条通知未读' if unread else '通知都已读')
-    text = (f'{count} 条：' + '，'.join(parts) + f'；{read_text}') if count else '上一交易日以来没有触发提醒，也没有仍处于触发状态的提醒'
-    facts = [briefs.fact('最近触发的提醒', count, text, source=inputs.SOURCE_ALERTS, as_of=stamp, unit='count',
+    read = read_text(unread)
+    if not count:
+        text = msg('上一交易日以来没有触发提醒，也没有仍处于触发状态的提醒')
+    elif older:
+        text = msg('{count} 条：上一交易日（{day}）以来触发 {fired} 条，更早触发、仍处于触发状态 {older} 条；{read}',
+                   count=count, day=day_text(first), fired=found['total'], older=len(older), read=read)
+    else:
+        text = msg('{count} 条：上一交易日（{day}）以来触发 {fired} 条；{read}', count=count, day=day_text(first),
+                   fired=found['total'], read=read)
+    facts = [briefs.fact(title, count, text, source=inputs.SOURCE_ALERTS, as_of=stamp, unit='count',
                          metric='recent_alert_count', level='warning' if count else None)]
     facts += [alert_fact(event, names, still=event['rule_id'] in fired_ids) for event in found['events']]
     for rule in older:
         facts.append(alert_fact(rule['event'], names, still=True) if rule['event'] is not None
                      else fired_rule_fact(rule, names))
-    note = (f'上一交易日（{first}）以来触发的提醒（最新的在前，最多列 {inputs.MAX_ITEMS} 条），以及更早触发、'
-            '规则仍处于触发状态（价格或仓位尚未回到止损、目标或上限之内）的提醒。看过通知不等于处理了提醒：每条都标明通知是否已读。')
+    note = msg('上一交易日（{day}）以来触发的提醒（最新的在前，最多列 {most} 条），以及更早触发、'
+               '规则仍处于触发状态（价格或仓位尚未回到止损、目标或上限之内）的提醒。看过通知不等于处理了提醒：每条都标明通知是否已读。',
+               day=first, most=inputs.MAX_ITEMS)
     if found['total'] > len(found['events']):
-        note += f'共 {found["total"]} 条，只列出最新的 {len(found["events"])} 条。'
+        note += shortened(found['total'], len(found['events']))
     return briefs.section('alerts', title, facts, note=note)
 
 
-READ_TEXT = {True: '通知已读', False: '通知未读', None: '通知已读状态未知'}
+READ_TEXT = {True: msg('通知已读'), False: msg('通知未读'), None: msg('通知已读状态未知')}
+
+
+def read_text(unread: Optional[int]) -> str:
+    """How many of the counted alerts have an unread notification (``None``: unknown)."""
+    if unread is None:
+        return READ_TEXT[None]
+    return msg('其中 {unread} 条通知未读', unread=unread) if unread else msg('通知都已读')
+
+
+def shortened(total: int, listed: int) -> str:
+    return msg('共 {total} 条，只列出最新的 {listed} 条。', total=total, listed=listed)
 
 
 def alert_fact(event: dict, names: Dict[str, str], *, still: bool = False) -> dict:
@@ -420,10 +457,12 @@ def alert_fact(event: dict, names: Dict[str, str], *, still: bool = False) -> di
         pass
     status = {'code': event.get('quote_status') or 'unavailable', 'reason': None,
               'estimated': event.get('quote_status') not in ('live', 'delayed', 'closed')}
-    tail = '；'.join(part for part in (READ_TEXT.get(event.get('read')) if 'read' in event else None,
-                                       '仍处于触发状态' if still else None) if part)
-    body = f'{when} {event.get("body") or event.get("title") or ""}'.strip()
-    return briefs.fact(f'{name} {kind}', event.get('value'), f'{body}（{tail}）' if tail else body,
+    tail = msg('；').join(part for part in (READ_TEXT.get(event.get('read')) if 'read' in event else None,
+                                            msg('仍处于触发状态') if still else None) if part)
+    body = inputs.alert_text(event)
+    body = kept(msg('{time} {text}', time=when, text=body) if when else body, f'{when} {body}'.strip())
+    return briefs.fact(msg('{name} {kind}', name=name, kind=kind), event.get('value'),
+                       msg('{text}（{state}）', text=body, state=tail) if tail else body,
                        source=event.get('quote_source') or inputs.SOURCE_ALERTS,
                        as_of=event.get('quote_time') or fired, unit=inputs.alert_value_unit(event), status=status,
                        ref={'alert_event_id': event['id'], 'alert_rule_id': event['rule_id'], 'ticker': event['ticker'],
@@ -441,8 +480,9 @@ def fired_rule_fact(rule: dict, names: Dict[str, str]) -> dict:
     except (TypeError, ValueError, KeyError):
         pass
     unit = 'pct' if rule['kind'] == 'position_weight_max' else inputs.currency_of(rule['ticker'])
-    return briefs.fact(f'{name} {KIND_LABELS.get(rule["kind"], rule["kind"])}', rule['threshold'],
-                       f'仍处于触发状态（{since + " " if since else ""}触发；提醒记录中已没有这条触发记录）',
+    return briefs.fact(msg('{name} {kind}', name=name, kind=KIND_LABELS.get(rule['kind'], rule['kind'])), rule['threshold'],
+                       msg('仍处于触发状态（{since} 触发；提醒记录中已没有这条触发记录）', since=since) if since
+                       else msg('仍处于触发状态（触发；提醒记录中已没有这条触发记录）'),
                        source=inputs.SOURCE_ALERTS, as_of=rule['state'].get('last_fired_at'), unit=unit,
                        ref={'alert_rule_id': rule['id'], 'ticker': rule['ticker'], 'account': rule.get('account')},
                        metric='alert_threshold', level='warning')
@@ -453,7 +493,8 @@ def pending_section(data: dict, now: datetime, lessons_only: bool = False) -> di
     facts = []
     if data['pending'] is None:
         problem = data['pending_problem']
-        facts.append(briefs.fact('待确认方案', None, f'不可用：{problem}', source=inputs.SOURCE_PROPOSALS, as_of=stamp,
+        facts.append(briefs.fact(msg('待确认方案'), None, msg('不可用：{reason}', reason=problem),
+                                 source=inputs.SOURCE_PROPOSALS, as_of=stamp,
                                  unit='count', status=briefs.unavailable_status(problem), metric='pending_count'))
     else:
         by_kind: Dict[str, List[dict]] = {}
@@ -461,21 +502,25 @@ def pending_section(data: dict, now: datetime, lessons_only: bool = False) -> di
         for item in sorted(data['pending'], key=lambda item: (order.index(item['kind']) if item['kind'] in order
                                                               else len(order), item['kind'])):
             by_kind.setdefault(item['kind'], []).append(item)
-        parts = '、'.join(f'{inputs.PROPOSAL_LABELS.get(kind, kind)} {len(items)}' for kind, items in by_kind.items())
+        parts = msg('、').join(msg('{kind} {count}', kind=inputs.PROPOSAL_LABELS.get(kind, kind), count=len(items))
+                              for kind, items in by_kind.items())
         total = len(data['pending'])
-        facts.append(briefs.fact('待确认方案', total, f'{total} 项（{parts}）' if total else '没有待确认的方案',
+        facts.append(briefs.fact(msg('待确认方案'), total,
+                                 msg('{count} 项（{kinds}）', count=total, kinds=parts) if total else msg('没有待确认的方案'),
                                  source=inputs.SOURCE_PROPOSALS, as_of=stamp, unit='count', metric='pending_count',
                                  ref={'proposal_ids': [item['id'] for item in data['pending']][:inputs.MAX_ITEMS]}))
     if data['ledger_pending'] is None:
         problem = data['ledger_pending_problem'] or data['ledger_problem'] or inputs.LEDGER_UNREADABLE
-        facts.append(briefs.fact('待确认账本记录', None, f'不可用：{problem}', source=inputs.SOURCE_LEDGER, as_of=stamp,
+        facts.append(briefs.fact(msg('待确认账本记录'), None, msg('不可用：{reason}', reason=problem),
+                                 source=inputs.SOURCE_LEDGER, as_of=stamp,
                                  unit='count', status=briefs.unavailable_status(problem), metric='ledger_pending_count'))
     else:
         count = data['ledger_pending']
-        facts.append(briefs.fact('待确认账本记录', count, f'{count} 个预览尚未确认入账' if count else '没有',
+        facts.append(briefs.fact(msg('待确认账本记录'), count,
+                                 msg('{count} 个预览尚未确认入账', count=count) if count else msg('没有'),
                                  source=inputs.SOURCE_LEDGER, as_of=stamp, unit='count', metric='ledger_pending_count'))
-    return briefs.section('pending', '待确认', facts, note='只算生成时已经存在、仍可确认的方案（全部计入，'
-                                                            '包括账本还没有任何记录时的期初余额预览）。')
+    return briefs.section('pending', msg('待确认'), facts, note=msg(
+        '只算生成时已经存在、仍可确认的方案（全部计入，包括账本还没有任何记录时的期初余额预览）。'))
 
 
 # -- news (async: the provider calls are isolated, with timeouts) ------------------
@@ -514,13 +559,13 @@ def _recent(items, previous_day: str, close: str) -> List[dict]:
 def _resolve_news_provider(news_provider, runtime):
     """``(provider, reason not queried)``."""
     if news_provider is False:
-        return None, '未查询公告与新闻'
+        return None, msg('未查询公告与新闻')
     if isinstance(news_provider, str):
         return None, news_provider
     if news_provider is not None:
         return news_provider, None
     if briefs.demo_mode():
-        return None, '演示模式不联网查询公告与新闻'
+        return None, msg('演示模式不联网查询公告与新闻')
     if getattr(runtime, 'mode', None) == 'fake':
         return None, FAKE_NEWS_REASON
     from providers.news.cn_news_provider import get_cn_news_provider
@@ -530,32 +575,36 @@ def _resolve_news_provider(news_provider, runtime):
 async def _news(held, clock, trading_date: str, now: datetime, news_provider, runtime,
                 ledger_problem: Optional[str] = None) -> dict:
     from core.agent_tools._envelope import provider_error
-    from providers.news.cn_news_provider import SRC_NEWS, SRC_NOTICE
+    from providers.news.cn_news_provider import ERR_FORMAT, SRC_NEWS, SRC_NOTICE, error_text
     stamp = briefs.stamp(now)
-    title = '公告与新闻'
+    title = msg('公告与新闻')
     a_shares, others = _news_subjects(held)
     provider, off = _resolve_news_provider(news_provider, runtime)
     facts: List[dict] = []
     if ledger_problem is not None:
         # The holdings are unknown, not none.
         return briefs.section('news', title, [briefs.fact(
-            '持仓', None, f'不可用：{ledger_problem}，不知道要查询哪些持仓', source=inputs.SOURCE_LEDGER, as_of=stamp,
+            msg('持仓'), None, msg('不可用：{reason}，不知道要查询哪些持仓', reason=ledger_problem),
+            source=inputs.SOURCE_LEDGER, as_of=stamp,
             unit='count', status=briefs.unavailable_status(ledger_problem), metric='news_subject_count')],
             status=briefs.unavailable_status(ledger_problem))
     if not a_shares and not others:
-        return briefs.section('news', title, [briefs.fact('持仓', 0, '没有持仓，不查询公告与新闻', source=inputs.SOURCE_LEDGER,
-                                                          as_of=stamp, unit='count', metric='news_subject_count')])
+        return briefs.section('news', title, [briefs.fact(
+            msg('持仓'), 0, msg('没有持仓，不查询公告与新闻'), source=inputs.SOURCE_LEDGER, as_of=stamp, unit='count',
+            metric='news_subject_count')])
     if others:
-        reason = '公告与新闻数据源只支持 A 股'
-        facts.append(briefs.fact('港股、美股持仓', None, f'未查询：{reason}（{"、".join(name for _, name in others[:10])}）',
+        reason = msg('公告与新闻数据源只支持 A 股')
+        facts.append(briefs.fact(msg('港股、美股持仓'), None,
+                                 msg('未查询：{reason}（{names}）', reason=reason,
+                                     names=msg('、').join(name for _, name in others[:10])),
                                  source=None, as_of=stamp, unit='count',
                                  status={'code': 'not_queried', 'reason': reason, 'estimated': False},
                                  metric='announcement_count'))
     if not a_shares:
         return briefs.section('news', title, facts)
     if provider is None:
-        reason = f'数据源不可用：{off}'
-        facts.insert(0, briefs.fact('公告与新闻', None, reason, source=None, as_of=stamp, unit='count',
+        reason = msg('数据源不可用：{reason}', reason=off)
+        facts.insert(0, briefs.fact(title, None, reason, source=None, as_of=stamp, unit='count',
                                     status={'code': 'not_queried', 'reason': off, 'estimated': False},
                                     metric='announcement_count'))
         return briefs.section('news', title, facts, status={'code': 'not_queried', 'reason': reason})
@@ -577,36 +626,44 @@ async def _news(held, clock, trading_date: str, now: datetime, news_provider, ru
         results = await asyncio.wait_for(asyncio.gather(*(one(kind, ticker) for kind, ticker in calls)),
                                          NEWS_BUDGET_SECONDS)
     except asyncio.TimeoutError:
-        results = [{'error': f'数据源超时（{NEWS_BUDGET_SECONDS:g} 秒）', 'source': SRC_NEWS}] * len(calls)
+        results = [{'error': msg('数据源超时（{seconds} 秒）', seconds=f'{NEWS_BUDGET_SECONDS:g}'),
+                    'source': SRC_NEWS}] * len(calls)
     answers = dict(zip(calls, results))
     failures = []
     for ticker, name in subjects:
-        for kind, label, source, limit in (('notice', '公告', SRC_NOTICE, 150), ('news', '新闻', SRC_NEWS, 120)):
+        for kind, label, nothing, source, limit in (
+                ('notice', msg('{name} 公告', name=name), msg('自 {day} 收盘以来数据源没有返回公告', day=day_text(previous_day)),
+                 SRC_NOTICE, 150),
+                ('news', msg('{name} 新闻', name=name), msg('自 {day} 收盘以来数据源没有返回新闻', day=day_text(previous_day)),
+                 SRC_NEWS, 120)):
             result = answers[(kind, ticker)]
             if not isinstance(result, dict) or 'error' in result or not isinstance(result.get('items'), list):
                 problem = provider_error(result, source, (SRC_NEWS, SRC_NOTICE))
-                failures.append(problem['error'])
-                facts.append(briefs.fact(f'{name} {label}', None, f'数据源不可用：{problem["error"]}',
+                reason = kept(error_text(result['error']) if isinstance(result, dict) and 'error' in result else ERR_FORMAT,
+                              problem['error'])      # the same words, which an English page can have in English
+                failures.append(reason)
+                facts.append(briefs.fact(label, None, msg('数据源不可用：{reason}', reason=reason),
                                          source=problem['source'], as_of=stamp, unit='count',
-                                         status=briefs.unavailable_status(problem['error']), ref={'ticker': ticker},
+                                         status=briefs.unavailable_status(reason), ref={'ticker': ticker},
                                          metric='announcement_count' if kind == 'notice' else 'news_count'))
                 continue
             recent = _recent(result['items'], previous_day, close)
             items = [{'published': valid_date(item.get('published')), 'title': untrusted(item.get('title'), limit),
                       **({'kind': untrusted(item.get('kind'), 20)} if kind == 'notice' else {})}
                      for item in recent[:NEWS_SHOWN]]
-            text = (f'{len(recent)} 条（自 {day_text(previous_day)} 收盘）' if recent
-                    else f'自 {day_text(previous_day)} 收盘以来数据源没有返回{label}')
-            facts.append(briefs.fact(f'{name} {label}', len(recent), text, source=result.get('source') or source,
+            text = (msg('{count} 条（自 {day} 收盘）', count=len(recent), day=day_text(previous_day)) if recent
+                    else nothing)
+            facts.append(briefs.fact(label, len(recent), text, source=result.get('source') or source,
                                      as_of=result.get('fetched_at') or stamp, unit='count', ref={'ticker': ticker},
                                      metric='announcement_count' if kind == 'notice' else 'news_count', items=items))
-    note = (f'A 股持仓自上一交易日（{previous_day}）收盘以来的公告和新闻标题；公告按发布日期（含 {day_text(previous_day)} 当天）。'
-            '标题是第三方网站的原文，仅供查阅。数据源没有返回不代表没有发生相关事件。')
+    note = msg('A 股持仓自上一交易日（{date}）收盘以来的公告和新闻标题；公告按发布日期（含 {day} 当天）。'
+               '标题是第三方网站的原文，仅供查阅。数据源没有返回不代表没有发生相关事件。',
+               date=previous_day, day=day_text(previous_day))
     if len(a_shares) > NEWS_TICKERS:
-        note += f'只查询了前 {NEWS_TICKERS} 只持仓。'
+        note += msg('只查询了前 {count} 只持仓。', count=NEWS_TICKERS)
     status = None
     if failures and len(failures) == 2 * len(subjects):
-        status = briefs.unavailable_status('数据源不可用：' + failures[0])
+        status = briefs.unavailable_status(msg('数据源不可用：{reason}', reason=failures[0]))
     return briefs.section('news', title, facts, note=note, status=status)
 
 
@@ -637,16 +694,18 @@ def ledger_notices(view, problem: Optional[str], trading_date: str) -> List[dict
     """What to know about the ledger before reading: unreadable, empty, corrected, later records left out."""
     notices = []
     if problem:
-        notices.append({'kind': 'ledger', 'text': f'账本不可用：{problem}。持仓、成交和盈亏部分为不可用，稍后自动重试。'})
+        notices.append({'kind': 'ledger', 'text': msg('账本不可用：{reason}。持仓、成交和盈亏部分为不可用，稍后自动重试。',
+                                                      reason=problem)})
         return notices
     if view is not None and view.state is None:
-        notices.append({'kind': 'ledger', 'text': f'账本在 {trading_date} 还没有已确认的数据，持仓相关部分为空。'})
+        notices.append({'kind': 'ledger', 'text': msg('账本在 {day} 还没有已确认的数据，持仓相关部分为空。', day=trading_date)})
     if view is not None and view.corrected:
-        notices.append({'kind': 'corrected_view', 'text': f'账户 {"、".join(view.corrected)} 按日期回放不成立，'
-                                                          '已提前计入日期较晚的冲销记录（与今日页相同）。'})
+        notices.append({'kind': 'corrected_view', 'text': msg(
+            '账户 {accounts} 按日期回放不成立，已提前计入日期较晚的冲销记录（与今日页相同）。',
+            accounts=msg('、').join(view.corrected))})
     if view is not None and view.later:
-        notices.append({'kind': 'future_events', 'text': f'账本中有 {view.later} 笔日期晚于 {trading_date} 的记录，'
-                                                         '本简报不计入。'})
+        notices.append({'kind': 'future_events', 'text': msg('账本中有 {count} 笔日期晚于 {day} 的记录，本简报不计入。',
+                                                             count=view.later, day=trading_date)})
     return notices
 
 
@@ -654,10 +713,10 @@ def blockers_of(ledger_problem: Optional[str], quotes) -> List[str]:
     """Why the run fails (and is retried): fixed texts, never a provider's words or an amount."""
     blockers = []
     if ledger_problem:
-        blockers.append('账本不可用')
+        blockers.append(msg('账本不可用'))
     quotes = list(quotes)
     if quotes and not any(quote is not None and quote.usable for quote in quotes):
-        blockers.append('行情全部不可用')
+        blockers.append(msg('行情全部不可用'))
     return blockers
 
 

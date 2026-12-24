@@ -22,7 +22,8 @@ LANGUAGES = ('zh', 'en')
 current: ContextVar[str] = ContextVar('tracker_language', default='zh')
 
 #: Fields the interface also reads as a code or stores in the ledger: an English answer has the Chinese text beside them.
-ORIGINALS = frozenset({'reason', 'estimated_reason', 'withheld_reason', 'basis', 'detail'})
+ORIGINALS = frozenset({'reason', 'estimated_reason', 'estimated_detail', 'withheld_reason', 'basis', 'detail',
+                       'messages', 'category_label'})     # the rows of an import
 
 #: ``{name}``, or ``{name:one|many}``: a word chosen by whether the value is 1.
 _SLOT = re.compile(r'\{(\w+)(?::([^{}|]*)\|([^{}|]*))?\}')
@@ -143,6 +144,44 @@ def unpacked(stored: Any) -> str:
     return msg(stored['key'], **{name: unpacked(value) for name, value in stored['values'].items()})
 
 
+def texts_of(content: Any) -> Any:
+    """The ``packed`` texts of ``content`` by their place in it, or None: what to keep beside content stored as JSON (which
+    holds the Chinese words only), so that ``with_texts`` can make them translatable again."""
+    if isinstance(content, Msg):
+        return packed(content)
+    if isinstance(content, Mapping):
+        items: Iterable = content.items()
+    elif isinstance(content, (list, tuple)):
+        items = enumerate(content)
+    else:
+        return None
+    found = {str(name): texts for name, texts in ((name, texts_of(item)) for name, item in items) if texts is not None}
+    return found or None
+
+
+def with_texts(content: Any, texts: Any) -> Any:
+    """Stored ``content`` with the texts that ``texts_of`` kept in their places. A text that was not kept, or whose record
+    is damaged or says something else than what is stored, stays as it is stored, in Chinese."""
+    if not isinstance(texts, Mapping):
+        return content
+    if isinstance(content, str):
+        try:
+            text = unpacked(texts)
+        except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+            return content
+        return text if text == content else content
+    if isinstance(content, Mapping):
+        return {name: with_texts(item, texts.get(name)) for name, item in content.items()}
+    if isinstance(content, list):
+        return [with_texts(item, texts.get(str(index))) for index, item in enumerate(content)]
+    return content
+
+
+def kept(text: str, shown: str) -> str:
+    """``text`` itself when ``shown`` (cut, stripped) says the same, so that a ``msg`` stays one; else ``shown``."""
+    return text if shown == text else shown
+
+
 # ---------------------------------------------------------------------------------------------
 # Into the language of a request
 
@@ -182,8 +221,11 @@ def _translated(value: Any) -> Any:
         out = {}
         for key, item in value.items():
             out[key] = _translated(item)
-            if isinstance(item, Msg) and key in ORIGINALS:
-                out[f'{key}_original'] = item.plain()
+            if key in ORIGINALS:
+                if isinstance(item, Msg):
+                    out[f'{key}_original'] = item.plain()
+                elif isinstance(item, list) and any(isinstance(text, Msg) for text in item):
+                    out[f'{key}_original'] = [text.plain() if isinstance(text, Msg) else text for text in item]
         return out
     if isinstance(value, (list, tuple)):
         return [_translated(item) for item in value]

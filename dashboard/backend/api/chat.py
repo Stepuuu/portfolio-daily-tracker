@@ -11,6 +11,8 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from core.texts import msg
+
 try:
     from PIL import Image as PILImage
     HAS_PIL = True
@@ -65,17 +67,17 @@ def get_service():
     from backend.main import get_agent_service
     service = get_agent_service()
     if service is None:
-        raise HTTPException(status_code=503, detail="服务尚未初始化")
+        raise HTTPException(status_code=503, detail=msg('服务尚未初始化'))
     return service
 
 
 def _chat_error_to_http(error: Exception) -> HTTPException:
     # A plain RuntimeError is what the agent loop and the model adapters raise, with their own fixed texts
     # (providers/llm/error_utils). Anything else said by a library is not shown: its class goes to the log.
-    detail = str(error).strip() if type(error) is RuntimeError else ""
-    if not detail:
+    detail = str(error) if type(error) is RuntimeError else ""
+    if not detail.strip():
         print(f"[对话] 调用失败: {type(error).__name__}")
-        detail = "聊天服务调用失败"
+        detail = msg('聊天服务调用失败')
     lower = detail.lower()
 
     if "401" in lower or "鉴权失败" in detail:
@@ -228,13 +230,13 @@ async def chat_with_image(
     image_list = []
     if images:
         if len(images) > MAX_IMAGES:
-            raise HTTPException(413, f"一次最多上传 {MAX_IMAGES} 张图片。")
+            raise HTTPException(413, msg('一次最多上传 {count} 张图片。', count=MAX_IMAGES))
         for image in images:
             if not image.filename:
                 continue
             content = await image.read(MAX_IMAGE_BYTES + 1)
             if len(content) > MAX_IMAGE_BYTES:
-                raise HTTPException(413, f"单张图片不能超过 {MAX_IMAGE_BYTES // 1024 // 1024} MB。")
+                raise HTTPException(413, msg('单张图片不能超过 {size} MB。', size=MAX_IMAGE_BYTES // 1024 // 1024))
             image_data = base64.b64encode(content).decode("utf-8")
             image_type = image.content_type or "image/png"
             image_list.append({"data": image_data, "type": image_type})
@@ -315,7 +317,7 @@ async def clear_chat_history():
     if service.agent:
         service.agent.start_conversation()  # 重新开始对话
 
-    return {"message": "对话历史已清空"}
+    return {"message": msg('对话历史已清空')}
 
 
 @router.get("/conversations")
@@ -340,7 +342,7 @@ async def get_conversation_by_date(date: str):
     log_file = CONVERSATIONS_DIR / f"chat_{date}.jsonl"
 
     if not log_file.exists():
-        raise HTTPException(status_code=404, detail="对话记录不存在")
+        raise HTTPException(status_code=404, detail=msg('对话记录不存在'))
 
     turns = []
     with open(log_file, "r", encoding="utf-8") as f:
@@ -362,7 +364,7 @@ async def serve_conversation_image(image_path: str):
         name = name[len(STORED_IMAGE_PREFIX):]
     media_type = IMAGE_MEDIA_TYPES.get(Path(name).suffix.lower())
     if not name or "/" in name or "\x00" in name or media_type is None:
-        raise HTTPException(status_code=404, detail="图片不存在")
+        raise HTTPException(status_code=404, detail=msg('图片不存在'))
     try:
         images_root = IMAGES_DIR.resolve()
         full_path = (images_root / name).resolve()
@@ -370,7 +372,7 @@ async def serve_conversation_image(image_path: str):
     except (OSError, ValueError):
         inside = False
     if not inside:
-        raise HTTPException(status_code=404, detail="图片不存在")
+        raise HTTPException(status_code=404, detail=msg('图片不存在'))
     return FileResponse(str(full_path), media_type=media_type)
 
 
@@ -380,11 +382,11 @@ async def load_conversation(date: str):
     log_file = CONVERSATIONS_DIR / f"chat_{date}.jsonl"
 
     if not log_file.exists():
-        raise HTTPException(status_code=404, detail="对话记录不存在")
+        raise HTTPException(status_code=404, detail=msg('对话记录不存在'))
 
     service = get_service()
     if not service.agent:
-        raise HTTPException(status_code=503, detail="Agent服务尚未初始化")
+        raise HTTPException(status_code=503, detail=msg('Agent服务尚未初始化'))
 
     service.agent.start_conversation()
 
@@ -412,7 +414,7 @@ async def load_conversation(date: str):
     service._recent_risks = last_risks
 
     return {
-        "message": "对话已加载", 
+        "message": msg('对话已加载'), 
         "turns": turns,
         "suggestions": last_suggestions,
         "risks": last_risks,

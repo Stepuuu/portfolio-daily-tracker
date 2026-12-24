@@ -308,6 +308,7 @@ from core.importers import ImportFailure, session
 from core.importers.sniff import MAX_BYTES, MAX_ROWS
 from core.importers.transactions import STATUS_LABELS
 from core.ledger import LedgerError
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -321,21 +322,21 @@ def attempt(operation):
     except ImportFailure as exc:
         raise HTTPException(exc.status, str(exc)) from None
     except LedgerError as exc:
-        raise HTTPException(422, f'账本无法处理：{exc}') from None
+        raise HTTPException(422, msg('账本无法处理：{exc}', exc=exc)) from None
     except DeskStoreError:
-        raise HTTPException(409, '导入数据的版本比程序新。请先更新程序。') from None
+        raise HTTPException(409, msg('导入数据的版本比程序新。请先更新程序。')) from None
     except sqlite3.OperationalError as exc:
         if 'locked' not in str(exc) and 'busy' not in str(exc):
             raise
-        raise HTTPException(503, '系统正忙，暂时无法处理。请稍后重试。') from None
+        raise HTTPException(503, msg('系统正忙，暂时无法处理。请稍后重试。')) from None
 
 
 def _rows_window(status: Optional[str], offset: int, limit: Optional[int]):
     """The rows window of parse, GET and PATCH (see "Rows window")."""
     if status is not None and status not in STATUS_LABELS:
-        raise HTTPException(422, '未知的行状态：' + str(status)[:40])
+        raise HTTPException(422, msg('未知的行状态：{status}', status=str(status)[:40]))
     if offset < 0 or limit is not None and not 1 <= limit <= MAX_ROWS:
-        raise HTTPException(422, f'行的范围无效：起始行不能为负数，每页行数必须在 1 到 {MAX_ROWS} 之间。')
+        raise HTTPException(422, msg('行的范围无效：起始行不能为负数，每页行数必须在 1 到 {max_rows} 之间。', max_rows=MAX_ROWS))
 
 
 @router.post('/parse')
@@ -344,10 +345,10 @@ async def parse(file: Optional[UploadFile] = File(None), account: Optional[str] 
                 offset: int = Query(0), limit: Optional[int] = Query(None)):
     _rows_window(status, offset, limit)
     if file is None:
-        raise HTTPException(422, '请选择要导入的文件。')
+        raise HTTPException(422, msg('请选择要导入的文件。'))
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, '文件超过 5 MB。请缩短导出的日期范围后再试。')
+        raise HTTPException(413, msg('文件超过 5 MB。请缩短导出的日期范围后再试。'))
 
     def run():
         try:
@@ -356,7 +357,7 @@ async def parse(file: Optional[UploadFile] = File(None), account: Optional[str] 
             raise
         except Exception as exc:  # a parser library failing on a malformed file is the file's problem
             logger.warning('import parse failed: %s', type(exc).__name__)
-            raise ImportFailure('文件无法解析。请确认它是券商导出的交割单、对账单或持仓文件。') from None
+            raise ImportFailure(msg('文件无法解析。请确认它是券商导出的交割单、对账单或持仓文件。')) from None
         return session.view(created, analysis, status=status, offset=offset, limit=limit)
     return attempt(run)
 
@@ -374,12 +375,12 @@ def update(session_id: str, body: Dict[str, Any] = Body(...), status: Optional[s
     _rows_window(status, offset, limit)
     unknown = set(body) - _PATCH_KEYS
     if unknown:
-        raise HTTPException(422, '不能修改：' + '、'.join(sorted(unknown)))
+        raise HTTPException(422, msg('不能修改：{fields}', fields=msg('、').join(sorted(unknown))))
     if body.get('rows') is not None and (not isinstance(body['rows'], list) or len(body['rows']) > MAX_ROWS
                                          or not all(isinstance(r, dict) for r in body['rows'])):
-        raise HTTPException(422, 'rows 必须是对象数组。')
+        raise HTTPException(422, msg('rows 必须是对象数组。'))
     if body.get('mapping') is not None and not isinstance(body['mapping'], dict):
-        raise HTTPException(422, 'mapping 必须是对象。')
+        raise HTTPException(422, msg('mapping 必须是对象。'))
 
     def run():
         saved, analysis = session.patch(session_id, body)

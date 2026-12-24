@@ -15,6 +15,7 @@ import {
   CACHE_KEY, deleteCachedSymbol, downloadBars, fetchCacheStats, fetchCachedSymbols, importBarsCsv, refusal, type CacheDetail, type CachedSymbol,
   type CsvImportAnswer,
 } from '@/services/backtest'
+import { t, tc } from '@/lib/i18n'
 
 function CsvImport({ readOnlyReason, onDone }: { readOnlyReason: string | undefined; onDone: () => void }) {
   const [symbol, setSymbol] = useState('')
@@ -28,7 +29,7 @@ function CsvImport({ readOnlyReason, onDone }: { readOnlyReason: string | undefi
     setProblem(null)
     setAnswer(null)
     if (!symbol.trim() || !file) {
-      setProblem(!symbol.trim() ? '请填写这份行情对应的代码' : '请选择一个 CSV 文件')
+      setProblem(!symbol.trim() ? t('请填写这份行情对应的代码') : t('请选择一个 CSV 文件'))
       return
     }
     setBusy(true)
@@ -44,17 +45,17 @@ function CsvImport({ readOnlyReason, onDone }: { readOnlyReason: string | undefi
     }
   }
   return (
-    <Panel aria-label="导入 CSV" title="导入 CSV" description="UTF-8 编码，列至少有 date、open、high、low、close、volume。回测按所选的复权方式读取数据，导入时要选对。">
+    <Panel aria-label={t('导入 CSV')} title={t('导入 CSV')} description={t('UTF-8 编码，列至少有 date、open、high、low、close、volume。回测按所选的复权方式读取数据，导入时要选对。')}>
      <div className="flex min-w-0 flex-col gap-3">
       <div className="grid min-w-0 gap-3 sm:grid-cols-3">
-        <Field label="代码">
-          <Input value={symbol} onChange={(event) => setSymbol(event.target.value)} placeholder="如 SHA:600519" autoComplete="off" spellCheck={false} />
+        <Field label={t('代码')}>
+          <Input value={symbol} onChange={(event) => setSymbol(event.target.value)} placeholder={t('如 SHA:600519')} autoComplete="off" spellCheck={false} />
         </Field>
-        <Field label="复权方式" hint="快速回测默认用前复权">
+        <Field label={t('复权方式')} hint={t('快速回测默认用前复权')}>
           <Select value={adjust} onChange={(event) => setAdjust(event.target.value)}
-            options={[{ value: 'qfq', label: '前复权' }, { value: 'hfq', label: '后复权' }, { value: 'none', label: '不复权' }]} />
+            options={[{ value: 'qfq', label: t('前复权') }, { value: 'hfq', label: t('后复权') }, { value: 'none', label: t('不复权') }]} />
         </Field>
-        <Field label="文件">
+        <Field label={t('文件')}>
           <input
             ref={input}
             type="file"
@@ -65,15 +66,15 @@ function CsvImport({ readOnlyReason, onDone }: { readOnlyReason: string | undefi
         </Field>
       </div>
       <div>
-        <Button icon={Upload} loading={busy} disabledReason={readOnlyReason} onClick={() => void submit()}>导入</Button>
+        <Button icon={Upload} loading={busy} disabledReason={readOnlyReason} onClick={() => void submit()}>{t('导入')}</Button>
       </div>
       {problem && <InlineAlert tone="warn">{problem}</InlineAlert>}
       {answer && (
-        <InlineAlert title={`已导入 ${answer.rows_imported} 行`}>
-          {answer.symbol} · {answer.filename ?? ''}{answer.sorted_by_date ? ' · 文件是新的在前，已按日期排序' : ''}
+        <InlineAlert title={t('已导入 {rows} 行', { rows: answer.rows_imported })}>
+          {answer.symbol} · {answer.filename ?? ''}{answer.sorted_by_date ? ` · ${t('文件是新的在前，已按日期排序')}` : ''}
         </InlineAlert>
       )}
-      {answer?.provisional_note && <InlineAlert tone="warn" title="有临时数据没有保存">{answer.provisional_note}</InlineAlert>}
+      {answer?.provisional_note && <InlineAlert tone="warn" title={t('有临时数据没有保存')}>{answer.provisional_note}</InlineAlert>}
      </div>
     </Panel>
   )
@@ -95,7 +96,7 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
     onSuccess: async (answer, row) => {
       const done = downloadReport(answer)
       setReport({ symbol: row.symbol, ...done })
-      toast.success(`${row.symbol} 已更新`)
+      toast.success(t('{symbol} 已更新', { symbol: row.symbol }))
       await refresh()
     },
     onError: (exc) => setProblem(refusal(exc).message),
@@ -104,7 +105,7 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
     mutationFn: (row: CachedSymbol) => deleteCachedSymbol(row.symbol),
     onSuccess: async (answer, row) => {
       setClearing(null)
-      toast.success(`已删除 ${row.symbol} 的 ${answer.deleted_rows} 根缓存 K 线`)
+      toast.success(t('已删除 {symbol} 的 {bars} 根缓存 K 线', { symbol: row.symbol, bars: answer.deleted_rows }))
       await refresh()
     },
     onError: (exc) => setProblem(refusal(exc).message),
@@ -115,8 +116,8 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
       <Panel>
         <EmptyState
           inline
-          title="演示模式不保存行情"
-          description="演示回测用程序按固定种子生成的虚构 K 线，每次现算，不下载、不写入缓存，所以这里是空的。"
+          title={t('演示模式不保存行情')}
+          description={t('演示回测用程序按固定种子生成的虚构 K 线，每次现算，不下载、不写入缓存，所以这里是空的。')}
         />
       </Panel>
     )
@@ -126,14 +127,14 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
   const provenance = (row: CachedSymbol) => details.get(row.symbol) ?? cacheProvenance(null)
   const unknown = (text: string) => <span className={text === UNAVAILABLE ? 'text-fg-3' : undefined}>{text}</span>
   const columns: Column<CachedSymbol>[] = [
-    { key: 'symbol', header: '标的', sortValue: (row) => row.symbol, render: (row) => <span className={cx('font-medium', numeric)}>{row.symbol}</span> },
-    { key: 'rows', header: 'K 线数', numeric: true, sortValue: (row) => row.rows, render: (row) => fmtQty(row.rows) },
-    { key: 'start', header: '最早', render: (row) => <span className={numeric}>{row.start_date ?? UNAVAILABLE}</span> },
-    { key: 'end', header: '最晚', sortValue: (row) => row.end_date ?? null, render: (row) => <span className={numeric}>{row.end_date ?? UNAVAILABLE}</span> },
-    { key: 'source', header: '来源', render: (row) => unknown(provenance(row).source) },
-    { key: 'fetched', header: '最近下载', hideBelow: 'md', render: (row) => <span className={numeric}>{unknown(provenance(row).fetchedAt)}</span> },
+    { key: 'symbol', header: t('标的'), sortValue: (row) => row.symbol, render: (row) => <span className={cx('font-medium', numeric)}>{row.symbol}</span> },
+    { key: 'rows', header: t('K 线数'), numeric: true, sortValue: (row) => row.rows, render: (row) => fmtQty(row.rows) },
+    { key: 'start', header: t('最早'), render: (row) => <span className={numeric}>{row.start_date ?? UNAVAILABLE}</span> },
+    { key: 'end', header: t('最晚'), sortValue: (row) => row.end_date ?? null, render: (row) => <span className={numeric}>{row.end_date ?? UNAVAILABLE}</span> },
+    { key: 'source', header: t('来源'), render: (row) => unknown(provenance(row).source) },
+    { key: 'fetched', header: t('最近下载'), hideBelow: 'md', render: (row) => <span className={numeric}>{unknown(provenance(row).fetchedAt)}</span> },
     {
-      key: 'complete', header: '完整性',
+      key: 'complete', header: t('完整性'),
       render: (row) => {
         const complete = provenance(row).complete
         return <span className={complete.tone === 'warn' ? 'text-warn' : complete.text === UNAVAILABLE ? 'text-fg-3' : undefined}>{complete.text}</span>
@@ -143,17 +144,17 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {(symbols.isError || stats.isError) && (
-        <InlineAlert tone="warn" title="读不到行情缓存" action={<Button size="sm" onClick={() => void refresh()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('读不到行情缓存')} action={<Button size="sm" onClick={() => void refresh()}>{t('重试')}</Button>}>
           {refusal(symbols.error ?? stats.error).message}
         </InlineAlert>
       )}
-      {problem && <InlineAlert tone="warn" action={<Button size="sm" variant="ghost" onClick={() => setProblem(null)}>知道了</Button>}>{problem}</InlineAlert>}
+      {problem && <InlineAlert tone="warn" action={<Button size="sm" variant="ghost" onClick={() => setProblem(null)}>{tc('dismiss', '知道了')}</Button>}>{problem}</InlineAlert>}
       {report && (
-        <section aria-label="更新结果">
+        <section aria-label={t('更新结果')}>
           <InlineAlert
             tone={report.tone === 'warn' ? 'warn' : 'info'}
-            title={`${report.symbol} 更新后`}
-            action={<Button size="sm" variant="ghost" onClick={() => setReport(null)}>知道了</Button>}
+            title={t('{symbol} 更新后', { symbol: report.symbol })}
+            action={<Button size="sm" variant="ghost" onClick={() => setReport(null)}>{tc('dismiss', '知道了')}</Button>}
           >
             <ul className={cx('flex flex-col gap-0.5', numeric)}>
               {report.lines.map((line) => <li key={line.text} className={cx('whitespace-normal break-words', line.tone === 'warn' && 'text-warn')}>{line.text}</li>)}
@@ -163,17 +164,17 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
       )}
       <Panel
         padding="none"
-        title="已缓存的行情"
-        description="回测时缺的行情会自动下载并存在本地，下次直接用。"
+        title={t('已缓存的行情')}
+        description={t('回测时缺的行情会自动下载并存在本地，下次直接用。')}
         actions={(
           <MethodNote align="end">
-            <p>每只标的列出每种复权方式存到哪一天、来源和最近一次下载。</p>
-            <p>来源或下载时间是{UNAVAILABLE}：这份缓存写入时还没有记录；完整性是{UNAVAILABLE}：没有记录下载区间。</p>
+            <p>{t('每只标的列出每种复权方式存到哪一天、来源和最近一次下载。')}</p>
+            <p>{t('来源或下载时间是不可用：这份缓存写入时还没有记录；完整性是不可用：没有记录下载区间。')}</p>
           </MethodNote>
         )}
       >
       <DataTable
-        caption="已缓存的行情"
+        caption={t('已缓存的行情')}
         columns={columns}
         rows={symbols.data?.symbols ?? []}
         rowKey={(row) => row.symbol}
@@ -191,16 +192,16 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
           <>
             <Button size="sm" variant="ghost" icon={RefreshCw} disabledReason={readOnlyReason}
               loading={update.isPending && update.variables?.symbol === row.symbol}
-              aria-label={`更新 ${row.symbol} 到今天`} onClick={() => update.mutate(row)}>
-              更新到今天
+              aria-label={t('更新 {symbol} 到今天', { symbol: row.symbol })} onClick={() => update.mutate(row)}>
+              {t('更新到今天')}
             </Button>
             <Button size="sm" variant="ghost" icon={Trash2} disabledReason={readOnlyReason} tipAlign="end"
-              aria-label={`删除 ${row.symbol} 的缓存`} onClick={() => setClearing(row)}>
-              删除缓存
+              aria-label={t('删除 {symbol} 的缓存', { symbol: row.symbol })} onClick={() => setClearing(row)}>
+              {t('删除缓存')}
             </Button>
           </>
         )}
-        empty={<EmptyState title="还没有缓存的行情" description="跑一次回测，用到的日线会存在这里，下次直接用本地数据。" />}
+        empty={<EmptyState title={t('还没有缓存的行情')} description={t('跑一次回测，用到的日线会存在这里，下次直接用本地数据。')} />}
       />
       </Panel>
       <CsvImport readOnlyReason={readOnlyReason} onDone={() => void refresh()} />
@@ -208,15 +209,15 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
         open={clearing !== null}
         onClose={() => setClearing(null)}
         size="sm"
-        title={clearing ? `删除 ${clearing.symbol} 的缓存？` : '删除缓存？'}
+        title={clearing ? t('删除 {symbol} 的缓存？', { symbol: clearing.symbol }) : t('删除缓存？')}
         footer={(
           <>
-            <Button data-autofocus onClick={() => setClearing(null)}>取消</Button>
-            <Button variant="warn-outline" loading={clear.isPending} onClick={() => clearing && clear.mutate(clearing)}>删除缓存</Button>
+            <Button data-autofocus onClick={() => setClearing(null)}>{t('取消')}</Button>
+            <Button variant="warn-outline" loading={clear.isPending} onClick={() => clearing && clear.mutate(clearing)}>{t('删除缓存')}</Button>
           </>
         )}
       >
-        <p className="text-body text-fg-2">删除后下次回测会重新下载这只标的的行情（需要网络）；已保存的回测结果不受影响。</p>
+        <p className="text-body text-fg-2">{t('删除后下次回测会重新下载这只标的的行情（需要网络）；已保存的回测结果不受影响。')}</p>
       </Dialog>
     </div>
   )

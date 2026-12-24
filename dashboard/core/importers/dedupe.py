@@ -57,24 +57,25 @@ from typing import Dict, Iterable, List, Optional
 from core.ledger import LedgerError, day_order, encode, replay
 from core.importers.values import money, text
 from core.market.search import identity_key
+from core.texts import msg
 
 SUFFIXES = ('', ':fx', ':trade', ':repo')
 # Where a ledger event came from, in the page's words (frontend: features/ledger/events.ts ``sourceLabel``).
-SOURCE_LABELS = {'manual': '手工', 'demo': '演示', 'legacy-opening': '旧持仓迁移', 'agent': '助手', 'agent:chat': '助手',
-                 'assistant': '助手', 'corporate-action': '公司行为', 'screenshot': '截图', 'today': '手工', 'alert': '手工',
-                 'plan': '手工'}
+SOURCE_LABELS = {'manual': msg('手工'), 'demo': msg('演示'), 'legacy-opening': msg('旧持仓迁移'), 'agent': msg('助手'), 'agent:chat': msg('助手'),
+                 'assistant': msg('助手'), 'corporate-action': msg('公司行为'), 'screenshot': msg('截图'), 'today': msg('手工'), 'alert': msg('手工'),
+                 'plan': msg('手工')}
 
 
 def source_label(source) -> str:
     if not source or not isinstance(source, str):
-        return '手工'
+        return msg('手工')
     if source in SOURCE_LABELS:
         return SOURCE_LABELS[source]
     if source.startswith('import:'):
-        return '交割单导入'
+        return msg('交割单导入')
     if source.startswith('agent'):
-        return '助手'
-    return 'CSV 导入'
+        return msg('助手')
+    return msg('CSV 导入')
 
 
 def listing_names(existing: Iterable[dict]) -> Dict[str, str]:
@@ -90,9 +91,9 @@ def listing_names(existing: Iterable[dict]) -> Dict[str, str]:
 
 
 _IGNORED = {'name', 'note', '_sequence'}
-FIELD_LABELS = {'kind': '类型', 'date': '日期', 'ticker': '代码', 'currency': '币种', 'quantity': '数量',
-                'price': '价格', 'fee': '费用', 'amount': '金额', 'received_amount': '到账金额', 'to_currency': '目标币种',
-                'fx_rate': '汇率', 'ratio': '比例', 'allow_margin': '允许融资', 'account': '账户'}
+FIELD_LABELS = {'kind': msg('类型'), 'date': msg('日期'), 'ticker': msg('代码'), 'currency': msg('币种'), 'quantity': msg('数量'),
+                'price': msg('价格'), 'fee': msg('费用'), 'amount': msg('金额'), 'received_amount': msg('到账金额'), 'to_currency': msg('目标币种'),
+                'fx_rate': msg('汇率'), 'ratio': msg('比例'), 'allow_margin': msg('允许融资'), 'account': msg('账户')}
 
 
 def _usable(identifier: str) -> bool:
@@ -143,13 +144,17 @@ def ledger_id(source: str, external_id: str) -> str:
     return hashlib.sha256(encode([source, external_id]).encode()).hexdigest()
 
 
+CHANGED = msg('与已入账的同一编号记录不同：{problems}。这一行不会导入；{what_next}')
+
+
 def differences(old: dict, new: dict) -> List[str]:
     keys = (set(old) | set(new)) - _IGNORED - {'id'}
     out = []
     for key in sorted(keys):
         if old.get(key) != new.get(key):
             label = FIELD_LABELS.get(key, key)
-            out.append(f'{label} 已入账 {_show(old.get(key))} / 文件 {_show(new.get(key))}')
+            out.append(msg('{label} 已入账 {booked} / 文件 {file}', label=label, booked=_show(old.get(key)),
+                           file=_show(new.get(key))))
     return out
 
 
@@ -170,7 +175,7 @@ def _as_booked(event: dict, old: dict) -> dict:
 
 def _show(value) -> str:
     if value is None:
-        return '无'
+        return msg('无')
     try:
         return money(Decimal(str(value)))
     except Exception:
@@ -196,7 +201,7 @@ def compare(rows, existing: Iterable[dict], source: str) -> None:
                            if ledger_id(source, row.external_id + s) in by_id]
                 if present and row.status != 'merged':
                     row.status, row.include, row.events = 'imported', False, []
-                    row.messages = ['这一行以前已经导入（当时补充过信息）']
+                    row.messages = [msg('这一行以前已经导入（当时补充过信息）')]
                     row.needs, row.choices = [], {}
             continue
         found = [by_id.get(event['id']) for event in row.events]
@@ -207,7 +212,7 @@ def compare(rows, existing: Iterable[dict], source: str) -> None:
         alternatives = {event['id']: event for event in row.earlier_events}
         for event, old in zip(row.events, found):
             if old is None:
-                problems.append('只有部分记录已入账')
+                problems.append(msg('只有部分记录已入账'))
                 continue
             clean_old = {k: v for k, v in old.items() if k != '_sequence'}
             event = _as_booked(event, clean_old)
@@ -224,15 +229,14 @@ def compare(rows, existing: Iterable[dict], source: str) -> None:
         if problems:
             booked = [old for old in found if old]
             row.existing = {k: v for k, v in booked[0].items() if k != '_sequence'}
-            row.set('changed', '与已入账的同一编号记录不同：' + '；'.join(problems) + '。这一行不会导入；' +
-                    _what_next(row.events, booked, existing, reversed_ids))
+            row.set('changed', CHANGED.format(problems=msg('；').join(problems),
+                                              what_next=_what_next(row.events, booked, existing, reversed_ids)))
         else:
-            row.set('imported', '已经导入过' + ('（名称或备注不同，已忽略）' if renamed else ''))
+            row.set('imported', msg('已经导入过（名称或备注不同，已忽略）') if renamed else msg('已经导入过'))
             if earlier:
-                row.messages.append('账本里的这条记录是按旧规则推算的成交价或费用（成交价保留 10 位小数，'
-                                    '或费用取费用列合计），现金可能与券商相差不到 1 分；不会重复入账。')
+                row.messages.append(msg('账本里的这条记录是按旧规则推算的成交价或费用（成交价保留 10 位小数，或费用取费用列合计），现金可能与券商相差不到 1 分；不会重复入账。'))
             if any(event['id'] in reversed_ids for event in row.events if event):
-                row.messages.append('注意：这条记录已入账，但后来被冲销了')
+                row.messages.append(msg('注意：这条记录已入账，但后来被冲销了'))
 
 
 CORRECTS = '更正自'                 # the correction form's mark: 〔更正自 2026-11-16 买入 · 记录 3f2a9c01〕 (correction.ts)
@@ -255,16 +259,16 @@ def _equal(event: dict, other: dict) -> bool:
 def _what_next(events: List[dict], booked: List[dict], existing: List[dict], reversed_ids: set) -> str:
     """The end of the message of a row that differs from what is ``booked`` under its id."""
     if any(old['id'] not in reversed_ids for old in booked):
-        return '如需更正，请先冲销原记录。'
+        return msg('如需更正，请先冲销原记录。')
     standing = next(filter(None, (_standing(events, old, existing, reversed_ids) for old in booked)), None)
     if standing is None:
-        return '原记录已冲销，账本里没有替代它的记录：需要的话请手工记一笔。'
+        return msg('原记录已冲销，账本里没有替代它的记录：需要的话请手工记一笔。')
     figures = [f"{standing['quantity']} @ {standing.get('price')}"] if standing.get('quantity') else \
         [f"{standing.get('currency') or ''} {standing['amount']}".strip()] if standing.get('amount') else []
     named = ' '.join(filter(None, [standing['date'], standing.get('ticker'), *figures]))
     if any(_equal(event, standing) for event in events if event['kind'] == standing['kind'] and event['date'] == standing['date']):
-        return f'原记录已冲销，现有一笔相同的更正记录（{named}），不用再记。'
-    return f'原记录已冲销，现有一笔更正记录（{named}），它与这一行仍有不同，请核对。'
+        return msg('原记录已冲销，现有一笔相同的更正记录（{named}），不用再记。', named=named)
+    return msg('原记录已冲销，现有一笔更正记录（{named}），它与这一行仍有不同，请核对。', named=named)
 
 
 def _held_before(existing: List[dict], target: dict) -> Optional[Decimal]:
@@ -290,18 +294,20 @@ def _compare_split(row, old: dict, existing: List[dict], reversed_ids: set) -> N
     added = split_added(existing, old) if old['kind'] == 'split' else None
     same = same_listing(old.get('ticker'), row.ticker)
     if old['kind'] == 'split' and same and old['date'] == row.date and added == row.split_added:
-        row.set('imported', '已经导入过（送转股）')
+        row.set('imported', msg('已经导入过（送转股）'))
         if old['id'] in reversed_ids:
-            row.messages.append('注意：这条记录已入账，但后来被冲销了')
+            row.messages.append(msg('注意：这条记录已入账，但后来被冲销了'))
         return
     row.existing = {k: v for k, v in old.items() if k != '_sequence'}
-    problems = [f'{FIELD_LABELS[key]} 已入账 {_show(old.get(key))} / 文件 {_show(value)}'
+    problems = [msg('{label} 已入账 {booked} / 文件 {file}', label=FIELD_LABELS[key],
+                    booked=_show(old.get(key)), file=_show(value))
                 for key, value in (('kind', 'split'), ('date', row.date), ('ticker', row.ticker))
                 if old.get(key) != value and not (key == 'ticker' and same)]
     if added != row.split_added:
-        problems.append(f'到账数量 已入账 {_show(added) if added is not None else "无法确定"} / 文件 {_show(row.split_added)}')
-    row.set('changed', '与已入账的同一编号记录不同：' + '；'.join(problems) + '。这一行不会导入；' +
-            _what_next([], [old], existing, reversed_ids))
+        problems.append(msg('到账数量 已入账 {booked} / 文件 {file}', file=_show(row.split_added),
+                            booked=_show(added) if added is not None else msg('无法确定')))
+    row.set('changed', CHANGED.format(problems=msg('；').join(problems),
+                                      what_next=_what_next([], [old], existing, reversed_ids)))
 
 
 def _matches(new: dict, old: dict) -> bool:
@@ -379,8 +385,8 @@ def _fuzzy_row(row, pool: Dict[tuple, List[dict]], used: set, names: Dict[str, s
             name = row.duplicate_of.get('name')
             what = (f"{name + ' ' if name else ''}{match.get('ticker')} {match.get('quantity')} @ {match.get('price')}"
                     if 'quantity' in match else f"{match.get('currency', '')} {match.get('amount', '')}")
-            row.messages.append(f"与 {match['date']} 的{source_label(match.get('source'))}记录相同（{what}），"
-                                '可能已经记过。确认不是同一笔再勾选。')
+            row.messages.append(msg('与 {date} 的{source}记录相同（{what}），可能已经记过。确认不是同一笔再勾选。', date=match['date'],
+                                    source=source_label(match.get('source')), what=what))
             break
 
 
@@ -406,11 +412,13 @@ def _fuzzy_split(row, candidates: List[dict], existing: List[dict], used: set, n
         if added is not None and added == row.split_added:
             row.status, row.include = 'possible_duplicate', False
             row.duplicate_of = _summary(old, names, {'added_quantity': text(added)})
-            row.messages.append(f"与 {old['date']} 的{source_label(old.get('source'))}送转股记录（{row.ticker} 到账 "
-                                f"{text(added)}）相同，可能已经记过。确认不是同一笔再勾选。")
+            row.messages.append(msg('与 {date} 的{source}送转股记录（{ticker} 到账 {quantity}）相同，可能已经记过。确认不是同一笔再勾选。',
+                                    date=old['date'], source=source_label(old.get('source')), ticker=row.ticker,
+                                    quantity=text(added)))
         else:
-            row.set('review', f"账本里 {old['date']} 已有 {row.ticker} 的{source_label(old.get('source'))}送转股记录（到账 "
-                              f"{text(added) if added is not None else '无法确定'}），与这一行的 {text(row.split_added)} "
-                              '不同。同一天不会有两次送转股：请核对到账数量；如果这一行与账本的记录是同一次，请把它设为跳过。',
+            row.set('review', msg('账本里 {date} 已有 {ticker} 的{source}送转股记录（到账 {booked}），与这一行的 {file} 不同。'
+                                  '同一天不会有两次送转股：请核对到账数量；如果这一行与账本的记录是同一次，请把它设为跳过。', date=old['date'], ticker=row.ticker,
+                                  source=source_label(old.get('source')),
+                                  booked=text(added) if added is not None else msg('无法确定'), file=text(row.split_added)),
                     needs=['quantity', 'kind'])
         return

@@ -94,7 +94,7 @@ export function Sidebar() {
   }, [entry, wide, ready])
   const main = sections.filter((section) => section.id !== 'settings')
   const settings = sections.find((section) => section.id === 'settings')
-  const modeLabel = lab ? t('研究模式') : demo ? t('演示模式') : unknown ? t('运行模式未确认') : null
+  const modeLabel = lab ? tc('sidebar', '研究模式') : demo ? t('演示模式') : unknown ? tc('sidebar', '运行模式未确认') : null
   const item = (section: NavSection) => <SectionItem key={section.id} section={section} home={home(section)} current={current} wide={wide} />
   return (
     <aside className="hidden w-14 shrink-0 flex-col border-r border-line bg-surface text-fg md:flex xl:w-56">

@@ -1,6 +1,7 @@
 // What the extension answers, made to fit features/reports/types.ts when it is read. Its rows are written by another
 // program and its texts by a model: a field of another type, or JSON kept as text, must not take the whole list
 // down. A field that cannot be used reads as missing; a row without an id is left out. Pure TypeScript for node tests.
+import { t } from '../../lib/i18n.ts'
 import type { ReportDetail, ReportItem, ReportMetadata, ReportPeer, ReportQuote, ReportSection } from './types.ts'
 
 type Fields = Record<string, unknown>
@@ -80,7 +81,7 @@ export function cleanReport(value: unknown): ReportItem | null {
     report_id: id,
     industry_name: textOrNull(row.industry_name),
     symbol,
-    company_name: text(row.company_name) || symbol || '未写明公司',
+    company_name: text(row.company_name) || symbol || t('未写明公司'),
     title: text(row.title),
     summary: textOrNull(row.summary),
     sections_json: list(row.sections_json).map(section).filter((item): item is ReportSection => item !== null),

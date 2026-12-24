@@ -21,12 +21,13 @@ from core import portfolio_days
 from core.ledger import LedgerError, LedgerUnavailable, read_confirmed, valid_date
 from core.market import closes, names
 from core.market.runtime import get_market_runtime
+from core.texts import msg
 
 router = APIRouter()
 
 LEDGER_WAIT_SECONDS = 5.0
 OPENING_WAIT_SECONDS = 1.0               # only for a note: the returns do not wait for a busy ledger
-RECORDS_UNREADABLE = '每日记录或持仓快照这次没有读出来（磁盘读取失败），请稍后重试'
+RECORDS_UNREADABLE = msg('每日记录或持仓快照这次没有读出来（磁盘读取失败），请稍后重试')
 
 
 class Asked:
@@ -41,9 +42,9 @@ class Asked:
                 try:
                     valid_date(day)
                 except LedgerError:
-                    raise HTTPException(422, '日期必须为有效的 YYYY-MM-DD') from None
+                    raise HTTPException(422, msg('日期必须为有效的 YYYY-MM-DD')) from None
         if start is not None and end is not None and start > end:
-            raise HTTPException(422, '开始日期不能晚于结束日期')
+            raise HTTPException(422, msg('开始日期不能晚于结束日期'))
         self.clock = get_market_runtime().clock             # the demo's own day, like the other pages'
         self.days = {'key': range, 'start': start, 'end': end, 'clock': self.clock}
         self.account = account or None
@@ -60,7 +61,7 @@ class Asked:
             raise HTTPException(503, RECORDS_UNREADABLE)
         rows = figures.account_rows(snapshots, self.account)
         if not rows:
-            raise HTTPException(404, f'每日快照里没有这个账户：{self.account}')
+            raise HTTPException(404, msg('每日快照里没有这个账户：{account}', account=self.account))
         return history, snapshots, rows, [{'from': row.source_date, 'to': row.date} for row in rows if row.source_date != row.date]
 
 

@@ -10,7 +10,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import {
   LANGUAGE_HEADER, LANGUAGE_NOTE_KEY, LANGUAGE_STORAGE_KEY, dismissLanguageNote, languageHeaders, languageNoteShown,
-  pieces, readLanguagePreference, saveLanguagePreference, setLanguage, t, tc, zh,
+  monthWord, pieces, readLanguagePreference, saveLanguagePreference, setLanguage, t, tc, zh,
 } from '../src/lib/i18n.ts';
 
 const FRONTEND = fileURLToPath(new URL('..', import.meta.url));
@@ -28,11 +28,8 @@ const dictionaries = await Promise.all(areas.map(async (name) => [name, (await i
 const english = Object.assign({}, ...dictionaries.map(([, words]) => words));
 after(() => setLanguage('zh'));
 
-/**
- * Not translated yet: these pages say so at their top in English (`chineseOnly` in routes.tsx). A file leaves this list
- * when its Chinese goes through `t`; the list may only become shorter.
- */
-const CHINESE_ONLY = JSON.parse(readFileSync(join(FRONTEND, 'tests/chineseOnly.json'), 'utf8')).files;
+/** The gallery of components, which only a development build has: in Chinese. */
+const GALLERY = /^pages\/dev\//;
 
 const MARKS = new Set(['t', 'tx', 'tc', 'zh']);
 
@@ -97,21 +94,8 @@ test('an English text keeps the values of the Chinese one and has no Chinese in 
   }
 });
 
-test('a translated file shows no Chinese past the dictionary; the others are listed', () => {
-  const listed = new Set(CHINESE_ONLY);
-  assert.deepEqual(found.filter(({ path }) => !listed.has(path)).flatMap(({ bare }) => bare), [], 'wrap it in t(), or say `// zh-ok: why`');
-  const clean = new Map(found.map(({ path, bare }) => [path, bare.length === 0]));
-  assert.deepEqual(CHINESE_ONLY.filter((path) => clean.get(path) !== false), [], 'translated or gone: take it off tests/chineseOnly.json');
-});
-
-test('a page whose file is not translated says so, and only such a page', () => {
-  const routes = sources.find(({ path }) => path === 'routes.tsx').code;
-  const pages = [...routes.matchAll(/\{ path: '([^']+)',(.*?)import\('\.\/([^']+)'\)(.*)\}/g)].map(([, path, before, file, behind]) => ({
-    path, file: `${file}.tsx`, says: /chineseOnly: true/.test(before + behind),
-  }));
-  assert.ok(pages.length > 12, 'the pages were read');
-  const listed = new Set(CHINESE_ONLY);
-  for (const { path, file, says } of pages) if (listed.has(file) && !file.startsWith('pages/dev/')) assert.ok(says, `${path} is Chinese only and does not say so`);
+test('no file shows Chinese past the dictionary', () => {
+  assert.deepEqual(found.filter(({ path }) => !GALLERY.test(path)).flatMap(({ bare }) => bare), [], 'wrap it in t(), or say `// zh-ok: why`');
 });
 
 test('t fills in the values, and an English word can follow a number', () => {
@@ -129,7 +113,9 @@ test('t fills in the values, and an English word can follow a number', () => {
   assert.equal(t('没有英文'), '没有英文', 'a text without English stays Chinese');
   assert.equal(zh('总资产'), '总资产', 'marked only');
   assert.deepEqual(languageHeaders(), { [LANGUAGE_HEADER]: 'en' });
+  assert.deepEqual([1, '10', 12].map(monthWord), ['Jan', 'Oct', 'Dec']);
   setLanguage('zh');
+  assert.deepEqual([1, '09'].map(monthWord), ['1', '9'], 'as in 9月');
   assert.deepEqual(languageHeaders(), {}, 'without the header the backend answers in Chinese');
 });
 

@@ -1,6 +1,7 @@
 // The daily rows as a chart: the lines, the drawdown strip, the marks, and what the readout says about a day. Numbers
 // are made here only to place marks; every text is the API's string, formatted. Pure TypeScript.
 import { fmtAmount, fmtNumber, fmtRatio, ratioPercent } from '../../lib/format.ts'
+import { t } from '../../lib/i18n.ts'
 import { decPositive, decSign, decSub } from '../ledger/decimal.ts'
 import type { BenchmarkPayload, PerformancePayload, PerformancePoint } from './types.ts'
 
@@ -63,7 +64,8 @@ export interface DayMark {
 /** "入金 ¥60,000.00", "出金 ¥20,000.00"; null without a flow. */
 export function flowText(flow: string | null): string | null {
   if (!decSign(flow)) return null
-  return `${decPositive(flow) ? '入金' : '出金'} ${amountText(flow!.replace(/^-/, ''))}`
+  const amount = amountText(flow!.replace(/^-/, ''))
+  return decPositive(flow) ? t('入金 {amount}', { amount }) : t('出金 {amount}', { amount })
 }
 
 /** Days with money in or out, and days that rest on an estimate. */
@@ -72,7 +74,7 @@ export function dayMarks(points: PerformancePoint[]): DayMark[] {
     const flow = flowText(point.flow)
     return [
       ...(flow ? [{ index, kind: 'flow' as const, label: flow }] : []),
-      ...(point.estimated ? [{ index, kind: 'estimated' as const, label: '含估算' }] : []),
+      ...(point.estimated ? [{ index, kind: 'estimated' as const, label: t('含估算') }] : []),
     ]
   })
 }
@@ -85,27 +87,27 @@ export interface DayDetail {
 
 /** What a day's readout says under the lines. The base row has no result of its own. */
 export function dayDetails(point: PerformancePoint, base: boolean): DayDetail[] {
-  if (base) return [{ label: '区间起点', value: '从这一天收盘算起' }]
+  if (base) return [{ label: t('区间起点'), value: t('从这一天收盘算起') }]
   return [
-    { label: '当日收益率', value: ratioText(point.return), tone: 'auto' },
-    { label: '当日盈亏', value: amountText(point.pnl, true), tone: 'auto' },
-    ...(point.source_date !== point.date ? [{ label: '记录日期', value: point.source_date }] : []),
-    ...(point.sessions > 1 ? [{ label: '含交易日', value: `${point.sessions} 天` }] : []),
+    { label: t('当日收益率'), value: ratioText(point.return), tone: 'auto' },
+    { label: t('当日盈亏'), value: amountText(point.pnl, true), tone: 'auto' },
+    ...(point.source_date !== point.date ? [{ label: t('记录日期'), value: point.source_date }] : []),
+    ...(point.sessions > 1 ? [{ label: t('含交易日'), value: t('{count} 天', { count: point.sessions }) }] : []),
   ]
 }
 
 /** One line on what the daily records of the period lack or had to have worked out again; empty when nothing. */
 export function qualityNotes({ quality, range, account, first_date: first }: PerformancePayload): string[] {
   const inside = (days: string[]) => days.filter((day) => (!range.from || day >= range.from) && (!range.to || day <= range.to))
-  const list = (days: string[]) => (days.length > 3 ? `${days.slice(0, 3).join('、')} 等` : days.join('、'))
+  const list = (days: string[]) => (days.length > 3 ? t('{list} 等', { list: days.slice(0, 3).join(t('、')) }) : days.join(t('、')))
   const missing = inside(quality.missing_sessions)
   const recomputed = inside(quality.recomputed_flow_days)
   const estimated = inside(quality.estimated_days)
   return [
-    account === null && quality.source === 'snapshots' && first !== null && `没有读到每日汇总，走势只来自 ${first} 起的持仓快照`,
-    missing.length > 0 && `缺 ${missing.length} 个交易日的记录（${list(missing)}），那几天的结果并在后一条里`,
-    recomputed.length > 0 && `${recomputed.length} 天记下的资金进出有误，已按累计净投入重算`,
-    estimated.length > 0 && `${estimated.length} 天含估算`,
+    account === null && quality.source === 'snapshots' && first !== null && t('没有读到每日汇总，走势只来自 {day} 起的持仓快照', { day: first }),
+    missing.length > 0 && t('缺 {count} 个交易日的记录（{days}），那几天的结果并在后一条里', { count: missing.length, days: list(missing) }),
+    recomputed.length > 0 && t('{count} 天记下的资金进出有误，已按累计净投入重算', { count: recomputed.length }),
+    estimated.length > 0 && t('{count} 天含估算', { count: estimated.length }),
     ...(quality.notes ?? []),
   ].filter((note): note is string => Boolean(note))
 }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { List } from 'lucide-react'
 import { Button, Drawer, cx, focusRing } from '@/components/ui'
 import { listedHeadings, type ReaderSection, type SubHeading } from '@/features/reports/reader'
+import { t } from '@/lib/i18n'
 
 export interface ReportContentsProps {
   sections: ReaderSection[]
@@ -32,7 +33,7 @@ export function ReportContents({ sections, current, headings, onGo }: ReportCont
     </a>
   )
   return (
-    <nav aria-label="目录">
+    <nav aria-label={t('目录')}>
       <ol className="border-l border-line">
         {sections.map((section, index) => {
           const here = index === current
@@ -62,9 +63,9 @@ export function ContentsBar(props: ReportContentsProps) {
   if (!section) return null
   return (
     <div className="sticky top-0 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-bg px-4 py-1.5 md:-mx-6 md:px-6 lg:hidden">
-      <Button size="sm" icon={List} aria-haspopup="dialog" onClick={() => setOpen(true)}>目录</Button>
+      <Button size="sm" icon={List} aria-haspopup="dialog" onClick={() => setOpen(true)}>{t('目录')}</Button>
       <span className="min-w-0 truncate text-table text-fg-2">{section.title}</span>
-      <Drawer open={open} onClose={() => setOpen(false)} title="目录">
+      <Drawer open={open} onClose={() => setOpen(false)} title={t('目录')}>
         <ReportContents
           {...props}
           onGo={(id) => {

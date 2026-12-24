@@ -4,7 +4,7 @@ import { pnlDirection, pnlHeatClass, pnlTextClass } from '@/lib/pnlColor'
 import { cx, focusRing, focusRingInset, numeric } from './cx'
 import { useWidth } from './chartHooks'
 import { useMediaQuery } from './hooks'
-import { t } from '@/lib/i18n'
+import { monthWord, t } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
 
 export interface HeatmapMonth {
@@ -66,7 +66,7 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
 
   const cell = (year: number, month: HeatmapMonth, inset: boolean) => {
     const text = month.ratio === null ? '—' : fmtRatio(month.ratio, { signed: true }).text
-    const words = t('{year} 年 {month} 月 {ratioPart}{partialPart}', { year, month: month.month, ratioPart: month.ratio === null ? t('不可用') : text, partialPart: month.partial ? t('（不是整月）') : '' })
+    const words = t('{year} 年 {month} 月 {ratioPart}{partialPart}', { year, month: monthWord(month.month), ratioPart: month.ratio === null ? t('不可用') : text, partialPart: month.partial ? t('（不是整月）') : '' })
     const look = cx(
       'relative flex h-9 w-full items-center justify-center rounded-md text-caption coarse:h-11', numeric,
       inset && 'h-12 flex-col leading-4 coarse:h-12',
@@ -76,7 +76,7 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
     )
     const content = (
       <>
-        {inset && <span>{tx('{month}月', { month: month.month })}</span>}
+        {inset && <span>{tx('{month}月', { month: monthWord(month.month) })}</span>}
         <span className={inset ? 'font-medium' : undefined}>{text}</span>
       </>
     )
@@ -147,7 +147,7 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
         <thead>
           <tr className="text-caption text-fg-3">
             <th scope="col" className="w-14 pb-1 text-left font-medium">{t('年份')}</th>
-            {MONTHS.map((month) => <th key={month} scope="col" className="pb-1 text-center font-medium">{tx('{month}月', { month })}</th>)}
+            {MONTHS.map((month) => <th key={month} scope="col" className="pb-1 text-center font-medium">{tx('{month}月', { month: monthWord(month) })}</th>)}
             <th scope="col" className="w-20 pb-1 pr-1 text-right font-medium">{t('全年')}</th>
           </tr>
         </thead>

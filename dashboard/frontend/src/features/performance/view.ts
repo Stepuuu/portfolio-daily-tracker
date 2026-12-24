@@ -1,24 +1,25 @@
 // What 收益与回撤 shows, as it stands in the address: the period, the account, the index and the day. A reload, a
 // bookmark and the back button bring back the same page. What is not in the address has its default value, and a
 // value that means nothing is read as the default. Pure TypeScript, so node tests can load it.
+import { language, t } from '../../lib/i18n.ts'
 import type { BenchmarkTicker, PerformancePayload, PerformanceQuery, RangeKey } from './types.ts'
 
 export const RANGES: { value: RangeKey; label: string }[] = [
-  { value: '1m', label: '1月' },
-  { value: '3m', label: '3月' },
-  { value: '6m', label: '6月' },
-  { value: 'ytd', label: '今年' },
-  { value: '1y', label: '1年' },
-  { value: 'all', label: '全部' },
+  { value: '1m', label: t('1月') },
+  { value: '3m', label: t('3月') },
+  { value: '6m', label: t('6月') },
+  { value: 'ytd', label: t('今年') },
+  { value: '1y', label: t('1年') },
+  { value: 'all', label: t('全部') },
 ]
 
 export type Bench = BenchmarkTicker | 'none'
 
 export const BENCHES: { value: Bench; label: string }[] = [
-  { value: 'IDX:000300', label: '沪深300' },
-  { value: 'IDX:HSI', label: '恒生指数' },
-  { value: 'IDX:SPX', label: '标普500' },
-  { value: 'none', label: '不比较' },
+  { value: 'IDX:000300', label: t('沪深300') },
+  { value: 'IDX:HSI', label: t('恒生指数') },
+  { value: 'IDX:SPX', label: t('标普500') },
+  { value: 'none', label: t('不比较') },
 ]
 
 export type ChartView = 'return' | 'assets'
@@ -84,7 +85,13 @@ export function monthEnd(month: string): string {
 
 export const monthKey = (year: number, month: number): string => `${year}-${`${month}`.padStart(2, '0')}`
 
-export const monthText = (month: string): string => `${month.slice(0, 4)} 年 ${parseInt(month.slice(5), 10)} 月`
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "2026 年 11 月", in English "Nov 2026". */
+export function monthText(month: string): string {
+  const [year, number] = [month.slice(0, 4), parseInt(month.slice(5), 10)]
+  return language() === 'en' ? `${MONTHS[number - 1]} ${year}` : `${year} 年 ${number} 月` // zh-ok: the other language is beside it
+}
 
 /** The period and the account as the three routes take them. */
 export function queryOf({ range, account }: Pick<View, 'range' | 'account'>): PerformanceQuery {
@@ -93,7 +100,7 @@ export function queryOf({ range, account }: Pick<View, 'range' | 'account'>): Pe
 }
 
 const WORDS: Record<RangeKey, string> = {
-  '1m': '近 1 个月', '3m': '近 3 个月', '6m': '近 6 个月', ytd: '今年', '1y': '近 1 年', all: '有记录以来',
+  '1m': t('近 1 个月'), '3m': t('近 3 个月'), '6m': t('近 6 个月'), ytd: t('今年'), '1y': t('近 1 年'), all: t('有记录以来'),
 }
 
 /** The period at the start of a sentence: "今年", "近 3 个月", "2026 年 11 月". */
@@ -112,5 +119,5 @@ export function startsLate(range: PerformancePayload['range'] | undefined): stri
 export function periodWords(asked: string, range: PerformancePayload['range'] | undefined): string {
   const first = asked === 'all' ? null : startsLate(range)
   if (first === null) return rangeWords(asked)
-  return isMonth(asked) ? `${rangeWords(asked)}（${first} 起才有记录）` : `从 ${first} 有记录以来`
+  return isMonth(asked) ? t('{period}（{day} 起才有记录）', { period: rangeWords(asked), day: first }) : t('从 {day} 有记录以来', { day: first })
 }

@@ -69,7 +69,7 @@ B_SHARE_PREFIXES = ('900', '200', '201')
 EXCHANGE_NAMES = {'SHA': msg('上交所'), 'SHE': msg('深交所'), 'HKG': msg('港股'), 'NASDAQ': 'NASDAQ', 'NYSE': 'NYSE'}
 MARKET_NAMES = {**EXCHANGE_NAMES, 'BSE': msg('北交所')}
 US_EXCHANGES = ('NASDAQ', 'NYSE')
-B_SHARE = ('B 股：账本暂不支持 B 股（沪市 B 股以美元、深市 B 股以港币交易，账本按人民币记录沪深证券）。')
+B_SHARE = msg('B 股：账本暂不支持 B 股（沪市 B 股以美元、深市 B 股以港币交易，账本按人民币记录沪深证券）。')
 
 
 @dataclass
@@ -145,22 +145,23 @@ def _b_share(code: str) -> Optional[Resolution]:
 
 def a_share(code: str, hint: Optional[str] = None, note: Optional[str] = None) -> Resolution:
     if code.startswith(REPO_PREFIXES):
-        return Resolution('repo', code=code, currency='CNY', kind='repo', note='逆回购')
+        return Resolution('repo', code=code, currency='CNY', kind='repo', note=msg('逆回购'))
     if code.startswith(BSE_PREFIXES):
-        return Resolution('unsupported', code=code, kind='stock', message='北交所证券：账本暂不支持北交所。')
+        return Resolution('unsupported', code=code, kind='stock', message=msg('北交所证券：账本暂不支持北交所。'))
     if _b_share(code):
         return _b_share(code)
     if code.startswith('7'):
         return Resolution('review', code=code, kind='subscription',
-                          message=f'{code} 是申购或配售代码，不是上市证券代码。请选择对应的正式代码。')
+                          message=msg('{code} 是申购或配售代码，不是上市证券代码。请选择对应的正式代码。', code=code))
     for prefix, exchange, kind in A_SHARE_PREFIXES:
         if code.startswith(prefix):
             if hint is not None and hint != exchange:   # the market column names another market
                 return Resolution('review', code=code, kind=kind, choices=[f'{exchange}:{code}'],
-                                  message=f'代码 {code} 属于{EXCHANGE_NAMES[exchange]}，但这一行的市场是'
-                                          f'{MARKET_NAMES.get(hint, hint)}。请核对。')
+                                  message=msg('代码 {code} 属于{exchange}，但这一行的市场是{market}。请核对。', code=code,
+                                              exchange=EXCHANGE_NAMES[exchange],
+                                              market=MARKET_NAMES.get(hint, hint)))
             return _ok(code, f'{exchange}:{code}', kind, note)
-    return Resolution('review', code=code, message=f'无法从代码 {code} 判断交易所。请选择正式代码。')
+    return Resolution('review', code=code, message=msg('无法从代码 {code} 判断交易所。请选择正式代码。', code=code))
 
 
 def _remembered_us(symbol: str, known: Iterable[str], aliases: Optional[Dict[str, str]]):
@@ -168,17 +169,25 @@ def _remembered_us(symbol: str, known: Iterable[str], aliases: Optional[Dict[str
     candidates = [f'NASDAQ:{symbol}', f'NYSE:{symbol}']
     for ticker in known:
         if ticker in candidates:
-            return ticker, '账本'
+            return ticker, 'ledger'
     remembered = (aliases or {}).get(f'US:{symbol}')
     if remembered in candidates:
-        return remembered, '上次的选择'
+        return remembered, 'choice'
     return None, None
+
+
+#: The file's exchange against the one the ledger, an earlier choice or the row's market column names (``where``).
+EXPLICIT_CONFLICTS = {
+    'ledger': msg('文件标明 {symbol} 在 {explicit} 交易，但账本里是 {remembered}。请核对后选择交易所。'),
+    'choice': msg('文件标明 {symbol} 在 {explicit} 交易，但上次的选择里是 {remembered}。请核对后选择交易所。'),
+    'column': msg('文件标明 {symbol} 在 {explicit} 交易，但交易市场列里是 {remembered}。请核对后选择交易所。'),
+}
 
 
 def _explicit_conflict(symbol: str, explicit: str, remembered: str, where: str) -> Resolution:
     return Resolution('review', code=symbol, kind='us', choices=[explicit, remembered],
-                      message=f'文件标明 {symbol} 在 {explicit.split(":")[0]} 交易，但{where}里是 {remembered}。'
-                              '请核对后选择交易所。')
+                      message=EXPLICIT_CONFLICTS[where].format(symbol=symbol, explicit=explicit.split(":")[0],
+                                                               remembered=remembered))
 
 
 def us(symbol: str, known: Iterable[str] = (), aliases: Optional[Dict[str, str]] = None,
@@ -190,32 +199,34 @@ def us(symbol: str, known: Iterable[str] = (), aliases: Optional[Dict[str, str]]
         for candidate in candidates:
             instrument(candidate)
     except LedgerError:
-        return Resolution('review', code=symbol, message=f'无法识别的代码：{symbol}')
+        return Resolution('review', code=symbol, message=msg('无法识别的代码：{symbol}', symbol=symbol))
     remembered, where = _remembered_us(symbol, known, aliases)
     if exchange:
         explicit = f'{exchange}:{symbol}'
         if remembered and remembered != explicit:
             return _explicit_conflict(symbol, explicit, remembered, where)
-        return _ok(symbol, explicit, 'us', '按文件标明的交易所')
+        return _ok(symbol, explicit, 'us', msg('按文件标明的交易所'))
     if remembered:
-        return _ok(symbol, remembered, 'us', '沿用账本中已有的交易所' if where == '账本' else '按上次的选择')
+        return _ok(symbol, remembered, 'us', msg('沿用账本中已有的交易所') if where == 'ledger' else msg('按上次的选择'))
     return Resolution('review', code=symbol, kind='us', choices=candidates,
-                      message='美股代码需要选择交易所（NASDAQ 或 NYSE），选择后会记住。')
+                      message=msg('美股代码需要选择交易所（NASDAQ 或 NYSE），选择后会记住。'))
 
 
 def _stated_exchange(raw: str, exchange: str, hint: Optional[str]) -> Optional[Resolution]:
     """Review when the row's market column (``hint``) names another exchange than a qualified / suffixed code."""
     if hint is None or hint == exchange:
         return None
-    return Resolution('review', code=raw, message=f'代码写的是 {raw}（{MARKET_NAMES[exchange]}），但这一行的市场是'
-                                                  f'{MARKET_NAMES.get(hint, hint)}。请核对后选择正式代码。')
+    return Resolution('review', code=raw, message=msg('代码写的是 {raw}（{stated}），但这一行的市场是{market}。'
+                                                      '请核对后选择正式代码。', raw=raw, stated=MARKET_NAMES[exchange],
+                                                      market=MARKET_NAMES.get(hint, hint)))
 
 
 def _checked_a_share(raw: str, code: str, exchange: str) -> Resolution:
     """``a_share`` for a code whose exchange the file states; a prefix of the other exchange needs review."""
     result = a_share(code, exchange)
     if result.status == 'review' and result.choices:
-        result.message = f'代码写的是 {raw}，但 {code} 属于{EXCHANGE_NAMES[result.choices[0].split(":")[0]]}。请核对后选择正式代码。'
+        result.message = msg('代码写的是 {raw}，但 {code} 属于{exchange}。请核对后选择正式代码。', raw=raw, code=code,
+                             exchange=EXCHANGE_NAMES[result.choices[0].split(":")[0]])
     return result
 
 
@@ -226,28 +237,28 @@ def resolve(text, *, hint: Optional[str] = None, numeric_cell: bool = False, fil
     known = list(known)
     raw = bare(text)
     if not raw:
-        return Resolution('review', message='缺少证券代码。')
+        return Resolution('review', message=msg('缺少证券代码。'))
     qualified = re.fullmatch(r'(SHA|SHE|HKG|NASDAQ|NYSE):(.+)', raw)
     if qualified:
         try:
             ticker = instrument(raw)
         except LedgerError:
-            return Resolution('review', code=raw, message=f'无法识别的代码：{raw}')
+            return Resolution('review', code=raw, message=msg('无法识别的代码：{raw}', raw=raw))
         exchange, code = ticker.split(':', 1)
         if exchange in ('SHA', 'SHE'):
             # The same rules as a bare code: 6 digits whose prefix belongs to this exchange.
             if not re.fullmatch(r'\d{6}', code):
-                return Resolution('review', code=raw, message=f'{raw}：A 股代码必须是 6 位数字。请核对或选择正式代码。')
+                return Resolution('review', code=raw, message=msg('{raw}：A 股代码必须是 6 位数字。请核对或选择正式代码。', raw=raw))
             return _b_share(code) or _stated_exchange(raw, exchange, hint) or _checked_a_share(raw, code, exchange)
         if exchange == 'HKG':
             if not re.fullmatch(r'\d{1,5}', code):
-                return Resolution('review', code=raw, message=f'{raw}：港股代码是 1 到 5 位数字。请核对或选择正式代码。')
+                return Resolution('review', code=raw, message=msg('{raw}：港股代码是 1 到 5 位数字。请核对或选择正式代码。', raw=raw))
             return _stated_exchange(raw, exchange, hint) or _ok(code, hk_ticker(code, known), 'stock')
         if not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,14}', code):
-            return Resolution('review', code=raw, message=f'{raw}：美股代码以字母开头。请核对或选择正式代码。')
+            return Resolution('review', code=raw, message=msg('{raw}：美股代码以字母开头。请核对或选择正式代码。', raw=raw))
         remembered, where = _remembered_us(code, known, aliases)
         if hint in US_EXCHANGES and hint != exchange:
-            return _explicit_conflict(code, ticker, f'{hint}:{code}', '交易市场列')
+            return _explicit_conflict(code, ticker, f'{hint}:{code}', 'column')
         if hint is not None and hint not in US_EXCHANGES:
             return _stated_exchange(raw, exchange, hint)
         if remembered and remembered != ticker:
@@ -259,7 +270,7 @@ def resolve(text, *, hint: Optional[str] = None, numeric_cell: bool = False, fil
         first, second = suffixed.groups()
         digits, market = (first, second) if first.isdigit() else (second, first)
         if market == 'BJ':
-            return Resolution('unsupported', code=digits, message='北交所证券：账本暂不支持北交所。')
+            return Resolution('unsupported', code=digits, message=msg('北交所证券：账本暂不支持北交所。'))
         exchange = {'SH': 'SHA', 'SS': 'SHA', 'SZ': 'SHE', 'HK': 'HKG'}[market]
         if market != 'HK' and _b_share(digits.zfill(6)):
             return _b_share(digits.zfill(6))
@@ -268,31 +279,33 @@ def resolve(text, *, hint: Optional[str] = None, numeric_cell: bool = False, fil
             return conflict
         if market == 'HK':
             if len(digits) > 5:
-                return Resolution('review', code=raw, message=f'{raw}：港股代码是 1 到 5 位数字。请核对或选择正式代码。')
+                return Resolution('review', code=raw, message=msg('{raw}：港股代码是 1 到 5 位数字。请核对或选择正式代码。', raw=raw))
             return _ok(digits, hk_ticker(digits, known), 'stock')
         return _checked_a_share(raw, digits.zfill(6), exchange)
     us_suffixed = re.fullmatch(r'([A-Z][A-Z0-9.\-]{0,14})\.(US|O|OQ|N)', raw)
     us_hint = hint if hint in US_EXCHANGES else None
     if (us_suffixed or re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,14}', raw)) and hint is not None and hint not in US_EXCHANGES:
-        return Resolution('review', code=raw, kind='us', message=f'代码 {raw} 是美股代码，但这一行的市场是'
-                                                                f'{MARKET_NAMES.get(hint, hint)}。请核对后选择正式代码。')
+        return Resolution('review', code=raw, kind='us', message=msg('代码 {raw} 是美股代码，但这一行的市场是{market}。'
+                                                                     '请核对后选择正式代码。', raw=raw,
+                                                                     market=MARKET_NAMES.get(hint, hint)))
     if us_suffixed:
         symbol, suffix = us_suffixed.groups()
         stated = {'O': 'NASDAQ', 'OQ': 'NASDAQ', 'N': 'NYSE'}.get(suffix)
         if stated and us_hint and stated != us_hint:
-            return _explicit_conflict(symbol, f'{stated}:{symbol}', f'{us_hint}:{symbol}', '交易市场列')
+            return _explicit_conflict(symbol, f'{stated}:{symbol}', f'{us_hint}:{symbol}', 'column')
         return us(symbol, known, aliases, stated or us_hint)
     if raw.isdigit():
         if hint in US_EXCHANGES:
-            return Resolution('review', code=raw, message=f'代码 {raw} 是数字代码，但这一行的市场是 {hint}。请核对后选择正式代码。')
+            return Resolution('review', code=raw, message=msg('代码 {raw} 是数字代码，但这一行的市场是 {hint}。请核对后选择正式代码。', raw=raw,
+                                                              hint=hint))
         if len(raw) == 6:
             if _b_share(raw):
                 return _b_share(raw)
             if hint == 'HKG':
-                return Resolution('review', code=raw, message=f'代码 {raw} 是 6 位，但这一行看起来是港股。请核对。')
+                return Resolution('review', code=raw, message=msg('代码 {raw} 是 6 位，但这一行看起来是港股。请核对。', raw=raw))
             return a_share(raw, hint)
         if len(raw) > 6:
-            return Resolution('review', code=raw, message=f'代码 {raw} 的位数不对。')
+            return Resolution('review', code=raw, message=msg('代码 {raw} 的位数不对。', raw=raw))
         padded = raw.zfill(6)
         if hint == 'HKG' or short_code_market == 'HKG':
             return _ok(raw, hk_ticker(raw, known), 'stock')
@@ -303,21 +316,22 @@ def resolve(text, *, hint: Optional[str] = None, numeric_cell: bool = False, fil
             mainland = a_share(padded)
             return Resolution('review', code=raw,
                               choices=[hk_ticker(raw, known)] + ([mainland.ticker] if mainland.status == 'ok' else []),
-                              message=f'代码 {raw} 是港股代码的写法（5 位，带前导零），但这一行的市场是'
-                                      f'{MARKET_NAMES.get(hint, hint)}。请核对后选择正式代码。')
+                              message=msg('代码 {raw} 是港股代码的写法（5 位，带前导零），但这一行的市场是{market}。请核对后选择正式代码。', raw=raw,
+                                          market=MARKET_NAMES.get(hint, hint)))
         if hint in ('SHA', 'SHE', 'BSE') or short_code_market == 'A':
-            return a_share(padded, hint, note=f'代码补足前导零为 {padded}')
+            return a_share(padded, hint, note=msg('代码补足前导零为 {padded}', padded=padded))
         if numeric_cell or file_has_a_codes:
             choices = [hk_ticker(raw, known)]
             padded_result = a_share(padded)
             if padded_result.status == 'ok':
                 choices.insert(0, padded_result.ticker)
             return Resolution('review', code=raw, choices=choices,
-                              message=f'代码只有 {len(raw)} 位：可能是丢了前导零的 A 股代码 {padded}，也可能是港股。请选择。')
-        return _ok(raw, hk_ticker(raw, known), 'stock', '5 位以内的数字代码按港股处理')
+                              message=msg('代码只有 {count} 位：可能是丢了前导零的 A 股代码 {padded}，也可能是港股。请选择。', count=len(raw),
+                                          padded=padded))
+        return _ok(raw, hk_ticker(raw, known), 'stock', msg('5 位以内的数字代码按港股处理'))
     if re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,14}', raw):
         return us(raw, known, aliases, us_hint)
-    return Resolution('review', code=raw, message=f'无法识别的代码：{clean(text)}')
+    return Resolution('review', code=raw, message=msg('无法识别的代码：{cell}', cell=clean(text)))
 
 
 def lot_size(ticker: Optional[str]) -> Optional[int]:
@@ -345,12 +359,12 @@ def check_ticker(text) -> str:
     exchange, code = ticker.split(':', 1)
     if exchange in ('SHA', 'SHE'):
         if not re.fullmatch(r'\d{6}', code):
-            raise LedgerError('A 股代码必须是 6 位数字')
+            raise LedgerError(msg('A 股代码必须是 6 位数字'))
         result = a_share(code, exchange)
         if result.status != 'ok':
-            raise LedgerError(result.message or '无法使用这个代码')
+            raise LedgerError(result.message or msg('无法使用这个代码'))
     if exchange == 'HKG' and not re.fullmatch(r'\d{1,5}', code):
-        raise LedgerError('港股代码是 1 到 5 位数字')
+        raise LedgerError(msg('港股代码是 1 到 5 位数字'))
     if exchange in ('NASDAQ', 'NYSE') and not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,14}', code):
-        raise LedgerError('美股代码以字母开头')
+        raise LedgerError(msg('美股代码以字母开头'))
     return ticker

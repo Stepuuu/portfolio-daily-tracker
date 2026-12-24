@@ -54,6 +54,7 @@ from backtesting.data.symbols import (
 from core.isolated_call import CallBusy, CallTimeout, IsolatedCalls
 from core.market import tencent_bars
 from core.provider_errors import ERR_CONNECTION, ERR_TIMEOUT, classify
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -356,12 +357,13 @@ class DataLoader:
             df = ak.stock_zh_a_hist_tx(symbol=("sh" if exchange == "SHA" else "sz") + code, adjust=adjust,
                                        start_date=start_date.replace("-", ""), end_date=end_date.replace("-", ""))
         if df is None or df.empty:
-            raise ValueError(f"{source} 没有返回 {sym.ticker} 的数据")
+            raise ValueError(msg("{source} 没有返回 {ticker} 的数据", source=source, ticker=sym.ticker))
         df = df[[c for c in ("date", "open", "high", "low", "close", "volume", "amount") if c in df.columns]].copy()
         df["date"] = pd.to_datetime(df["date"])
         df = df[(df["date"] >= pd.Timestamp(start_date)) & (df["date"] <= pd.Timestamp(end_date))]
         if df.empty:
-            raise ValueError(f"{source} 在 {start_date}~{end_date} 没有 {sym.ticker} 的数据")
+            raise ValueError(msg("{source} 在 {start_date}~{end_date} 没有 {ticker} 的数据", source=source,
+                                 start_date=start_date, end_date=end_date, ticker=sym.ticker))
         df["volume"] = pd.to_numeric(df["volume"], errors="raise").astype(float)  # shares, whoever answered
         df.attrs["volume_unit"] = "shares"
         df["symbol"] = code
@@ -393,7 +395,7 @@ class DataLoader:
     ) -> pd.DataFrame:
         """通过 yfinance 获取美股 / 港美指数日 K 线 (symbol 为 Yahoo 代码)"""
         if adjust == "hfq":
-            raise ValueError("yfinance 不提供后复权 (hfq) 数据; 美股请用前复权 (qfq) 或不复权")
+            raise ValueError(msg("yfinance 不提供后复权 (hfq) 数据; 美股请用前复权 (qfq) 或不复权"))
         try:
             import yfinance as yf
 
@@ -414,7 +416,7 @@ class DataLoader:
             df = yf.download(symbol, start=start.strftime("%Y-%m-%d"), end=end_exclusive,
                              auto_adjust=auto_adj, multi_level_index=False, progress=False)
             if df is None or df.empty:
-                raise ValueError(f"yfinance 没拉取到数据: {symbol}")
+                raise ValueError(msg("yfinance 没拉取到数据: {symbol}", symbol=symbol))
 
             df = df.reset_index()
             # 重命名列
@@ -439,7 +441,8 @@ class DataLoader:
             if len(df) and df.iloc[-1][["open", "high", "low", "close"]].isna().any():
                 df = df.iloc[:-1].copy()
             if df.empty:
-                raise ValueError(f"yfinance 在 {start_date}~{end_date} 没有 {symbol} 的数据")
+                raise ValueError(msg("yfinance 在 {start_date}~{end_date} 没有 {symbol} 的数据", start_date=start_date,
+                                     end_date=end_date, symbol=symbol))
             df["volume"] = pd.to_numeric(df["volume"], errors="raise").astype(float)  # shares
             # yfinance 可能没有 amount
             if "amount" not in df.columns and "volume" in df.columns and "close" in df.columns:
@@ -481,7 +484,8 @@ class DataLoader:
                 fetch = _eastmoney_index
             fetch = fetch or getattr(ak, AKSHARE_RENAMED.get(function, function), None)
             if fetch is None:
-                raise RuntimeError(f"当前安装的 akshare 没有 {function} 接口, 无法下载 {symbol}; 请升级 akshare")
+                raise RuntimeError(msg("当前安装的 akshare 没有 {function} 接口, 无法下载 {symbol}; 请升级 akshare",
+                                       function=function, symbol=symbol))
 
             kwargs = dict(
                 symbol=symbol,
@@ -494,7 +498,8 @@ class DataLoader:
                 kwargs["adjust"] = adjust
             df = fetch(**kwargs)
             if df is None or df.empty:
-                raise ValueError(f"{function} 没有返回 {symbol} 在 {start_date}~{end_date} 的数据")
+                raise ValueError(msg("{function} 没有返回 {symbol} 在 {start_date}~{end_date} 的数据", function=function,
+                                     symbol=symbol, start_date=start_date, end_date=end_date))
 
             df = df.rename(columns=EM_COLUMNS)
             volume = pd.to_numeric(df["volume"], errors="raise").astype(float)

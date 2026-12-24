@@ -10,6 +10,7 @@ import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { parseImport } from '@/services/imports'
 import { TEMPLATE_URL } from '@/services/ledger'
 import { fmtDateTime } from '@/lib/format'
+import { t } from '@/lib/i18n'
 import { ACCEPTED_FILES, MAX_IMPORT_BYTES, STATEMENT_LABELS, TOO_LARGE } from '@/features/import/flow'
 import { NEXT_LABEL, uploadFailure, type Failure } from '@/features/import/errors'
 import { FIRST_PAGE } from '@/features/import/rows'
@@ -19,7 +20,7 @@ import { download } from '@/components/ledger/useLedger'
 const NEW_ACCOUNT = '\u0000new'
 
 const STATEMENT_OPTIONS = [
-  { value: 'auto', label: '自动识别' },
+  { value: 'auto', label: t('自动识别') },
   ...(Object.entries(STATEMENT_LABELS) as [Statement, string][]).map(([value, label]) => ({ value, label })),
 ]
 
@@ -71,11 +72,11 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
       return
     }
     if (!account) {
-      setAccountError('请选择账户或填写新账户名称')
+      setAccountError(t('请选择账户或填写新账户名称'))
       return
     }
     if (file.size > MAX_IMPORT_BYTES) {
-      setFailure({ status: 413, title: '文件太大', message: TOO_LARGE, next: 'none' })
+      setFailure({ status: 413, title: t('文件太大'), message: TOO_LARGE, next: 'none' })
       return
     }
     upload.mutate(file)
@@ -101,20 +102,20 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
   )
 
   return (
-    <Panel title="选择文件" description="券商导出的交割单、资金对账单或持仓；先在这里核对，确认后才入账。">
+    <Panel title={t('选择文件')} description={t('券商导出的交割单、资金对账单或持仓；先在这里核对，确认后才入账。')}>
       <div className="flex flex-col gap-4">
         {current && (
           <InlineAlert
             tone="info"
-            title={`正在导入：${current.file.name}`}
-            action={onReplace && <Button size="sm" onClick={onReplace} disabledReason={readOnlyReason}>换一个文件</Button>}
+            title={t('正在导入：{file}', { file: current.file.name })}
+            action={onReplace && <Button size="sm" onClick={onReplace} disabledReason={readOnlyReason}>{t('换一个文件')}</Button>}
           >
-            账户“{current.account}” · 上传于 {fmtDateTime(current.created_at)}。换一个文件会放弃这次导入（账本不受影响）。
+            {t('账户“{account}” · 上传于 {time}。换一个文件会放弃这次导入（账本不受影响）。', { account: current.account, time: fmtDateTime(current.created_at) })}
           </InlineAlert>
         )}
         {readOnlyReason && (
-          <InlineAlert tone="info" title="导入已停用">
-            {readOnlyReason}：可以查看这个页面，但不能上传文件，也不会生成入账预览。
+          <InlineAlert tone="info" title={t('导入已停用')}>
+            {t('{reason}：可以查看这个页面，但不能上传文件，也不会生成入账预览。', { reason: readOnlyReason })}
           </InlineAlert>
         )}
 
@@ -122,8 +123,8 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
           <>
             <div className="grid max-w-[720px] gap-4 sm:grid-cols-2">
               <Field
-                label="导入到账户"
-                hint={selected === NEW_ACCOUNT ? '新账户先导入持仓文件建立期初，之后才能导入交割单' : undefined}
+                label={t('导入到账户')}
+                hint={selected === NEW_ACCOUNT ? t('新账户先导入持仓文件建立期初，之后才能导入交割单') : undefined}
               >
                 <Select
                   value={selected}
@@ -132,10 +133,10 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
                     setChoice(event.target.value)
                     setAccountError(null)
                   }}
-                  options={[...accounts.map((name) => ({ value: name, label: name })), { value: NEW_ACCOUNT, label: '新账户…' }]}
+                  options={[...accounts.map((name) => ({ value: name, label: name })), { value: NEW_ACCOUNT, label: t('新账户…') }]}
                 />
               </Field>
-              <Field label="文件类型" hint="一般不用改：按表头自动识别">
+              <Field label={t('文件类型')} hint={t('一般不用改：按表头自动识别')}>
                 <Select
                   value={statement}
                   disabled={Boolean(readOnlyReason)}
@@ -144,12 +145,12 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
                 />
               </Field>
               {selected === NEW_ACCOUNT && (
-                <Field label="新账户名称" required error={accountError ?? undefined}>
+                <Field label={t('新账户名称')} required error={accountError ?? undefined}>
                   <Input
                     value={newName}
                     maxLength={240}
                     disabled={Boolean(readOnlyReason)}
-                    placeholder="如 主账户"
+                    placeholder={t('如 主账户')}
                     onChange={(event) => {
                       setNewName(event.target.value)
                       setAccountError(null)
@@ -162,7 +163,7 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
             {readOnlyReason ? (
               <div className={zone} aria-disabled="true">
                 <Lock size={20} aria-hidden />
-                <span className="text-body">拖入文件或点击选择</span>
+                <span className="text-body">{t('拖入文件或点击选择')}</span>
                 <span className="text-table">{readOnlyReason}</span>
               </div>
             ) : (
@@ -183,20 +184,20 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
                 {upload.isPending || waiting ? (
                   <>
                     <Loader2 size={20} aria-hidden className="animate-spin text-accent motion-reduce:animate-none" />
-                    <span role="status" className="text-body text-fg">正在读取 {lastFile.current?.name ?? '文件'}…</span>
+                    <span role="status" className="text-body text-fg">{t('正在读取 {file}…', { file: lastFile.current?.name ?? t('文件') })}</span>
                   </>
                 ) : (
                   <>
                     <Upload size={20} aria-hidden className="text-accent" />
-                    <span className="text-body font-medium text-fg">拖入文件或点击选择</span>
-                    <span className={cx('text-table text-fg-3', numeric)}>CSV / XLS / XLSX / TXT · 不超过 5 MB · 一次一个文件</span>
+                    <span className="text-body font-medium text-fg">{t('拖入文件或点击选择')}</span>
+                    <span className={cx('text-table text-fg-3', numeric)}>{t('CSV / XLS / XLSX / TXT · 不超过 5 MB · 一次一个文件')}</span>
                   </>
                 )}
                 <input
                   id={inputId}
                   type="file"
                   accept={ACCEPTED_FILES}
-                  aria-label="选择券商文件"
+                  aria-label={t('选择券商文件')}
                   className="sr-only"
                   disabled={upload.isPending}
                   onChange={(event) => {
@@ -225,8 +226,8 @@ export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, 
 
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-3">
           <FileUp size={14} aria-hidden className="max-sm:hidden" />
-          按本系统的标准 CSV 模板填好的文件也在这里导入，每一行要有自己的流水号，免得重复入账。
-          <Button size="sm" variant="ghost" icon={Download} onClick={() => download(TEMPLATE_URL)}>下载模板</Button>
+          {t('按本系统的标准 CSV 模板填好的文件也在这里导入，每一行要有自己的流水号，免得重复入账。')}
+          <Button size="sm" variant="ghost" icon={Download} onClick={() => download(TEMPLATE_URL)}>{t('下载模板')}</Button>
         </p>
       </div>
     </Panel>

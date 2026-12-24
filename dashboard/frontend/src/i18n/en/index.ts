@@ -8,5 +8,16 @@ import plans from './plans'
 import trades from './trades'
 import ledger from './ledger'
 import setup from './setup'
+import performance from './performance'
+import imports from './imports'
+import review from './review'
+import settings from './settings'
+import backtest from './backtest'
+import lab from './lab'
+import reports from './reports'
+import assistant from './assistant'
 
-export default { ...common, ...shell, ...today, ...market, ...alerts, ...plans, ...trades, ...ledger, ...setup } as Record<string, string>
+export default {
+  ...common, ...shell, ...today, ...market, ...alerts, ...plans, ...trades, ...ledger, ...setup, ...performance, ...imports,
+  ...review, ...settings, ...backtest, ...lab, ...reports, ...assistant,
+} as Record<string, string>

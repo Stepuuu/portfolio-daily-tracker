@@ -28,6 +28,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Path, Query
 
 from core.routines import briefs
+from core.texts import msg
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ def _guard(operation):
         raise HTTPException(422, str(exc)) from None
     except Exception as exc:
         logger.warning("briefs API failed: %s", type(exc).__name__)
-        raise HTTPException(503, "暂时无法读取简报，请稍后重试。") from None
+        raise HTTPException(503, msg("暂时无法读取简报，请稍后重试。")) from None
 
 
 @router.get("")

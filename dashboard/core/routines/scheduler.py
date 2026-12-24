@@ -100,13 +100,14 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from core import desk_store, notify, provider_errors
 from core.market.calendar import SHANGHAI, SessionClock, load_holidays
-from core.texts import msg
+from core.texts import Msg, kept, msg, packed, with_texts
 from core.waiting import set_within
 
 logger = logging.getLogger(__name__)
 
 # The summary of an attempt the backend's stop interrupted (it is retried at once after the restart).
-INTERRUPTED = "运行被中断：后端在运行期间停止"
+INTERRUPTED = msg("运行被中断：后端在运行期间停止")
+REQUESTED = msg("已请求手动运行")
 
 STATUSES = ("pending", "running", "ok", "failed", "skipped", "unavailable")
 OUTCOMES = ("ok", "failed", "skipped", "unavailable")
@@ -125,6 +126,8 @@ LEASE = timedelta(minutes=5)
 CLOCK_SLACK = timedelta(seconds=1)
 MAX_SUMMARY = 500
 MAX_DETAIL = 20000
+# In the stored detail only: how a summary made with core.texts.msg can be translated (as in core.notify).
+TEXTS = "_texts"
 MAX_LIMIT = 200
 _SEARCH_DAYS = 40
 
@@ -300,18 +303,25 @@ def _parse(text: Optional[str]) -> Optional[datetime]:
 
 
 def _cut(text: str, limit: int = MAX_SUMMARY) -> str:
-    text = str(text or "").strip()
-    return text if len(text) <= limit else text[:limit - 1] + "…"
+    line = str(text or "").strip()
+    return kept(text or "", line if len(line) <= limit else line[:limit - 1] + "…")
 
 
-def _encode_detail(detail: Optional[dict]) -> Optional[str]:
-    if detail is None:
+def _encode_detail(detail: Optional[dict], summary: str = "") -> Optional[str]:
+    """``detail`` as stored; beside it, in a hidden key, how ``summary`` is made, for an English page."""
+    said = {TEXTS: {"summary": packed(summary)}} if isinstance(summary, Msg) and summary else {}
+    if detail is None and not said:
         return None
+    if detail is not None and not isinstance(detail, dict):
+        detail = {"value": str(detail)}
     try:
-        encoded = desk_store.encode(detail if isinstance(detail, dict) else {"value": str(detail)})
+        encoded = None if detail is None else desk_store.encode(detail)
     except (TypeError, ValueError):
         return desk_store.encode({"note": "detail was not JSON"})
-    return encoded if len(encoded) <= MAX_DETAIL else desk_store.encode({"note": "detail was too large"})
+    if encoded is not None and len(encoded) > MAX_DETAIL:
+        return desk_store.encode({"note": "detail was too large"})
+    both = desk_store.encode({**(detail or {}), **said})
+    return both if len(both) <= MAX_DETAIL else encoded      # it is shown in Chinese then
 
 
 def _decode(row) -> Optional[dict]:
@@ -319,6 +329,13 @@ def _decode(row) -> Optional[dict]:
         return None
     item = dict(row)
     item["detail"] = json.loads(item["detail"]) if item["detail"] else None
+    said = item["detail"].pop(TEXTS, None) if isinstance(item["detail"], dict) else None
+    if said is not None:
+        item["detail"] = item["detail"] or None
+        # The same words as stored (a request for a manual run writes others), but an English page can have them in English.
+        item["summary"] = with_texts(item["summary"], said.get("summary") if isinstance(said, dict) else None)
+    if item["summary"] == REQUESTED:
+        item["summary"] = REQUESTED
     item["status_text"] = (WAITING_TEXT if item["status"] == "pending" and item.get("error_category") == WAITING
                            else STATUS_TEXT.get(item["status"], item["status"]))
     item.pop("owner", None)
@@ -632,17 +649,17 @@ class Scheduler:
                 logger.warning("routine %s %s: attempt %s was interrupted (its claim expired)",
                                routine.kind, trading_date, row["attempts"])
                 if expired:
-                    self._expire(db, routine, row, now, deadline, "运行被中断：后端在运行期间停止")
+                    self._expire(db, routine, row, now, deadline, INTERRUPTED)
                     return None
                 if row["attempts"] >= routine.max_attempts:
-                    self._record(db, routine, row, now, failed("运行被中断：后端在运行期间停止", "interrupted"))
+                    self._record(db, routine, row, now, failed(INTERRUPTED, "interrupted"))
                     return None
             elif status in ("failed", "pending"):
                 next_attempt = _parse(row["next_attempt_at"])
                 if next_attempt is None:
                     return None
                 if expired:
-                    self._expire(db, routine, row, now, deadline, row["summary"])
+                    self._expire(db, routine, row, now, deadline, _decode(row)["summary"])
                     return None
                 # A retry time further ahead than the longest retry delay (a wait: than ``WAIT_LIMIT``)
                 # was set before the clock went back: it is due now rather than after the size of the step.
@@ -681,7 +698,7 @@ class Scheduler:
                 logger.warning("routine %s %s attempt %s raised %s", routine.kind, trading_date, row["attempts"],
                                type(exc).__name__)
                 # The class name and message stay in the log; the run row and its notice get a fixed text.
-                outcome = failed(f"内部错误：{provider_errors.classify(exc)}", "internal")
+                outcome = failed(msg("内部错误：{error}", error=provider_errors.classify(exc)), "internal")
             try:
                 await asyncio.to_thread(self._finish, routine, row, outcome)
             except Exception as exc:
@@ -706,7 +723,7 @@ class Scheduler:
                 result = await result
         if not isinstance(result, Outcome) or not (
                 result.status in OUTCOMES or (result.status == "pending" and result.not_before is not None)):
-            return failed("内部错误（运行结果无效）", "internal")
+            return failed(msg("内部错误（运行结果无效）"), "internal")
         return result
 
     def _finish(self, routine: Routine, row: dict, outcome: Outcome, *, retry_now: bool = False) -> None:
@@ -725,7 +742,7 @@ class Scheduler:
                 except Exception as exc:
                     logger.warning("routine %s %s: publishing the result failed: %s", routine.kind,
                                    row["trading_date"], type(exc).__name__)
-                    outcome = failed("结果未能保存", "internal")
+                    outcome = failed(msg("结果未能保存"), "internal")
             self._record(db, routine, current_row, now, outcome, retry_now=retry_now)
 
     def _record(self, db, routine: Routine, row, now: datetime, outcome: Outcome, *, retry_now: bool = False,
@@ -739,14 +756,14 @@ class Scheduler:
             deadline = self._deadline(routine, row["trading_date"])
             if deadline is not None and _aware(outcome.not_before) > deadline:
                 # It could only run after the deadline: given up now, as an expired attempt would be.
-                outcome, final = failed(f"{_cut(outcome.summary, 200)}；但已过补做期限（{deadline:%m-%d %H:%M}）",
-                                        "expired"), True
+                outcome, final = failed(msg("{summary}；但已过补做期限（{deadline}）", summary=_cut(outcome.summary, 200),
+                                            deadline=f"{deadline:%m-%d %H:%M}"), "expired"), True
         if outcome.status == "pending" and outcome.not_before is not None and not final:
             # A wait: no retry used up (the claim counted one), nothing notified.
             db.execute("UPDATE routine_runs SET status='pending', attempts=MAX(attempts-1, 0), finished_at=?, "
                        "summary=?, error_category=?, detail=?, next_attempt_at=?, lease_until=NULL, updated_at=? "
                        "WHERE id=?",
-                       (stamp, _cut(outcome.summary), WAITING, _encode_detail(outcome.detail),
+                       (stamp, _cut(outcome.summary), WAITING, _encode_detail(outcome.detail, _cut(outcome.summary)),
                         _iso(outcome.not_before), stamp, row["id"]))
             return
         next_attempt = None
@@ -759,7 +776,7 @@ class Scheduler:
         db.execute("UPDATE routine_runs SET status=?, finished_at=?, summary=?, error_category=?, detail=?, "
                    "next_attempt_at=?, lease_until=NULL, updated_at=? WHERE id=?",
                    (outcome.status, stamp, _cut(outcome.summary), outcome.error_category,
-                    _encode_detail(outcome.detail), next_attempt, stamp, row["id"]))
+                    _encode_detail(outcome.detail, _cut(outcome.summary)), next_attempt, stamp, row["id"]))
         if outcome.status == "failed" and next_attempt is None:
             # In the same transaction: "gave up" and "told the user" commit together, once per day.
             ending = (msg("已过自动补做的期限，不会再自动重试。") if outcome.error_category == "expired"
@@ -776,7 +793,9 @@ class Scheduler:
         """Give up an attempt that is due only after the kind's deadline (with the one notification)."""
         logger.warning("routine %s %s: the retry deadline has passed; giving up", routine.kind, row["trading_date"])
         before = _cut(reason or "", 200)
-        summary = f"已过补做期限（{deadline:%m-%d %H:%M}），未再运行" + (f"；上次结果：{before}" if before else "")
+        until = f"{deadline:%m-%d %H:%M}"
+        summary = (msg("已过补做期限（{deadline}），未再运行；上次结果：{before}", deadline=until, before=before) if before
+                   else msg("已过补做期限（{deadline}），未再运行", deadline=until))
         self._record(db, routine, row, now, failed(summary, "expired"), final=True)
 
     # -- manual runs ---------------------------------------------------------
@@ -794,7 +813,7 @@ class Scheduler:
         if routine is None:
             raise UnknownRoutine(kind)
         if mode() == "demo":
-            raise RunRefused("演示模式只读，例行任务不会运行。")
+            raise RunRefused(msg("演示模式只读，例行任务不会运行。"))
         if routine.refuse is not None:
             reason = routine.refuse()
             if reason:
@@ -803,10 +822,10 @@ class Scheduler:
         now = clock.now()
         due_at = routine.due(clock)
         if due_at is None:
-            raise RunRefused(f"今天不运行{routine.title}（非交易日）。")
+            raise RunRefused(msg("今天不运行{title}（非交易日）。", title=routine.title))
         due_at = _aware(due_at)
         if now < due_at:
-            raise RunRefused(f"还没到{routine.title}的运行时间（{due_at:%H:%M} 之后）。")
+            raise RunRefused(msg("还没到{title}的运行时间（{time} 之后）。", title=routine.title, time=f"{due_at:%H:%M}"))
         trading_date, stamp = due_at.date().isoformat(), _iso(now)
         _ensure()
         with desk_store.transaction() as db:
@@ -814,14 +833,14 @@ class Scheduler:
             if row is None:
                 db.execute("INSERT INTO routine_runs(kind, trading_date, status, attempts, due_at, next_attempt_at, "
                            "summary, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                           (kind, trading_date, "pending", 0, _iso(due_at), stamp, "已请求手动运行", stamp, stamp))
+                           (kind, trading_date, "pending", 0, _iso(due_at), stamp, REQUESTED, stamp, stamp))
             elif row["status"] == "running":
-                raise RunRefused(f"{routine.title}正在运行，请稍后查看结果。")
+                raise RunRefused(msg("{title}正在运行，请稍后查看结果。", title=routine.title))
             elif row["status"] == "ok":
-                raise RunRefused(f"今天的{routine.title}已经完成，无需再次运行。")
+                raise RunRefused(msg("今天的{title}已经完成，无需再次运行。", title=routine.title))
             elif row["status"] != "pending":
                 db.execute("UPDATE routine_runs SET status='pending', next_attempt_at=?, summary=?, updated_at=? "
-                           "WHERE id=?", (stamp, "已请求手动运行", stamp, row["id"]))
+                           "WHERE id=?", (stamp, REQUESTED, stamp, row["id"]))
             elif row["error_category"] == WAITING:
                 # A wait is looked at again now, on the same row: it still uses up no retry and notifies nothing,
                 # and the run waits on with the same row if it cannot be done yet.

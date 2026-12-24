@@ -13,6 +13,8 @@ import logging
 
 import httpx
 
+from core.texts import msg
+
 logger = logging.getLogger(__name__)
 
 
@@ -21,24 +23,24 @@ def format_httpx_error(provider_name: str, error: Exception) -> str:
     logger.warning("model call to %s failed: %s%s", provider_name, type(error).__name__,
                    f" (HTTP {status})" if status else "")
     if isinstance(error, httpx.TimeoutException):
-        return f"{provider_name} 请求超时，请稍后重试"
+        return msg('{provider} 请求超时，请稍后重试', provider=provider_name)
 
     if status is not None:
         if status == 401:
-            return f"{provider_name} 鉴权失败 (401)。请检查 API Key"
+            return msg('{provider} 鉴权失败 (401)。请检查 API Key', provider=provider_name)
         if status == 403:
-            return f"{provider_name} 无权限访问 (403)"
+            return msg('{provider} 无权限访问 (403)', provider=provider_name)
         if status == 404:
-            return f"{provider_name} 接口地址不存在 (404)"
+            return msg('{provider} 接口地址不存在 (404)', provider=provider_name)
         if status == 408:
-            return f"{provider_name} 请求超时 (408)"
+            return msg('{provider} 请求超时 (408)', provider=provider_name)
         if status == 429:
-            return f"{provider_name} 触发限流 (429)。请稍后重试"
+            return msg('{provider} 触发限流 (429)。请稍后重试', provider=provider_name)
         if 500 <= status < 600:
-            return f"{provider_name} 上游服务错误 ({status})。请稍后重试"
-        return f"{provider_name} 请求失败 ({status})。请检查请求配置"
+            return msg('{provider} 上游服务错误 ({status})。请稍后重试', provider=provider_name, status=status)
+        return msg('{provider} 请求失败 ({status})。请检查请求配置', provider=provider_name, status=status)
 
     if isinstance(error, httpx.RequestError):
-        return f"{provider_name} 网络请求失败。请检查网络、代理和 API 地址"
+        return msg('{provider} 网络请求失败。请检查网络、代理和 API 地址', provider=provider_name)
 
-    return f"{provider_name} 调用失败：模型服务的回应无法处理"
+    return msg('{provider} 调用失败：模型服务的回应无法处理', provider=provider_name)

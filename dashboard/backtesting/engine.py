@@ -36,6 +36,7 @@ from .analyzer.stats import BacktestStats, ANNUALIZATION_NOTE, TRADE_STATS_NOTE
 from .analyzer.caveats import INFO, WARNING, build_caveats, caveat
 from .broker.fees import default_schedule, fees_assumption_text
 from .summary import data_caveats
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -381,7 +382,7 @@ class BacktestEngine:
             except BarsUnavailableError as exc:
                 if state is not None and state["invalid"] is not None:
                     raise state["invalid"]          # the provider's bars failed the quality gate
-                raise MarketDataUnavailableError(f"{exc} (未启用本地缓存)") from exc
+                raise MarketDataUnavailableError(msg("{exc} (未启用本地缓存)", exc=exc)) from exc
         logger.info("[Engine] %s %s~%s: 下载 (不写缓存), %d 根 (source %s)", sym.ticker, coverage.first,
                     coverage.last, coverage.rows, coverage.source)
         return bars, dataclasses.replace(coverage, store_key="", cached=False)
@@ -990,35 +991,36 @@ class BacktestResult:
         if getattr(coverage, "ends_early", False):
             out.append(caveat(
                 "data_ends_early", WARNING,
-                f"{symbol}：行情只到 {coverage.last or '（无）'}，而 {coverage.last_session} 已经收盘，取到的数据里"
-                f"没有这一天的日 K 线（数据源可能还没发布，也可能停牌）；结果截至 {coverage.last or '（无）'}，"
-                f"不含之后的交易日，稍后再运行会重新下载。",
+                msg("{symbol}：行情只到 {last}，而 {last_session} 已经收盘，取到的数据里没有这一天的日 K 线（数据源可能还没发布，也可能停牌）；结果截至 {last}，"
+                    "不含之后的交易日，稍后再运行会重新下载。", symbol=symbol, last=coverage.last or msg("（无）"),
+                    last_session=coverage.last_session),
             ))
         if coverage.unverified:
             out.append(caveat(
                 "unverified_splice", WARNING,
-                f"{symbol}：{'、'.join(coverage.unverified[:5])} 的 K 线来自本地缓存里更早的一次下载，本次下载没有这些"
-                f"日期，无法核对复权锚点；数据在 {'、'.join(coverage.splice_seams[:5])} 处由两次下载拼接而成，锚点不同"
-                f"就会在拼接处出现假的涨跌，结果可能失真。",
+                msg("{symbol}：{days} 的 K 线来自本地缓存里更早的一次下载，本次下载没有这些日期，无法核对复权锚点；"
+                    "数据在 {seams} 处由两次下载拼接而成，锚点不同就会在拼接处出现假的涨跌，结果可能失真。", symbol=symbol,
+                    days=msg("、").join(coverage.unverified[:5]), seams=msg("、").join(coverage.splice_seams[:5])),
             ))
         if coverage.dropped_provisional:
             out.append(caveat(
                 "provisional_dropped", WARNING,
-                f"{symbol}：{'、'.join(coverage.dropped_provisional[:5])} 的 K 线是当天收盘前取得或存入的临时数据，"
-                f"不是当天最终的 K 线，没有用于回测，也没能重新下载；这些交易日没有行情，结果按缺少这些天计算。",
+                msg("{symbol}：{days} 的 K 线是当天收盘前取得或存入的临时数据，不是当天最终的 K 线，没有用于回测，"
+                    "也没能重新下载；这些交易日没有行情，结果按缺少这些天计算。", symbol=symbol,
+                    days=msg("、").join(coverage.dropped_provisional[:5])),
             ))
         if coverage.warmup_seam:
             out.append(caveat(
                 "warmup_seam", WARNING,
-                f"{symbol}：本地缓存里 {coverage.warmup_seam} 之前的 K 线来自另一次下载，没有和回测区间所在的那段数据"
-                f"核对过（复权锚点可能不同，中间也可能缺 K 线），拼在一起可能出现假的涨跌，所以没有用作预热，"
-                f"也没能重新下载连贯的历史；预热期只用了 {coverage.warmup_seam} 起的数据。",
+                msg("{symbol}：本地缓存里 {day} 之前的 K 线来自另一次下载，没有和回测区间所在的那段数据核对过（复权锚点可能不同，中间也可能缺 K 线），"
+                    "拼在一起可能出现假的涨跌，所以没有用作预热，也没能重新下载连贯的历史；预热期只用了 {day} 起的数据。", symbol=symbol,
+                    day=coverage.warmup_seam),
             ))
         if coverage.provisional_last_bar:
             out.append(caveat(
                 "provisional_bar", INFO,
-                f"{symbol}：请求区间包含今天，今天的日 K 线要等收盘后才是最终数据，没有用于回测，也没有存入缓存；"
-                f"结果截至最后一个已收盘的交易日 {coverage.last}。",
+                msg("{symbol}：请求区间包含今天，今天的日 K 线要等收盘后才是最终数据，没有用于回测，也没有存入缓存；"
+                    "结果截至最后一个已收盘的交易日 {last}。", symbol=symbol, last=coverage.last),
             ))
         return out
 
@@ -1026,8 +1028,9 @@ class BacktestResult:
         """stale_price: a held symbol valued at an older close on days it had no bar."""
         return [caveat(
             "stale_price", INFO,
-            f"{item['symbol']} 有 {item['days']} 个交易日（{item['first']}~{item['last']}）仍持有但没有当日行情"
-            f"（停牌、休市或数据缺失）：这些天按它此前最后一个收盘价估值，净值没有反映它在这些天的涨跌。",
+            msg("{symbol} 有 {days} 个交易日（{first}~{last}）仍持有但没有当日行情（停牌、休市或数据缺失）："
+                "这些天按它此前最后一个收盘价估值，净值没有反映它在这些天的涨跌。",
+                symbol=item['symbol'], days=item['days'], first=item['first'], last=item['last']),
         ) for item in self.stale_valuations]
 
     @property

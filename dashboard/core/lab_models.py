@@ -4,6 +4,8 @@ from datetime import date
 from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.texts import msg
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -23,7 +25,7 @@ class ExperimentParams(StrictModel):
     @model_validator(mode="after")
     def enough_test(self):
         if self.train_ratio + self.validation_ratio > .9:
-            raise ValueError("至少保留 10% 的时间用于最终测试")
+            raise ValueError(msg("至少保留 10% 的时间用于最终测试"))
         return self
 
 
@@ -42,7 +44,7 @@ class RunRequest(StrictModel):
     @model_validator(mode="after")
     def agent_connection(self):
         if self.mode == "agent" and not self.connection_id:
-            raise ValueError("自动研究需要选择模型连接")
+            raise ValueError(msg("自动研究需要选择模型连接"))
         return self
 
 
@@ -62,15 +64,15 @@ class Connection(StrictModel):
             return None
         parsed = urlsplit(value)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("API 地址必须是 HTTP(S) 地址，不能包含凭据、查询或片段")
+            raise ValueError(msg("API 地址必须是 HTTP(S) 地址，不能包含凭据、查询或片段"))
         return value.rstrip("/")
 
     @model_validator(mode="after")
     def required_model(self):
         if self.provider in {"openai", "anthropic"} and not self.model:
-            raise ValueError("API 连接需要填写模型名称")
+            raise ValueError(msg("API 连接需要填写模型名称"))
         if self.provider.endswith("_cli") and (self.base_url or self.api_key_env):
-            raise ValueError("官方 CLI 连接使用客户端已有登录；第三方 API 请创建 API 连接")
+            raise ValueError(msg("官方 CLI 连接使用客户端已有登录；第三方 API 请创建 API 连接"))
         return self
 
 
@@ -87,13 +89,13 @@ class MarketDatasetRequest(StrictModel):
     def symbols_valid(cls, values):
         from core.lab_data import SYMBOL
         if len(set(values)) != len(values) or any(not SYMBOL.fullmatch(x) for x in values):
-            raise ValueError("股票代码无效或重复")
+            raise ValueError(msg("股票代码无效或重复"))
         return values
 
     @model_validator(mode="after")
     def range_valid(self):
         if self.start >= self.end or (self.end - self.start).days > 7305:
-            raise ValueError("请选择开始日期早于结束日期且不超过 20 年的数据区间")
+            raise ValueError(msg("请选择开始日期早于结束日期且不超过 20 年的数据区间"))
         return self
 
 

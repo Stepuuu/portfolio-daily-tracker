@@ -51,7 +51,11 @@ A fact::
 Storage: table ``briefs`` in ``desk.sqlite3``, one row per kind and trading
 date, replaced when that day is generated again (a retry or a manual run), so
 the page shows exactly what was generated and when. Readers use ``ready()``
-and never create the store.
+and never create the store. The texts are stored as they are written, in Chinese;
+one hidden key (``_texts``, ``core.texts.texts_of``) keeps their templates, so
+that ``load`` gives texts an English page can have in English. ``load`` takes it
+out: no answer, notification or fact for the model has it. A brief stored
+without it loads as before and stays Chinese.
 
 Settings (environment, read at every use, like ``TRACKER_CLOSE_SNAPSHOT``)::
 
@@ -97,7 +101,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core import desk_store, notify
 from core.market.calendar import CN, SHANGHAI, SessionClock
-from core.texts import msg
+from core.texts import msg, texts_of, with_texts
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +117,8 @@ def ready(kind: str, trading_date) -> Tuple[str, str]:
 
 VERSION = 1
 MAX_PAYLOAD = 400_000
+# In the stored payload only, beside the Chinese words: how its texts were made, for an English page. Never in an answer.
+TEXTS = '_texts'
 
 SCHEMA = 'briefs'
 MIGRATIONS = [[
@@ -159,7 +165,8 @@ def configured_time(kind: str) -> time:
 def time_problem(kind: str) -> Optional[str]:
     text = os.environ.get(SETTINGS[kind][1], '').strip()
     if text and not _TIME.fullmatch(text):
-        return f'{SETTINGS[kind][1]} 应为 HH:MM（24 小时制），已按默认 {SETTINGS[kind][2]:%H:%M} 运行'
+        return msg('{variable} 应为 HH:MM（24 小时制），已按默认 {time} 运行', variable=SETTINGS[kind][1],
+                   time=f'{SETTINGS[kind][2]:%H:%M}')
     return None
 
 
@@ -191,11 +198,8 @@ def due_at(kind: str, clock: SessionClock) -> Optional[datetime]:
 def manual_refusal(kind: str) -> Optional[str]:
     """Why a manual run of ``kind`` cannot be accepted (the scheduler asks before queuing one), or None."""
     if not enabled(kind):
-        return f'{TITLES[kind]}已关闭（{SETTINGS[kind][0]}=0），不能生成。'
+        return msg('{title}已关闭（{variable}=0），不能生成。', title=TITLES[kind], variable=SETTINGS[kind][0])
     return None
-
-
-CALENDAR_UNVERIFIED = '交易日历未核实（按工作日推算）'
 
 
 def calendar_notice(clock: SessionClock, trading_date: str) -> Optional[dict]:
@@ -203,8 +207,9 @@ def calendar_notice(clock: SessionClock, trading_date: str) -> Optional[dict]:
     day = date.fromisoformat(trading_date)
     if clock.confidence(CN, day) == 'calendar':
         return None
-    return {'kind': 'calendar', 'text': f'{CALENDAR_UNVERIFIED}：{day.year} 年的 A 股节假日表未收录，'
-                                        f'{trading_date} 按工作日当作交易日，可能是休市日。'}
+    return {'kind': 'calendar', 'text': msg(
+        '交易日历未核实（按工作日推算）：{year} 年的 A 股节假日表未收录，{trading_date} 按工作日当作交易日，可能是休市日。',
+        year=day.year, trading_date=trading_date)}
 
 
 def retry_until(trading_date: str) -> datetime:
@@ -276,9 +281,10 @@ def quality(sections: Sequence[Mapping]) -> dict:
             elif status.get('provisional'):
                 provisional += 1
     level = 'incomplete' if unavailable else 'estimated' if estimated or provisional else 'complete'
-    pieces = [f'{unavailable} 项不可用' if unavailable else '', f'{estimated} 项为估算' if estimated else '',
-              f'{provisional} 项为盘中价（非收盘价）' if provisional else '']
-    text = '；'.join(piece for piece in pieces if piece) or '所有数字都有来源且已核实'
+    pieces = [msg('{count} 项不可用', count=unavailable) if unavailable else '',
+              msg('{count} 项为估算', count=estimated) if estimated else '',
+              msg('{count} 项为盘中价（非收盘价）', count=provisional) if provisional else '']
+    text = msg('；').join(piece for piece in pieces if piece) or msg('所有数字都有来源且已核实')
     return {'level': level, 'estimated': estimated, 'provisional': provisional, 'unavailable': unavailable,
             'text': text}
 
@@ -320,6 +326,10 @@ def save(brief: Mapping) -> None:
     payload = desk_store.encode(brief)
     if len(payload) > MAX_PAYLOAD:
         raise ValueError('brief is too large to store')
+    texts = texts_of(brief)
+    if texts is not None:
+        both = desk_store.encode({**brief, TEXTS: texts})
+        payload = both if len(both) <= MAX_PAYLOAD else payload    # without them it is shown in Chinese
     _ensure()
     stamp_now = desk_store.now()
     with desk_store.transaction() as db:
@@ -335,7 +345,11 @@ def load(kind: str, trading_date: str) -> Optional[dict]:
         return None
     with desk_store.connect() as db:
         row = db.execute("SELECT payload FROM briefs WHERE kind=? AND trading_date=?", (kind, trading_date)).fetchone()
-    return json.loads(row['payload']) if row is not None else None
+    if row is None:
+        return None
+    brief = json.loads(row['payload'])
+    texts = brief.pop(TEXTS, None)
+    return with_texts(brief, texts)
 
 
 def latest_date(kind: Optional[str] = None) -> Optional[str]:
@@ -362,7 +376,8 @@ def demo_mode() -> bool:
 def summary(brief: Mapping) -> str:
     """The run summary: counts only, never amounts."""
     sections = brief.get('sections') or []
-    return f'已生成：{len(sections)} 个部分，{count_facts(brief)} 项；{brief["quality"]["text"]}'
+    return msg('已生成：{sections} 个部分，{facts} 项；{quality}', sections=len(sections), facts=count_facts(brief),
+               quality=brief['quality']['text'])
 
 
 def session_day(runtime) -> str:
@@ -393,19 +408,19 @@ async def produce(kind: str, trading_date: str, build: Builder, *, runtime=None,
     """
     from core.routines import scheduler
     if demo_mode():
-        return scheduler.skipped('演示模式', 'demo')
+        return scheduler.skipped(msg('演示模式'), 'demo')
     if not enabled(kind):
-        return scheduler.skipped(f'已关闭（{SETTINGS[kind][0]}=0）', 'disabled')
+        return scheduler.skipped(msg('已关闭（{variable}=0）', variable=SETTINGS[kind][0]), 'disabled')
     if runtime is None:
         from core.market.runtime import get_market_runtime
         runtime = get_market_runtime()
     if session_day(runtime) != trading_date:
-        return scheduler.failed(f'已过 {trading_date} 当日，不能再用当时的数据生成', 'expired')
+        return scheduler.failed(msg('已过 {trading_date} 当日，不能再用当时的数据生成', trading_date=trading_date), 'expired')
     brief, blockers = await build(trading_date, runtime=runtime, ledger=ledger, news_provider=news_provider)
     if commentary_enabled():
         from core.routines import brief_commentary
         brief['commentary'] = await brief_commentary.comment(brief, llm)
-    moved = f'生成期间已过 {trading_date} 当日，结果未保存（简报只用当日的数据）'
+    moved = msg('生成期间已过 {trading_date} 当日，结果未保存（简报只用当日的数据）', trading_date=trading_date)
     if session_day(runtime) != trading_date:
         return scheduler.failed(moved, 'expired')
     detail = {'sections': len(brief['sections']), 'facts': count_facts(brief),
@@ -413,7 +428,8 @@ async def produce(kind: str, trading_date: str, build: Builder, *, runtime=None,
               'provisional': brief['quality'].get('provisional', 0)}
     if blockers:
         # Fixed texts only: the provider's words and any amount stay in the brief's facts.
-        outcome = scheduler.failed('；'.join(blockers) + '。已保存当前结果', 'source_unavailable', detail)
+        outcome = scheduler.failed(msg('{problems}。已保存当前结果', problems=msg('；').join(blockers)),
+                                   'source_unavailable', detail)
     else:
         outcome = scheduler.ok(summary(brief), detail)
 
@@ -442,9 +458,10 @@ async def produce(kind: str, trading_date: str, build: Builder, *, runtime=None,
 # -- what the page reads --------------------------------------------------------
 
 STATE_TEXT = {
-    'ok': '已生成', 'failed': '失败', 'running': '生成中', 'pending': '等待运行', 'skipped': '已跳过',
-    'unavailable': '不可用', 'scheduled': '尚未生成', 'due': '尚未生成', 'missing': '未生成',
-    'not_trading_day': '非交易日', 'disabled': '已关闭', 'demo': '演示数据',
+    'ok': msg('已生成'), 'failed': msg('失败'), 'running': msg('生成中'), 'pending': msg('等待运行'),
+    'skipped': msg('已跳过'), 'unavailable': msg('不可用'), 'scheduled': msg('尚未生成'), 'due': msg('尚未生成'),
+    'missing': msg('未生成'), 'not_trading_day': msg('非交易日'), 'demo': msg('演示数据'),
+    'disabled': '已关闭',     # the page words it (the English of this text is that of a plan which has ended)
 }
 
 
@@ -452,11 +469,11 @@ def parse_day(text: Optional[str]) -> Optional[date]:
     if text in (None, ''):
         return None
     if not isinstance(text, str) or not _DATE.fullmatch(text):
-        raise BriefError('日期格式应为 YYYY-MM-DD。')
+        raise BriefError(msg('日期格式应为 YYYY-MM-DD。'))
     try:
         return date.fromisoformat(text)
     except ValueError:
-        raise BriefError('日期不存在。') from None
+        raise BriefError(msg('日期不存在。')) from None
 
 
 def _scheduler_state():
@@ -469,7 +486,7 @@ def kind_view(kind: str, day: date, clock: SessionClock) -> dict:
     """One kind's brief for ``day`` with what the scheduler says about it."""
     from core.routines import scheduler
     if kind not in KINDS:
-        raise BriefError('没有这种简报。')
+        raise BriefError(msg('没有这种简报。'))
     trading_date = day.isoformat()
     now = clock.now()
     today = now.astimezone(SHANGHAI).date()
@@ -481,6 +498,7 @@ def kind_view(kind: str, day: date, clock: SessionClock) -> dict:
     brief = load(kind, trading_date)
     _, alive, mode = _scheduler_state()
     switched_on = enabled(kind)
+    title, variable, clock_time = TITLES[kind], SETTINGS[kind][0], f'{configured_time(kind):%H:%M}'
 
     if run is not None:
         state, reason = run['status'], run.get('summary') or None
@@ -488,40 +506,43 @@ def kind_view(kind: str, day: date, clock: SessionClock) -> dict:
             # Whether it is tried again is the run row's, not the summary's, to say.
             retry = run.get('next_attempt_at')
             when = _clock_text(retry, trading_date) if retry else None
-            reason = (reason or '生成失败') + (f'；将于 {when} 自动重试' if when else '；不会再自动重试')
+            reason = reason or msg('生成失败')
+            reason = (msg('{reason}；将于 {when} 自动重试', reason=reason, when=when) if when
+                      else msg('{reason}；不会再自动重试', reason=reason))
     elif brief is not None:
         state, reason = ('demo' if mode == 'demo' else 'ok'), None
     elif not trading:
-        state, reason = 'not_trading_day', f'{trading_date} 不是 A 股交易日，不生成{TITLES[kind]}。'
+        state, reason = 'not_trading_day', msg('{trading_date} 不是 A 股交易日，不生成{title}。',
+                                               trading_date=trading_date, title=title)
     elif mode == 'demo':
-        state, reason = 'demo', '演示模式不生成简报，只显示演示数据中已有的简报。'
+        state, reason = 'demo', msg('演示模式不生成简报，只显示演示数据中已有的简报。')
     elif not switched_on:
-        state, reason = 'disabled', f'{TITLES[kind]}已关闭（{SETTINGS[kind][0]}=0）。'
+        state, reason = 'disabled', msg('{title}已关闭（{variable}=0）。', title=title, variable=variable)
     elif day > today or (day == today and now < due):
-        state, reason = 'scheduled', f'{due:%H:%M} 自动生成。'
+        state, reason = 'scheduled', msg('{time} 自动生成。', time=clock_time)
     elif day == today:
-        state, reason = 'due', (f'已到 {due:%H:%M}，等待后台调度器生成。' if alive
-                                else '后台调度器未运行：例行任务只在后端运行期间自动执行。')
+        state, reason = 'due', (msg('已到 {time}，等待后台调度器生成。', time=clock_time) if alive
+                                else msg('后台调度器未运行：例行任务只在后端运行期间自动执行。'))
     else:
-        state, reason = 'missing', '当日没有生成（后端当时可能未运行）。'
+        state, reason = 'missing', msg('当日没有生成（后端当时可能未运行）。')
 
     refusal = None
     if mode == 'demo':
-        refusal = '演示模式只读，不能生成简报。'
+        refusal = msg('演示模式只读，不能生成简报。')
     elif not switched_on:
         refusal = manual_refusal(kind)
     elif not alive:
-        refusal = '后台调度器未运行，不能生成。'
+        refusal = msg('后台调度器未运行，不能生成。')
     elif not trading or day != today:
-        refusal = '只能生成当天（交易日）的简报。'
+        refusal = msg('只能生成当天（交易日）的简报。')
     elif now < due:
-        refusal = f'{due:%H:%M} 之后才能生成。'
+        refusal = msg('{time} 之后才能生成。', time=clock_time)
     elif run is not None and run['status'] in ('running', 'pending'):
-        refusal = '正在生成。'
+        refusal = msg('正在生成。')
     elif run is not None and run['status'] == 'ok':
-        refusal = '今天的简报已经生成。'
-    return {'kind': kind, 'title': TITLES[kind], 'trading_date': trading_date, 'enabled': switched_on,
-            'time': f'{configured_time(kind):%H:%M}', 'due_at': stamp(due), 'state': state,
+        refusal = msg('今天的简报已经生成。')
+    return {'kind': kind, 'title': title, 'trading_date': trading_date, 'enabled': switched_on,
+            'time': clock_time, 'due_at': stamp(due), 'state': state,
             'state_text': STATE_TEXT.get(state, state), 'reason': reason, 'run': run, 'brief': brief,
             'can_run': refusal is None, 'run_refusal': refusal}
 

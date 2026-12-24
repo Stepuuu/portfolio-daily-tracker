@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import type { QueryLike } from '@/components/ui'
+import { t, tc } from '@/lib/i18n'
 import { httpStatus } from '@/services/api'
 import { readView, writeView, type Bench, type View } from '@/features/performance/view'
 import {
@@ -85,7 +86,7 @@ export const RECORDS_ID = 'performance-records'
 
 /** The parts of the page a phone can jump to, in their order. */
 export const PARTS = [
-  { id: 'performance-sources', label: '来源', name: '盈亏来源' }, { id: 'performance-accounts', label: '账户', name: '账户对比' },
-  { id: 'performance-months', label: '每月', name: '每月收益率' }, { id: RISK_ID, label: '风险', name: '风险与口径' },
-  { id: DAY_ID, label: '当日', name: '当日持仓' }, { id: RECORDS_ID, label: '每日', name: '每日记录' },
+  { id: 'performance-sources', label: tc('part', '来源'), name: t('盈亏来源') }, { id: 'performance-accounts', label: tc('part', '账户'), name: t('账户对比') },
+  { id: 'performance-months', label: t('每月'), name: t('每月收益率') }, { id: RISK_ID, label: t('风险'), name: t('风险与口径') },
+  { id: DAY_ID, label: t('当日'), name: t('当日持仓') }, { id: RECORDS_ID, label: tc('part', '每日'), name: t('每日记录') },
 ] as const

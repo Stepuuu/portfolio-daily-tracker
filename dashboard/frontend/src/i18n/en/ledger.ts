@@ -297,7 +297,7 @@ export default {
   '基金申购': 'Fund purchase',
   '基金赎回': 'Fund redemption',
   '新账户（期初余额）': 'New account (opening balance)',
-  '基金估值调整': 'Fund value adjusted',
+  '基金估值调整': 'Fund valuation',
   '费用 {pick}{feeEstimatedPart}': 'Fee {pick}{feeEstimatedPart}',
   '{qty} 股 @ {pick}': '{qty} shares @ {pick}',
   '比例 {qty}': 'Ratio {qty}',

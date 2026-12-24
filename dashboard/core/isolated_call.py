@@ -42,8 +42,10 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
-BUSY_TEXT = '数据源繁忙：此前的请求仍未返回，请稍后再试'
-RESTART_TEXT = '数据源的多次请求一直没有返回，已无法再自动恢复：请重启应用后再试'
+from core.texts import msg
+
+BUSY_TEXT = msg('数据源繁忙：此前的请求仍未返回，请稍后再试')
+RESTART_TEXT = msg('数据源的多次请求一直没有返回，已无法再自动恢复：请重启应用后再试')
 DEFAULT_MAX_THREADS = 6
 DEFAULT_WRITE_OFF_AFTER = 600.0     # seconds since a call started
 

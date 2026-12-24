@@ -4,132 +4,25 @@ A browser that asks for English gets it on the first visit; 中文 is one click 
 browser starts in Chinese. Every page that has been translated, and what opens on it (an entry of every kind, its
 preview and refusal, alerts, a plan, the pending proposal, notifications, the search, the first run), is looked at at
 1440 and 390 px: no Chinese character is left in a text, a title or a label, nothing is wider than the window, and
-no button, link or heading is cut (stock names and notes, which are cut on purpose, have a title). A page not
-translated yet says so. Set TRACKER_SCREENSHOT_DIR to keep screenshots.
+no button, link or heading is cut (stock names and notes, which are cut on purpose, have a title). The
+other pages are in browser_english_tools_smoke.py. Names of parts as arguments (``pages assistant``) run only these. Set TRACKER_SCREENSHOT_DIR to keep screenshots.
 """
-from concurrent.futures import ThreadPoolExecutor
+import base64
 from contextlib import ExitStack
-import json
-import os
 from pathlib import Path
 import re
-import socket
-import subprocess
-import sys
 import tempfile
-import time
-import urllib.request
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
-from runner_date import create_demo_argv
+from english_look import WIDTHS, demo, label, run, serve, set_time
 
-ROOT = Path(__file__).resolve().parents[1]
-SCHEME = "light" if os.environ.get("TRACKER_SCREENSHOT_THEME") == "light" else "dark"
-NOW = "2026-11-17T10:32:05+08:00"   # a Tuesday, A-share morning session
-WIDTHS = {1440: 900, 390: 844}
 PAGES = {
     "today": "/", "watchlist": "/market", "stock": "/stock?ticker=SHA:DEMO", "stock-us": "/stock?ticker=NASDAQ:DEMO",
     "index": "/stock?ticker=SHA:000300", "alerts": "/alerts", "entries": "/ledger", "positions": "/ledger/positions",
     "plans": "/plans", "plan": "/plans?plan=2", "not-found": "/nowhere",
     **{f"setup-{step}": f"/setup?step={step}" for step in ("welcome", "account", "fees", "market", "ai", "done")},
 }
-CHINESE_ONLY = {"brief": "/review", "notes": "/notes", "import": "/ledger/import", "settings": "/settings/about"}
-# What is left in Chinese, and what does not fit. 中文 on the switch and parts marked lang="zh-CN" are meant to be.
-LOOK = r"""() => {
-  const chinese = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/
-  const shown = (node) => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden' }
-  const meant = (node) => node.closest('[lang="zh-CN"]')
-  const found = []
-  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let text; (text = texts.nextNode());) {
-    const node = text.parentElement
-    if (chinese.test(text.data) && node && !meant(node) && !['SCRIPT', 'STYLE'].includes(node.tagName)) found.push('Chinese text: ' + text.data.trim())
-  }
-  for (const node of document.querySelectorAll('*')) for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'aria-description']) {
-    const value = node.getAttribute(name)
-    if (value && chinese.test(value) && !meant(node)) found.push(`Chinese ${name}: ${value}`)
-  }
-  if (chinese.test(document.title)) found.push('Chinese page title: ' + document.title)
-  const main = document.getElementById('main')
-  for (const area of [document.documentElement, main]) if (area && area.scrollWidth > area.clientWidth) found.push(`${area.tagName} is ${area.scrollWidth} px wide in ${area.clientWidth}`)
-  for (const node of document.querySelectorAll('button, a, [role=tab], [role=radio], [role=menuitemradio], label, h1, h2, h3, dt, dd, legend')) {
-    if (!shown(node) || node.clientWidth < 3 || node.closest('.sr-only')) continue
-    const cut = [node, ...node.querySelectorAll('*')].find((part) => part.clientWidth > 2 && part.scrollWidth > part.clientWidth + 1
-      && ['hidden', 'clip'].includes(getComputedStyle(part).overflowX) && !part.closest('.sr-only'))
-    const text = node.textContent.trim()
-    if (cut && !node.closest('[title]') && !node.querySelector('[title]') && !text.includes('Sample') && !text.startsWith('Demo data')) found.push(`cut: ${node.tagName} "${text.slice(0, 60)}"`)
-    const box = node.getBoundingClientRect()
-    if (box.right > innerWidth + 1 && !node.closest('table, [class*=overflow-x-auto], [class*=overflow-auto]')) found.push(`outside: ${node.tagName} "${text.slice(0, 60)}"`)
-  }
-  return [...new Set(found)]
-}"""
-
-
-def port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def stop(process):
-    process.terminate()
-    try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-
-
-def ready(url, process, seconds=120):
-    deadline = time.monotonic() + seconds
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError(f"{url}: process exited")
-        try:
-            opener.open(url, timeout=1).close()
-            return
-        except OSError:
-            time.sleep(.1)
-    raise RuntimeError(f"{url} did not become ready")
-
-
-def label(scope, name):
-    """The field labelled ``name``; a required field's label ends with an asterisk the screen reader skips."""
-    return scope.get_by_label(re.compile("^" + re.escape(name) + r"\s*\*?$"))
-
-
-class Look:
-    """One window; ``look(where)`` keeps what is wrong, so that one run names every place."""
-
-    def __init__(self, browser, url, width, locale="en-US"):
-        self.url, self.width, self.phone, self.wrong, self.looked = url, width, width < 600, [], 0
-        context = browser.new_context(viewport={"width": width, "height": WIDTHS[width]}, locale=locale, color_scheme=SCHEME,
-                                      timezone_id="Asia/Shanghai", reduced_motion="reduce", has_touch=self.phone, is_mobile=self.phone)
-        self.page = context.new_page()
-        self.page.set_default_timeout(10000)
-        self.page.on("pageerror", lambda error: self.wrong.append(f"script error: {error}"))
-
-    def open(self, path):
-        self.page.goto(self.url + path)
-        self.page.wait_for_load_state("networkidle")
-
-    def look(self, where):
-        self.page.wait_for_timeout(250)
-        self.looked += 1
-        self.wrong += [f"{self.width} {where}: {found}" for found in self.page.evaluate(LOOK)]
-        if CAPTURE:
-            self.page.screenshot(path=str(CAPTURE / f"en-{where}-{self.width}.png"))
-
-    def popups(self, where):
-        """Everything on the page that explains or lists more: opened, looked at, closed again."""
-        buttons = self.page.locator("#main").get_by_role("button", name=re.compile("^(How it is calculated|How the totals are made|More|More actions.*)$"))
-        for index in range(min(buttons.count(), 6)):
-            if buttons.nth(index).is_visible() and buttons.nth(index).get_attribute("aria-disabled") != "true":
-                buttons.nth(index).click()
-                self.look(f"{where}-open-{index}")
-                self.page.keyboard.press("Escape")
 
 
 def entry(look):
@@ -235,6 +128,57 @@ def shell(look):
         look.look("drawer")
 
 
+def assistant(look):
+    """The assistant without a model: its answers are made here, with what the code says about failures and history."""
+    page = look.page
+    asked = []
+
+    def message(route):
+        asked.append(route.request.headers.get("x-tracker-language"))
+        if "fail" in (route.request.post_data or ""):
+            route.fulfill(status=429, json={"detail": "The model limits the number of requests (429). Try again later"})
+        else:
+            route.fulfill(status=200, headers={"Content-Type": "text/event-stream"}, body='data: "Sample is at **CNY 60.00**."\n\ndata: [DONE]\n\n')
+    day = {"timestamp": "2026-11-16T10:05:00", "user": "How is Sample?", "assistant": "It is at CNY 59.60.", "images_count": 2, "image_paths": []}
+    page.route("**/api/chat/message", message)
+    page.route("**/api/chat/extract", lambda route: route.fulfill(json={"response": ""}))
+    page.route("**/api/chat/history", lambda route: route.fulfill(json={"message": ""}))
+    page.route("**/api/chat/conversations", lambda route: route.fulfill(json={"conversations": [
+        {"date": "2026-11-16", "file": "chat_2026-11-16.jsonl", "size": 2048}, {"date": "2026-11-13", "file": "chat_2026-11-13.jsonl", "size": 90}]}))
+    page.route("**/api/chat/conversations/2026-11-16", lambda route: route.fulfill(json={"date": "2026-11-16", "turns": [day]}))
+    page.route("**/api/chat/conversations/2026-11-13", lambda route: route.fulfill(json={"date": "2026-11-13", "turns": []}))
+    page.route("**/api/chat/conversations/2026-11-16/load", lambda route: route.fulfill(status=503, json={"detail": "The assistant has not started yet"}))
+    look.open("/")
+    page.get_by_role("button", name="Assistant", exact=True).first.click()
+    dock = page.get_by_role("complementary", name="Assistant")
+    expect(dock.get_by_text("Ask the assistant")).to_be_visible()
+    look.look("assistant-empty")
+    dock.locator("input[type=file]").set_input_files({"name": "holdings.png", "mimeType": "image/png", "buffer": base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")})
+    expect(dock.get_by_role("button", name="Remove the picture holdings.png")).to_be_visible()
+    look.look("assistant-picture")
+    dock.get_by_role("button", name="Remove the picture holdings.png").click()
+    for words, answer in (("How is Sample?", "CNY 60.00"), ("fail", "The request failed: The model limits")):
+        dock.get_by_placeholder("Write a message…").fill(words)
+        dock.get_by_role("button", name="Send").click()
+        expect(dock.get_by_text(answer)).to_be_visible()
+    assert asked == ["en", "en"], "a streamed question names the language of the page"
+    look.look("assistant-answers")
+    said = []
+    page.once("dialog", lambda dialog: (said.append(dialog.message), dialog.dismiss()))
+    dock.get_by_role("button", name="New", exact=True).click()
+    assert said and said[0].startswith("Start a new conversation?"), said
+    dock.get_by_role("button", name="History", exact=True).click()
+    history = page.get_by_role("dialog", name="Conversations")
+    look.look("assistant-days")
+    history.get_by_role("button", name=re.compile("November 16, 2026")).click()
+    expect(history.get_by_text("CNY 59.60")).to_be_visible()
+    look.look("assistant-day")
+    history.get_by_role("button", name="Continue it").click()
+    expect(page.get_by_text("This conversation could not be continued: The assistant has not started yet")).to_be_visible()
+    look.look("assistant-refused")
+
+
 def first_run(look):
     page = look.page
     look.open("/")
@@ -272,9 +216,6 @@ def choice(look):
     page.goto(look.url + "/settings/about")
     page.get_by_role("radiogroup", name="语言").get_by_role("radio", name="跟随浏览器").click()
     expect(page.locator("html")).to_have_attribute("lang", "en")
-    for where, path in CHINESE_ONLY.items():
-        look.open(path)
-        expect(page.get_by_text("This page is in Chinese only for now.")).to_be_visible()
 
 
 def pages(look):
@@ -292,57 +233,12 @@ def chinese_browser(look):
     expect(look.page.get_by_role("heading", name="持仓", exact=True)).to_be_visible()
 
 
-CAPTURE = Path(os.environ["TRACKER_SCREENSHOT_DIR"]) if os.environ.get("TRACKER_SCREENSHOT_DIR") else None
-
-
-def run(part, width, url):
-    """What is wrong in one part, by name; a part that cannot go on is one more thing wrong."""
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
-                                             headless=True, args=["--no-sandbox"])
-        try:
-            look = Look(browser, url, width, "zh-CN" if part is chinese_browser else "en-US")
-            try:
-                part(look)
-            except Exception as error:   # noqa: BLE001  reported with the others, and the run fails
-                look.wrong.append(f"{width} {part.__name__}: {str(error)[:700]}")
-                if CAPTURE:
-                    look.page.screenshot(path=str(CAPTURE / f"en-failed-{part.__name__}-{width}.png"))
-            return look.wrong, look.looked
-        finally:
-            browser.close()
-
-
 with ExitStack() as stack:
     out = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="english-browser-")))
-    demo, fresh = out / "demo", out / "fresh"
-    subprocess.run(create_demo_argv("--output", str(demo), "--ledger", "--language", "en", "--today", NOW[:10]),
-                   check=True, stdout=subprocess.DEVNULL)
-    script = json.loads((demo / "fake_quotes.json").read_text(encoding="utf-8"))
+    held, fresh = out / "demo", out / "fresh"
+    demo(held)
     fresh.mkdir()
-    for directory in (demo, fresh):
-        (directory / "fake_quotes.json").write_text(json.dumps({**script, "now": NOW}, ensure_ascii=False), encoding="utf-8")
-    if CAPTURE:
-        CAPTURE.mkdir(parents=True, exist_ok=True)
-    urls = []
-    for directory in (demo, fresh):
-        backend_port, frontend_port = port(), port()
-        env = {**os.environ, "PORTFOLIO_DIR": str(directory), "TRACKER_CONFIG_FILE": str(out / f"{directory.name}.json"),
-               "TRACKER_LAB_DIR": str(out / f"{directory.name}-lab"), "TRACKER_QUOTE_SOURCE": "fake", "TRACKER_DEMO_MODE": "0",
-               "TRACKER_LAB_ONLY": "0", "TRACKER_ALERTS_ENABLED": "0", "PYTHONPATH": str(ROOT / "dashboard"),
-               "BACKEND_PORT": str(backend_port), "FRONTEND_PORT": str(frontend_port)}
-        backend = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app", "--port", str(backend_port), "--log-level", "warning"],
-                                   cwd=ROOT / "dashboard", env=env)
-        stack.callback(stop, backend)
-        frontend = subprocess.Popen(["node", "node_modules/vite/bin/vite.js"], cwd=ROOT / "dashboard" / "frontend", env=env)
-        stack.callback(stop, frontend)
-        ready(f"http://127.0.0.1:{backend_port}/health", backend)
-        ready(f"http://127.0.0.1:{frontend_port}", frontend)
-        urls.append(f"http://127.0.0.1:{frontend_port}")
-    jobs = [(part, width, urls[part is first_run]) for part in (pages, shell, entry, alerts, plan, first_run) for width in WIDTHS]
-    jobs += [(choice, 1440, urls[0]), (chinese_browser, 390, urls[0])]
-    with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(lambda job: run(*job), jobs))
-    problems = [problem for wrong, _ in results for problem in wrong]
-    assert not problems, "\n" + "\n".join(problems)
-    print(json.dumps({"looked_at": sum(looked for _, looked in results), "language": "passed"}))
+    set_time(held, fresh)
+    urls = [serve(stack, directory) for directory in (held, fresh)]
+    run([(part, width, urls[part is first_run]) for part in (pages, shell, entry, alerts, plan, assistant, first_run) for width in WIDTHS]
+        + [(choice, 1440, urls[0]), (chinese_browser, 390, urls[0], "zh-CN")])

@@ -65,6 +65,7 @@ from core.models import AgentContext, Market, MessageRole, CASH_CURRENCY
 from core.memory import MemoryManager, MemoryExtractor, LLMMemoryExtractor
 from core.memory.models import ExperienceLevel, RiskTolerance, TradingStyle
 from core import lessons  # registers the ``lesson`` proposal kind
+from core.texts import msg, spoken
 from providers.llm import create_llm_provider, LLMProviderType
 from providers.market_data import EastmoneyDirectProvider, GoogleFinanceProvider, AKShareProvider, MultiSourceProvider
 from providers.news import RSSNewsProvider
@@ -78,7 +79,7 @@ _PROFILE_CHOICES = {"experience_level": ExperienceLevel, "trading_style": Tradin
 # MemoryExtractor's keys for them
 _RULE_PROFILE_KEYS = {"experience": "experience_level", "style": "trading_style", "risk": "risk_tolerance"}
 # why a model's preferred sector is not proposed: the user's message of the same turn turned it down
-SECTOR_REJECTED = "你在这条消息里表示不考虑这个板块，所以没有把它作为偏好板块提出。"
+SECTOR_REJECTED = msg('你在这条消息里表示不考虑这个板块，所以没有把它作为偏好板块提出。')
 
 
 def _choice(field: str, value: Any) -> Optional[str]:
@@ -459,7 +460,7 @@ class AgentService:
                 }
             })
 
-        text = message if message else "请分析这些图片中的持仓信息"
+        text = message if message else spoken(msg('请分析这些图片中的持仓信息'))
         sent_text, cut = history.shorten(text, history.MAX_CHARS - len(system_prompt))
         shortened_note = history.shortened_note({"total": len(text), "omitted": cut} if cut else None)
         content.append({
@@ -489,7 +490,7 @@ class AgentService:
             from core.models import MessageRole
             self.agent.conversation.add_message(
                 MessageRole.USER,
-                f"{message} [附带 {len(images)} 张图片]"
+                spoken(msg('{message} [附带 {count} 张图片]', message=message, count=len(images)))
             )
             self.agent.conversation.add_message(
                 MessageRole.ASSISTANT,
@@ -504,7 +505,7 @@ class AgentService:
                 # Image recognition is advisory; balances require an explicit ledger preview.
                 positions = extraction.get("positions", [])
                 imported_count = 0
-                full_response += "\n\n图片识别结果尚未入账。请在交易账本核对账户、日期、现金币种和数量后确认期初余额或交易。"
+                full_response += '\n\n' + spoken(msg('图片识别结果尚未入账。请在交易账本核对账户、日期、现金币种和数量后确认期初余额或交易。'))
 
                 # 更新最近的建议和风险
                 self._recent_suggestions = extraction.get("suggestions", [])
@@ -528,7 +529,7 @@ class AgentService:
             import traceback
             traceback.print_exc()
             return {
-                "response": "抱歉，处理图片时出错，没有完成这次对话。请稍后重试。",
+                "response": spoken(msg('抱歉，处理图片时出错，没有完成这次对话。请稍后重试。')),
                 "suggestions": [],
                 "risks": [],
                 "sentiment": "neutral",
@@ -644,7 +645,7 @@ class AgentService:
             return
         except Exception as exc:   # a busy or broken store must not end the conversation
             print(f"[记忆更新] 教训方案未保存: {type(exc).__name__}")
-            update.update(status="not_proposed", error="暂时无法保存这条教训方案。")
+            update.update(status="not_proposed", error=msg('暂时无法保存这条教训方案。'))
             return
         update.update(status="awaiting_user_confirmation", proposal_id=proposal["id"])
 
@@ -747,7 +748,7 @@ class AgentService:
             return
         except Exception as exc:   # a busy or broken store must not end the conversation
             print(f"[记忆更新] 画像方案未保存: {type(exc).__name__}")
-            update.update(status="not_proposed", error="暂时无法保存这项画像修改方案。")
+            update.update(status="not_proposed", error=msg('暂时无法保存这项画像修改方案。'))
             return
         update.update(status="awaiting_user_confirmation", proposal_id=proposal["id"], content=proposal["summary"])
 

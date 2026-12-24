@@ -15,6 +15,8 @@ import {
   Badge, BarList, Button, EmptyState, IconButton, InlineAlert, LongValue, MethodNote, Page, Panel, Skeleton, StatStrip, TipBubble, cx,
   focusRing, numeric, toast, touchArea, useMediaQuery, type StatProps,
 } from '@/components/ui'
+import { language, t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { getApiErrorMessage } from '@/services/api'
 import { BRIEFS_KEY, briefsKey, fetchBriefs, runBrief } from '@/services/briefs'
@@ -23,7 +25,7 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import type { Chip } from '@/features/today/quoteStatus'
 import type { Brief, BriefDay, BriefItem, BriefKind, Commentary, Fact, FactItem } from '@/features/briefs/types'
 import {
-  KINDS, KIND_LABEL, briefDigest, calendarMark, columnState, commonMeta, dateLabel, demoJump, detailParts, factChips, factDetail,
+  KINDS, KIND_TITLE, briefDigest, calendarMark, columnState, commonMeta, dateLabel, demoJump, detailParts, factChips, factDetail,
   factMeta, factValue, headerQuality, isWarning, itemText, noticesOf, pnlRows, pollInterval, refTarget, timeLabel, withoutLevels,
   type BriefDigest, type DigestSection, type FoldedGroup, type Target,
 } from '@/features/briefs/view'
@@ -105,7 +107,7 @@ function Detail({ text, muted }: { text: string; muted: boolean }) {
     <div className={cx('min-w-0 flex-1 basis-56 text-caption [overflow-wrap:anywhere]', muted ? 'text-fg-3' : 'text-fg-2')}>
       <p>{first}</p>
       {note && <p className="text-fg">{note}</p>}
-      {more && <Fold summary={<span className="text-caption">提醒全文</span>}><p className="whitespace-pre-line">{more}</p></Fold>}
+      {more && <Fold summary={<span className="text-caption">{t('提醒全文')}</span>}><p className="whitespace-pre-line">{more}</p></Fold>}
     </div>
   )
 }
@@ -116,10 +118,10 @@ function SubRow({ item }: { item: FactItem }) {
   const flagged = item.level === 'warning'
   return (
     <li className={cx('text-table [overflow-wrap:anywhere]', flagged ? 'text-fg' : 'text-fg-2')}>
-      {flagged && <AlertTriangle size={12} aria-label="需要注意" className="mr-1 inline -translate-y-px text-warn" />}
+      {flagged && <AlertTriangle size={12} aria-label={t('需要注意')} className="mr-1 inline -translate-y-px text-warn" />}
       {shown.thirdParty && (
-        <span className={cx('mr-1.5 text-caption text-fg-3', numeric)} title="第三方网站的原文，仅供查阅">
-          {shown.when ? `${shown.when.slice(5, 16)} ` : ''}第三方
+        <span className={cx('mr-1.5 text-caption text-fg-3', numeric)} title={t('第三方网站的原文，仅供查阅')}>
+          {shown.when ? `${shown.when.slice(5, 16)} ` : ''}{t('第三方')}
         </span>
       )}
       {shown.text}
@@ -140,7 +142,7 @@ function FactRow({ fact, moment, common = null, note }: { fact: Fact; moment: Mo
     <li data-fact className="py-1.5">
       <div className="flex items-baseline justify-between gap-3">
         <span className="flex min-w-0 items-baseline gap-1.5 text-table [overflow-wrap:anywhere]">
-          {isWarning(fact) && <AlertTriangle size={14} aria-label="需要注意" className="shrink-0 translate-y-0.5 self-start text-warn" />}
+          {isWarning(fact) && <AlertTriangle size={14} aria-label={t('需要注意')} className="shrink-0 translate-y-0.5 self-start text-warn" />}
           <Label text={fact.label} target={refTarget(fact.ref, ROUTES)} />
           {note && <MethodNote><p>{note}</p></MethodNote>}
         </span>
@@ -177,7 +179,7 @@ function PnlFacts({ facts, moment }: { facts: Fact[]; moment: Moment }) {
     <>
       {rows.length > 0 ? (
         <BarList
-          caption="今日贡献"
+          caption={t('今日贡献')}
           mode="signed"
           className="mt-1"
           items={rows.map((row, index) => ({
@@ -198,7 +200,7 @@ function PnlFacts({ facts, moment }: { facts: Fact[]; moment: Moment }) {
         <p className="flex items-baseline justify-between gap-3 py-1.5 text-table">{totalLabel}<Value fact={total} /></p>
       )}
       {others.length > 0 && <ul className="divide-y divide-line">{others.map((fact, index) => <FactRow key={index} fact={fact} moment={moment} />)}</ul>}
-      <Fold summary="每行的算法、来源、时间和汇率">
+      <Fold summary={t('每行的算法、来源、时间和汇率')}>
         <ul className="divide-y divide-line">
           {[...(total ? [total] : []), ...rows.map((row) => row.fact)].map((fact, index) => (
             <li key={index} data-fact className="py-1.5 text-caption text-fg-2 [overflow-wrap:anywhere]">
@@ -226,17 +228,17 @@ function BareFact({ fact, moment, common }: { fact: Fact; moment: Moment; common
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="text-caption text-fg-2">
-          点名称写计划，设好止损后会自动核对{fact.value !== listed && `；只列出前 ${listed} 只`}
+          {fact.value !== listed ? t('点名称写计划，设好止损后会自动核对；只列出前 {listed} 只', { listed }) : t('点名称写计划，设好止损后会自动核对')}
         </p>
         <Meta chips={factChips(fact, moment.day)} meta={meta === common ? null : meta} />
       </div>
       {groups.map((group) => (
         <div key={group.account ?? ''} className="mt-1.5 flex items-baseline gap-3 max-sm:flex-col max-sm:gap-0.5">
-          <span className="w-16 shrink-0 text-caption text-fg-3 [overflow-wrap:anywhere] max-sm:w-auto">{group.account ?? (groups.length > 1 ? '自选等' : '')}</span>
+          <span className="w-16 shrink-0 text-caption text-fg-3 [overflow-wrap:anywhere] max-sm:w-auto">{group.account ?? (groups.length > 1 ? t('自选等') : '')}</span>
           <ul className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-table coarse:gap-y-0">
             {group.items.map((item) => (
               <li key={item.ticker} className="min-w-0 max-w-full truncate">
-                <Link to={item.href} title={`为${item.name}（${item.ticker}）写计划`} className={cx(labelLinkClass, 'coarse:inline-block coarse:py-2.5')}>{item.name}</Link>
+                <Link to={item.href} title={t('为{name}（{ticker}）写计划', { name: item.name, ticker: item.ticker })} className={cx(labelLinkClass, 'coarse:inline-block coarse:py-2.5')}>{item.name}</Link>
               </li>
             ))}
           </ul>
@@ -259,12 +261,12 @@ function SectionBlock({ part, moment }: { part: DigestSection; moment: Moment })
       <div data-fact={lead ? true : undefined}>
         <div className="flex items-baseline justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            {lead && isWarning(lead) && <AlertTriangle size={14} aria-label="需要注意" className="shrink-0 translate-y-0.5 self-start text-warn" />}
+            {lead && isWarning(lead) && <AlertTriangle size={14} aria-label={t('需要注意')} className="shrink-0 translate-y-0.5 self-start text-warn" />}
             <h3 id={id} className="text-body font-medium text-fg">{section.title}</h3>
             {common && <span className={cx('text-caption text-fg-3', numeric)}>{common}</span>}
             {section.note && <MethodNote><p>{section.note}</p></MethodNote>}
             {section.status && (
-              <ReasonChip chip={{ label: section.status.code === 'not_queried' ? '数据源不可用' : '不可用', tone: 'warn', title: section.status.reason }} align="start" />
+              <ReasonChip chip={{ label: section.status.code === 'not_queried' ? t('数据源不可用') : t('不可用'), tone: 'warn', title: section.status.reason }} align="start" />
             )}
           </div>
           {lead && <span className="text-body font-medium"><Value fact={lead} /></span>}
@@ -320,7 +322,7 @@ function DigestStats({ title, digest, moment }: { title: string; digest: BriefDi
     const chips = factChips(stat.fact, moment.day)
     return {
       label: isWarning(stat.fact) ? (
-        <span className="inline-flex items-center gap-1.5"><AlertTriangle size={14} aria-label="需要注意" className="text-warn" />{stat.label}</span>
+        <span className="inline-flex items-center gap-1.5"><AlertTriangle size={14} aria-label={t('需要注意')} className="text-warn" />{stat.label}</span>
       ) : stat.label,
       value: value.missing ? null : value,
       tone: value.tone ?? 'flat',
@@ -335,23 +337,25 @@ function DigestStats({ title, digest, moment }: { title: string; digest: BriefDi
       ) : undefined,
     }
   })
-  return <StatStrip items={items} ariaLabel={`${title}概览`} />
+  return <StatStrip items={items} ariaLabel={t('{title}概览', { title })} />
 }
 
 function CommentaryBlock({ commentary }: { commentary: Commentary }) {
   const id = useId()
+  // The model answers the Chinese prompt in Chinese; the comment is stored as it was written.
+  const foreign = language() === 'en' && commentary.status === 'ok' && /[\u3400-\u9fff]/.test(commentary.text ?? '')
   return (
     <section aria-labelledby={id} className="py-3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={id} className="text-body font-medium text-fg">模型点评</h3>
+        <h3 id={id} className="text-body font-medium text-fg">{t('模型点评')}</h3>
         {commentary.model && <Badge>{commentary.model}</Badge>}
-        <Badge tone="warn">不是事实</Badge>
+        <Badge tone="warn">{t('不是事实')}</Badge>
       </div>
-      <p className="mt-0.5 text-caption text-fg-3">由模型根据上方事实写成，仅供参考；数字以上方事实为准。</p>
+      <p className="mt-0.5 text-caption text-fg-3">{t('由模型根据上方事实写成，仅供参考；数字以上方事实为准。')}{foreign && ` ${t('点评用中文写成。')}`}</p>
       {commentary.status === 'ok' && commentary.text ? (
-        <p className="mt-2 whitespace-pre-line text-body text-fg-2">{commentary.text}</p>
+        <p lang={foreign ? 'zh-CN' : undefined} className="mt-2 whitespace-pre-line text-body text-fg-2">{commentary.text}</p>
       ) : (
-        <p className="mt-2 text-table text-fg-3">{commentary.error ?? '没有生成点评。'}</p>
+        <p className="mt-2 text-table text-fg-3">{commentary.error ?? t('没有生成点评。')}</p>
       )}
       {commentary.grounding_note && <p className="mt-1 text-caption text-warn">{commentary.grounding_note}</p>}
     </section>
@@ -376,7 +380,10 @@ function BriefBody({ brief, digest }: { brief: Brief; digest: BriefDigest }) {
             </div>
           )}
           {unavailable.count > 0 && (
-            <Fold tone="warn" summary={<><span className="font-medium">{unavailable.count} 项不可用</span>：{unavailable.groups.map((group) => group.label).join('、')}</>}>
+            <Fold tone="warn" summary={tx('{count}：{names}', {
+              count: <span className="font-medium">{t('{count} 项不可用', { count: unavailable.count })}</span>,
+              names: unavailable.groups.map((group) => group.label).join(t('、')),
+            })}>
               <FoldedFacts groups={unavailable.groups} moment={moment} />
             </Fold>
           )}
@@ -393,7 +400,7 @@ function BriefBody({ brief, digest }: { brief: Brief; digest: BriefDigest }) {
           )}
           {quiet.groups.length > 0 && (
             <div className={cx((sections.length > 0 || brief.commentary) && 'border-t border-line pt-3')}>
-              <Fold summary={<><span className="text-fg-3">无需处理（均为 0）：</span>{quiet.groups.map((group) => group.label).join('、')}</>}>
+              <Fold summary={<><span className="text-fg-3">{t('无需处理（均为 0）：')}</span>{quiet.groups.map((group) => group.label).join(t('、'))}</>}>
                 <FoldedFacts groups={quiet.groups} moment={moment} />
               </Fold>
             </div>
@@ -425,7 +432,7 @@ function BriefColumn({ item, demo, readOnlyReason, busy, onRun }: {
       tipAlign="end"
       onClick={() => onRun(item.kind)}
     >
-      {state.action === 'rerun' ? '重新生成' : '生成'}
+      {state.action === 'rerun' ? t('重新生成') : t('生成')}
     </Button>
   )
   // Without a brief, a quiet state (尚未生成, 非交易日 ...) is said once, in the empty state below.
@@ -436,17 +443,17 @@ function BriefColumn({ item, demo, readOnlyReason, busy, onRun }: {
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <h2 id={id} className="text-title text-fg">{item.title}</h2>
           {!quiet && <span className={cx('text-table', state.tone === 'warn' ? 'text-warn' : 'text-fg-3', numeric)}>{state.status}</span>}
-          {quality && <ReasonChip align="start" chip={{ label: quality, tone: 'warn', title: '估算的数字标有「估算」，盘中价（非收盘价）标有「盘中价」，悬停可看原因。' }} />}
+          {quality && <ReasonChip align="start" chip={{ label: quality, tone: 'warn', title: t('估算的数字标有「估算」，盘中价（非收盘价）标有「盘中价」，悬停可看原因。') }} />}
           {method.length > 0 && <MethodNote>{method.map((notice, index) => <p key={index}>{notice.text}</p>)}</MethodNote>}
         </div>
         {action}
       </div>
-      {state.actionBlocked && <p className="text-caption text-fg-3">不能手动生成：{state.actionBlocked}</p>}
+      {state.actionBlocked && <p className="text-caption text-fg-3">{t('不能手动生成：{reason}', { reason: state.actionBlocked })}</p>}
       {state.reason && (state.tone === 'warn' ? (
-        <InlineAlert tone="warn" title="生成失败">{state.reason}{brief ? '。下面是失败时已生成的内容。' : ''}</InlineAlert>
+        <InlineAlert tone="warn" title={t('生成失败')}>{brief ? t('{reason}。下面是失败时已生成的内容。', { reason: state.reason }) : state.reason}</InlineAlert>
       ) : brief && <p className="text-table text-fg-3">{state.reason}</p>)}
       {!brief && state.tone === 'busy' && (
-        <Panel as="div"><div role="status" aria-label="正在生成"><Skeleton lines={4} /></div></Panel>
+        <Panel as="div"><div role="status" aria-label={t('正在生成')}><Skeleton lines={4} /></div></Panel>
       )}
       {quiet && <Panel as="div"><EmptyState icon={FileText} title={state.status} description={state.reason ?? undefined} /></Panel>}
       {brief && digest && <BriefBody brief={brief} digest={digest} />}
@@ -457,10 +464,10 @@ function BriefColumn({ item, demo, readOnlyReason, busy, onRun }: {
 function DateControl({ day, loading, onGo }: { day: BriefDay; loading: boolean; onGo: (date: string) => void }) {
   const current = day.current_trading_date
   const mark = calendarMark(day, day.date)
-  const around = (date: string | null) => (date && calendarMark(day, date) ? '（日历未核实）' : '')
+  const around = (date: string) => (calendarMark(day, date) ? t('{date}（日历未核实）', { date }) : date)
   return (
-    <div role="group" aria-label="选择交易日" aria-busy={loading || undefined} className="flex flex-wrap items-center gap-1">
-      <IconButton icon={ChevronLeft} label={`上一个交易日 ${day.previous_date}${around(day.previous_date)}`}
+    <div role="group" aria-label={t('选择交易日')} aria-busy={loading || undefined} className="flex flex-wrap items-center gap-1">
+      <IconButton icon={ChevronLeft} label={t('上一个交易日 {date}', { date: around(day.previous_date) })}
                   onClick={() => onGo(day.previous_date)} />
       <span id="brief-date" tabIndex={-1} className={cx('min-w-[9.5rem] rounded-sm px-1 text-center text-title text-fg', numeric, focusRing)}
             aria-live="polite">
@@ -468,13 +475,13 @@ function DateControl({ day, loading, onGo }: { day: BriefDay; loading: boolean; 
       </span>
       <IconButton
         icon={ChevronRight}
-        label={day.next_date ? `下一个交易日 ${day.next_date}${around(day.next_date)}` : '下一个交易日'}
-        disabledReason={day.next_date ? undefined : '已是最近的交易日'}
+        label={day.next_date ? t('下一个交易日 {date}', { date: around(day.next_date) }) : t('下一个交易日')}
+        disabledReason={day.next_date ? undefined : t('已是最近的交易日')}
         onClick={() => day.next_date && onGo(day.next_date)}
       />
-      {mark && <ReasonChip chip={{ label: mark, tone: 'warn', title: '该年的 A 股节假日表未收录：这一天按工作日当作交易日，可能是休市日。' }} />}
+      {mark && <ReasonChip chip={{ label: mark, tone: 'warn', title: t('该年的 A 股节假日表未收录：这一天按工作日当作交易日，可能是休市日。') }} />}
       {day.date !== current && (
-        <Button size="sm" variant="ghost" onClick={() => onGo(current)}>回到最近交易日</Button>
+        <Button size="sm" variant="ghost" onClick={() => onGo(current)}>{t('回到最近交易日')}</Button>
       )}
     </div>
   )
@@ -520,7 +527,7 @@ export default function BriefPage() {
     setBusy(kind)
     try {
       const result = await runBrief(kind)
-      toast.success(result.accepted ? '已开始生成，完成后在这里显示。' : result.message)
+      toast.success(result.accepted ? t('已开始生成，完成后在这里显示。') : result.message)
       await client.invalidateQueries({ queryKey: BRIEFS_KEY })
     } catch (exc) {
       toast.warn(getApiErrorMessage(exc))
@@ -538,29 +545,31 @@ export default function BriefPage() {
 
   return (
     <Page className="gap-4 text-body text-fg">
-      <h1 className="sr-only">今日简报</h1>
+      <h1 className="sr-only">{t('今日简报')}</h1>
       {day ? (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <DateControl day={day} loading={loading} onGo={go} />
           <p className="text-caption text-fg-3">
             {demo || day.mode === 'demo'
-              ? <Badge tone="accent">演示数据，只读</Badge>
+              ? <Badge tone="accent">{t('演示数据，只读')}</Badge>
               : !day.scheduler_alive && day.date === day.current_trading_date
-                ? '后台调度器未运行：简报只在后端运行期间自动生成。'
-                : `每个交易日 ${day.items.premarket.time} 盘前、${day.items.postmarket.time} 盘后自动生成 · 刷新于 ${timeLabel(day.now, null, true)}`}
+                ? t('后台调度器未运行：简报只在后端运行期间自动生成。')
+                : t('每个交易日 {pre} 盘前、{post} 盘后自动生成 · 刷新于 {time}', {
+                  pre: day.items.premarket.time, post: day.items.postmarket.time, time: timeLabel(day.now, null, true),
+                })}
           </p>
         </div>
       ) : !query.isError && <Skeleton w={240} h={28} />}
 
       {query.isError && !day && (
-        <InlineAlert tone="warn" title="无法读取简报" action={<Button size="sm" variant="secondary" onClick={() => void query.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('无法读取简报')} action={<Button size="sm" variant="secondary" onClick={() => void query.refetch()}>{t('重试')}</Button>}>
           {getApiErrorMessage(query.error)}
         </InlineAlert>
       )}
 
       {showLatest && (
-        <InlineAlert tone="info" action={<Button size="sm" variant="secondary" onClick={() => go(day.latest_date as string)}>查看</Button>}>
-          {day.date} 没有简报，最近一期是 {day.latest_date}。
+        <InlineAlert tone="info" action={<Button size="sm" variant="secondary" onClick={() => go(day.latest_date as string)}>{t('查看')}</Button>}>
+          {t('{date} 没有简报，最近一期是 {latest}。', { date: day.date, latest: day.latest_date })}
         </InlineAlert>
       )}
 
@@ -574,8 +583,8 @@ export default function BriefPage() {
       ) : !query.isError && (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           {KINDS.map((kind) => (
-            <Panel key={kind} title={`${KIND_LABEL[kind]}简报`}>
-              <div role="status" aria-label="正在加载"><Skeleton lines={6} /></div>
+            <Panel key={kind} title={KIND_TITLE[kind]}>
+              <div role="status" aria-label={t('正在加载')}><Skeleton lines={6} /></div>
             </Panel>
           ))}
         </div>

@@ -7,8 +7,7 @@ import { IconButton, Skeleton, cx, useMediaQuery } from '@/components/ui'
 import { firstFocusable, focusables } from '@/components/ui/hooks'
 import { PageBoundary } from './PageBoundary'
 import { useShell } from './shellStore'
-import { ChineseOnlyNote } from './LanguageSwitch'
-import { language, t } from '@/lib/i18n'
+import { t } from '@/lib/i18n'
 
 // Loaded when the dock first opens: the chat panel brings the Markdown renderer with it.
 const ChatPanel = lazy(() => import('@/components/ChatPanel'))
@@ -164,7 +163,6 @@ export function AssistantDock() {
         <h2 className="text-table font-medium text-fg-2">{t('助手')}</h2>
         <IconButton icon={X} label={t('关闭助手')} size="sm" onClick={close} tipAlign="end" tipSide="bottom" />
       </div>
-      {language() === 'en' && <ChineseOnlyNote>The assistant is in Chinese only for now.</ChineseOnlyNote>}
       <div className="min-h-0 flex-1">
         <PageBoundary place="assistant" part={t('助手')}>
           <Suspense fallback={<div className="p-4" aria-busy="true"><Skeleton lines={3} /></div>}>

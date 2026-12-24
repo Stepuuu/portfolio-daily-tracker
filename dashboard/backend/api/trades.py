@@ -23,6 +23,7 @@ from core import trade_review
 from core.market import names
 from core.market.instruments import InstrumentError, parse
 from core.market.runtime import get_market_runtime
+from core.texts import msg
 
 router = APIRouter()
 
@@ -54,7 +55,7 @@ def stock_review(ticker: str, account: Optional[str] = None):
     try:
         wanted = parse(ticker).ticker
     except InstrumentError:
-        raise HTTPException(422, '代码写法不对，例如 SHA:600519、HKG:00700 或 NASDAQ:AAPL') from None
+        raise HTTPException(422, msg('代码写法不对，例如 SHA:600519、HKG:00700 或 NASDAQ:AAPL')) from None
     try:
         payload = trade_review.review(_records(get_market_runtime()), wanted, account or None)
     except trade_review.UnknownAccount as exc:

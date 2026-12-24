@@ -22,10 +22,11 @@ from fastapi.responses import Response
 
 from backend.api.desk_errors import desk_call
 from core import desk_store
+from core.texts import msg
 
 router = APIRouter()
 
-NO_DESK_STORE = '还没有桌面数据：提醒、计划、自选、费率等第一次保存后才会生成这个文件。'
+NO_DESK_STORE = msg('还没有桌面数据：提醒、计划、自选、费率等第一次保存后才会生成这个文件。')
 
 
 @router.get('/backup.sqlite3')

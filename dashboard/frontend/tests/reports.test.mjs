@@ -12,6 +12,8 @@ import {
 } from '../src/features/reports/reader.ts';
 
 import { cleanDetail, cleanReport, cleanReports } from '../src/features/reports/clean.ts';
+import { setLanguage } from '../src/lib/i18n.ts';
+import words from '../src/i18n/en/reports.ts';
 
 const report = (id, symbol, day, more = {}) => ({
   report_id: id, title: `[示例行业] 示例公司${symbol} 深度研究${day ? ` ${day}` : ''}`, symbol, company_name: `示例公司${symbol}`,
@@ -256,5 +258,21 @@ test('a well-formed answer comes through as it is', () => {
     // A figure the report does not have is null in the answer and left out here; the page reads both as missing.
     const known = Object.entries(raw.metadata_json?.quote ?? {}).filter(([, value]) => value !== null);
     assert.deepEqual(item.metadata_json?.quote ?? {}, Object.fromEntries(known));
+  }
+});
+
+test('in English the words around a report change, the report does not', () => {
+  setLanguage('en', words);
+  try {
+    const [found, ...others] = find({ q: '周转' });
+    assert.deepEqual([ids([found]), others], [['c'], []]);
+    assert.equal(found.item, LIST[2]);
+    assert.deepEqual(gistOf(LIST[0]), { text: '核心： 示例摘要', section: null });
+    assert.equal(realSummary(STAND_IN), '', 'the sentence that stands in for a summary is still known');
+    const [bare] = cleanReports([{ ...LIST[0], company_name: null, symbol: null }]);
+    assert.equal(bare.company_name, 'Company not stated');
+    assert.equal(bare.title, LIST[0].title);
+  } finally {
+    setLanguage('zh');
   }
 });

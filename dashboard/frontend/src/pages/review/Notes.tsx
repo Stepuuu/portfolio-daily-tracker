@@ -17,6 +17,7 @@ import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { addJournalEntry, LEDGER_JOURNAL_KEY } from '@/services/ledger'
 import { fetchJournal, type JournalEntry } from '@/services/today'
 import { fmtDate } from '@/lib/format'
+import { t } from '@/lib/i18n'
 import { parseTicker } from '@/features/ledger/entry'
 import { ledgerErrorText } from '@/features/ledger/review'
 import { REVIEW_DAYS, addDays } from '@/features/plans/form'
@@ -28,13 +29,13 @@ import { useLedgerCalendar } from '@/components/ledger/useLedger'
 
 /** `review_on` is null until it is chosen: a month from today then. */
 const EMPTY = { ticker: '', thesis: '', invalidation: '', review_on: null as string | null }
-const INTRO = '保留当时的判断，到期复查；写下后不能修改，随账本一起备份。'
-const SAVE = '保存笔记'
+const INTRO = t('保留当时的判断，到期复查；写下后不能修改，随账本一起备份。')
+const SAVE = t('保存笔记')
 
 /** The earlier save was stored after all, and the form has been changed since. */
 class StoredEarlier extends Error {}
 
-const errorTitle = (error: Error) => (error instanceof UnknownOutcome ? '结果未知' : error instanceof StoredEarlier ? '上一次的内容已经存入' : '没有保存')
+const errorTitle = (error: Error) => (error instanceof UnknownOutcome ? t('结果未知') : error instanceof StoredEarlier ? t('上一次的内容已经存入') : t('没有保存'))
 
 function Note({ entry, name, due, marked }: { entry: JournalEntry; name: string | undefined; due: boolean; marked: boolean }) {
   const ticker = parseTicker(entry.ticker)
@@ -53,17 +54,17 @@ function Note({ entry, name, due, marked }: { entry: JournalEntry; name: string 
           {ticker && <span className={cx('text-caption font-normal text-fg-3', numeric)}>{ticker}</span>}
         </h3>
         <span className={cx('flex items-center gap-2 text-caption text-fg-3', numeric)}>
-          写于 {fmtDate(entry.created_at)}
-          {due ? <Badge tone="warn">复查到期 {entry.review_on}</Badge> : <span>复查 {entry.review_on}</span>}
+          {t('写于 {date}', { date: fmtDate(entry.created_at) })}
+          {due ? <Badge tone="warn">{t('复查到期 {date}', { date: entry.review_on })}</Badge> : <span>{t('复查 {date}', { date: entry.review_on })}</span>}
         </span>
       </div>
       <div className="mt-2 grid gap-x-8 gap-y-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0">
-          <p className="text-caption text-fg-3">投资逻辑 / 复盘结论</p>
+          <p className="text-caption text-fg-3">{t('投资逻辑 / 复盘结论')}</p>
           <p className="whitespace-pre-wrap text-body text-fg [overflow-wrap:anywhere]">{entry.thesis}</p>
         </div>
         <div className="min-w-0">
-          <p className="text-caption text-fg-3">判断失效条件</p>
+          <p className="text-caption text-fg-3">{t('判断失效条件')}</p>
           <p className="whitespace-pre-wrap text-body text-fg-2 [overflow-wrap:anywhere]">{entry.invalidation}</p>
         </div>
       </div>
@@ -100,12 +101,12 @@ export default function Notes() {
       }
       if (before) {
         const found = await look(before.sent, [0])
-        if (found.state === 'unreadable') throw new UnknownOutcome(notConfirmed(found.state, '条笔记', SAVE))
+        if (found.state === 'unreadable') throw new UnknownOutcome(notConfirmed(found.state, t('条笔记'), SAVE))
         if (found.state === 'stored') {
           lost.current = null
           if (sameNote(before.sent, sent)) return
           void client.invalidateQueries({ queryKey: LEDGER_JOURNAL_KEY })
-          throw new StoredEarlier(`没有收到回答的那一次已经存为一条笔记，笔记不能修改。现在的内容与它不同：再按「${SAVE}」会另存一条。`)
+          throw new StoredEarlier(t('没有收到回答的那一次已经存为一条笔记，笔记不能修改。现在的内容与它不同：再按「{save}」会另存一条。', { save: SAVE }))
         }
       }
       try {
@@ -114,7 +115,7 @@ export default function Notes() {
         if (!lostAnswer(httpStatus(error))) throw error
         lost.current = { sent, known }
         const found = await look(sent)
-        if (found.state !== 'stored') throw new UnknownOutcome(notConfirmed(found.state, '条笔记', SAVE))
+        if (found.state !== 'stored') throw new UnknownOutcome(notConfirmed(found.state, t('条笔记'), SAVE))
       }
       lost.current = null
     },
@@ -122,7 +123,7 @@ export default function Notes() {
       setForm(EMPTY)
       setSubmitted(false)
       setWriting(false)
-      toast.success('笔记已保存')
+      toast.success(t('笔记已保存'))
       await client.invalidateQueries({ queryKey: LEDGER_JOURNAL_KEY })
     },
   })
@@ -142,7 +143,7 @@ export default function Notes() {
     const main = document.getElementById('main')
     const target = Array.from(list.current?.children ?? []).find((item) => item instanceof HTMLElement && item.dataset.note === wanted) as HTMLElement | undefined
     if (!target || !main) {
-      toast.info('没有找到这条笔记，可能属于另一份账本。')
+      toast.info(t('没有找到这条笔记，可能属于另一份账本。'))
       return
     }
     setMarked(wanted)
@@ -151,10 +152,10 @@ export default function Notes() {
   }, [params, entries, setParams])
 
   const errors = submitted ? {
-    ticker: form.ticker.trim() ? undefined : '请从列表中选择标的（可输入代码或名称搜索）。',
-    thesis: form.thesis.trim() ? undefined : '请写下投资逻辑或复盘结论',
-    invalidation: form.invalidation.trim() ? undefined : '请写下判断失效的条件',
-    review_on: reviewOn ? undefined : '请选择复查日期',
+    ticker: form.ticker.trim() ? undefined : t('请从列表中选择标的（可输入代码或名称搜索）。'),
+    thesis: form.thesis.trim() ? undefined : t('请写下投资逻辑或复盘结论'),
+    invalidation: form.invalidation.trim() ? undefined : t('请写下判断失效的条件'),
+    review_on: reviewOn ? undefined : t('请选择复查日期'),
   } : {}
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -164,19 +165,19 @@ export default function Notes() {
   }
   const fields = (
     <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <Field label="标的" required error={errors.ticker}>
+      <Field label={t('标的')} required error={errors.ticker}>
         <TickerInput value={form.ticker} onChange={(ticker) => setForm((f) => ({ ...f, ticker }))} onSelect={(choice) => choice.ticker && setForm((f) => ({ ...f, ticker: choice.ticker! }))} />
       </Field>
-      <Field label="投资逻辑 / 本次复盘结论" required error={errors.thesis}>
+      <Field label={t('投资逻辑 / 本次复盘结论')} required error={errors.thesis}>
         <Textarea rows={4} maxLength={4000} value={form.thesis} onChange={(event) => setForm((f) => ({ ...f, thesis: event.target.value }))} />
       </Field>
-      <Field label="什么情况说明判断失效？" required error={errors.invalidation}>
+      <Field label={t('什么情况说明判断失效？')} required error={errors.invalidation}>
         <Textarea rows={3} maxLength={4000} value={form.invalidation} onChange={(event) => setForm((f) => ({ ...f, invalidation: event.target.value }))} />
       </Field>
-      <Field label="计划复查日期" required error={errors.review_on} hint={form.review_on === null && reviewOn ? `默认 ${REVIEW_DAYS} 天后，到期时列在今日页` : undefined}>
+      <Field label={t('计划复查日期')} required error={errors.review_on} hint={form.review_on === null && reviewOn ? t('默认 {days} 天后，到期时列在今日页', { days: REVIEW_DAYS }) : undefined}>
         <DateInput value={reviewOn} onChange={(event) => setForm((f) => ({ ...f, review_on: event.target.value }))} />
       </Field>
-      {checking && <p role="status" className="text-table text-fg-2">没有收到后端的回答，正在核对是否已经存入…</p>}
+      {checking && <p role="status" className="text-table text-fg-2">{t('没有收到后端的回答，正在核对是否已经存入…')}</p>}
       {save.error && <InlineAlert tone="warn" title={errorTitle(save.error)}>{ledgerErrorText(getApiErrorMessage(save.error))}</InlineAlert>}
     </form>
   )
@@ -188,15 +189,15 @@ export default function Notes() {
 
   return (
     <Page className="gap-4 text-body text-fg">
-      <h1 className="sr-only">笔记</h1>
+      <h1 className="sr-only">{t('笔记')}</h1>
       {journal.isError && !entries && (
-        <InlineAlert tone="warn" title="笔记读取失败" action={<Button size="sm" onClick={() => void journal.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('笔记读取失败')} action={<Button size="sm" onClick={() => void journal.refetch()}>{t('重试')}</Button>}>
           {getApiErrorMessage(journal.error)}
         </InlineAlert>
       )}
-      {journal.isPending && <Panel aria-label="研究笔记"><div role="status" aria-label="正在读取笔记"><Skeleton lines={4} /></div></Panel>}
+      {journal.isPending && <Panel aria-label={t('研究笔记')}><div role="status" aria-label={t('正在读取笔记')}><Skeleton lines={4} /></div></Panel>}
       {entries?.length === 0 && (
-        <Panel title="写第一条笔记" description={INTRO} className="max-w-[720px]">
+        <Panel title={t('写第一条笔记')} description={INTRO} className="max-w-[720px]">
           {fields}
           <div className="mt-4">{saveButton}</div>
         </Panel>
@@ -204,10 +205,10 @@ export default function Notes() {
       {entries && entries.length > 0 && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className={cx('text-table text-fg-3', numeric)}>共 {entries.length} 条，新的在前</p>
-            <Button variant="primary" icon={PencilLine} disabledReason={readOnlyReason} tipAlign="end" onClick={() => setWriting(true)}>写笔记</Button>
+            <p className={cx('text-table text-fg-3', numeric)}>{t('共 {count} 条，新的在前', { count: entries.length })}</p>
+            <Button variant="primary" icon={PencilLine} disabledReason={readOnlyReason} tipAlign="end" onClick={() => setWriting(true)}>{t('写笔记')}</Button>
           </div>
-          <Panel aria-label="研究笔记" padding="none">
+          <Panel aria-label={t('研究笔记')} padding="none">
             <ul ref={list} className="divide-y divide-line">
               {entries.map((entry) => (
                 <Note
@@ -220,8 +221,8 @@ export default function Notes() {
               ))}
             </ul>
           </Panel>
-          <Dialog open={writing} onClose={() => setWriting(false)} size="md" closeOnBackdrop={false} askBeforeDiscard title="写给未来的自己" description={INTRO}
-            footer={<><Button variant="ghost" onClick={() => setWriting(false)}>取消</Button>{saveButton}</>}>
+          <Dialog open={writing} onClose={() => setWriting(false)} size="md" closeOnBackdrop={false} askBeforeDiscard title={t('写给未来的自己')} description={INTRO}
+            footer={<><Button variant="ghost" onClick={() => setWriting(false)}>{t('取消')}</Button>{saveButton}</>}>
             {fields}
           </Dialog>
         </>

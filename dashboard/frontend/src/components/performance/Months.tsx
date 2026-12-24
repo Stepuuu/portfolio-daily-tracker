@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { ArrowUp } from 'lucide-react'
 import { Button, MonthlyHeatmap, Panel, type HeatmapYear } from '@/components/ui'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 import { amountText } from '@/features/performance/series'
 import { isMonth, monthKey, monthText } from '@/features/performance/view'
 import type { PerformancePayload } from '@/services/performance'
@@ -18,17 +20,17 @@ export function Months({ data, range, onRange }: { data: PerformancePayload; ran
   if (!rows.length) return null
   return (
     <Panel
-      title="每月收益率"
-      description={`全部记录，从 ${data.first_date} 起 · 点一个月，上面就只看那个月`}
+      title={t('每月收益率')}
+      description={t('全部记录，从 {date} 起 · 点一个月，上面就只看那个月', { date: data.first_date })}
       actions={isMonth(range) && (
         <>
-          <span className="text-table text-fg-2">正在看 {monthText(range)}</span>
-          <Button size="sm" icon={ArrowUp} onClick={() => goTo(CHART_ID)}>看走势</Button>
-          <Button size="sm" variant="ghost" onClick={() => onRange('ytd')}>回到今年</Button>
+          <span className="text-table text-fg-2">{tx('正在看 {month}', { month: monthText(range) })}</span>
+          <Button size="sm" icon={ArrowUp} onClick={() => goTo(CHART_ID)}>{t('看走势')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => onRange('ytd')}>{t('回到今年')}</Button>
         </>
       )}
     >
-      <MonthlyHeatmap caption="每月收益率" rows={rows} onSelect={(year, month) => onRange(monthKey(year, month))} />
+      <MonthlyHeatmap caption={t('每月收益率')} rows={rows} onSelect={(year, month) => onRange(monthKey(year, month))} />
     </Panel>
   )
 }

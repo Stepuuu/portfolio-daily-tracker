@@ -7,6 +7,8 @@ import {
 import { EstimateLines } from '@/components/EstimateLines'
 import { StockLink } from '@/components/stock'
 import { UNAVAILABLE, fmtAmount, fmtClose, fmtDateTime, fmtNumber, fmtQty, fmtRate, fmtRatio, toneOf } from '@/lib/format'
+import { t, tc } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { fmtWan } from '@/lib/trackerFormat'
 import { instrumentKind } from '@/features/today/rows'
@@ -33,13 +35,13 @@ function DayPicker({ date, dates, onDate }: { date: string; dates: string[]; onD
   const { earlier, later } = neighbours(dates, date)
   const [newest, oldest] = [dates[0], dates.length ? tradingDay(dates[dates.length - 1]) : undefined]
   return (
-    <div role="group" aria-label="选择日期" className="flex items-center gap-1">
+    <div role="group" aria-label={t('选择日期')} className="flex items-center gap-1">
       <IconButton
-        icon={ChevronLeft} label={earlier ? `前一个记录日 ${tradingDay(earlier)}` : '前一个记录日'} disabled={!earlier}
+        icon={ChevronLeft} label={earlier ? t('前一个记录日 {day}', { day: tradingDay(earlier) }) : t('前一个记录日')} disabled={!earlier}
         onClick={() => onDate(earlier!, true)}
       />
       <DateInput
-        aria-label="快照日期"
+        aria-label={t('快照日期')}
         className="w-40"
         value={typed}
         min={oldest}
@@ -52,7 +54,7 @@ function DayPicker({ date, dates, onDate }: { date: string; dates: string[]; onD
         onBlur={() => setTyped(shown)}
       />
       <IconButton
-        icon={ChevronRight} label={later ? `后一个记录日 ${tradingDay(later)}` : '后一个记录日'} disabled={!later}
+        icon={ChevronRight} label={later ? t('后一个记录日 {day}', { day: tradingDay(later) }) : t('后一个记录日')} disabled={!later}
         onClick={() => onDate(later!, true)} tipAlign="end"
       />
     </div>
@@ -69,21 +71,21 @@ function DayFigures({ data, busy }: { data: PerformancePayload; busy: boolean })
   const first = point.pnl === null && data.first_date === point.date
   return (
     <div aria-busy={busy || undefined} className={cx('flex flex-wrap gap-x-10 gap-y-3 px-4 pb-4 transition-opacity duration-[120ms]', busy && 'opacity-60')}>
-      <Stat label="净资产" value={fmtAmount(point.value, 'CNY')} />
+      <Stat label={t('净资产')} value={fmtAmount(point.value, 'CNY')} />
       <Stat
-        label="当日盈亏" tone="auto" value={point.pnl === null ? null : fmtAmount(point.pnl, 'CNY', { signed: true })}
+        label={t('当日盈亏')} tone="auto" value={point.pnl === null ? null : fmtAmount(point.pnl, 'CNY', { signed: true })}
         sub={ratioText(point.return)} subTone="auto"
-        unavailableReason={first ? '第一条记录，没有前一天' : '没有前一天的记录'}
+        unavailableReason={first ? t('第一条记录，没有前一天') : t('没有前一天的记录')}
       />
-      {flow && <Stat label="资金进出" value={flow} />}
-      {point.sessions > 1 && <Stat label="含交易日" value={`${point.sessions} 天`} note="前面有缺的记录" />}
+      {flow && <Stat label={t('资金进出')} value={flow} />}
+      {point.sessions > 1 && <Stat label={t('含交易日')} value={t('{count} 天', { count: point.sessions })} note={t('前面有缺的记录')} />}
       {exposure && hasDebt(exposure.margin_debt) && (
         <Stat
-          label="融资负债" value={amountText(exposure.margin_debt)}
-          sub={exposure.leverage === null ? undefined : <span className="text-warn">杠杆 {fmtNumber(exposure.leverage)} 倍</span>}
+          label={t('融资负债')} value={amountText(exposure.margin_debt)}
+          sub={exposure.leverage === null ? undefined : <span className="text-warn">{tx('杠杆 {leverage} 倍', { leverage: fmtNumber(exposure.leverage) })}</span>}
         />
       )}
-      {exposure && exposure.margin_debt === null && <Stat label="融资负债" value={null} unavailableReason={exposure.reason ?? '融资负债不确定'} />}
+      {exposure && exposure.margin_debt === null && <Stat label={t('融资负债')} value={null} unavailableReason={exposure.reason ?? t('融资负债不确定')} />}
     </div>
   )
 }
@@ -96,8 +98,8 @@ const priceText = (row: DayHolding) => fmtClose(row.price, row.currency, instrum
 interface ResultState { reason: string | null; pending: boolean }
 
 function DayPnl({ row, state }: { row: DayHolding; state: ResultState }) {
-  if (state.pending) return quiet('…', '正在计算')
-  return row.pnl === null ? quiet(UNAVAILABLE, state.reason ?? '这一天没有算出这只股票的盈亏') : signedText(row.pnl)
+  if (state.pending) return quiet('…', t('正在计算'))
+  return row.pnl === null ? quiet(UNAVAILABLE, state.reason ?? t('这一天没有算出这只股票的盈亏')) : signedText(row.pnl)
 }
 
 type Marks = Map<string, DayMark>
@@ -107,14 +109,14 @@ const Differs = ({ mark }: { mark: DayMark | undefined }) => (mark ? <Badge tone
 function columns(state: ResultState, marks: Marks): Column<DayHolding>[] {
   return [
     {
-      key: 'name', header: '标的',
+      key: 'name', header: t('标的'),
       render: (row) => (
         <StockLink
           ticker={row.ticker} name={stockName(row.name, row.ticker)}
           sub={(
             <span className="flex items-center gap-2">
               {row.ticker}
-              {row.quantity === null && <Badge>当天清仓</Badge>}
+              {row.quantity === null && <Badge>{t('当天清仓')}</Badge>}
               <Differs mark={marks.get(row.key)} />
             </span>
           )}
@@ -122,18 +124,18 @@ function columns(state: ResultState, marks: Marks): Column<DayHolding>[] {
       ),
       sortValue: (row) => row.name,
     },
-    { key: 'quantity', header: '数量', numeric: true, render: (row) => (row.quantity === null ? quiet('0') : fmtQty(row.quantity)) },
-    { key: 'price', header: '收盘价', numeric: true, render: (row) => (row.price === null ? quiet('—') : <LongValue value={priceText(row)} />) },
+    { key: 'quantity', header: t('数量'), numeric: true, render: (row) => (row.quantity === null ? quiet('0') : fmtQty(row.quantity)) },
+    { key: 'price', header: t('收盘价'), numeric: true, render: (row) => (row.price === null ? quiet('—') : <LongValue value={priceText(row)} />) },
     {
-      key: 'value', header: '市值', numeric: true, sortValue: (row) => row.value,
+      key: 'value', header: t('市值'), label: tc('card', '市值'), numeric: true, sortValue: (row) => row.value,
       render: (row) => (row.value === null ? quiet('—') : <LongValue value={fmtAmount(row.value, 'CNY')} />),
     },
     {
-      key: 'pnl', header: '当日盈亏（含汇率变动）', label: '当日盈亏', numeric: true,
+      key: 'pnl', header: t('当日盈亏（含汇率变动）'), label: t('当日盈亏'), numeric: true,
       render: (row) => <DayPnl row={row} state={state} />,
       sortValue: (row) => (row.pnl === null ? null : Number(row.pnl)), // exact-ok: sorting
     },
-    { key: 'weight', header: '占持仓市值', numeric: true, hideUnder: 620, render: share, sortValue: (row) => row.weight },
+    { key: 'weight', header: t('占持仓市值'), numeric: true, hideUnder: 620, render: share, sortValue: (row) => row.weight },
   ]
 }
 
@@ -145,11 +147,11 @@ function HoldingCard({ row, state, marks }: { row: DayHolding; state: ResultStat
         <span className={cx('shrink-0 text-table', numeric)}><DayPnl row={row} state={state} /></span>
       </div>
       <p className={cx('flex flex-wrap items-center gap-x-2 text-caption text-fg-3', numeric)}>
-        {row.quantity === null ? <Badge>当天清仓</Badge> : (
+        {row.quantity === null ? <Badge>{t('当天清仓')}</Badge> : (
           <>
             <span>{fmtQty(row.quantity)} × <LongValue value={priceText(row)} /></span>
-            <span>市值 {fmtWan(row.value).text}</span>
-            {row.weight !== null && <span>占 {weightText(row.weight)}</span>}
+            <span>{tx('市值 {value}', { value: fmtWan(row.value).text })}</span>
+            {row.weight !== null && <span>{tx('占 {weight}', { weight: weightText(row.weight) })}</span>}
           </>
         )}
         <Differs mark={marks.get(row.key)} />
@@ -162,14 +164,14 @@ function HoldingCard({ row, state, marks }: { row: DayHolding; state: ResultStat
 function AccountFooter({ group }: { group: SnapshotDay['groups'][string] | undefined }) {
   if (!group) return null
   const balances = Object.entries(group.cash_balances ?? (group.cash === undefined ? {} : { CNY: group.cash })).filter(([, amount]) => amount !== 0)
-  const text = (list: [string, number][]) => list.map(([currency, amount]) => fmtAmount(amount, currency).text.replace(/^-/, '')).join('、')
+  const text = (list: [string, number][]) => list.map(([currency, amount]) => fmtAmount(amount, currency).text.replace(/^-/, '')).join(t('、'))
   const cash = balances.filter(([, amount]) => amount > 0)
   const debt = balances.filter(([, amount]) => amount < 0)
   return (
     <span className={cx('flex flex-wrap gap-x-5 gap-y-1 text-fg-3', numeric)}>
-      {group.fund ? <span>基金 <span className="text-fg-2">{fmtAmount(group.fund, 'CNY').text}</span></span> : null}
-      <span>现金 <span className="text-fg-2">{cash.length ? text(cash) : '无'}</span></span>
-      {debt.length > 0 && <span>融资负债 <span className="text-warn">{text(debt)}</span></span>}
+      {group.fund ? <span>{tx('基金 {amount}', { amount: <span className="text-fg-2">{fmtAmount(group.fund, 'CNY').text}</span> })}</span> : null}
+      <span>{tx('现金 {amount}', { amount: <span className="text-fg-2">{cash.length ? text(cash) : tc('cash', '无')}</span> })}</span>
+      {debt.length > 0 && <span>{tx('融资负债 {amount}', { amount: <span className="text-warn">{text(debt)}</span> })}</span>}
     </span>
   )
 }
@@ -182,10 +184,10 @@ function DayTotal({ results }: { results: ContributionPayload }) {
   )
   return (
     <span className={cx('flex flex-wrap justify-end gap-x-6 gap-y-1', numeric)}>
-      {part('基金', results.fund.pnl)}
-      {part('其他', results.other.total)}
-      {results.uncovered && <span>分不到股票 {signedText(results.uncovered.amount)}</span>}
-      {part('当日合计', results.total, true)}
+      {part(t('基金'), results.fund.pnl)}
+      {part(t('其他'), results.other.total)}
+      {results.uncovered && part(t('分不到股票'), results.uncovered.amount)}
+      {part(t('当日合计'), results.total, true)}
     </span>
   )
 }
@@ -218,7 +220,7 @@ export function Day({ date: asked, account, covered, onDate, fold }: DayProps) {
   // The holdings and their results are two answers. While only one of them has arrived for a new day, the results wait.
   const results = contribution.isPlaceholderData === busy ? contribution.data : undefined
   const state: ResultState = {
-    reason: contribution.isError ? '没有读到' : noResultReason(results),
+    reason: contribution.isError ? t('没有读到') : noResultReason(results),
     pending: !results && !contribution.isError,
   }
   const rows = useMemo(() => (snapshot.data ? dayHoldings(snapshot.data, results, account) : []), [snapshot.data, results, account])
@@ -230,8 +232,8 @@ export function Day({ date: asked, account, covered, onDate, fold }: DayProps) {
       return (
         <div className="border-t border-line px-4 py-3">
           <EmptyState
-            inline title="这一天只有资产汇总，没有持仓明细。"
-            action={covered && covered > date && <Button size="sm" variant="ghost" onClick={() => onDate(covered, true)}>看最早有明细的 {covered}</Button>}
+            inline title={t('这一天只有资产汇总，没有持仓明细。')}
+            action={covered && covered > date && <Button size="sm" variant="ghost" onClick={() => onDate(covered, true)}>{tx('看最早有明细的 {day}', { day: covered })}</Button>}
           />
         </div>
       )
@@ -240,22 +242,22 @@ export function Day({ date: asked, account, covered, onDate, fold }: DayProps) {
     const byAccount = new Map(results && state.reason === null ? results.by_account.map((item) => [item.account, item.pnl]) : [])
     return (
       <>
-        <EstimateLines key={shot.date} label="这一天的估算" estimates={estimates!} className="px-4 pb-3 text-table" />
+        <EstimateLines key={shot.date} label={t('这一天的估算')} estimates={estimates!} className="px-4 pb-3 text-table" />
         {state.reason && (
           <p className="px-4 pb-3 text-table text-fg-2">
-            每只股票的当日盈亏不可用：{state.reason}。
-            {contribution.isError && <Button size="sm" variant="ghost" className="-my-1" onClick={() => void contribution.refetch()}>重试</Button>}
+            {tx('每只股票的当日盈亏不可用：{reason}。', { reason: state.reason })}
+            {contribution.isError && <Button size="sm" variant="ghost" className="-my-1" onClick={() => void contribution.refetch()}>{t('重试')}</Button>}
           </p>
         )}
         <div className="border-t border-line">
           <DataTable
-            caption={`${shot.date} 的持仓`}
+            caption={t('{date} 的持仓', { date: shot.date })}
             columns={columns(state, estimates!.marks)}
             rows={rows}
             rowKey={(row) => row.key}
             mobile="cards"
             card={(row) => <HoldingCard row={row} state={state} marks={estimates!.marks} />}
-            empty={<EmptyState title="这一天没有股票持仓" />}
+            empty={<EmptyState title={t('这一天没有股票持仓')} />}
             groupBy={{
               key: (row) => row.account,
               header: (name) => name,
@@ -269,18 +271,18 @@ export function Day({ date: asked, account, covered, onDate, fold }: DayProps) {
           />
         </div>
         <p className={cx('flex flex-wrap gap-x-5 gap-y-1 border-t border-line px-4 py-2 text-caption text-fg-3', numeric)}>
-          <span>快照生成于 {fmtDateTime(shot.generated_at)}</span>
-          {fx.map(([currency, rate]) => <span key={currency}>{currency} 汇率 {fmtRate(rate).text}</span>)}
+          <span>{tx('快照生成于 {time}', { time: fmtDateTime(shot.generated_at) })}</span>
+          {fx.map(([currency, rate]) => <span key={currency}>{tx('{currency} 汇率 {rate}', { currency, rate: fmtRate(rate).text })}</span>)}
         </p>
       </>
     )
   }
 
   return (
-    <div id={DAY_ID} role="group" aria-label="当日持仓" tabIndex={-1} className="min-w-0 outline-none">
+    <div id={DAY_ID} role="group" aria-label={t('当日持仓')} tabIndex={-1} className="min-w-0 outline-none">
       <Panel
-        title={`当日持仓 · ${dayLabel(tradingDay(date))}`}
-        description={tradingDay(date) === date ? undefined : `这一天的记录保存于 ${dayLabel(date)}`}
+        title={t('当日持仓 · {day}', { day: dayLabel(tradingDay(date)) })}
+        description={tradingDay(date) === date ? undefined : t('这一天的记录保存于 {day}', { day: dayLabel(date) })}
         actions={<DayPicker date={date} dates={dates} onDate={onDate} />}
         padding="none"
         fold={fold}
@@ -288,8 +290,8 @@ export function Day({ date: asked, account, covered, onDate, fold }: DayProps) {
         {!known ? (
           <div className="px-4 pb-4">
             <EmptyState
-              inline title={`${date} 没有记录：休市，或那天没有保存。`}
-              action={place.earlier && <Button size="sm" variant="ghost" onClick={() => onDate(place.earlier!, true)}>看 {place.earlier}</Button>}
+              inline title={t('{date} 没有记录：休市，或那天没有保存。', { date })}
+              action={place.earlier && <Button size="sm" variant="ghost" onClick={() => onDate(place.earlier!, true)}>{tx('看 {day}', { day: place.earlier })}</Button>}
             />
           </div>
         ) : (
@@ -297,7 +299,7 @@ export function Day({ date: asked, account, covered, onDate, fold }: DayProps) {
             {day.data ? <DayFigures data={day.data} busy={day.isPlaceholderData} />
               : !day.isError && <div className="px-4 pb-4"><Skeleton w="40%" h={36} /></div>}
             <div aria-busy={busy || undefined} className={cx('transition-opacity duration-[120ms]', busy && 'opacity-60')}>
-              <QueryState query={steady(snapshot)} what="当天的快照" skeleton={<div className="px-4 pb-4"><Skeleton lines={6} h={20} /></div>}>
+              <QueryState query={steady(snapshot)} what={t('当天的快照')} skeleton={<div className="px-4 pb-4"><Skeleton lines={6} h={20} /></div>}>
                 {body}
               </QueryState>
             </div>

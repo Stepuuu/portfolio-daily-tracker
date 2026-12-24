@@ -2,6 +2,7 @@
 // leads. `/settings` and a section the mode does not show go to the mode's first section. Pure TypeScript
 // (node tests).
 import type { Mode } from '../../lib/navigation.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type SectionId = 'accounts' | 'models' | 'data' | 'automation' | 'preferences' | 'backup' | 'about'
 
@@ -20,13 +21,13 @@ const DESK: Mode[] = ['full', 'demo']
 export const SETTINGS_BASE = '/settings'
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { id: 'accounts', label: '账户与费率', description: '每个账户的费率，记一笔时按它预填费用估算。', modes: DESK },
-  { id: 'models', label: '模型', description: '对话助手用的模型，和研究工作台的模型连接。' },
-  { id: 'data', label: '数据与行情', description: '行情源、日线缓存和交易日历的现状。' },
-  { id: 'automation', label: '自动化与通知', description: '价格提醒监控、每日例行任务和通知渠道。', modes: DESK },
-  { id: 'preferences', label: '交易偏好', description: '助手记住的交易经验、风格、风险偏好和教训。', modes: DESK },
-  { id: 'backup', label: '备份与导出', description: '下载账本和桌面数据的备份，导出流水。', modes: DESK },
-  { id: 'about', label: '关于与帮助', description: '版本、外观、快捷键和使用说明。' },
+  { id: 'accounts', label: t('账户与费率'), description: t('每个账户的费率，记一笔时按它预填费用估算。'), modes: DESK },
+  { id: 'models', label: t('模型'), description: t('对话助手用的模型，和研究工作台的模型连接。') },
+  { id: 'data', label: t('数据与行情'), description: t('行情源、日线缓存和交易日历的现状。') },
+  { id: 'automation', label: t('自动化与通知'), description: t('价格提醒监控、每日例行任务和通知渠道。'), modes: DESK },
+  { id: 'preferences', label: t('交易偏好'), description: t('助手记住的交易经验、风格、风险偏好和教训。'), modes: DESK },
+  { id: 'backup', label: t('备份与导出'), description: t('下载账本和桌面数据的备份，导出流水。'), modes: DESK },
+  { id: 'about', label: t('关于与帮助'), description: t('版本、外观、快捷键和使用说明。') },
 ]
 
 export function settingsPath(id: SectionId): string {

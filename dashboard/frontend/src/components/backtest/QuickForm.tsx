@@ -16,6 +16,7 @@ import {
 import type { Preset, PresetParam, StrategyInfo } from '@/features/backtest/types'
 import { FormShell } from './FormShell'
 import { useDefaults } from './hooks'
+import { t, tc } from '@/lib/i18n'
 
 export interface QuickFormProps {
   form: FormState
@@ -102,16 +103,18 @@ export function QuickForm({
   const preset = form.method?.kind === 'preset' ? presets.find((item) => item.id === form.method!.id) : undefined
   const range = periodRange(form.period, today, form)
   const currency = defaults.data?.currency ?? null
+  const lot = defaults.data?.lot
+  const marketIndex = defaults.data?.benchmark?.name ?? defaults.data?.benchmark?.ticker
   const changed = changedSettings(form, currency, defaults.data)
   const showAdvanced = advanced || ADVANCED.some((key) => errors[key])
   const methodName = preset?.name ?? strategy?.name ?? ''
 
-  const tickerHint = defaults.loading ? '正在识别…' : defaults.data ? defaults.data.line_zh : lab ? '代码，如 SHA:600519、600519、0700.HK、AAPL' : '代码或名称；点开列表可选持仓'
+  const tickerHint = defaults.loading ? t('正在识别…') : defaults.data ? defaults.data.line_zh : lab ? t('代码，如 SHA:600519、600519、0700.HK、AAPL') : t('代码或名称；点开列表可选持仓')
   const tickerError = errors.ticker ?? defaults.error ?? undefined
 
   const paramField = (param: PresetParam) => {
     const key = `param:${param.key}` as const
-    const hint = [conversions[param.key], paramHint(param)].filter(Boolean).join('；')
+    const hint = [conversions[param.key], paramHint(param)].filter(Boolean).join(t('；'))
     const standard = param.default !== null && param.default !== undefined ? String(param.default) : ''
     const value = form.params[param.key] ?? ''
     if (isDateParam(param)) {
@@ -123,7 +126,7 @@ export function QuickForm({
     }
     if (form.method?.kind === 'strategy' && typeof param.default !== 'number') {
       return (
-        <Field key={param.key} label={param.label} hint={param.default !== null ? `默认 ${String(param.default)}` : undefined} error={errors[key]}>
+        <Field key={param.key} label={param.label} hint={param.default !== null ? t('默认 {default}', { default: String(param.default) }) : undefined} error={errors[key]}>
           <Input value={value} placeholder={param.default !== null ? String(param.default) : ''} onChange={(event) => setParam(param.key, event.target.value)} />
         </Field>
       )
@@ -144,40 +147,40 @@ export function QuickForm({
     )
   }
   const fields = params.length > 0 && (
-    <div className="flex min-w-0 flex-col gap-3" role="group" aria-label={`${methodName}的参数`}>{params.map(paramField)}</div>
+    <div className="flex min-w-0 flex-col gap-3" role="group" aria-label={t('{method}的参数', { method: methodName })}>{params.map(paramField)}</div>
   )
 
   return (
     <FormShell
-      label="快速回测"
+      label={t('快速回测')}
       onSubmit={onRun}
       folded={folded}
       onFold={onFold}
       summary={[
-        names.get(form.ticker) ?? (form.ticker || '还没有选标的'), methodName || '还没有选方法',
-        form.period === 'custom' ? `${range.start} 至 ${range.end}` : PERIODS.find((item) => item.value === form.period)?.label,
+        names.get(form.ticker) ?? (form.ticker || t('还没有选标的')), methodName || t('还没有选方法'),
+        form.period === 'custom' ? t('{first} 至 {last}', { first: range.start, last: range.end }) : PERIODS.find((item) => item.value === form.period)?.label,
       ].join(' · ')}
       footer={(
         <>
-          {errors.form && <InlineAlert tone="warn" title="没有开始回测">{errors.form}</InlineAlert>}
-          {changed.length > 0 && <p className="line-clamp-2 text-table text-fg-2" title={changed.join('，')}>已修改：{changed.join('，')}</p>}
-          <Button type="submit" variant="primary" icon={Play} loading={running} className="w-full">开始回测</Button>
+          {errors.form && <InlineAlert tone="warn" title={t('没有开始回测')}>{errors.form}</InlineAlert>}
+          {changed.length > 0 && <p className="line-clamp-2 text-table text-fg-2" title={changed.join(t('，'))}>{t('已修改：{list}', { list: changed.join(t('，')) })}</p>}
+          <Button type="submit" variant="primary" icon={Play} loading={running} className="w-full">{t('开始回测')}</Button>
         </>
       )}
     >
       {mode}
       {notes.length > 0 && <p className="text-table text-fg-2">{notes.join(' · ')}</p>}
 
-      <Field label="标的" required hint={tickerHint} error={tickerError}>
+      <Field label={t('标的')} required hint={tickerHint} error={tickerError}>
         {lab ? (
-          <Input value={form.ticker} onChange={(event) => set({ ticker: event.target.value })} placeholder="如 SHA:600519" autoComplete="off" spellCheck={false} />
+          <Input value={form.ticker} onChange={(event) => set({ ticker: event.target.value })} placeholder={t('如 SHA:600519')} autoComplete="off" spellCheck={false} />
         ) : (
           <TickerInput value={form.ticker} onChange={(ticker) => set({ ticker })} showName />
         )}
       </Field>
 
       <fieldset className="flex min-w-0 flex-col">
-        <legend className="mb-1 text-table font-medium text-fg-2">方法</legend>
+        <legend className="mb-1 text-table font-medium text-fg-2">{t('方法')}</legend>
         {presetsProblem && <InlineAlert tone="warn">{presetsProblem}</InlineAlert>}
         <div className="divide-y divide-line rounded-md border border-line empty:hidden">
           {presets.map((item) => {
@@ -191,8 +194,8 @@ export function QuickForm({
           {form.method?.kind === 'strategy' && (
             <MethodRow
               group={group}
-              name={`策略文件：${strategy?.name ?? form.method.id}`}
-              summary={strategy?.description?.split('\n')[0] || 'Python 策略，参数按它自己的名字填写'}
+              name={t('策略文件：{name}', { name: strategy?.name ?? form.method.id })}
+              summary={strategy?.description?.split('\n')[0] || t('Python 策略，参数按它自己的名字填写')}
               checked
               onSelect={() => undefined}
             >
@@ -203,7 +206,7 @@ export function QuickForm({
         {errors.method && <p className="mt-1 text-table text-warn">{errors.method}</p>}
       </fieldset>
 
-      <Field label="区间" hint={form.period === 'custom' ? '结束日期留空表示到最新一根完整 K 线' : `${range.start} 至 ${range.end}（结束于最新一根完整 K 线）`}>
+      <Field label={t('区间')} hint={form.period === 'custom' ? t('结束日期留空表示到最新一根完整 K 线') : t('{first} 至 {last}（结束于最新一根完整 K 线）', { first: range.start, last: range.end })}>
         <SegmentedControl<PeriodPreset>
           options={PERIODS}
           value={form.period}
@@ -214,10 +217,10 @@ export function QuickForm({
       </Field>
       {form.period === 'custom' && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="开始日期" required error={errors.start}>
+          <Field label={t('开始日期')} required error={errors.start}>
             <DateInput value={form.start} max={today} onChange={(event) => set({ start: event.target.value })} />
           </Field>
-          <Field label="结束日期" error={errors.end}>
+          <Field label={t('结束日期')} error={errors.end}>
             <DateInput value={form.end} max={today} onChange={(event) => set({ end: event.target.value })} />
           </Field>
         </div>
@@ -226,65 +229,66 @@ export function QuickForm({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <Disclosure open={showAdvanced} onToggle={() => setAdvanced(!showAdvanced)} controls={advancedId}>
-            {showAdvanced ? '收起高级设置' : '修改（高级设置）'}
+            {showAdvanced ? t('收起高级设置') : t('修改（高级设置）')}
           </Disclosure>
-          <MethodNote label="默认假设" align="end">
-            <p>{defaults.data ? defaults.data.assumptions_zh : '按标的所在市场的费率、每手股数和指数；滑点 0.05%，次日开盘成交，前复权。'}</p>
+          <MethodNote label={t('默认假设')} align="end">
+            <p>{defaults.data ? defaults.data.assumptions_zh : t('按标的所在市场的费率、每手股数和指数；滑点 0.05%，次日开盘成交，前复权。')}</p>
           </MethodNote>
         </div>
         <div id={advancedId} hidden={!showAdvanced} className={cx('min-w-0 flex-col gap-3', showAdvanced ? 'flex' : 'hidden')}>
-          <Field label="本金" hint={defaults.data ? `留空为 ${fmtMoney(defaults.data.capital, defaults.data.currency, { exact: true, digits: 0 })}` : '留空为 100,000（该市场货币）'} error={errors.capital}>
+          <Field label={t('本金')} hint={defaults.data ? t('留空为 {amount}', { amount: fmtMoney(defaults.data.capital, defaults.data.currency, { exact: true, digits: 0 }) }) : t('留空为 100,000（该市场货币）')} error={errors.capital}>
             <MoneyInput currency={currency ?? 'CNY'} value={form.capital} onValueChange={(capital) => set({ capital })} placeholder="100000" />
           </Field>
           <p className="text-table text-fg-3">{feeDefaultsLine(defaults.data)}</p>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="买入佣金率（只含佣金）" error={errors.commissionBuy}>
+            <Field label={t('买入佣金率（只含佣金）')} error={errors.commissionBuy}>
               <NumberInput value={form.commissionBuy} onValueChange={(commissionBuy) => set({ commissionBuy })} suffix="%"
-                placeholder={fractionToPercentText(defaults.data?.commission.rate) || '默认'} />
+                placeholder={fractionToPercentText(defaults.data?.commission.rate) || t('默认')} />
             </Field>
-            <Field label="卖出佣金率（只含佣金）" error={errors.commissionSell}>
+            <Field label={t('卖出佣金率（只含佣金）')} error={errors.commissionSell}>
               <NumberInput value={form.commissionSell} onValueChange={(commissionSell) => set({ commissionSell })} suffix="%"
-                placeholder={fractionToPercentText(defaults.data?.commission.rate) || '默认'} />
+                placeholder={fractionToPercentText(defaults.data?.commission.rate) || t('默认')} />
             </Field>
           </div>
-          <Field label="每笔最低佣金" error={errors.minCommission}>
+          <Field label={t('每笔最低佣金')} error={errors.minCommission}>
             <MoneyInput currency={currency ?? 'CNY'} value={form.minCommission} onValueChange={(minCommission) => set({ minCommission })}
-              placeholder={defaults.data ? String(defaults.data.commission.min) : '默认'} />
+              placeholder={defaults.data ? String(defaults.data.commission.min) : t('默认')} />
           </Field>
-          <Field label="滑点（每边）" hint="买入按开盘价加这么多，卖出按开盘价减这么多" error={errors.slippage}>
+          <Field label={t('滑点（每边）')} hint={t('买入按开盘价加这么多，卖出按开盘价减这么多')} error={errors.slippage}>
             <NumberInput value={form.slippage} onValueChange={(slippage) => set({ slippage })} suffix="%"
               placeholder={fractionToPercentText(defaults.data?.slippage_pct) || '0.05'} />
           </Field>
-          <Field label="每手股数" hint={defaults.data ? `留空按市场规则：${defaults.data.lot.note || `最少 ${defaults.data.lot.minimum} 股${defaults.data.lot.assumed ? '（假设，请核对）' : ''}`}` : '留空按市场规则'} error={errors.lotSize}>
-            <NumberInput value={form.lotSize} onValueChange={(lotSize) => set({ lotSize })} suffix="股" placeholder="按市场" />
+          <Field label={t('每手股数')} hint={lot ? t('留空按市场规则：{rule}', { rule: lot.note || (lot.assumed ? t('最少 {shares} 股（假设，请核对）', { shares: lot.minimum }) : t('最少 {shares} 股', { shares: lot.minimum })) }) : t('留空按市场规则')} error={errors.lotSize}>
+            <NumberInput value={form.lotSize} onValueChange={(lotSize) => set({ lotSize })} suffix={t('股')} placeholder={tc('default', '按市场')} />
           </Field>
-          <Field label="预热" hint="开始日期之前多读几根 K 线，只用来算指标，不计入收益；留空按方法自动" error={errors.warmup}>
-            <NumberInput value={form.warmup} onValueChange={(warmup) => set({ warmup })} suffix="根" placeholder="自动" />
+          <Field label={t('预热')} hint={t('开始日期之前多读几根 K 线，只用来算指标，不计入收益；留空按方法自动')} error={errors.warmup}>
+            <NumberInput value={form.warmup} onValueChange={(warmup) => set({ warmup })} suffix={t('根')} placeholder={t('自动')} />
           </Field>
-          <Field label="复权" hint={form.adjust === 'none' ? '不复权：现金分红不计，送转会显示成下跌；有疑似除权跳空时会拒绝运行' : '前复权：分红、送转视为再投入'} error={errors.adjust}>
+          <Field label={t('复权')} hint={form.adjust === 'none' ? t('不复权：现金分红不计，送转会显示成下跌；有疑似除权跳空时会拒绝运行') : t('前复权：分红、送转视为再投入')} error={errors.adjust}>
             <Select
               value={form.adjust}
               onChange={(event) => set({ adjust: event.target.value as FormState['adjust'] })}
-              options={[{ value: 'qfq', label: '前复权（默认）' }, { value: 'hfq', label: '后复权' }, { value: 'none', label: '不复权（不推荐）' }]}
+              options={[{ value: 'qfq', label: t('前复权（默认）') }, { value: 'hfq', label: t('后复权') }, { value: 'none', label: t('不复权（不推荐）') }]}
             />
           </Field>
           {form.adjust === 'none' && (
             <Checkbox
               checked={form.allowUnadjusted}
               onChange={(event) => set({ allowUnadjusted: event.target.checked })}
-              label="有疑似除权跳空也运行"
-              description="结果会把除权当成真实涨跌，并带上提醒"
+              label={t('有疑似除权跳空也运行')}
+              description={t('结果会把除权当成真实涨跌，并带上提醒')}
             />
           )}
-          <Field label="对比指数" hint={form.benchmark === 'auto' ? `按市场：${defaults.data?.benchmark?.name ?? defaults.data?.benchmark?.ticker ?? (defaults.data?.demo ? '演示模式没有指数行情' : 'A股沪深300、港股恒生、美股标普500')}` : undefined} error={errors.benchmark}>
+          <Field label={t('对比指数')} hint={form.benchmark === 'auto' ? marketIndex ? t('按市场：{index}', { index: marketIndex })
+            : defaults.data?.demo ? t('按市场：演示模式没有指数行情') : t('按市场：A股沪深300、港股恒生、美股标普500') : undefined} error={errors.benchmark}>
             <Select
               value={form.benchmark}
               onChange={(event) => set({ benchmark: event.target.value as FormState['benchmark'] })}
-              options={[{ value: 'auto', label: '按市场自动' }, { value: 'none', label: '不对比指数' }, { value: 'custom', label: '其他指数' }]}
+              options={[{ value: 'auto', label: t('按市场自动') }, { value: 'none', label: t('不对比指数') }, { value: 'custom', label: t('其他指数') }]}
             />
           </Field>
           {form.benchmark === 'custom' && (
-            <Field label="指数代码" hint="如 IDX:000905（中证500）、IDX:HSTECH" error={errors.benchmark}>
+            <Field label={t('指数代码')} hint={t('如 IDX:000905（中证500）、IDX:HSTECH')} error={errors.benchmark}>
               <Input value={form.benchmarkCode} onChange={(event) => set({ benchmarkCode: event.target.value })} placeholder="IDX:000905" autoComplete="off" spellCheck={false} />
             </Field>
           )}

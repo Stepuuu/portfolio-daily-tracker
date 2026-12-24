@@ -9,6 +9,7 @@ import { chartData, type Series } from '@/features/backtest/chart'
 import { changeOf } from '@/features/backtest/compare'
 import { comparisons, gapFigure, pctText, type Comparison } from '@/features/backtest/result'
 import type { RunResult } from '@/features/backtest/types'
+import { language, t } from '@/lib/i18n'
 
 const TONE: Record<Series['key'], LineTone> = { strategy: 'own', same_stock: 'basis', index: 'benchmark' }
 const signedAxis = (value: number) => axisRatio(value, { signed: true })
@@ -19,11 +20,11 @@ function ComparisonItem({ item, drawn }: { item: Comparison; drawn: boolean }) {
     <div className="min-w-0" data-comparison={item.key}>
       <dt className="flex min-w-0 items-center gap-2 text-table text-fg-2">
         {drawn && <LineKey tone={TONE[item.key]} />}
-        <span className="min-w-0 truncate">{item.label}</span>
+        <span className={cx('min-w-0', language() === 'zh' && 'truncate')}>{item.label}</span>
       </dt>
       <dd className="text-table">
         {item.value === null
-          ? <><span className="text-body text-fg-3">不可用</span><span className="block text-caption text-fg-3">{item.reason}</span></>
+          ? <><span className="text-body text-fg-3">{t('不可用')}</span><span className="block text-caption text-fg-3">{item.reason}</span></>
           : <LongValue value={item.value} className={cx('text-body font-medium', numeric, pnlTextClass(item.tone))} />}
       </dd>
     </div>
@@ -39,21 +40,21 @@ export function EquityChart({ result }: { result: RunResult }) {
     display: series.values.map((value) => { const change = changeOf(value); return change === null ? null : gapFigure(change).text }),
   })), [data])
   const under = useMemo(() => ({
-    label: '回撤', values: data.drawdown, display: data.drawdown.map((value) => (value === null ? null : pctText(value))),
+    label: t('回撤'), values: data.drawdown, display: data.drawdown.map((value) => (value === null ? null : pctText(value))),
   }), [data])
-  const when = facts.max_drawdown_peak && facts.max_drawdown_trough ? `（${facts.max_drawdown_peak} → ${facts.max_drawdown_trough}）` : ''
+  const when = facts.max_drawdown_peak && facts.max_drawdown_trough ? t('（{peak} → {trough}）', { peak: facts.max_drawdown_peak, trough: facts.max_drawdown_trough }) : ''
   const enough = data.dates.length > 1
   return (
     <div data-chart="equity" className="min-w-0">
       <ChartFrame
-        title="净值走势"
+        title={t('净值走势')}
         state={enough ? 'ready' : 'empty'}
-        message="不足两个交易日，画不出走势。"
+        message={t('不足两个交易日，画不出走势。')}
         hasUnder
         readoutFigures={lines.length + 1}
         caption={(
           <span data-chart="drawdown" className={numeric}>
-            相对本金的涨跌。一直持有是同一只股票、同样本金和费用，第一天买入拿到最后；指数不扣费用。回撤是从此前最高点下跌的幅度，最大回撤 {pctText(facts.max_drawdown)}{when}。
+            {t('相对本金的涨跌。一直持有是同一只股票、同样本金和费用，第一天买入拿到最后；指数不扣费用。回撤是从此前最高点下跌的幅度，最大回撤 {drawdown}{when}。', { drawdown: pctText(facts.max_drawdown), when })}
           </span>
         )}
       >
@@ -61,10 +62,10 @@ export function EquityChart({ result }: { result: RunResult }) {
           {comparisons(result).map((item) => <ComparisonItem key={item.key} item={item} drawn={data.series.some((series) => series.key === item.key)} />)}
         </dl>
         <TimeSeries
-          label="净值走势，相对本金的涨跌"
+          label={t('净值走势，相对本金的涨跌')}
           dates={data.dates}
           lines={lines}
-          baseline={{ value: 0, label: '本金' }}
+          baseline={{ value: 0, label: t('本金') }}
           under={under}
           formatAxis={signedAxis}
         />

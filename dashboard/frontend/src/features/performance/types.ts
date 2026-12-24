@@ -207,8 +207,11 @@ export interface ContributionRow {
   estimated: boolean
   /** A fixed text for each cause, joined by "；", without times. */
   estimated_reason: string | null
+  /** The Chinese text, in an answer in English. */
+  estimated_reason_original?: string
   /** The same with the days, the times of the quotes and the quantities. Optional: an older server leaves it out. */
   estimated_detail?: string | null
+  estimated_detail_original?: string
 }
 
 /**
@@ -222,7 +225,7 @@ export interface ContributionPayload {
   /** The first day with a holdings snapshot in the range. */
   covered_from: string | null
   /** The part of the result before that day; null when snapshots cover the whole range. */
-  uncovered: { amount: string; until: string; reason: string } | null
+  uncovered: { amount: string; until: string; reason: string; reason_original?: string } | null
   rows: ContributionRow[]
   fund: { pnl: string; estimated: boolean }
   /** total = cash_fx + dividends_fees + unexplained. */

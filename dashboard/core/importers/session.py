@@ -102,11 +102,12 @@ from core.importers import (INTERPRETATION_VERSION, ImportFailure, accounts, ali
                             reconcile, sniff, transactions)
 from core.importers.transactions import BOOKABLE, STATUS_LABELS, Context
 from core.importers.values import comma_convention, decimal, money, text
+from core.texts import msg
 
 BATCH_LIMIT = 1000
 KEEP_SESSIONS = 50
 KEEP_DAYS = 30
-STATEMENT_LABELS = {'transactions': '交割单 / 对账单', 'holdings': '持仓', 'template': '本系统模板'}
+STATEMENT_LABELS = {'transactions': msg('交割单 / 对账单'), 'holdings': msg('持仓'), 'template': msg('本系统模板')}
 
 MIGRATIONS = [[
     """CREATE TABLE import_sessions (
@@ -165,15 +166,15 @@ def _store(session: dict, *, new: bool = False, expected: Optional[dict] = None)
                 row = db.execute('SELECT payload FROM import_sessions WHERE id=? AND created_at >= ?',
                                  (session['id'], _cutoff())).fetchone()
                 if row is None:
-                    raise ImportFailure('导入记录不存在或已过期。请重新上传文件。', 404)
+                    raise ImportFailure(msg('导入记录不存在或已过期。请重新上传文件。'), 404)
                 if row['payload'] != desk_store.encode(expected):
-                    raise ImportFailure('这条导入记录刚刚被另一个请求修改了，本次修改没有保存。请刷新后重试。', 409)
+                    raise ImportFailure(msg('这条导入记录刚刚被另一个请求修改了，本次修改没有保存。请刷新后重试。'), 409)
             db.execute('UPDATE import_sessions SET updated_at=?, payload=? WHERE id=?',
                        (session['updated_at'], desk_store.encode(session), session['id']))
         _purge(db)
 
 
-GONE = '导入记录不存在或已过期。请重新上传文件。'
+GONE = msg('导入记录不存在或已过期。请重新上传文件。')
 
 
 def load(session_id: str) -> dict:
@@ -200,7 +201,7 @@ def delete(session_id: str) -> dict:
         if row is None:
             raise ImportFailure(GONE, 404)
         if row['payload'] != desk_store.encode(session):
-            raise ImportFailure('这条导入记录刚刚被另一个请求修改了，没有删除。请刷新后重试。', 409)
+            raise ImportFailure(msg('这条导入记录刚刚被另一个请求修改了，没有删除。请刷新后重试。'), 409)
         db.execute('PRAGMA secure_delete=ON')
         db.execute('DELETE FROM import_sessions WHERE id=?', (session_id,))
         _purge(db)
@@ -244,11 +245,9 @@ def _binding_check(subject: str, token: str) -> Optional[str]:
     try:
         stored = load(subject)
     except ImportFailure:
-        return ('这份入账预览来自的导入记录已删除或已过期（上传 30 天后删除），入账预览已作废，不能确认。'
-                '请重新上传文件，再生成入账预览。')
+        return msg('这份入账预览来自的导入记录已删除或已过期（上传 30 天后删除），入账预览已作废，不能确认。请重新上传文件，再生成入账预览。')
     if fingerprint(stored) != token:
-        return ('导入的内容（或记住的美股交易所、账户识别）在生成这份入账预览之后修改过，或导入规则已随程序更新，'
-                '这份入账预览已作废，不能确认。请重新生成入账预览。')
+        return msg('导入的内容（或记住的美股交易所、账户识别）在生成这份入账预览之后修改过，或导入规则已随程序更新，这份入账预览已作废，不能确认。请重新生成入账预览。')
     return None
 
 
@@ -298,7 +297,7 @@ def _account(value) -> str:
     try:
         return label(value, 'account')
     except LedgerError:
-        raise ImportFailure('请选择账户（账户名不能为空，最多 240 个字符）。') from None
+        raise ImportFailure(msg('请选择账户（账户名不能为空，最多 240 个字符）。')) from None
 
 
 def _use_table(session: dict, table: sniff.Table, statement: Optional[str]) -> None:
@@ -334,7 +333,7 @@ def create(data: bytes, filename: str, account, statement: Optional[str] = None,
     Returns the session, or ``(session, analysis)`` with ``analysed=True``."""
     account = _account(account)
     if statement not in (None, '', 'auto') and statement not in mapping.STATEMENTS:
-        raise ImportFailure('文件类型只能是 transactions、holdings、template 或 auto。')
+        raise ImportFailure(msg('文件类型只能是 transactions、holdings、template 或 auto。'))
     table, tables = sniff.sniff_all(data, filename or '')
     if desk_store.path().is_file():
         # A write: bring an existing store's saved mappings up to date before reading them.
@@ -370,7 +369,8 @@ def _switch_sheet(session: dict, name) -> None:
     others = session.get('tables') or {}
     if not isinstance(name, str) or name != current.sheet and name not in others:
         names = [n for n in [current.sheet, *others] if n]
-        raise ImportFailure('没有这个工作表。可以选择：' + ('、'.join(f'“{n}”' for n in names) or '（只有一个表格）'))
+        raise ImportFailure(msg('没有这个工作表。可以选择：{sheets}', sheets=_quoted(current.kind, names)) if names else
+                            msg('没有这个工作表。可以选择：（只有一个表格）'))
     if name != current.sheet:
         others = dict(others)
         others[current.sheet] = current.to_json()
@@ -475,23 +475,27 @@ def analyse(session: dict, ledger: Optional[Ledger] = None, taken: Optional[dict
     if account_exists:
         final = reconcile.simulate(rows, existing, account, ctx)
     else:
-        blockers.append(f'账户“{account}”还没有期初余额。请先建立期初（可以导入这个账户的持仓文件），再导入交割单。')
+        blockers.append(msg('账户“{account}”还没有期初余额。请先建立期初（可以导入这个账户的持仓文件），再导入交割单。', account=account))
     result['rows'] = rows
     result['reconciliation'] = reconcile.balances(rows, final, existing, account)
     if any(r.category == 'repo' for r in rows):
-        warnings.append('逆回购按“借出 + 购回”配对后，只把净收益记为利息；跨文件的配对需要手工处理。')
+        warnings.append(msg('逆回购按“借出 + 购回”配对后，只把净收益记为利息；跨文件的配对需要手工处理。'))
     return result
+
+
+def _quoted(kind: str, names) -> str:
+    return msg('、').join(msg('“{name}”', name=sniff.sheet_name(kind, name)) for name in names)
 
 
 def _sheet_blocker(table: sniff.Table) -> str:
     options = table.sheet_options
-    quoted = lambda names: '、'.join('“' + name + '”' for name in names)
+    shown = sniff.sheet_name(table.kind, table.sheet)
     if all(option['hidden'] for option in options):
-        return (f'这个工作簿只有隐藏的工作表（{quoted(o["name"] for o in options)}）包含数据，'
-                f'现在显示的是“{table.sheet}”。请确认要导入的工作表。')
+        return msg('这个工作簿只有隐藏的工作表（{quoted}）包含数据，现在显示的是“{sheet}”。请确认要导入的工作表。',
+                   quoted=_quoted(table.kind, (o['name'] for o in options)), sheet=shown)
     visible = [o['name'] for o in options if not o['hidden']]
-    return (f'工作簿里有 {len(visible)} 个工作表看起来都是数据（{quoted(visible)}），'
-            f'现在显示的是“{table.sheet}”。请选择要导入的工作表。')
+    return msg('工作簿里有 {count} 个工作表看起来都是数据（{quoted}），现在显示的是“{sheet}”。请选择要导入的工作表。', count=len(visible),
+               quoted=_quoted(table.kind, visible), sheet=shown)
 
 
 def _account_view(result: dict, ctx: Context, account: str) -> None:
@@ -515,19 +519,19 @@ def _holdings_view(session, rows, state, account_exists, blockers) -> dict:
             'positions': holdings.positions(rows)}
     if account_exists:
         view['reconciliation'] = holdings.compare(rows, state['accounts'][account], account)
-        blockers.append('这个账户已经有期初余额：持仓文件只用于对账，不会生成交易。差异请用“记一笔”逐笔补录。')
+        blockers.append(msg('这个账户已经有期初余额：持仓文件只用于对账，不会生成交易。差异请用“记一笔”逐笔补录。'))
         return view
     stored_problem = _stored_opening_problem(session.get('opening'))
     view['suggested_contributed_cny'] = holdings.suggested_contributions(rows, None if stored_problem
                                                                            else session.get('opening'))
     pending = [r.row for r in rows if r.status == 'review' and r.edits.get('include') is not False]
     if pending:
-        blockers.append(f'还有 {len(pending)} 行需处理：请选择代码、填写成本价，或把它们排除。')
+        blockers.append(msg('还有 {count} 行需处理：请选择代码、填写成本价，或把它们排除。', count=len(pending)))
     if stored_problem:
         blockers.append(stored_problem)
     opening = session.get('opening') or {}
     if not (opening.get('date') and opening.get('cash_balances') is not None and opening.get('contributed_cny') is not None):
-        blockers.append('请填写期初日期、各币种现金和累计净投入（持仓文件里没有这些数字）。')
+        blockers.append(msg('请填写期初日期、各币种现金和累计净投入（持仓文件里没有这些数字）。'))
     return view
 
 
@@ -538,7 +542,8 @@ def _stored_opening_problem(opening) -> Optional[str]:
     try:
         _opening(opening)
     except ImportFailure as exc:
-        return f'之前保存的期初信息无法使用：{exc}（保存的是 {desk_store.encode(opening)[:160]}）请重新填写期初信息。'
+        return msg('之前保存的期初信息无法使用：{problem}（保存的是 {stored}）请重新填写期初信息。', problem=exc,
+                   stored=desk_store.encode(opening)[:160])
     return None
 
 
@@ -632,7 +637,8 @@ def _skipped_summary(rows) -> List[dict]:
         pairs = {r.merged_into for r in merged}
         interest = sum((Decimal(e['amount']) for r in rows if r.row in pairs
                         for e in r.events if e['kind'] == 'interest'), Decimal(0))
-        out.append({'status': 'merged', 'label': f'逆回购 {len(merged) * 2} 行合并为利息 {money(interest)}',
+        out.append({'status': 'merged', 'label': msg('逆回购 {count} 行合并为利息 {money}', count=len(merged) * 2,
+                                                     money=money(interest)),
                     'count': len(merged), 'rows': sorted([r.row for r in merged] + list(pairs)),
                     'amount': text(interest)})
     return out
@@ -651,7 +657,7 @@ def view(session: dict, analysis: Optional[dict] = None, *, status: Optional[str
     out = {
         'id': session['id'], 'account': session['account'], 'account_exists': analysis['account_exists'],
         'created_at': session['created_at'], 'updated_at': session['updated_at'], 'file': session['file'],
-        'format': {'type': table.kind, 'label': table.label, 'encoding': table.encoding, 'delimiter': table.delimiter,
+        'format': {'type': table.kind, 'label': sniff.shown_label(table), 'encoding': table.encoding, 'delimiter': table.delimiter,
                    'sheet': table.sheet, 'sheets': table.sheets, 'header_row': table.header_index + 1,
                    'sheet_options': table.sheet_options, 'sheet_chosen': bool(session.get('sheet')),
                    'extension': table.extension, 'title_lines': [' '.join(c for c in r if c) for r in table.title_rows][:10]},
@@ -692,17 +698,17 @@ def _opening(raw: dict) -> Optional[dict]:
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise ImportFailure('期初信息必须是一个对象。')
+        raise ImportFailure(msg('期初信息必须是一个对象。'))
     out = {}
     if raw.get('date') is not None:
         try:
             out['date'] = valid_date(raw['date'])
         except LedgerError:
-            raise ImportFailure('期初日期的格式应为 2026-11-14。') from None
+            raise ImportFailure(msg('期初日期的格式应为 2026-11-14。')) from None
     if raw.get('cash_balances') is not None:
         balances = raw['cash_balances']
         if not isinstance(balances, dict) or set(balances) - {'CNY', 'HKD', 'USD'}:
-            raise ImportFailure('期初现金只能包含 CNY、HKD、USD。')
+            raise ImportFailure(msg('期初现金只能包含 CNY、HKD、USD。'))
         out['cash_balances'] = {}
         for unit, value in balances.items():
             try:
@@ -710,16 +716,16 @@ def _opening(raw: dict) -> Optional[dict]:
             except ValueError:
                 number = None
             if number is None:
-                raise ImportFailure(f'{unit} 期初现金必须是数字字符串。')
+                raise ImportFailure(msg('{unit} 期初现金必须是数字字符串。', unit=unit))
             out['cash_balances'][unit] = text(number)
-    for key, name in (('contributed_cny', '累计净投入'), ('fund_cny', '基金市值')):
+    for key, name in (('contributed_cny', msg('累计净投入')), ('fund_cny', msg('基金市值'))):
         if raw.get(key) is not None:
             try:
                 number = decimal(raw[key]) if isinstance(raw[key], str) else None
             except ValueError:
                 number = None
             if number is None or (key == 'fund_cny' and number < 0):
-                raise ImportFailure(f'{name}必须是数字字符串。')
+                raise ImportFailure(msg('{name}必须是数字字符串。', name=name))
             out[key] = text(number)
     return out
 
@@ -740,7 +746,7 @@ def patch(session_id: str, body: dict) -> dict:
     save_mapping = False
     if body.get('statement') is not None:
         if body['statement'] not in mapping.STATEMENTS:
-            raise ImportFailure('文件类型只能是交割单 / 对账单、持仓或导入模板。')
+            raise ImportFailure(msg('文件类型只能是交割单 / 对账单、持仓或导入模板。'))
         if body['statement'] != session['statement']:
             session['statement'] = body['statement']
             session['mapping'] = mapping.detect(header, body['statement'])
@@ -762,7 +768,7 @@ def patch(session_id: str, body: dict) -> dict:
     if 'short_code_market' in body:
         value = body['short_code_market']
         if value not in (None, '', 'HKG', 'A'):
-            raise ImportFailure('短代码只能按港股或 A 股读取，或不指定。')
+            raise ImportFailure(msg('短代码只能按港股或 A 股读取，或不指定。'))
         session['short_code_market'] = value or None
     edits = body.get('rows') or []
     if edits:
@@ -770,7 +776,7 @@ def patch(session_id: str, body: dict) -> dict:
         for raw in edits:
             row = raw.get('row')
             if isinstance(row, bool) or not isinstance(row, int) or row not in numbers:
-                raise ImportFailure(f'没有第 {row} 行。')
+                raise ImportFailure(msg('没有第 {row} 行。', row=row))
             updated = transactions.validate_edit(row, raw, session['edits'].get(str(row), {}), session['statement'])
             if updated:
                 session['edits'][str(row)] = updated
@@ -810,11 +816,11 @@ def patch(session_id: str, body: dict) -> dict:
 # -- propose -----------------------------------------------------------------------
 
 _LEDGER_MESSAGES = [
-    ('Insufficient native cash', '现金不足：有买入超过了账本当时的现金。请检查需处理的行。'),
-    ('Cannot sell more shares than held', '有卖出超过了账本当时的持仓。请检查需处理的行。'),
-    ('Create an opening balance', '账户还没有期初余额。'),
-    ('Account already exists', '账户已经有期初余额。'),
-    ('Duplicate opening position', '期初中同一代码出现了两次。'),
+    ('Insufficient native cash', msg('现金不足：有买入超过了账本当时的现金。请检查需处理的行。')),
+    ('Cannot sell more shares than held', msg('有卖出超过了账本当时的持仓。请检查需处理的行。')),
+    ('Create an opening balance', msg('账户还没有期初余额。')),
+    ('Account already exists', msg('账户已经有期初余额。')),
+    ('Duplicate opening position', msg('期初中同一代码出现了两次。')),
 ]
 
 
@@ -823,7 +829,7 @@ def _ledger_message(exc: Exception) -> str:
     for needle, chinese in _LEDGER_MESSAGES:
         if needle in message:
             return chinese
-    return f'账本拒绝了这批记录：{transactions.ledger_reason(exc)}。'
+    return msg('账本拒绝了这批记录：{reason}。', reason=transactions.ledger_reason(exc))
 
 
 def _discard(ledger: Ledger, proposal_id: str) -> None:
@@ -841,9 +847,9 @@ def propose(session_id: str) -> dict:
     if analysis['blockers']:
         raise ImportFailure(analysis['blockers'][0], 409)
     if events is None:
-        raise ImportFailure('没有需要入账的新记录：全部已导入、未勾选或需处理。', 409)
+        raise ImportFailure(msg('没有需要入账的新记录：全部已导入、未勾选或需处理。'), 409)
     if session['statement'] == 'holdings' and not events[0]['positions'] and not any(events[0]['cash_balances'].values()):
-        raise ImportFailure('期初没有持仓也没有现金。', 422)
+        raise ImportFailure(msg('期初没有持仓也没有现金。'), 422)
     with ledger.writing() as ldb:
         for record in session.get('batches') or []:   # proposals made before bindings existed
             Ledger.withdraw(ldb, record.get('proposal_id'))
@@ -862,21 +868,21 @@ def propose(session_id: str) -> dict:
         message = str(exc)
         raise ImportFailure(message if '过期' in message else STALE_MESSAGE, 409) from None
     except Conflict as exc:
-        raise ImportFailure(f'与已入账记录冲突：{exc}', 409) from None
+        raise ImportFailure(msg('与已入账记录冲突：{exc}', exc=exc), 409) from None
     except LedgerError as exc:
         raise ImportFailure(_ledger_message(exc)) from None
     reused = bool(proposal.pop('reused', False))
     if len(proposal['events']) != len(events) or proposal['duplicates']:
         # The ledger dropped or merged events the preview shows: never let that proposal be confirmed.
         _discard(ledger, proposal['id'])
-        raise ImportFailure(f'预览有 {len(events)} 条记录，账本收下的只有 {len(proposal["events"])} 条，两者不一致。'
-                            '没有生成入账预览；请刷新预览后重试，或检查是否有重复的行。', 409)
+        raise ImportFailure(msg('预览有 {count} 条记录，账本收下的只有 {taken} 条，两者不一致。没有生成入账预览；请刷新预览后重试，或检查是否有重复的行。',
+                                count=len(events), taken=len(proposal["events"])), 409)
     record = {'number': number, 'proposal_id': proposal['id'], 'events': len(events), 'rows': batch_rows}
     return {'proposal': proposal, 'batch': {**_batch_label(record, analysis, session, ledger), 'reused': reused},
             'import': view(session, analysis, include_rows=False)}
 
 
-STALE_MESSAGE = '账本或导入内容在准备这批记录时发生了变化。请刷新预览后重试。'
+STALE_MESSAGE = msg('账本或导入内容在准备这批记录时发生了变化。请刷新预览后重试。')
 
 
 def _batch_label(record, analysis, session, ledger) -> dict:
@@ -884,4 +890,4 @@ def _batch_label(record, analysis, session, ledger) -> dict:
     confirmed = sum(1 for r in _records(session, ledger) if r['state'] == 'confirmed')
     total = max(confirmed + len(groups), record['number'])
     return {'number': record['number'], 'total': total, 'events': record['events'], 'rows': record['rows'],
-            'label': f"第 {record['number']}/{total} 批"}
+            'label': msg('第 {number}/{total} 批', number=record['number'], total=total)}

@@ -13,6 +13,8 @@ import { backtestHref } from '@/features/backtest/model'
 import { historyRows, historyView } from '@/features/backtest/result'
 import { HISTORY_KEY, fetchHistory } from '@/services/backtest'
 import type { Holdings } from './hooks'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const ICON: Record<Question['id'], LucideIcon> = {
   methods: ArrowLeftRight, timing: TrendingUp, stop: ShieldAlert, period: SlidersHorizontal, portfolio: LayoutGrid,
@@ -45,19 +47,19 @@ function Questions({ holdings, desk, typed }: { holdings: Holdings; desk: boolea
   const chosen = stand.find((item) => item.ticker === picked) ?? stand[0]
   const several = stand.length > 1
   let body: ReactNode
-  if (!chosen && holdings.loading) body = <div role="status" aria-label="正在读取持仓" className="px-4 pb-4"><Skeleton lines={5} h={16} /></div>
+  if (!chosen && holdings.loading) body = <div role="status" aria-label={t('正在读取持仓')} className="px-4 pb-4"><Skeleton lines={5} h={16} /></div>
   else if (!chosen) {
     body = (
       <EmptyState
         inline
         className="px-4 pb-4"
-        title={holdings.refused.length ? '持仓里没有能回测的股票。' : desk && !holdings.problem ? '还没有持仓。' : '还没有选标的。'}
-        description="在表单里填一个代码，下面就会列出可以拿它来问的问题。"
+        title={holdings.refused.length ? t('持仓里没有能回测的股票。') : desk && !holdings.problem ? t('还没有持仓。') : t('还没有选标的。')}
+        description={t('在表单里填一个代码，下面就会列出可以拿它来问的问题。')}
       />
     )
   } else {
     body = (
-      <ul aria-label={`关于${chosen.name}的问题`} className="divide-y divide-line border-t border-line">
+      <ul aria-label={t('关于{name}的问题', { name: chosen.name })} className="divide-y divide-line border-t border-line">
         {questionsFor(chosen, stand).map((question) => <QuestionRow key={question.id} question={question} />)}
       </ul>
     )
@@ -65,11 +67,11 @@ function Questions({ holdings, desk, typed }: { holdings: Holdings; desk: boolea
   return (
     <Panel
       padding="none"
-      title={desk ? '拿你的持仓问一个问题' : '可以问的问题'}
-      description="点开只是填好表单，看过设定再运行。"
+      title={desk ? t('拿你的持仓问一个问题') : t('可以问的问题')}
+      description={t('点开只是填好表单，看过设定再运行。')}
       actions={several ? (
         <Select
-          aria-label="拿哪只持仓来问"
+          aria-label={t('拿哪只持仓来问')}
           size="sm"
           title={`${chosen.name} · ${chosen.ticker}`}
           className="w-80 max-w-full [&>select]:text-ellipsis"
@@ -79,11 +81,11 @@ function Questions({ holdings, desk, typed }: { holdings: Holdings; desk: boolea
         />
       ) : chosen && <span className={cx('text-table text-fg-2', numeric)}>{chosen.name}</span>}
     >
-      {holdings.problem && <InlineAlert tone="warn" className="mx-4 mb-3">读不到持仓：{holdings.problem}</InlineAlert>}
+      {holdings.problem && <InlineAlert tone="warn" className="mx-4 mb-3">{t('读不到持仓：{problem}', { problem: holdings.problem })}</InlineAlert>}
       {body}
       {holdings.refused.length > 0 && (
         <p className="border-t border-line px-4 py-2 text-caption text-fg-3">
-          不能回测的持仓：{holdings.refused.map((item) => `${item.name}（${item.refused}）`).join('；')}
+          {t('不能回测的持仓：{list}', { list: holdings.refused.map((item) => t('{name}（{value}）', { name: item.name, value: item.refused })).join(t('；')) })}
         </p>
       )}
     </Panel>
@@ -97,20 +99,22 @@ function RecentRuns({ previous }: { previous: string | null }) {
     // The demo keeps no history; the last run of this visit can still be opened.
     return previous ? (
       <p className="text-table text-fg-3">
-        这次打开页面后跑过一次回测。<Link to={backtestHref({ run: previous })} className={cx('rounded-sm text-accent hover:underline', focusRing)}>打开上一次回测</Link>
+        {tx('这次打开页面后跑过一次回测。{link}', {
+          link: <Link to={backtestHref({ run: previous })} className={cx('rounded-sm text-accent hover:underline', focusRing)}>{t('打开上一次回测')}</Link>,
+        })}
       </p>
     ) : null
   }
   return (
-    <Panel padding="none" title="最近的回测" actions={<Link to={backtestHref({ tab: 'history' })} className={buttonClass({ size: 'sm', variant: 'ghost' })}>全部历史</Link>}>
-      <ul aria-label="最近的回测" className="divide-y divide-line border-t border-line">
+    <Panel padding="none" title={t('最近的回测')} actions={<Link to={backtestHref({ tab: 'history' })} className={buttonClass({ size: 'sm', variant: 'ghost' })}>{t('全部历史')}</Link>}>
+      <ul aria-label={t('最近的回测')} className="divide-y divide-line border-t border-line">
         {rows.map((row) => (
           <li key={row.id}>
             <Link to={backtestHref({ run: row.id })} className={cx('flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2 text-table hover:bg-surface-2', focusRingInset)}>
               <span className={cx('font-medium text-fg', numeric)}>{row.instrument}</span>
               <span className="text-fg-2">{row.strategy}</span>
               <span className={cx('text-fg-3', numeric)}>{row.period}</span>
-              <span className={cx('ml-auto', numeric, row.result === null ? 'text-fg-3' : pnlTextClass(row.resultTone))}>{row.result ?? '不可用'}</span>
+              <span className={cx('ml-auto', numeric, row.result === null ? 'text-fg-3' : pnlTextClass(row.resultTone))}>{row.result ?? t('不可用')}</span>
             </Link>
           </li>
         ))}

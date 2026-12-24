@@ -15,7 +15,7 @@ import { ConnectionBanner } from './ConnectionBanner'
 import { DemoBanner } from './DemoBanner'
 import { focusSearch } from './GlobalSearch'
 import { Header } from './Header'
-import { ChineseOnlyNote, EnglishNote } from './LanguageSwitch'
+import { EnglishNote } from './LanguageSwitch'
 import { MobileNav } from './MobileNav'
 import { PageBoundary } from './PageBoundary'
 import { idleMoment, mayPrefetch, prefetchPages, type Connection } from './pagePrefetch'
@@ -27,7 +27,7 @@ import { useScrollMemory } from './scrollMemory'
 import { useShell } from './shellStore'
 import { useAppMode, useModeFollowsBackend } from './useAppMode'
 import { useNavModel } from './useNavModel'
-import { language, t } from '@/lib/i18n'
+import { t } from '@/lib/i18n'
 
 export function PageLoading() {
   return <div className="animate-delayed-in p-6 text-body text-fg-3" aria-busy="true">{t('正在加载…')}</div>
@@ -114,7 +114,6 @@ export function AppShell() {
   const { current, sections: shownSections } = useNavModel()
   const pageTitle = useShell((state) => state.pageTitle)
   const { lab } = useAppMode()
-  const chineseOnly = language() === 'en' && Boolean(current?.page.chineseOnly)
   const entry = useShell((state) => state.entry)
   const closeEntry = useShell((state) => state.closeEntry)
   const trayOpen = useShell((state) => state.trayOpen)
@@ -170,8 +169,7 @@ export function AppShell() {
             className="min-w-0 flex-1 overflow-auto outline-none"
           >
             <SectionTabs />
-            {chineseOnly && <ChineseOnlyNote />}
-            <div lang={chineseOnly ? 'zh-CN' : undefined} className="p-4 md:p-6">
+            <div className="p-4 md:p-6">
               <Outlet />
             </div>
           </main>

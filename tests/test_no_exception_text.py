@@ -61,7 +61,7 @@ ALLOWED = {
      'reason = (str(exc) if isinstance(exc, SourceError) and str(exc)'):
         "only a SourceError's text is kept: a quote source raises it with its own fixed text; anything else "
         'goes through log_failure',
-    ('dashboard/backend/api/chat.py', 'detail = str(error).strip() if type(error) is RuntimeError else ""'):
+    ('dashboard/backend/api/chat.py', 'detail = str(error) if type(error) is RuntimeError else ""'):
         'a plain RuntimeError is what the agent loop and the provider adapters raise, with the fixed texts of '
         'the agent and of providers/llm/error_utils; anything else is logged and answered with a fixed text',
     ('dashboard/backtesting/data/repository.py', 'own = str(exc)'):
@@ -75,14 +75,15 @@ ALLOWED = {
     ('dashboard/core/importers/holdings.py', 'row.parse_errors[name] = str(exc)'):
         'the cell parsers (importers.values, mapping.apply_unit) raise ValueError with their own Chinese text '
         'and turn every library ValueError (date, time, Decimal) into one',
-    ('dashboard/core/importers/transactions.py', "raise ImportFailure(f'第 {row} 行：{what} {exc}') from None"):
+    ('dashboard/core/importers/transactions.py',
+     "raise ImportFailure(msg('第 {row} 行：{what} {problem}', row=row, what=what, problem=exc)) from None"):
         'importers.values.decimal: the cell parser, as above',
     ('dashboard/core/importers/transactions.py', 'row.parse_errors[name] = str(exc)'):
         'parse_date / parse_time / decimal / _unit_value: the cell parsers, as above',
     ('dashboard/core/importers/transactions.py',
-     "row.parse_errors['fees'] = f'{header[index] if index < len(header) else \"费用\"}：{exc}'"):
+     "row.parse_errors['fees'] = msg('{header}：{problem}', problem=exc,"):
         'decimal / _unit_value: the cell parsers, as above',
-    ('dashboard/core/importers/transactions.py', "return f'{name}（{label}）：{exc}'"):
+    ('dashboard/core/importers/transactions.py', "return msg('{name}（{label}）：{problem}', name=name, label=label, problem=exc)"):
         'importers.values.bounded: the cell parser, as above',
     # -- the person's own code (custom strategies, off unless TRACKER_ALLOW_CUSTOM_STRATEGIES=1) --
     ('dashboard/backend/api/backtest.py', 'raise HTTPException(status_code=400, detail=f"Python 语法错误: {e}")'):

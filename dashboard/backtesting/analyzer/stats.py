@@ -18,6 +18,7 @@ import pandas as pd
 from typing import Any, Dict, List, Tuple, Optional
 from dataclasses import dataclass, field
 from collections import defaultdict
+from core.texts import msg
 
 # 无风险利率 (年化3%, 日化); 夏普与索提诺共用
 RISK_FREE_DAILY = 0.03 / 252
@@ -215,7 +216,7 @@ class BacktestStats:
             self.benchmark_return = 0.0
             self.alpha = 0.0
             for name in ("annualized_return", "benchmark_return", "alpha"):
-                self.undefined[name] = "没有净值记录"
+                self.undefined[name] = msg("没有净值记录")
             return
 
         self.final_value = float(df["total"].iloc[-1])
@@ -233,12 +234,13 @@ class BacktestStats:
                 # A large gain over a few days compounds beyond any float: no meaningful rate.
                 self.annualized_return = 0.0
                 self.undefined["annualized_return"] = (
-                    f"{days} 个日历日的收益 {self.total_return:+.2%} 折算成年化后超出可表示的范围, 年化收益没有意义")
+                    msg("{days} 个日历日的收益 {total_return} 折算成年化后超出可表示的范围, 年化收益没有意义", days=days,
+                        total_return=f"{self.total_return:+.2%}"))
         elif years > 0:
             self.annualized_return = -1.0                # wiped out
         else:
             self.annualized_return = 0.0
-            self.undefined["annualized_return"] = "测算期不足一个日历日, 无法年化"
+            self.undefined["annualized_return"] = msg("测算期不足一个日历日, 无法年化")
 
         # 基准收益: buy-and-hold (如果提供了基准价格序列)
         if self.benchmark_prices and len(self.benchmark_prices) >= 2:
@@ -246,8 +248,8 @@ class BacktestStats:
         else:
             # Without a benchmark the excess return is unknown, not the total return.
             self.benchmark_return = 0.0
-            self.undefined["benchmark_return"] = "没有基准价格序列 (少于 2 个价格), 不计算基准收益"
-            self.undefined["alpha"] = "没有基准价格序列, 超额收益没有定义"
+            self.undefined["benchmark_return"] = msg("没有基准价格序列 (少于 2 个价格), 不计算基准收益")
+            self.undefined["alpha"] = msg("没有基准价格序列, 超额收益没有定义")
         self.alpha = self.total_return - self.benchmark_return
 
     # ------------------------------------------------------------------ #
@@ -262,9 +264,9 @@ class BacktestStats:
             self.var_95 = 0.0
             self.downside_deviation = 0.0
             for name in ("volatility", "var_95", "downside_deviation"):
-                self.undefined[name] = "少于 2 个净值点, 没有日收益"
+                self.undefined[name] = msg("少于 2 个净值点, 没有日收益")
             if df.empty:
-                self.undefined["max_drawdown"] = "没有净值记录"
+                self.undefined["max_drawdown"] = msg("没有净值记录")
             return
 
         net = df["total"] / self.initial_cash  # 净值序列
@@ -312,7 +314,7 @@ class BacktestStats:
             self.sortino_ratio = None
             self.calmar_ratio = 0.0
             for name in ("sharpe_ratio", "sortino_ratio", "calmar_ratio"):
-                self.undefined[name] = "少于 2 个净值点, 没有日收益"
+                self.undefined[name] = msg("少于 2 个净值点, 没有日收益")
             return
 
         net = df["total"] / self.initial_cash
@@ -320,7 +322,7 @@ class BacktestStats:
         ann_ret = self.annualized_return
         enough = len(daily_ret) >= MIN_RETURNS_FOR_RATIOS
 
-        too_few = f"日收益只有 {len(daily_ret)} 个, 少于 {MIN_RETURNS_FOR_RATIOS} 个, 不计算"
+        too_few = msg("日收益只有 {count} 个, 少于 {least} 个, 不计算", count=len(daily_ret), least=MIN_RETURNS_FOR_RATIOS)
 
         # 夏普比率
         excess = daily_ret - rf
@@ -331,7 +333,7 @@ class BacktestStats:
         elif excess_std > 1e-12:
             self.sharpe_ratio = float(excess.mean() / excess_std * math.sqrt(252))
         else:
-            self.undefined["sharpe_ratio"] = "日超额收益的标准差为 0 (每天收益相同), 夏普比率没有定义, 不是 0"
+            self.undefined["sharpe_ratio"] = msg("日超额收益的标准差为 0 (每天收益相同), 夏普比率没有定义, 不是 0")
 
         # 索提诺比率: 与夏普相同的日超额收益和年化方式, 分母换成下行偏差
         self.sortino_ratio = None
@@ -340,7 +342,7 @@ class BacktestStats:
         elif self.downside_deviation > 1e-12:
             self.sortino_ratio = float(excess.mean() * 252 / self.downside_deviation)
         else:
-            self.undefined["sortino_ratio"] = "没有一天的收益低于无风险收益 (下行偏差为 0), 索提诺比率没有定义, 不是 0"
+            self.undefined["sortino_ratio"] = msg("没有一天的收益低于无风险收益 (下行偏差为 0), 索提诺比率没有定义, 不是 0")
 
         # 卡玛比率
         self.calmar_ratio = 0.0
@@ -349,7 +351,7 @@ class BacktestStats:
         elif self.max_drawdown < 0:
             self.calmar_ratio = ann_ret / abs(self.max_drawdown)
         else:
-            self.undefined["calmar_ratio"] = "期间没有回撤 (最大回撤为 0), 卡玛比率没有定义, 不是 0"
+            self.undefined["calmar_ratio"] = msg("期间没有回撤 (最大回撤为 0), 卡玛比率没有定义, 不是 0")
 
     # ------------------------------------------------------------------ #
     #  交易统计
@@ -370,10 +372,9 @@ class BacktestStats:
         self.breakeven_trades = len(pnls) - len(wins) - len(losses)
 
         decided = len(wins) + len(losses)
-        no_trades = "没有盈利或亏损的完整交易"
         self.win_rate = len(wins) / decided if decided else 0.0
         if not decided:
-            self.undefined["win_rate"] = f"{no_trades}, 胜率没有定义"
+            self.undefined["win_rate"] = msg("没有盈利或亏损的完整交易, 胜率没有定义")
         total_profit = sum(wins)
         total_loss = abs(sum(losses))
         if total_loss > 0:
@@ -381,23 +382,24 @@ class BacktestStats:
         else:
             self.profit_factor = float("inf") if total_profit > 0 else float("nan")
             self.undefined["profit_factor"] = (
-                "没有亏损的完整交易 (总亏损为 0), 利润因子没有定义" if total_profit > 0 else f"{no_trades}, 利润因子没有定义")
+                msg("没有亏损的完整交易 (总亏损为 0), 利润因子没有定义") if total_profit > 0
+                else msg("没有盈利或亏损的完整交易, 利润因子没有定义"))
 
         self.avg_profit = float(np.mean(wins)) if wins else 0.0
         self.avg_loss = float(np.mean(losses)) if losses else 0.0
         if not wins:
-            self.undefined["avg_profit"] = "没有盈利的完整交易"
+            self.undefined["avg_profit"] = msg("没有盈利的完整交易")
         if not losses:
-            self.undefined["avg_loss"] = "没有亏损的完整交易"
+            self.undefined["avg_loss"] = msg("没有亏损的完整交易")
         self.payoff_ratio = self.avg_profit / abs(self.avg_loss) if wins and losses else None
         if self.payoff_ratio is None:
-            self.undefined["payoff_ratio"] = "需要至少一笔盈利和一笔亏损的完整交易, 盈亏比没有定义"
+            self.undefined["payoff_ratio"] = msg("需要至少一笔盈利和一笔亏损的完整交易, 盈亏比没有定义")
         self.max_single_profit = float(max(pnls)) if pnls and max(pnls) > 0 else 0.0
         self.max_single_loss = float(min(pnls)) if pnls and min(pnls) < 0 else 0.0
 
         if not self.trades:
             self.avg_holding_days = 0.0
-            self.undefined["avg_holding_days"] = "没有成交, 平均持仓天数没有定义"
+            self.undefined["avg_holding_days"] = msg("没有成交, 平均持仓天数没有定义")
             return
 
         # 平均持仓天数 (按 symbol 做 FIFO 买卖配对)
@@ -429,7 +431,7 @@ class BacktestStats:
 
         self.avg_holding_days = holding_days_total / matched_quantity if matched_quantity else 0.0
         if not matched_quantity:
-            self.undefined["avg_holding_days"] = "没有与买入配对的卖出, 平均持仓天数没有定义"
+            self.undefined["avg_holding_days"] = msg("没有与买入配对的卖出, 平均持仓天数没有定义")
 
     # ------------------------------------------------------------------ #
     #  报告格式化

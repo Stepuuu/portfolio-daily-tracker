@@ -8,6 +8,8 @@ from enum import Enum
 import json
 import re
 
+from core.texts import msg
+
 # How much of each stored text the prompt gets (UserMemory.to_context_string), and of each list.
 PROMPT_TEXT_LIMITS = {'short': 40, 'item': 30, 'habit': 80, 'lesson': 150, 'long': 200}
 PROMPT_LIST_ITEMS = 8
@@ -337,27 +339,28 @@ class UserMemory:
 
         return "\n".join(parts + data_section(entries)) if parts else ""
 
+    # The names of the fixed choices; a proposal shows them too (core/lessons.py). In the prompt they are Chinese.
     def _translate_experience(self, level: ExperienceLevel) -> str:
         mapping = {
-            ExperienceLevel.BEGINNER: "新手（<1年）",
-            ExperienceLevel.INTERMEDIATE: "中级（1-5年）",
-            ExperienceLevel.EXPERT: "专家（>5年）"
+            ExperienceLevel.BEGINNER: msg("新手（<1年）"),
+            ExperienceLevel.INTERMEDIATE: msg("中级（1-5年）"),
+            ExperienceLevel.EXPERT: msg("专家（>5年）")
         }
         return mapping.get(level, str(level.value))
 
     def _translate_style(self, style: TradingStyle) -> str:
         mapping = {
-            TradingStyle.DAY: "日内交易",
-            TradingStyle.SWING: "波段交易",
-            TradingStyle.POSITION: "中线持股",
-            TradingStyle.VALUE: "价值投资"
+            TradingStyle.DAY: msg("日内交易"),
+            TradingStyle.SWING: msg("波段交易"),
+            TradingStyle.POSITION: msg("中线持股"),
+            TradingStyle.VALUE: msg("价值投资")
         }
         return mapping.get(style, str(style.value))
 
     def _translate_risk(self, risk: RiskTolerance) -> str:
         mapping = {
-            RiskTolerance.CONSERVATIVE: "保守（追求稳定）",
-            RiskTolerance.MODERATE: "稳健（平衡收益与风险）",
-            RiskTolerance.AGGRESSIVE: "激进（追求高收益）"
+            RiskTolerance.CONSERVATIVE: msg("保守（追求稳定）"),
+            RiskTolerance.MODERATE: msg("稳健（平衡收益与风险）"),
+            RiskTolerance.AGGRESSIVE: msg("激进（追求高收益）")
         }
         return mapping.get(risk, str(risk.value))

@@ -16,10 +16,12 @@ import socket
 import ssl
 from typing import Tuple, Type
 
-ERR_PROVIDER = '数据源出错'
-ERR_TIMEOUT = '数据源响应超时'
-ERR_CONNECTION = '数据源连接失败'
-ERR_PARSE = '数据源返回的数据无法解析'
+from core.texts import msg
+
+ERR_PROVIDER = msg('数据源出错')
+ERR_TIMEOUT = msg('数据源响应超时')
+ERR_CONNECTION = msg('数据源连接失败')
+ERR_PARSE = msg('数据源返回的数据无法解析')
 
 ERROR_KINDS = (ERR_PROVIDER, ERR_TIMEOUT, ERR_CONNECTION, ERR_PARSE)
 

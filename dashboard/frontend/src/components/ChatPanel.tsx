@@ -8,6 +8,7 @@ import { PERFORMANCE_KEY } from '@/services/performance'
 import { PROPOSALS_KEY } from '@/services/proposals'
 import { TRADES_KEY } from '@/services/trades'
 import { busyHint } from '@/lib/conversationOps'
+import { t, tc } from '@/lib/i18n'
 import { buttonClass, cx, focusRing, numeric } from '@/components/ui'
 import { useAppMode } from '@/components/shell/useAppMode'
 import ConversationHistory from './ConversationHistory'
@@ -143,7 +144,7 @@ export default function ChatPanel() {
   const handleNewConversation = async () => {
     if (readOnlyReason) return
     if (isLoading || opBusy) return
-    if (window.confirm('确定要开始新对话吗？当前对话将被清空（但已保存到历史记录中）')) {
+    if (window.confirm(t('确定要开始新对话吗？当前对话将被清空（但已保存到历史记录中）'))) {
       const token = beginConversationOp('reset')
       if (token === null) return
       try {
@@ -152,7 +153,7 @@ export default function ChatPanel() {
         if (finishConversationOp(token)) clearMessages()
       } catch (error) {
         console.error('Failed to start new conversation:', error)
-        if (finishConversationOp(token)) alert('开始新对话失败')
+        if (finishConversationOp(token)) alert(t('开始新对话失败'))
       }
     }
   }
@@ -240,7 +241,7 @@ export default function ChatPanel() {
         // Stopped by the user: keep what was already shown and say that it is incomplete.
         addMessage({
           role: 'assistant',
-          content: streamedResponse ? `${streamedResponse}\n\n（已停止生成）` : '（已停止生成）',
+          content: streamedResponse ? `${streamedResponse}\n\n${t('（已停止生成）')}` : t('（已停止生成）'),
         })
       } else {
         console.error('Chat error:', error)
@@ -248,8 +249,8 @@ export default function ChatPanel() {
         addMessage({
           role: 'assistant',
           content: streamedResponse
-            ? `${streamedResponse}\n\n（回复中断：${getApiErrorMessage(error)}）`
-            : `抱歉，请求失败：${getApiErrorMessage(error)}`,
+            ? `${streamedResponse}\n\n${t('（回复中断：{reason}）', { reason: getApiErrorMessage(error) })}`
+            : t('抱歉，请求失败：{reason}', { reason: getApiErrorMessage(error) }),
         })
       }
     } finally {
@@ -292,7 +293,7 @@ export default function ChatPanel() {
             <div className="mb-2">
               <img
                 src={message.image}
-                alt="上传的图片"
+                alt={t('上传的图片')}
                 className="max-w-full rounded-lg max-h-48 object-contain"
               />
             </div>
@@ -304,7 +305,7 @@ export default function ChatPanel() {
                 <img
                   key={i}
                   src={imgUrl}
-                  alt={`上传图片 ${i+1}`}
+                  alt={t('上传图片 {number}', { number: i + 1 })}
                   className="max-w-full rounded-lg max-h-48 object-contain"
                 />
               ))}
@@ -336,8 +337,8 @@ export default function ChatPanel() {
         <div className="absolute inset-0 z-50 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-surface/90">
           <div className="text-center">
             <Upload className="mx-auto mb-2 h-10 w-10 text-accent" aria-hidden />
-            <p className="text-title text-accent">释放以上传图片</p>
-            <p className="mt-1 text-table text-fg-3">支持 JPG、PNG 等图片格式</p>
+            <p className="text-title text-accent">{t('释放以上传图片')}</p>
+            <p className="mt-1 text-table text-fg-3">{t('支持 JPG、PNG 等图片格式')}</p>
           </div>
         </div>
       )}
@@ -347,7 +348,7 @@ export default function ChatPanel() {
         <div className="flex min-w-0 items-center gap-2">
           <MessageSquare className="h-4 w-4 shrink-0 text-fg-3" aria-hidden />
           <span className={cx('truncate text-table font-medium text-fg-2', numeric)}>
-            {messages.length > 0 ? `对话中 (${messages.length} 条消息)` : '准备开始对话'}
+            {messages.length > 0 ? t('对话中 ({count} 条消息)', { count: messages.length }) : t('准备开始对话')}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -355,20 +356,20 @@ export default function ChatPanel() {
             type="button"
             onClick={() => setShowHistory(true)}
             className={buttonClass({ size: 'sm' })}
-            title="查看历史对话"
+            title={t('查看历史对话')}
           >
             <History className="h-4 w-4" aria-hidden />
-            <span>历史</span>
+            <span>{tc('button', '历史')}</span>
           </button>
           <button
             type="button"
             onClick={handleNewConversation}
             disabled={messages.length === 0 || isLoading || opBusy || !!readOnlyReason}
             className={cx(buttonClass({ variant: 'primary', size: 'sm' }), MUTED_DISABLED)}
-            title={readOnlyReason ?? busyHint(conversationOp) ?? '开始新对话'}
+            title={readOnlyReason ?? busyHint(conversationOp) ?? t('开始新对话')}
           >
             <PlusCircle className="h-4 w-4" aria-hidden />
-            <span>新对话</span>
+            <span>{t('新对话')}</span>
           </button>
         </div>
       </div>
@@ -378,12 +379,12 @@ export default function ChatPanel() {
         {messages.length === 0 ? (
           <div className="flex h-full items-center justify-center text-fg-3">
             <div className="text-center">
-              <p className="text-title text-fg-2">开始与交易助手对话</p>
+              <p className="text-title text-fg-2">{t('开始与交易助手对话')}</p>
               <p className="mt-2 text-body">
-                可以问行情和持仓，或让它准备记账、提醒和计划的方案（确认后才生效）
+                {t('可以问行情和持仓，或让它准备记账、提醒和计划的方案（确认后才生效）')}
               </p>
               <p className="mt-4 text-caption">
-                提示：可以直接拖拽图片到这里上传
+                {t('提示：可以直接拖拽图片到这里上传')}
               </p>
             </div>
           </div>
@@ -403,7 +404,7 @@ export default function ChatPanel() {
             {isLoading && !currentResponse && (
               <div className="flex justify-start mb-4">
                 <div className="rounded-lg bg-surface-2 px-4 py-3">
-                  <Loader2 className="h-5 w-5 animate-spin text-fg-3" aria-label="正在回复" />
+                  <Loader2 className="h-5 w-5 animate-spin text-fg-3" aria-label={t('正在回复')} />
                 </div>
               </div>
             )}
@@ -421,13 +422,13 @@ export default function ChatPanel() {
                 <div className="relative">
                   <img
                     src={imgObj.preview}
-                    alt={`预览 ${i}`}
+                    alt={t('预览 {number}', { number: i })}
                     className="h-20 w-auto rounded-md border border-line bg-surface-2 object-contain"
                   />
                   <button
                     type="button"
                     onClick={() => clearImage(i)}
-                    aria-label={`移除图片 ${imgObj.file.name}`}
+                    aria-label={t('移除图片 {name}', { name: imgObj.file.name })}
                     className={cx('absolute -right-2 -top-2 z-10 rounded-full border border-line-input bg-surface p-1 text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg', focusRing)}
                   >
                     <X className="h-3 w-3" aria-hidden />
@@ -447,7 +448,7 @@ export default function ChatPanel() {
       {/* 输入区域 */}
       <form onSubmit={handleSubmit} className="border-t border-line p-4">
         {readOnlyReason && (
-          <p role="status" className="mb-2 text-caption text-fg-3">{readOnlyReason}：现在不能发送消息或图片。</p>
+          <p role="status" className="mb-2 text-caption text-fg-3">{t('{reason}：现在不能发送消息或图片。', { reason: readOnlyReason })}</p>
         )}
         <div className="flex items-center gap-3">
           <input
@@ -462,9 +463,9 @@ export default function ChatPanel() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={!!readOnlyReason}
-            aria-label="上传图片"
+            aria-label={t('上传图片')}
             className={cx(buttonClass({ variant: 'ghost' }), 'w-8 px-0 coarse:w-10')}
-            title={readOnlyReason ?? '上传图片（也可以直接拖拽或粘贴）'}
+            title={readOnlyReason ?? t('上传图片（也可以直接拖拽或粘贴）')}
           >
             <Image className="h-5 w-5" aria-hidden />
           </button>
@@ -473,7 +474,7 @@ export default function ChatPanel() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onPaste={handlePaste}
-            placeholder="输入消息…"
+            placeholder={t('输入消息…')}
             className={INPUT}
             disabled={isLoading || opBusy}
           />
@@ -482,16 +483,16 @@ export default function ChatPanel() {
               type="button"
               onClick={cancelStream}
               className={buttonClass()}
-              title="停止生成"
-              aria-label="停止生成"
+              title={t('停止生成')}
+              aria-label={t('停止生成')}
             >
               <Square className="h-4 w-4" aria-hidden />
-              <span>停止</span>
+              <span>{t('停止')}</span>
             </button>
           ) : (
             <button
               type="submit"
-              aria-label="发送"
+              aria-label={t('发送')}
               title={readOnlyReason}
               disabled={isLoading || opBusy || !!readOnlyReason || (!input.trim() && selectedImages.length === 0)}
               className={cx(buttonClass({ variant: 'primary' }), MUTED_DISABLED)}

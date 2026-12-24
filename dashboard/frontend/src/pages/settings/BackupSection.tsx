@@ -7,6 +7,7 @@ import { Download } from 'lucide-react'
 import { Button, Panel, toast } from '@/components/ui'
 import { DESK_BACKUP_URL, LEDGER_BACKUP_URL, LEDGER_EXPORT_URL, downloadFile } from '@/services/settings'
 import { BACKUP_CONTENTS, NOT_IN_BACKUPS } from '@/features/settings/backup'
+import { t } from '@/lib/i18n'
 
 function DownloadButton({ url, filename, label, primary = false }: { url: string; filename: string; label: string; primary?: boolean }) {
   const [busy, setBusy] = useState(false)
@@ -14,9 +15,9 @@ function DownloadButton({ url, filename, label, primary = false }: { url: string
     setBusy(true)
     try {
       await downloadFile(url, filename)
-      toast.success(`已开始下载 ${filename}`)
+      toast.success(t('已开始下载 {filename}', { filename }))
     } catch (error) {
-      toast.warn(`没有下载：${error instanceof Error ? error.message : '请稍后重试'}`)
+      toast.warn(t('没有下载：{error}', { error: error instanceof Error ? error.message : t('请稍后重试') }))
     } finally {
       setBusy(false)
     }
@@ -39,27 +40,27 @@ function Contents({ items }: { items: readonly string[] }) {
 export function BackupSection() {
   return (
     <>
-      <Panel title="账本" description={`文件 ${BACKUP_CONTENTS.ledger.file}：全部持仓和现金都由它算出。`}>
+      <Panel title={t('账本')} description={t('文件 {file}：全部持仓和现金都由它算出。', { file: BACKUP_CONTENTS.ledger.file })}>
         <div className="flex flex-col gap-4">
           <Contents items={BACKUP_CONTENTS.ledger.items} />
           <div className="flex flex-wrap gap-2">
-            <DownloadButton url={LEDGER_BACKUP_URL} filename="ledger-backup.sqlite3" label="下载账本备份" primary />
-            <DownloadButton url={LEDGER_EXPORT_URL} filename="transactions.json" label="导出流水（JSON）" />
+            <DownloadButton url={LEDGER_BACKUP_URL} filename="ledger-backup.sqlite3" label={t('下载账本备份')} primary />
+            <DownloadButton url={LEDGER_EXPORT_URL} filename="transactions.json" label={t('导出流水（JSON）')} />
           </div>
         </div>
       </Panel>
-      <Panel title="桌面数据" description={`文件 ${BACKUP_CONTENTS.desk.file}：账本以外的日常数据，单独一个文件。`}>
+      <Panel title={t('桌面数据')} description={t('文件 {file}：账本以外的日常数据，单独一个文件。', { file: BACKUP_CONTENTS.desk.file })}>
         <div className="flex flex-col gap-4">
           <Contents items={BACKUP_CONTENTS.desk.items} />
           <div>
-            <DownloadButton url={DESK_BACKUP_URL} filename="desk-backup.sqlite3" label="下载桌面数据备份" />
+            <DownloadButton url={DESK_BACKUP_URL} filename="desk-backup.sqlite3" label={t('下载桌面数据备份')} />
           </div>
         </div>
       </Panel>
-      <Panel title="不在这两个备份里" description="需要时请另外备份这些文件或设置。">
+      <Panel title={t('不在这两个备份里')} description={t('需要时请另外备份这些文件或设置。')}>
         <div className="flex flex-col gap-3">
           <Contents items={NOT_IN_BACKUPS} />
-          <p className="text-table text-fg-3">恢复时先停止后端，再用备份替换数据目录里的同名文件（ledger.sqlite3、desk.sqlite3），然后启动。</p>
+          <p className="text-table text-fg-3">{t('恢复时先停止后端，再用备份替换数据目录里的同名文件（ledger.sqlite3、desk.sqlite3），然后启动。')}</p>
         </div>
       </Panel>
     </>

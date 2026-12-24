@@ -3,6 +3,7 @@
 // batch is proposed. A status the page does not know counts as a mismatch: it is shown and must be
 // acknowledged, never taken for 一致. Pure TypeScript.
 import { fmtMoney, fmtQty } from '../../lib/format.ts'
+import { t } from '../../lib/i18n.ts'
 import type { Reconciliation } from './types.ts'
 
 export type ReconState = 'ok' | 'mismatch' | 'unchecked'
@@ -12,7 +13,7 @@ export interface ReconLine {
   /** "CNY 现金", "贵州茅台 SHA:600519". */
   label: string
   state: ReconState
-  /** 一致 / 不一致 / 未核对. */
+  /** 一致 / 不一致 / 未核对, in the page's language. */
   stateText: string
   /** After the import, by the ledger. */
   ours: string | null
@@ -23,29 +24,30 @@ export interface ReconLine {
   row: number
 }
 
-const STATE_TEXT: Record<ReconState, string> = { ok: '一致', mismatch: '不一致', unchecked: '未核对' }
+export const STATE_TEXT: Record<ReconState, string> = { ok: t('一致'), mismatch: t('不一致'), unchecked: t('未核对') }
 
-function stateOf(status: string): ReconState {
-  if (status === '一致') return 'ok'
-  if (status === '未核对') return 'unchecked'
+// The backend's status is a code and Chinese in every language; `label` beside it is the text to show.
+export function reconState(status: string): ReconState {
+  if (status === '一致') return 'ok'   // zh-ok: a code of the backend
+  if (status === '未核对') return 'unchecked'   // zh-ok: a code of the backend
   return 'mismatch'
 }
 
-const shares = (value: string | null) => (value === null || value === undefined ? null : `${fmtQty(value)} 股`)
+const shares = (value: string | null) => (value === null || value === undefined ? null : t('{quantity} 股', { quantity: fmtQty(value) }))
 
 export function reconLines(recon: Reconciliation | null | undefined): ReconLine[] {
   if (!recon || !recon.available) return []
   const lines: ReconLine[] = []
   for (const item of recon.cash ?? []) {
-    const state = stateOf(item.status)
+    const state = reconState(item.status)
     lines.push({
-      key: `cash:${item.currency}`, label: `${item.currency} 现金`, state, stateText: STATE_TEXT[state],
+      key: `cash:${item.currency}`, label: t('{unit} 现金', { unit: item.currency }), state, stateText: STATE_TEXT[state],
       ours: fmtMoney(item.ledger, item.currency), theirs: fmtMoney(item.file, item.currency),
       detail: state === 'ok' ? null : item.label, row: item.row,
     })
   }
   for (const item of recon.positions ?? []) {
-    const state = stateOf(item.status)
+    const state = reconState(item.status)
     const code = item.ticker ?? item.code
     lines.push({
       key: `position:${code}`, label: item.name && item.name !== code ? `${item.name} ${code}` : code, state, stateText: STATE_TEXT[state],
@@ -63,8 +65,8 @@ export function reconNeedsAck(recon: Reconciliation | null | undefined): boolean
 /** Identifies the mismatches acknowledged: a different set of differences needs a new acknowledgement. */
 export function reconAckKey(recon: Reconciliation | null | undefined): string {
   if (!recon || !recon.available) return ''
-  const cash = (recon.cash ?? []).filter((item) => stateOf(item.status) === 'mismatch').map((item) => `${item.currency}:${item.file}:${item.ledger}`)
-  const positions = (recon.positions ?? []).filter((item) => stateOf(item.status) === 'mismatch')
+  const cash = (recon.cash ?? []).filter((item) => reconState(item.status) === 'mismatch').map((item) => `${item.currency}:${item.file}:${item.ledger}`)
+  const positions = (recon.positions ?? []).filter((item) => reconState(item.status) === 'mismatch')
     .map((item) => `${item.ticker ?? item.code}:${item.file}:${item.ledger}`)
   return [...cash, ...positions].join('|')
 }

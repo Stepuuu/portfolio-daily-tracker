@@ -161,7 +161,7 @@ TIMEOUT_SECONDS = 600
 GRACE_SECONDS = 15
 EXIT_POLL_SECONDS = 0.05   # how often the runner looks whether the pipeline has exited (_exited)
 LOG_TAIL_CHARS = 4000
-DOC = "docs/FULL_GUIDE_CN.md#收盘后自动快照"
+DOC = msg("docs/FULL_GUIDE_CN.md#收盘后自动快照")
 DISABLE_ENV = "TRACKER_CLOSE_SNAPSHOT"
 LOCK_CLAIM_ENV = "PORTFOLIO_WRITE_LOCK_INHERITED"
 # Where the pipeline's run_child records its children's process groups
@@ -176,7 +176,7 @@ MISSING_PRICE_MARKER = "以下持仓没有取得有效价格"
 # (portfolio_snapshot.CLOSE_WAIT_MARKER): when the last of them is final, and their markets; when a closing
 # print may still reach the source before then, the moment to look again (CLOSE_CHECK_MARKER).
 CLOSE_WAIT = re.compile(r"CLOSE_NOT_FINAL_UNTIL=(\S*)(?: MARKETS=([A-Z,]+))?(?: CHECK_AT=(\S+))?")
-MARKET_NAMES = {"CN": "A股", "HK": "港股", "US": "美股"}
+MARKET_NAMES = {"CN": msg("A股"), "HK": msg("港股"), "US": msg("美股")}
 # Printed by portfolio_daily_update.py when it completes a stage of an interrupted day.
 HISTORY_REPAIRED_MARKER = "已补写当日历史记录"
 REPORT_REPAIRED_MARKER = "已补生成日报"
@@ -730,8 +730,9 @@ def _estimate_note(snapshot: Path) -> Optional[str]:
     reasons = summary.get("estimated_reasons")
     reasons = [str(reason)[:ESTIMATE_REASON_CHARS] for reason in reasons if reason] if isinstance(reasons, list) else []
     if not reasons:
-        return "含估算"
-    return f"含估算：{reasons[0]}" + (f" 等 {len(reasons)} 项" if len(reasons) > 1 else "")
+        return msg("含估算")
+    return (msg("含估算：{reason} 等 {count} 项", reason=reasons[0], count=len(reasons)) if len(reasons) > 1
+            else msg("含估算：{reason}", reason=reasons[0]))
 
 
 def _succeeded(portfolio: Path, engine: Path, trading_date: str, output: str, detail: dict) -> scheduler.Outcome:
@@ -745,38 +746,39 @@ def _succeeded(portfolio: Path, engine: Path, trading_date: str, output: str, de
     """
     snapshot = portfolio / "snapshots" / f"{trading_date}.json"
     if not snapshot.is_file():
-        return scheduler.failed("引擎报告成功，但没有找到当日快照文件", "no_snapshot", detail)
+        return scheduler.failed(msg("引擎报告成功，但没有找到当日快照文件"), "no_snapshot", detail)
     state = _checkpoint(portfolio, trading_date)
     current = _file_sha(snapshot) if "snapshot_sha" in state else None
     report = _report_file(engine, trading_date)
     # A report replaced or changed after the pipeline made it is not the day's report.
     report_made = "report_sha" not in state or state.get("report_sha") == _file_sha(report)
     missing = [label for label, done, stage in (
-        ("历史记录（history.csv）", _history_has_row(portfolio, trading_date), "history_snapshot"),
-        ("日报", report.is_file() and report_made, "report_snapshot"))
+        (msg("历史记录（history.csv）"), _history_has_row(portfolio, trading_date), "history_snapshot"),
+        (msg("日报"), report.is_file() and report_made, "report_snapshot"))
         if not done or (current is not None and state.get(stage) != current)]
     if missing:
-        return scheduler.failed(f"引擎报告成功，但当日{'和'.join(missing)}没有完成；重试时会补齐", "incomplete", detail)
-    repaired = [text for marker, text in ((HISTORY_REPAIRED_MARKER, "已补写当日历史记录"),
-                                          (REPORT_REPAIRED_MARKER, "已补生成日报")) if marker in output]
+        return scheduler.failed(msg("引擎报告成功，但当日{stages}没有完成；重试时会补齐", stages=msg("和").join(missing)),
+                                "incomplete", detail)
+    repaired = [text for marker, text in ((HISTORY_REPAIRED_MARKER, msg("已补写当日历史记录")),
+                                          (REPORT_REPAIRED_MARKER, msg("已补生成日报"))) if marker in output]
     if "今日快照已存在" in output or not state:   # without a checkpoint: saved by another route earlier
-        parts = ["当日快照已存在" if repaired else "当日快照已存在，未重复生成"]
+        parts = [msg("当日快照已存在") if repaired else msg("当日快照已存在，未重复生成")]
     else:
-        parts = ["快照已生成"]
+        parts = [msg("快照已生成")]
     parts += repaired
     if REPORT_REPAIRED_MARKER not in output and state:
-        parts.append("日报已保存")
+        parts.append(msg("日报已保存"))
     estimate = _estimate_note(snapshot)
     if estimate:
         parts.append(estimate)
     if HOLDINGS_CHANGED_MARKER in output:
-        parts.append("快照之后持仓有变化，未自动重做（可手动运行流水线）")
+        parts.append(msg("快照之后持仓有变化，未自动重做（可手动运行流水线）"))
     push = state.get("push")
     if push == "complete":
-        parts.append("日报已推送飞书")
+        parts.append(msg("日报已推送飞书"))
     elif push == "uncertain":
-        parts.append("飞书推送结果未确认，不会自动重发")
-    return scheduler.ok("；".join(parts), detail)
+        parts.append(msg("飞书推送结果未确认，不会自动重发"))
+    return scheduler.ok(msg("；").join(parts), detail)
 
 
 def wait_reason(markets: Sequence[str], until: datetime, trading_date: str, latest: bool = False) -> str:
@@ -785,11 +787,13 @@ def wait_reason(markets: Sequence[str], until: datetime, trading_date: str, late
     With ``latest`` (the run looks again before ``until``): ``等待港股收盘价确定，最晚 16:28 记入``.
     """
     local = until.astimezone(SHANGHAI)
-    names = "、".join(MARKET_NAMES[market] for market in ("CN", "HK", "US") if market in markets)
-    day = "次日 " if local.date().isoformat() > trading_date else ""
+    names = msg("、").join(MARKET_NAMES[market] for market in ("CN", "HK", "US") if market in markets)
+    when = f"{local:%H:%M}"
+    if local.date().isoformat() > trading_date:
+        when = msg("次日 {time}", time=when)
     if latest:
-        return f"等待{names}收盘价确定，最晚 {day}{local:%H:%M} 记入"
-    return f"等待{names}收盘价确定，{day}{local:%H:%M} 后记入"
+        return msg("等待{markets}收盘价确定，最晚 {time} 记入", markets=names, time=when)
+    return msg("等待{markets}收盘价确定，{time} 后记入", markets=names, time=when)
 
 
 def _close_wait(output: str, trading_date: str, now: datetime, detail: dict) -> Optional[scheduler.Outcome]:
@@ -808,11 +812,11 @@ def _close_wait(output: str, trading_date: str, now: datetime, detail: dict) -> 
     except ValueError:
         until = None
     if until is None or until.tzinfo is None or not markets:
-        return scheduler.failed("快照引擎说收盘价尚未确定，但没有给出有效的确定时间；未生成快照", "close_not_final", detail)
+        return scheduler.failed(msg("快照引擎说收盘价尚未确定，但没有给出有效的确定时间；未生成快照"), "close_not_final", detail)
     deadline = retry_until(trading_date)
     if until > deadline:
-        return scheduler.failed(f"收盘价要到补做期限（{deadline:%m-%d %H:%M}）之后才确定，未生成快照",
-                                "close_not_final", detail)
+        return scheduler.failed(msg("收盘价要到补做期限（{deadline}）之后才确定，未生成快照",
+                                    deadline=f"{deadline:%m-%d %H:%M}"), "close_not_final", detail)
     until = max(until.astimezone(SHANGHAI), now)
     try:
         check = datetime.fromisoformat(look) if look else None
@@ -835,28 +839,28 @@ async def run(trading_date: str, *, engine_dir: Optional[Path] = None, portfolio
     ``now`` (default: the scheduler's clock, ``scheduler.wall_clock``) dates a wait.
     """
     if os.environ.get("TRACKER_DEMO_MODE") == "1":
-        return scheduler.skipped("演示模式", "demo")
+        return scheduler.skipped(msg("演示模式"), "demo")
     if os.environ.get("TRACKER_QUOTE_SOURCE", "").strip().lower() == "fake":
-        return scheduler.skipped("模拟行情模式（TRACKER_QUOTE_SOURCE=fake），不运行快照引擎", "fake_quotes")
+        return scheduler.skipped(msg("模拟行情模式（TRACKER_QUOTE_SOURCE=fake），不运行快照引擎"), "fake_quotes")
     if os.environ.get(DISABLE_ENV, "").strip().lower() in {"0", "off", "false", "no"}:
-        return scheduler.skipped(f"已关闭（{DISABLE_ENV}=0）", "disabled")
+        return scheduler.skipped(msg("已关闭（{variable}=0）", variable=DISABLE_ENV), "disabled")
 
     engine = engine_dir if engine_dir is not None else default_engine_dir()
     script = None if engine is None else Path(engine) / "portfolio_daily_update.py"
     if script is None or not script.is_file():
-        return scheduler.unavailable(f"此安装不含快照引擎（engine/scripts），例如 Docker 后端镜像。见 {DOC}",
+        return scheduler.unavailable(msg("此安装不含快照引擎（engine/scripts），例如 Docker 后端镜像。见 {doc}", doc=DOC),
                                      "engine_missing", {"doc": DOC})
 
     portfolio = Path(portfolio_dir if portfolio_dir is not None else portfolio_directory())
     ledger = await asyncio.to_thread(_ledger_state, portfolio, trading_date)   # may wait for a writer
     if ledger is None and not _has_dated_holdings(portfolio):
-        return scheduler.skipped("还没有账本，也没有持仓文件，无需快照", "no_data")
+        return scheduler.skipped(msg("还没有账本，也没有持仓文件，无需快照"), "no_data")
     in_force = ledger is ... or (ledger is not None and ledger.get("date") is not None)
     if not in_force and not _has_dated_holdings(portfolio, trading_date):
-        return scheduler.unavailable(f"{trading_date} 没有生效的持仓：账本在该日及之前没有确认记录，"
-                                     "持仓文件也都晚于该日；不会用之后日期的持仓计算", "no_holdings_for_date")
+        return scheduler.unavailable(msg("{day} 没有生效的持仓：账本在该日及之前没有确认记录，持仓文件也都晚于该日；"
+                                         "不会用之后日期的持仓计算", day=trading_date), "no_holdings_for_date")
     if not (portfolio / "config.json").is_file():
-        return scheduler.unavailable(f"数据目录中没有引擎配置 config.json。见 {DOC}", "config_missing", {"doc": DOC})
+        return scheduler.unavailable(msg("数据目录中没有引擎配置 config.json。见 {doc}", doc=DOC), "config_missing", {"doc": DOC})
 
     command = [sys.executable, str(script), "--action", "auto-pipeline", "--date", trading_date]
     env = {**os.environ, "PORTFOLIO_DIR": str(portfolio.resolve()), "PYTHONUNBUFFERED": "1"}
@@ -867,7 +871,7 @@ async def run(trading_date: str, *, engine_dir: Optional[Path] = None, portfolio
         result = await (runner or run_engine)(command, env=env, cwd=script.parent, timeout=timeout)
     except OSError as exc:
         logger.warning("close snapshot: the engine could not be started: %s", type(exc).__name__)
-        return scheduler.failed("无法启动快照引擎（详情见服务器日志）", "launch_failed")
+        return scheduler.failed(msg("无法启动快照引擎（详情见服务器日志）"), "launch_failed")
 
     output = redact(result.output)
     detail = {"log_tail": output, "exit_code": result.returncode}
@@ -875,14 +879,17 @@ async def run(trading_date: str, *, engine_dir: Optional[Path] = None, portfolio
         detail["leftover_groups"] = len(result.leftover)
     if result.stray:
         detail["leftover_processes"] = len(result.stray)
-    stray = (f"有 {len(result.leftover)} 组子进程、{len(result.stray)} 个进程未能确认停止"
+    stray = (msg("有 {groups} 组子进程、{processes} 个进程未能确认停止", groups=len(result.leftover), processes=len(result.stray))
              if result.leftover or result.stray else "")
-    note = f"；{stray}" if stray else ""
+
+    def with_stray(text: str) -> str:
+        return msg("；").join([text, stray]) if stray else text
     if result.timed_out:
-        return scheduler.failed(f"超过 {int(timeout // 60) or 1} 分钟未完成，已终止{note}", "timeout", detail)
+        return scheduler.failed(with_stray(msg("超过 {minutes} 分钟未完成，已终止", minutes=int(timeout // 60) or 1)),
+                                "timeout", detail)
     if stray and (result.returncode == 0 or NO_HOLDINGS_MARKER in output):
         # Nothing is reported done (or final) while something the run started may still write.
-        return scheduler.failed(f"快照引擎已结束，但{stray}；重试前请检查这些进程", "cleanup_unconfirmed", detail)
+        return scheduler.failed(msg("快照引擎已结束，但{stray}；重试前请检查这些进程", stray=stray), "cleanup_unconfirmed", detail)
     if result.returncode == 0:
         return _succeeded(portfolio, script.parent, trading_date, output, detail)
     if not stray:   # a wait only once nothing of the run is left that could still write
@@ -891,11 +898,11 @@ async def run(trading_date: str, *, engine_dir: Optional[Path] = None, portfolio
         if wait is not None:
             return wait
     if NO_HOLDINGS_MARKER in output:
-        return scheduler.unavailable(f"{trading_date} 没有生效的持仓，未生成快照（不会用其他日期的持仓计算）",
+        return scheduler.unavailable(msg("{day} 没有生效的持仓，未生成快照（不会用其他日期的持仓计算）", day=trading_date),
                                      "no_holdings_for_date", detail)
     if MISSING_PRICE_MARKER in output:
-        return scheduler.failed(f"部分持仓没有取得有效价格，未生成快照（不会按 0 计算）{note}", "missing_price", detail)
-    return scheduler.failed(f"快照引擎失败（退出码 {result.returncode}）{note}", "engine_error", detail)
+        return scheduler.failed(with_stray(msg("部分持仓没有取得有效价格，未生成快照（不会按 0 计算）")), "missing_price", detail)
+    return scheduler.failed(with_stray(msg("快照引擎失败（退出码 {code}）", code=result.returncode)), "engine_error", detail)
 
 
 scheduler.register(KIND, due, run, title=TITLE, retry_until=retry_until)

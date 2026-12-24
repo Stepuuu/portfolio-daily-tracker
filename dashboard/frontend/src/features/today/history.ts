@@ -3,7 +3,7 @@
 // server works every figure out; numbers appear here only to place marks on the chart. Pure TypeScript.
 import { fmtAmount, fmtRatio, type Shown } from '../../lib/format.ts'
 import type { PerformancePayload, PerformancePoint, PeriodResult } from '../performance/types.ts'
-import { t } from '../../lib/i18n.ts'
+import { monthWord, t } from '../../lib/i18n.ts'
 
 export type CurveRange = '1m' | '3m' | '1y' | 'all'
 
@@ -83,7 +83,7 @@ export function recordLine(payload: PerformancePayload | undefined, today: strin
   return {
     date: last.source_date,
     figures: [
-      period(today?.slice(0, 7) === last.date.slice(0, 7) ? t('本月') : t('{month}月', { month: month.replace(/^0/, '') }),
+      period(today?.slice(0, 7) === last.date.slice(0, 7) ? t('本月') : t('{month}月', { month: monthWord(month) }),
         payload.months.find((item) => inYear(item) && inMonth(item))),
       period(today?.slice(0, 4) === year ? t('今年') : t('{year}年', { year }), payload.years.find(inYear)),
       {

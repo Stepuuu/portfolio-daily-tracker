@@ -44,6 +44,8 @@ from pathlib import Path
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 
+from core.texts import msg
+
 from .models import (
     lesson_key,
     UserMemory,
@@ -59,10 +61,10 @@ from .models import (
 )
 
 
-DEMO_REFUSAL = "演示模式只读：助手的记忆不会写入。"
-LESSON_MOVED = "这条教训的位置已经变了（可能在另一个页面删除过教训），没有删除任何内容。请刷新后再删除。"
-UNREADABLE_REFUSAL = ("记忆文件 {name} 无法读取，而且没能另存一份核对无误的备份；为了不覆盖原文件，"
-                      "记忆暂时不能保存。请检查磁盘空间和文件权限，或者把这个文件移走后再试。")
+DEMO_REFUSAL = msg("演示模式只读：助手的记忆不会写入。")
+LESSON_MOVED = msg("这条教训的位置已经变了（可能在另一个页面删除过教训），没有删除任何内容。请刷新后再删除。")
+UNREADABLE_REFUSAL = msg("记忆文件 {name} 无法读取，而且没能另存一份核对无误的备份；为了不覆盖原文件，"
+                         "记忆暂时不能保存。请检查磁盘空间和文件权限，或者把这个文件移走后再试。")
 
 
 class MemoryWriteRefused(ValueError):

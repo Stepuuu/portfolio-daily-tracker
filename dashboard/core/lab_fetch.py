@@ -5,6 +5,9 @@ import sys
 
 from core.lab_data import COLUMNS, validate_records
 from core.lab_store import encode
+from core.texts import msg
+
+FAILED = msg("行情下载或原始数据校验失败。请检查股票代码、数据源与所选日期；也可导入 CSV。")
 
 
 def provider_symbol(symbol):
@@ -42,7 +45,7 @@ def main():
                                 **{col: float(row[col]) for col in COLUMNS}})
         output = {"records": validate_records(records)}
     except Exception:
-        output = {"error": "行情下载或原始数据校验失败。请检查股票代码、数据源与所选日期；也可导入 CSV。"}
+        output = {"error": FAILED}
     Path(sys.argv[2]).write_text(encode(output), encoding="utf-8")
 
 

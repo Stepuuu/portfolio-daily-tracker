@@ -2,6 +2,7 @@
 // rows always end with 基金, 其他 and the part before the first holdings snapshot, so that they add up to the total.
 // Amounts stay the API's decimal strings; the sums made here are exact (ledger/decimal.ts). Pure TypeScript.
 import { fmtAmount } from '../../lib/format.ts'
+import { language, lookup, pieces, t, tc, zh } from '../../lib/i18n.ts'
 import { fmtSignedWan } from '../../lib/trackerFormat.ts'
 import { identityKey, stockName } from '../../lib/instrument.ts'
 import { decCmp, decMul, decSign, decSub, decSum } from '../ledger/decimal.ts'
@@ -15,7 +16,7 @@ export const FIRST_SOURCES = 10
 /** The most stocks the sentence gives as the cause. */
 const CAUSES = 3
 
-export const MARKET_NAME: Record<Market, string> = { CN: 'A 股', HK: '港股', US: '美股' }
+export const MARKET_NAME: Record<Market, string> = { CN: t('A 股'), HK: t('港股'), US: t('美股') }
 
 export interface SourceRow {
   key: string
@@ -92,10 +93,10 @@ export function lateDays(performance: PerformancePayload | undefined, data: Cont
   return days.length && amount !== null ? { amount, from: days[0].source_date, to: days[days.length - 1].source_date } : null
 }
 
-const span = ({ from, to }: Late) => (from === to ? from : `${from} 至 ${to}`)
+const span = ({ from, to }: Late) => (from === to ? from : t('{first} 至 {last}', { first: from, last: to }))
 
 /** Before the first holdings record ever there is none; later than that only this day's snapshot is missing. */
-const noHoldings = (part: { reason: string }) => (/以前没有持仓记录/.test(part.reason) ? '没有持仓记录' : '没有持仓快照')
+const neverHeld = (part: { reason: string; reason_original?: string }) => /以前没有持仓记录/.test(part.reason_original ?? part.reason) // zh-ok: the backend's Chinese text
 
 /** 其他 without the days after the last snapshot, which are named by themselves. */
 function otherParts({ other }: ContributionPayload, late: Late | null) {
@@ -139,7 +140,7 @@ export const allEstimated = (rows: ContributionRow[]) => rows.length > 1 && rows
 /** That sentence; null when some amounts are exact, and the others say so themselves. */
 export function allEstimatedText({ rows, fund }: Pick<ContributionPayload, 'rows' | 'fund'>): string | null {
   if (!allEstimated(rows)) return null
-  return fund.estimated ? '每只股票和基金的金额都含估算' : '每只股票的金额都含估算'
+  return fund.estimated ? t('每只股票和基金的金额都含估算') : t('每只股票的金额都含估算')
 }
 
 /** What the rounding of the rows alone can leave over. */
@@ -158,14 +159,18 @@ export function unexplainedPart(data: ContributionPayload, late: Late | null = n
 }
 
 /** Why there is such a part. */
-export const UNEXPLAINED = '未能解释的部分是前后两天的快照对不上的差额：账本以前的日子没有各币种现金、费用和分红的记录'
+export const UNEXPLAINED = t('未能解释的部分是前后两天的快照对不上的差额：账本以前的日子没有各币种现金、费用和分红的记录')
 
 /** Every row of the list, in order. Their amounts add up to `total`; indented rows are parts of the row above. */
 export function sourceRows(data: ContributionPayload, { by, all = false, other = false, oneAccount = false, late = null }: SourceOptions): SourceRow[] {
   const gain = decSign(data.total) === 1
+  const early = data.uncovered
   const without: SourceRow[] = [
-    ...(data.uncovered ? [{ key: 'uncovered', label: `${data.uncovered.until} 以前（${noHoldings(data.uncovered)}）`, amount: data.uncovered.amount, sub: '分不到每只股票' }] : []),
-    ...(late ? [{ key: 'late', label: `${span(late)} 没有持仓快照`, amount: late.amount, sub: '分不到每只股票' }] : []),
+    ...(early ? [{
+      key: 'uncovered', amount: early.amount, sub: t('分不到每只股票'),
+      label: neverHeld(early) ? t('{day} 以前（没有持仓记录）', { day: early.until }) : t('{day} 以前（没有持仓快照）', { day: early.until }),
+    }] : []),
+    ...(late ? [{ key: 'late', label: t('{days} 没有持仓快照', { days: span(late) }), amount: late.amount, sub: t('分不到每只股票') }] : []),
   ].map((row, index) => ({ ...row, divider: index === 0 }))
   // No snapshot in the whole period: that part is all there is.
   if (data.reason !== null) return without
@@ -180,15 +185,16 @@ export function sourceRows(data: ContributionPayload, { by, all = false, other =
       amount: row.pnl,
       sub: join(
         !oneAccount && (row.accounts.length === 1 ? row.accounts[0].account
-          : row.accounts.map(({ account, pnl }) => `${account} ${fmtSignedWan(pnl).text}`).join('，')),
-        !row.stillHeld && '已清仓', marked && row.estimated && '含估算',
+          : row.accounts.map(({ account, pnl }) => `${account} ${fmtSignedWan(pnl).text}`).join(t('，'))),
+        !row.stillHeld && t('已清仓'), marked && row.estimated && t('含估算'),
       ),
     })
     const { first, rest } = split(ordered(perStock(data.rows), gain), FIRST_SOURCES)
     out.push(...first.map(stock))
     if (rest.length) {
       out.push({
-        key: 'rest', label: all ? `其余 ${rest.length} 项` : `展开全部（其余 ${rest.length} 项）`, amount: total(rest.map((row) => row.pnl)), opens: 'rest',
+        key: 'rest', label: all ? t('其余 {count} 项', { count: rest.length }) : t('展开全部（其余 {count} 项）', { count: rest.length }),
+        amount: total(rest.map((row) => row.pnl)), opens: 'rest',
       })
       if (all) out.push(...rest.map((row) => ({ ...stock(row), indent: true })))
     }
@@ -198,17 +204,17 @@ export function sourceRows(data: ContributionPayload, { by, all = false, other =
       : data.by_market.map(({ market, pnl }) => ({ key: `market:${market}`, label: MARKET_NAME[market] ?? market, amount: pnl }))
     out.push(...groups.sort((a, b) => (gain ? -1 : 1) * order(a.amount, b.amount)))
   }
-  out.push({ key: 'fund', label: '基金', amount: data.fund.pnl, sub: marked && data.fund.estimated ? '含估算' : undefined, divider: true })
+  out.push({ key: 'fund', label: t('基金'), amount: data.fund.pnl, sub: marked && data.fund.estimated ? t('含估算') : undefined, divider: true })
   const parts = otherParts(data, late)
   out.push({
-    key: 'other', label: '其他', amount: parts.total, opens: 'other',
-    sub: other ? undefined : unexplained ? `其中未能解释 ${fmtAmount(unexplained, 'CNY', { signed: true }).text}` : '现金汇率、分红和费用、未能解释',
+    key: 'other', label: t('其他'), amount: parts.total, opens: 'other',
+    sub: other ? undefined : unexplained ? t('其中未能解释 {amount}', { amount: fmtAmount(unexplained, 'CNY', { signed: true }).text }) : t('现金汇率、分红和费用、未能解释'),
   })
   if (other) {
     out.push(
-      { key: 'other:fx', label: '现金汇率', amount: parts.cash_fx, sub: '外币现金和融资随汇率的变化', indent: true },
-      { key: 'other:fees', label: '分红和费用', amount: parts.dividends_fees, sub: '没有记到某只股票上的', indent: true },
-      { key: 'other:rest', label: '未能解释', amount: parts.unexplained, sub: '前后两天的快照对不上的差额', indent: true },
+      { key: 'other:fx', label: t('现金汇率'), amount: parts.cash_fx, sub: t('外币现金和融资随汇率的变化'), indent: true },
+      { key: 'other:fees', label: t('分红和费用'), amount: parts.dividends_fees, sub: t('没有记到某只股票上的'), indent: true },
+      { key: 'other:rest', label: t('未能解释'), amount: parts.unexplained, sub: t('前后两天的快照对不上的差额'), indent: true },
     )
   }
   return [...out, ...without]
@@ -221,8 +227,11 @@ export function sourceEstimates({ rows, from, to }: Pick<ContributionPayload, 'r
   const names = new Map(perStock(rows).map((stock) => [identityKey(stock.ticker) ?? stock.ticker, stock.name]))
   return periodEstimates(
     estimated.map((row) => {
-      const reason = row.estimated_reason ?? '没有写明原因'
-      return { ticker: row.ticker, listing: listingOf(row), name: names.get(listingOf(row)) ?? row.ticker, reason, detail: row.estimated_detail ?? reason }
+      const reason = row.estimated_reason ?? t('没有写明原因')
+      return {
+        ticker: row.ticker, listing: listingOf(row), name: names.get(listingOf(row)) ?? row.ticker, reason, original: row.estimated_reason_original,
+        detail: row.estimated_detail ?? reason,
+      }
     }),
     { from: from ?? '', to: to ?? '', stocks: names.size },
   )
@@ -238,7 +247,14 @@ export type HeadlinePart =
   | { kind: 'amount'; value: string; bare: boolean }
 
 /** A name in Latin letters stands apart from the Chinese after it. */
-const spaced = (name: string) => (/[\x21-\x7e]$/.test(name) ? `${name} ` : name)
+const spaced = (name: string) => (language() === 'zh' && /[\x21-\x7e]$/.test(name) ? `${name} ` : name)
+
+type Slots = Record<string, string | HeadlinePart | HeadlinePart[]>
+/** `t` for a sentence with stocks and amounts in its slots; `text` is marked with `zh`. */
+const filled = (text: string, values: Slots): HeadlinePart[] => pieces(lookup(text)).flatMap((piece): HeadlinePart | HeadlinePart[] => {
+  const value = typeof piece === 'string' ? piece : values[piece.name]
+  return typeof value === 'string' ? { kind: 'text', text: value } : value
+})
 
 /** Something the result can come from: a stock, or a part that is no stock's. */
 interface Cause {
@@ -261,11 +277,11 @@ function otherCauses(data: ContributionPayload, late: Late | null): Cause[] {
   const parts = otherParts(data, late)
   const cause = (name: string, pnl: string, estimated = false): Cause => ({ ticker: null, name, pnl, estimated })
   return [
-    cause('基金', data.fund.pnl, data.fund.estimated),
-    cause('现金的汇率变动', parts.cash_fx),
-    cause('分红和费用', parts.dividends_fees),
-    cause('未能解释的差额', parts.unexplained),
-    ...(late ? [cause(`没有持仓快照的 ${span(late)}`, late.amount)] : []),
+    cause(tc('sentence', '基金'), data.fund.pnl, data.fund.estimated),
+    cause(t('现金的汇率变动'), parts.cash_fx),
+    cause(tc('sentence', '分红和费用'), parts.dividends_fees),
+    cause(t('未能解释的差额'), parts.unexplained),
+    ...(late ? [cause(t('没有持仓快照的 {days}', { days: span(late) }), late.amount)] : []),
   ]
 }
 
@@ -280,32 +296,22 @@ export function headline(data: ContributionPayload | undefined, period: string, 
   if (!data || data.total === null || data.reason !== null) return null
   const sign = decSign(data.total) ?? 0
   const parts: HeadlinePart[] = []
-  const say = (text: string) => { parts.push({ kind: 'text', text }) }
-  const amount = (value: string, bare = false) => { parts.push({ kind: 'amount', value, bare }) }
-  const names = (causes: Cause[]) => causes.forEach(({ ticker, name }, index) => {
-    if (index) say('、')
-    if (ticker === null) say(name)
-    else parts.push({ kind: 'stock', ticker, name })
-  })
+  const say = (text: string, values: Slots = {}) => { parts.push(...filled(text, values)) }
+  const amount = (value: string, bare = false): HeadlinePart => ({ kind: 'amount', value, bare })
+  const names = (causes: Cause[]) => causes.flatMap(({ ticker, name }, index): HeadlinePart[] => [
+    ...(index ? [{ kind: 'text' as const, text: t('、') }] : []), ticker === null ? { kind: 'text', text: name } : { kind: 'stock', ticker, name },
+  ])
   /** "A、B（合计 -¥3.2万）", "A（-¥1.1万）". */
-  const listed = (causes: Cause[]) => {
-    names(causes)
-    say(causes.length > 1 ? '（合计 ' : '（')
-    amount(total(causes.map((cause) => cause.pnl)))
-    say('）')
-  }
-  /** "盈利 ¥0.94万" for a part of the period. */
-  const result = (value: string) => {
+  const listed = (causes: Cause[]) => filled(causes.length > 1 ? zh('{names}（合计 {amount}）') : zh('{names}（{amount}）'), {
+    names: names(causes), amount: amount(total(causes.map((cause) => cause.pnl))),
+  })
+  /** The result of the period or of a part of it, in the words for a gain, a loss and neither. */
+  const result = (value: string, [gained, lost, neither]: [string, string, string]) => {
     const direction = decSign(value) ?? 0
-    if (direction === 0) say('不赚不亏')
-    else {
-      say(direction > 0 ? '盈利 ' : '亏损 ')
-      amount(value, true)
-    }
+    say(direction > 0 ? gained : direction < 0 ? lost : neither, { period, amount: amount(value, true) })
   }
 
-  say(period)
-  result(data.total)
+  result(data.total, [zh('{period}盈利 {amount}'), zh('{period}亏损 {amount}'), zh('{period}不赚不亏')])
 
   // A part no stock can be named for is said before the causes, when it went the same way and is at least a quarter of
   // the result. (When it went the other way the time after it went the way of the result, only further.)
@@ -314,9 +320,9 @@ export function headline(data: ContributionPayload | undefined, period: string, 
   const rest = early ? decSub(data.total, before.amount) ?? data.total : data.total
   const way = decSign(rest) ?? 0
   if (early) {
-    say('，其中 ')
-    amount(before.amount)
-    say(` 发生在 ${before.until} 以前，${noHoldings(before)}`)
+    say(neverHeld(before) ? zh('，其中 {amount} 发生在 {day} 以前，没有持仓记录') : zh('，其中 {amount} 发生在 {day} 以前，没有持仓快照'), {
+      amount: amount(before.amount), day: before.until,
+    })
   }
 
   const stocks: Cause[] = perStock(data.rows).sort((a, b) => order(a.pnl, b.pnl))
@@ -327,46 +333,39 @@ export function headline(data: ContributionPayload | undefined, period: string, 
   const largest = pool.slice(0, CAUSES).filter((item) => atLeast(item.pnl, SMALL, pool[0].pnl))
   const main = way !== 0 && largest.length > 0 && atLeast(total(largest.map((item) => item.pnl)), '0.5', rest)
   const said: Cause[] = []
+  const [MOST_GAINED, MOST_LOST] = [zh('；赚得最多的是 {causes}'), zh('；亏得最多的是 {causes}')]
   /** "；赚得最多的是 A（+¥1.2万）": the stock at one end of the list. */
-  const end = (which: '赚得最多' | '亏得最多', found: Cause | undefined, lead: string) => {
+  const end = (text: string, found: Cause | undefined) => {
     if (!found) return
     said.push(found)
-    say(`${lead}${which}的是 `)
-    listed([found])
+    say(text, { causes: listed([found]) })
   }
 
-  if (early && (way !== sign || !main)) {
-    say('；之后')
-    result(rest)
-  }
+  if (early && (way !== sign || !main)) result(rest, [zh('；之后盈利 {amount}'), zh('；之后亏损 {amount}'), zh('；之后不赚不亏')])
   if (main) {
     said.push(...largest)
-    say(early && way === sign ? '；之后主要来自 ' : '，主要来自 ')
-    listed(largest)
-    end(way > 0 ? '亏得最多' : '赚得最多', way > 0 ? down[0] : up[0], '；')
+    say(early && way === sign ? zh('；之后主要来自 {causes}') : zh('，主要来自 {causes}'), { causes: listed(largest) })
+    if (way > 0) end(MOST_LOST, down[0])
+    else end(MOST_GAINED, up[0])
   } else if (way !== 0) {
     // Nothing stands out: how it divides, then the two ends.
     const share = [
-      { name: '股票合计 ', pnl: total(stocks.map((item) => item.pnl)) }, ...others.map((item) => ({ name: `${item.name} `, pnl: item.pnl })),
-      ...(before && !early ? [{ name: `${before.until} 以前 `, pnl: before.amount }] : []),
+      { name: t('股票合计'), pnl: total(stocks.map((item) => item.pnl)) }, ...others,
+      ...(before && !early ? [{ name: t('{day} 以前', { day: before.until }), pnl: before.amount }] : []),
     ].filter((item) => decSign(item.pnl) !== 0)
-    share.forEach((item, index) => {
-      say(`${index ? '，' : '，其中'}${item.name}`)
-      amount(item.pnl)
-    })
-    end('赚得最多', up[0], '；')
-    end('亏得最多', down[0], '；')
+    share.forEach(({ name, pnl }, index) => say(index ? zh('，{name} {amount}') : zh('，其中{name} {amount}'), { name, amount: amount(pnl) }))
+    end(MOST_GAINED, up[0])
+    end(MOST_LOST, down[0])
   } else if (down.length) {
     const worst = down.slice(0, CAUSES)
     said.push(...worst)
-    say('，亏得最多的是 ')
-    listed(worst)
-    end('赚得最多', up[0], '；')
-  } else end('赚得最多', up[0], '，')
-  say('。')
+    say(zh('，亏得最多的是 {causes}'), { causes: listed(worst) })
+    end(MOST_GAINED, up[0])
+  } else end(zh('，赚得最多的是 {causes}'), up[0])
+  say(zh('。'))
 
   const guessed = said.filter((item) => item.estimated)
-  if (guessed.length > 1 && guessed.length === said.length) say(guessed.every((item) => item.ticker !== null) ? '这几只的金额都含估算。' : '这几项的金额都含估算。')
-  else if (guessed.length) say(`${spaced(guessed.map((item) => item.name).join('、'))}的金额含估算。`)
+  if (guessed.length > 1 && guessed.length === said.length) say(guessed.every((item) => item.ticker !== null) ? zh('这几只的金额都含估算。') : zh('这几项的金额都含估算。'))
+  else if (guessed.length) say(zh('{names}的金额含估算。'), { names: spaced(guessed.map((item) => item.name).join(t('、'))) })
   return parts
 }

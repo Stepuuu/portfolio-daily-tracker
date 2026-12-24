@@ -207,6 +207,8 @@ export interface ImportRow {
   can_include: boolean
   category: string
   category_label: string
+  /** In an English answer: the Chinese beside the translation, for what the page decides by it. */
+  category_label_original?: string
   action: string
   date: string | null
   time: string | null
@@ -230,6 +232,7 @@ export interface ImportRow {
   events: LedgerEvent[]
   /** Why the row has its status. */
   messages: string[]
+  messages_original?: string[]
   /** What was inferred. */
   notes: string[]
   /** What resolves it: a row edit field, "mapping" or "account" (open set). */

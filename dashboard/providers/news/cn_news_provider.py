@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.isolated_call import BUSY_TEXT, RESTART_TEXT, CallBusy, CallRestartRequired, CallTimeout, IsolatedCalls
 from core.provider_errors import ERR_PROVIDER, ERROR_KINDS, log_failure
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +41,12 @@ FLASH_FLAG = 'TRACKER_AGENT_CLS_FLASH'
 # The complete set of error texts a provider may return. Anything else that a
 # provider-shaped dict claims is replaced by ERR_PROVIDER at the tool layer
 # (``ERROR_PATTERN`` is what the tools accept).
-ERR_IMPORT = 'akshare 未安装或无法导入'
-ERR_FORMAT = '数据源返回了无法识别的结果'
-ERR_COLUMNS = '数据源返回的列与预期不符（网站可能已改版）'
+ERR_IMPORT = msg('akshare 未安装或无法导入')
+ERR_FORMAT = msg('数据源返回了无法识别的结果')
+ERR_COLUMNS = msg('数据源返回的列与预期不符（网站可能已改版）')
 ERR_BUSY = BUSY_TEXT
 ERR_RESTART = RESTART_TEXT
-ERR_EMPTY = '数据源没有返回数据'
+ERR_EMPTY = msg('数据源没有返回数据')
 ERR_NOT_ENABLED = '该数据源未启用'
 ERR_BAD_ARGUMENT = '参数不被支持'
 ERROR_PATTERN = re.compile('|'.join((
@@ -76,8 +77,8 @@ class _Failure(dict):
     """An ``{error, source}`` made by this module. A plain dict that akshare
     returned is data (and, being no frame, an unrecognised result), never an error."""
 
-SRC_NEWS = 'akshare.stock_news_em（东方财富个股新闻）'
-SRC_NOTICE = 'akshare.stock_individual_notice_report（东方财富个股公告）'
+SRC_NEWS = msg('akshare.stock_news_em（东方财富个股新闻）')
+SRC_NOTICE = msg('akshare.stock_individual_notice_report（东方财富个股公告）')
 SRC_FLASH = 'akshare.stock_news_global_cls（财联社电报）'
 
 # The same function under its present name and the one before akshare 1.20; the first one installed is called.
@@ -197,7 +198,7 @@ class AkshareBase:
             return _Failure(error=ERR_IMPORT, source=source)
         func = next((found for found in (getattr(ak, name, None) for name in (function, *renamed_from)) if callable(found)), None)
         if func is None:
-            return _Failure(error=f'当前 akshare 版本没有 {function}', source=source)
+            return _Failure(error=msg('当前 akshare 版本没有 {function}', function=function), source=source)
         if arguments is not None:
             kwargs = {**arguments(func), **kwargs}
         limit = timeout or self.timeout
@@ -206,7 +207,7 @@ class AkshareBase:
         try:
             return await self._pool(function).run(lambda: func(**kwargs), limit)
         except CallTimeout:
-            return _Failure(error=f'数据源超时（{limit:g} 秒）', source=source)
+            return _Failure(error=msg('数据源超时（{seconds} 秒）', seconds=f'{limit:g}'), source=source)
         except CallRestartRequired:
             return _Failure(error=ERR_RESTART, source=source)
         except CallBusy:

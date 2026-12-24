@@ -2,6 +2,7 @@
 // The 今日简报 page's decisions: which state a column is in, how a fact's value, chip and source line
 // read, where references lead, when to ask again. Payloads follow backend/api/briefs.py.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import {
   KINDS, POLL_BUSY_MS, POLL_TODAY_MS, briefDigest, calendarMark, columnState, commonMeta, dateLabel, demoJump, detailParts, factChips,
@@ -9,6 +10,7 @@ import {
   timeLabel, withoutLevels,
 } from '../src/features/briefs/view.ts';
 import { newPlanHref } from '../src/features/plans/link.ts';
+import { setLanguage, t } from '../src/lib/i18n.ts';
 
 const DAY = '2026-11-17';
 const GENERATED = '2026-11-17T15:45:00+08:00';
@@ -404,3 +406,115 @@ test('a hint about dates goes behind 口径; a snapshot that did not run or fail
   ] });
   assert.deepEqual([shown.map((notice) => notice.text), method.map((notice) => notice.text)], [['a', 'c', 'd'], ['b']]);
 });
+
+// -- an English page ----------------------------------------------------------------------------
+// The backend sends its sentences in English then (core/texts_en.py), and they are cut at the same places. The sentences
+// are taken from there, so that a new wording which this page cannot cut fails here.
+
+const literal = `(?:'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")`;
+const unquoted = (text) => [...text.matchAll(new RegExp(literal, 'g'))]
+  .map(([part]) => part.slice(1, -1).replace(/\\(.)/g, (_, char) => (char === 'n' ? '\n' : char))).join('');
+const backend = Object.fromEntries([...readFileSync(new URL('../../core/texts_en.py', import.meta.url), 'utf8')
+  .matchAll(new RegExp(`^ {4}(${literal}):\\s*(${literal}(?:\\s*${literal})*),$`, 'gm'))].map(([, key, text]) => [unquoted(key), unquoted(text)]));
+
+/** What the backend says to an English page for its Chinese template. */
+function said(key, values = {}) {
+  assert.ok(key in backend, `no English for ${key}`);
+  setLanguage('en', { [key]: backend[key] });
+  return t(key, values);
+}
+
+const EN = new URL('../src/i18n/en/', import.meta.url);
+const words = Object.assign({}, ...await Promise.all(readdirSync(EN).filter((name) => name !== 'index.ts')
+  .map(async (name) => (await import(new URL(name, EN))).default)));
+
+/** Runs `body` as on an English page: the words of the page itself from src/i18n/en. */
+function inEnglish(body) {
+  return () => {
+    setLanguage('en', words);
+    try {
+      body((key, values) => {
+        const text = said(key, values);
+        setLanguage('en', words);
+        return text;
+      });
+    } finally {
+      setLanguage('zh');
+    }
+  };
+}
+
+test('in English, a sentence is cut where the value or the bracket ends', inEnglish((from) => {
+  const count = (value, text, more = {}) => factDetail(fact({ value, unit: 'count', text, ...more }));
+  assert.equal(count(4, from('{count} 笔（买入 {buys}，卖出 {sells}）', { count: 4, buys: 3, sells: 1 })), '3 bought, 1 sold');
+  assert.equal(count(1, from('{count} 笔（买入 {buys}，卖出 {sells}）', { count: 1, buys: 1, sells: 0 })), '1 bought, 0 sold');
+  assert.equal(count(3, from('{count} 项', { count: 3 })), null);
+  assert.equal(count(1, from('{count} 项', { count: 1 })), null);
+  assert.equal(count(2, from('{count} 项（{kinds}）', { count: 2, kinds: 'Lesson: 2' })), 'Lesson: 2');
+  assert.equal(count(0, from('{count} 项（{reason}：{names}）', { count: 0, reason: 'price stale', names: 'A (SHA:600001)' })), 'Price stale: A (SHA:600001)');
+  assert.equal(count(2, from('{count} 条；{read}', { count: 2, read: from('通知都已读') })), 'All notifications read');
+  assert.match(count(2, from('{count} 条：上一交易日（{day}）以来触发 {fired} 条，更早触发、仍处于触发状态 {older} 条；{read}',
+    { count: 2, day: '11-16', fired: 1, older: 1, read: from('其中 {unread} 条通知未读', { unread: 1 }) })), /^1 fired since .*\(11-16\), .* 1 notification unread$/);
+  assert.match(count(2, from('{count} 条：上一交易日（{day}）以来触发 {fired} 条；{read}', { count: 2, day: '11-16', fired: 2, read: 'x' })), /^2 fired since/);
+  assert.equal(count(1, from('{count} 条等你核对', { count: 1 })), 'Waiting for your review');
+  assert.equal(count(2, from('{count} 个预览尚未确认入账', { count: 2 })), 'Not confirmed yet');
+  assert.equal(count(3, from('{count} 条（自 {day} 收盘）', { count: 3, day: '11-16' })), 'Since the close of 11-16');
+  for (const key of ['没有到期的复查', '没有待确认的方案', '今日没有触发提醒', '没有持仓越过止损或目标', '今日没有已确认的成交']) assert.equal(count(0, from(key)), from(key));
+  const checked = from('成交 {count} 笔：偏离计划 {deviated} 笔，按计划 {followed} 笔', { count: 4, deviated: 4, followed: 0 });
+  assert.equal(count(4, checked), checked, 'the number of trades, not the value of this row');
+  assert.equal(count(1, '12 trades (12 bought, 0 sold)'), '12 trades (12 bought, 0 sold)', 'another number');
+  // A brief stored before there was English: its Chinese sentences are cut as in Chinese.
+  assert.equal(count(4, '4 笔（买入 3，卖出 1）'), '买入 3，卖出 1');
+  assert.equal(factDetail(fact({ value: null, text: '不可用：缺少汇率' })), '缺少汇率');
+}));
+
+test('in English, an amount, a change and a reason are cut the same way', inEnglish((from) => {
+  const money = (value, text) => factDetail(fact({ value, unit: 'CNY', signed: true, text }));
+  const amount = '+¥480.00';
+  assert.equal(money('480.00', from('{amount}（{detail}）', { amount, detail: 'A-shares 11-17 close' })), 'A-shares 11-17 close');
+  assert.equal(money('480.00', from('{amount}（{detail}）', { amount, detail: 'X (now) close' })), 'X (now) close');
+  assert.equal(money('480.00', amount), null);
+  const total = from('{amount}（{percent}%）', { amount, percent: '+0.20' });
+  assert.equal(money('480.00', total), '+0.20%');
+  assert.equal(money('480.00', total + from('，含盘中价，收盘后会变')), '(+0.20%), with intraday prices; it changes until the close');
+  assert.equal(money('480.00', '+¥480.005 (x)'), '+¥480.005 (x)', 'a digit goes on');
+  assert.equal(money('480.00', amount + from('，含盘中价，收盘后会变')), 'With intraday prices; it changes until the close');
+  const index = from('{close} 点 {change}（{phrase}）', { close: '6,050.12', change: '+0.50%', phrase: 'New York 11-16 close' });
+  assert.equal(factDetail(fact({ value: '0.50', signed: true, text: index })), '6,050.12 points (New York 11-16 close)');
+  assert.equal(factDetail(fact({ value: null, text: from('不可用：{reason}', { reason: 'simulated quotes' }) })), 'Simulated quotes');
+  const names = ['A Co', 'B, Inc.'];
+  const listed = fact({ value: 2, unit: 'count', text: names.join(from('、')), items: names.map((name) => ({ text: from('{name}（{account}）', { name, account: 'SHA:1' }) })) });
+  assert.equal(factDetail(listed), null, 'the rows say it');
+}));
+
+test('in English, a level, an account in brackets and the note of an alert are found', inEnglish((from) => {
+  const name = from('{name}（{account}）', { name: 'Sample ETF', account: 'Main' });
+  const level = (key, value) => fact({ metric: 'distance_pct', value, label: from(key, { name, price: '54.00' }), text: 'x' });
+  assert.equal(factValue(level('{name} 止损 {price}', '10.00')).text, '-10.00%');
+  assert.equal(factValue(level('{name} 目标 {price}', '10.00')).text, '+10.00%');
+  assert.equal(factValue(level('{name} 止损 {price}', '-1.00')).text, 'Stop reached');
+  assert.equal(factValue(level('{name} 目标 {price}', '0')).text, 'Target reached');
+  const { stats } = briefDigest(brief({ sections: [{ id: 'levels', title: 'x', facts: [level('{name} 目标 {price}', '1'), level('{name} 止损 {price}', '10.00')] }] }));
+  assert.deepEqual([stats[0].label, stats[0].note], ['Closest to a stop', 'Sample ETF (Main)']);
+
+  const [row] = pnlRows([fact({ metric: 'day_pnl_cny', unit: 'CNY', label: name, ref: { ticker: 'SHA:1', account: 'Main' } })], DAY, new Set());
+  assert.deepEqual([row.name, row.account], ['Sample ETF', 'Main']);
+  const text = from('{name}（{account}）', { name, account: 'SHA:1' });
+  const [group] = withoutLevels(fact({ items: [{ text, ref: { ticker: 'SHA:1', account: 'Main' } }] }));
+  assert.deepEqual([group.account, group.items[0].name], ['Main', 'Sample ETF']);
+
+  const alert = from('{text}（{state}）', { text: '11-17 10:05 fell below 9.8\nQuote source: x', state: from('通知未读') });
+  assert.deepEqual(detailParts(alert), { first: '11-17 10:05 fell below 9.8', note: 'Notification unread', more: 'Quote source: x' });
+}));
+
+test('in English, the page says its own words; the quality comes from the numbers, for an earlier brief too', inEnglish(() => {
+  const old = brief({ quality: { level: 'incomplete', estimated: 1, unavailable: 2, provisional: 3, text: '2 项不可用；1 项为估算；3 项为盘中价（非收盘价）' } });
+  const missing = { id: 'x', title: 'X', facts: [fact({ value: null }), fact({ value: null })] };
+  assert.equal(headerQuality(old, briefDigest(old)), '2 unavailable; 1 estimated; 3 at an intraday price (not a close)');
+  assert.equal(headerQuality(old, briefDigest({ ...old, sections: [missing] })), '1 estimated; 3 at an intraday price (not a close)');
+  assert.equal(headerQuality(brief(), briefDigest(brief())), null);
+  assert.equal(columnState(item('ok', { brief: brief() }), false).status, 'Made at 08:45');
+  assert.equal(columnState(item('disabled', { state_text: '已关闭' }), false).status, 'Switched off');
+  assert.equal(factMeta(fact({ unit: 'CNY', source: null, fx: { currency: 'USD', rate: '7.1', source: null, as_of: null } }), GENERATED, DAY), 'Rate USD 7.1');
+  assert.equal(calendarMark(day(item('ok'), item('ok'), { calendar: { [DAY]: 'weekday_only' } }), DAY), 'Trading calendar not verified (weekdays only)');
+}));

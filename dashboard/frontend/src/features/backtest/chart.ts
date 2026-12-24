@@ -5,6 +5,7 @@
 // marker positions, the point under the cursor); the numbers shown come from the result as they are.
 // Pure TypeScript so node tests can load it.
 import type { Fill, RunResult, Unfilled } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface Series {
   key: 'strategy' | 'same_stock' | 'index'
@@ -35,9 +36,9 @@ export function chartData(result: Pick<RunResult, 'equity' | 'benchmark' | 'fact
     }
     return values
   }
-  const series: Series[] = [{ key: 'strategy', label: '这个方法', values: equity.map((row) => (finite(row.net_value) ? row.net_value : null)) }]
+  const series: Series[] = [{ key: 'strategy', label: t('这个方法'), values: equity.map((row) => (finite(row.net_value) ? row.net_value : null)) }]
   const same = result.benchmark?.same_stock
-  if (same && finite(same.total_return) && same.curve?.length) series.push({ key: 'same_stock', label: '一直持有', values: align(same.curve) })
+  if (same && finite(same.total_return) && same.curve?.length) series.push({ key: 'same_stock', label: t('一直持有'), values: align(same.curve) })
   const index = result.benchmark?.index
   if (index && finite(index.total_return) && index.curve?.length) {
     series.push({ key: 'index', label: index.name || result.facts.index_name || index.ticker, values: align(index.curve) })

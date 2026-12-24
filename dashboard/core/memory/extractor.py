@@ -9,6 +9,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Any, Optional, Sequence, Tuple
 from dataclasses import dataclass
 
+from core.texts import current
+
 
 @dataclass
 class ExtractedMemory:
@@ -115,6 +117,9 @@ def _clauses(message: str) -> List[str]:
             and not THIRD_PERSON.search(clause)]
 
 
+_CHINESE = re.compile(r'[\u3400-\u9fff]')
+
+
 class MemoryExtractor:
     """
     记忆提取器
@@ -195,8 +200,10 @@ class MemoryExtractor:
     def extract_from_user_message(self, message: str) -> List[ExtractedMemory]:
         """从用户消息中提取记忆: only what the user says about themself (see the comment above the class)."""
         memories = []
-        clauses = _clauses(message)
         message = message if isinstance(message, str) else ''
+        if not _CHINESE.search(message):
+            return memories            # the rules read Chinese; "ask the AI" in an English message is no preferred sector
+        clauses = _clauses(message)
 
         # 提取用户画像信息
         for category, patterns in self.PROFILE_PATTERNS.items():
@@ -523,6 +530,10 @@ class LLMMemoryExtractor:
 6. 只返回 JSON，不要其他内容
 """
 
+    # Added when the page that asks is in English: the texts a person will read and confirm.
+    ENGLISH_TEXTS = """7. 用户的界面是英文：notes、content、reason、description、suggestion 和风险的 type 用对话所用的语言写。
+   preferred_sectors 仍然只能从这些词里选，用中文原词：""" + "、".join(MemoryExtractor.SECTORS) + "\n"
+
     def __init__(self, llm_provider):
         self.llm = llm_provider
 
@@ -536,6 +547,9 @@ class LLMMemoryExtractor:
             user_message=user_message,
             ai_response=ai_response
         )
+
+        if current.get() == "en":
+            prompt += self.ENGLISH_TEXTS
 
         try:
             response = await self.llm.chat([

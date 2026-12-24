@@ -10,6 +10,8 @@ import sqlite3
 import time
 import uuid
 
+from core.texts import msg
+
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -133,7 +135,7 @@ class LabStore:
         identifier = "run_" + uuid.uuid4().hex
         db.execute("INSERT INTO runs(id,request_key,request,created_at,updated_at) VALUES(?,?,?,?,?)",
                    (identifier, key, serialized, now(), now()))
-        self._event(db, identifier, "queued", "研究已加入队列")
+        self._event(db, identifier, "queued", msg("研究已加入队列"))
         return identifier
 
     def claim(self, owner, lease_seconds=60):
@@ -148,7 +150,7 @@ class LabStore:
             db.execute("UPDATE runs SET owner=?,lease_until=?,status='running',attempt=attempt+1,updated_at=? WHERE id=?",
                        (owner, time.time() + lease_seconds, now(), row["id"]))
             self._event(db, row["id"], "recovered" if recovered else "started",
-                        "从最近保存的阶段继续研究" if recovered else "开始研究")
+                        msg("从最近保存的阶段继续研究") if recovered else msg("开始研究"))
         return self.get(row["id"])
 
     def heartbeat(self, identifier, owner, lease_seconds=60):
@@ -176,7 +178,7 @@ class LabStore:
                 (status, status, encode(result) if result is not None else None, error, now(), identifier, owner, time.time())).rowcount
             if not changed:
                 raise LostLease("Research is no longer owned by this worker")
-            self._event(db, identifier, status, error or "研究完成，结果和方法已保存")
+            self._event(db, identifier, status, error or msg("研究完成，结果和方法已保存"))
 
     def cancel(self, identifier):
         self.get(identifier, events=False)
@@ -185,7 +187,7 @@ class LabStore:
             changed = db.execute("""UPDATE runs SET status='cancelled',stage='cancelled',cancelled=1,updated_at=?
                 WHERE id=? AND status IN ('queued','running')""", (now(), identifier)).rowcount
             if changed:
-                self._event(db, identifier, "cancelled", "研究已取消")
+                self._event(db, identifier, "cancelled", msg("研究已取消"))
         return self.get(identifier)
 
     def retry(self, identifier):

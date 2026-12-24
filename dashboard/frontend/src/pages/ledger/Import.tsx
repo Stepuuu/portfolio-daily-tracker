@@ -8,6 +8,8 @@ import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw } from 'lucide-react'
 import { Button, Dialog, EmptyState, InlineAlert, Page, Panel, Skeleton, TableSkeleton, cx, numeric, toast } from '@/components/ui'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { deleteImport, importKey, proposeImport } from '@/services/imports'
 import { proposalKey } from '@/services/ledger'
@@ -105,7 +107,8 @@ export default function LedgerImport() {
   }, [session, step, url.step, go])
   const pendingQuery = useProposal(step === 4 ? pendingId : null)
   const proposal = prepared?.proposal ?? (pendingQuery.data && pendingQuery.data.id === pendingId ? pendingQuery.data : null)
-  const batchLabel = prepared?.label ?? (pending ? `第 ${pending.number}/${Math.max(session?.batches.total ?? 0, pending.number)} 批` : null)
+  const batchLabel = prepared?.label ?? (pending
+    ? t('第 {number}/{total} 批', { number: pending.number, total: Math.max(session?.batches.total ?? 0, pending.number) }) : null)
 
   // A page past the end (rows left the filter after an edit) moves to the last page.
   const total = session?.rows_total ?? 0
@@ -148,7 +151,7 @@ export default function LedgerImport() {
     mutationFn: () => deleteImport(url.session!),
     onSuccess: async () => {
       setDiscarding(false)
-      toast.info('已放弃这次导入，账本没有变化')
+      toast.info(t('已放弃这次导入，账本没有变化'))
       restart()
       await invalidateLedger(client)
     },
@@ -188,8 +191,8 @@ export default function LedgerImport() {
         <Panel>
           <EmptyState
             title={lost.title}
-            description={`${lost.message || '导入记录不存在或已过期。'}导入记录在上传 30 天后自动删除；账本不受影响。`}
-            action={<Button variant="primary" icon={RotateCcw} onClick={restart}>重新开始</Button>}
+            description={t('{message}导入记录在上传 30 天后自动删除；账本不受影响。', { message: lost.message || t('导入记录不存在或已过期。') })}
+            action={<Button variant="primary" icon={RotateCcw} onClick={restart}>{t('重新开始')}</Button>}
           />
         </Panel>
       )
@@ -213,7 +216,7 @@ export default function LedgerImport() {
       return (
         <Panel padding="none">
           <div className="px-4 pt-4"><Skeleton lines={2} w={420} /></div>
-          <TableSkeleton rows={6} cols={7} label="正在读取导入记录" />
+          <TableSkeleton rows={6} cols={7} label={t('正在读取导入记录')} />
         </Panel>
       )
     }
@@ -298,12 +301,12 @@ export default function LedgerImport() {
 
   return (
     <Page className="text-body text-fg">
-      <h1 className="sr-only">账本 · 导入</h1>
+      <h1 className="sr-only">{t('账本 · 导入')}</h1>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <StepIndicator current={lost ? 1 : step} reachable={reachable} onSelect={(target) => go({ step: target })} />
         {session && !lost && (
           <p className={cx('text-table text-fg-2', numeric)}>
-            账户 <span className="font-medium text-fg">{session.account}</span>
+            {tx('账户 {account}', { account: <span className="font-medium text-fg">{session.account}</span> })}
             <span className="text-fg-3"> · {session.file.name}</span>
           </p>
         )}
@@ -326,16 +329,16 @@ export default function LedgerImport() {
         open={discarding}
         onClose={() => setDiscarding(false)}
         size="sm"
-        title="放弃这次导入？"
+        title={t('放弃这次导入？')}
         footer={(
           <>
-            <Button variant="ghost" data-autofocus onClick={() => setDiscarding(false)}>取消</Button>
-            <Button loading={remove.isPending} disabledReason={readOnlyReason} onClick={() => remove.mutate()}>放弃导入</Button>
+            <Button variant="ghost" data-autofocus onClick={() => setDiscarding(false)}>{t('取消')}</Button>
+            <Button loading={remove.isPending} disabledReason={readOnlyReason} onClick={() => remove.mutate()}>{t('放弃导入')}</Button>
           </>
         )}
       >
         <div className="flex flex-col gap-3 text-body">
-          <p>这次导入的列对应选择会保留，对行的修改不会保留；还没确认的入账预览会撤回。已入账的批次不受影响。</p>
+          <p>{t('这次导入的列对应选择会保留，对行的修改不会保留；还没确认的入账预览会撤回。已入账的批次不受影响。')}</p>
           {removeError && removeError.next !== 'restart' && (
             <InlineAlert tone="warn" title={removeError.title}>{removeError.message}</InlineAlert>
           )}

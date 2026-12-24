@@ -1,6 +1,7 @@
 // The import page's steps without React: what the URL holds, which step a session resumes at, what must be
 // settled before the preview (2 核对列), whether a batch can be proposed now, and the mapping and account
 // choices as the backend describes them. Pure TypeScript; tests/imports.test.mjs.
+import { t } from '../../lib/i18n.ts'
 import type {
   ColumnConflict, ImportAccounts, ImportColumn, ImportFormat, ImportMapping, ImportRow, ImportSession, RowsView, Statement,
 } from './types.ts'
@@ -8,23 +9,23 @@ import type {
 export type StepId = 1 | 2 | 3 | 4
 
 export const STEPS: { id: StepId; label: string }[] = [
-  { id: 1, label: '选择文件' },
-  { id: 2, label: '核对列' },
-  { id: 3, label: '预览与去重' },
-  { id: 4, label: '确认' },
+  { id: 1, label: t('选择文件') },
+  { id: 2, label: t('核对列') },
+  { id: 3, label: t('预览与去重') },
+  { id: 4, label: t('确认') },
 ]
 
 /** The upload limit the API states (backend/api/imports.py, sniff.MAX_BYTES). */
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024
-export const TOO_LARGE = '文件超过 5 MB。请缩短导出的日期范围后再试。'
+export const TOO_LARGE = t('文件超过 5 MB。请缩短导出的日期范围后再试。')
 /** A hint for the file picker; the backend reads the content, not the name, and says what it cannot read. */
 export const ACCEPTED_FILES = '.csv,.txt,.xls,.xlsx,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 /** The statement kinds the API takes, with the labels of its `statement_label`. */
 export const STATEMENT_LABELS: Record<Statement, string> = {
-  transactions: '交割单 / 对账单',
-  holdings: '持仓',
-  template: '本系统模板',
+  transactions: t('交割单 / 对账单'),
+  holdings: t('持仓'),
+  template: t('本系统模板'),
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -80,7 +81,7 @@ export function windowParams(view: RowsView): Record<string, string | number> {
 export interface MappingProblem {
   key: string
   kind: 'conflict' | 'sheet' | 'account' | 'required'
-  /** One sentence in Chinese. */
+  /** One sentence. */
   text: string
   field?: string
 }
@@ -93,18 +94,26 @@ export function needsSheetChoice(format: Pick<ImportFormat, 'sheet_options' | 's
   return visible.length > 1 || (options.length > 0 && visible.length === 0)
 }
 
+/** A sheet's name; the tables of a web page have none, and the backend numbers them 表格 1, 表格 2 … (sent back as they are). */
+export function sheetLabel(format: Pick<ImportFormat, 'type'>, name: string): string {
+  const number = format.type === 'html' ? /^表格 (\d+)$/.exec(name)?.[1] : undefined   // zh-ok: the backend's identifier
+  return number ? t('表格 {number}', { number }) : name
+}
+
 /** "第 6 列“成交价格”". */
 export function columnName(columns: ImportColumn[], index: number | null | undefined): string {
-  if (index === null || index === undefined) return '未选择'
+  if (index === null || index === undefined) return t('未选择')
   const header = columns.find((column) => column.index === index)?.header
-  return header ? `第 ${index + 1} 列“${header}”` : `第 ${index + 1} 列`
+  return header ? t('第 {column} 列“{header}”', { column: index + 1, header }) : t('第 {column} 列', { column: index + 1 })
 }
 
 export function conflictText(conflict: ColumnConflict, columns: ImportColumn[]): string {
-  const names = conflict.columns.map((index) => columnName(columns, index)).join('、')
-  if (conflict.chosen === null) return `${names} 名称相同，作为费用合计会重复计算。请选择要计入的费用列。`
-  const rows = conflict.rows.length ? `，例如第 ${conflict.rows.slice(0, 3).join('、')} 行` : ''
-  return `${names} 都可以作为“${conflict.label}”，数值不同${rows}。请确认用哪一列。`
+  const names = conflict.columns.map((index) => columnName(columns, index)).join(t('、'))
+  if (conflict.chosen === null) return t('{names} 名称相同，作为费用合计会重复计算。请选择要计入的费用列。', { names })
+  const { label } = conflict
+  if (!conflict.rows.length) return t('{names} 都可以作为“{label}”，数值不同。请确认用哪一列。', { names, label })
+  const rows = conflict.rows.slice(0, 3).join(t('、'))
+  return t('{names} 都可以作为“{label}”，数值不同，例如第 {rows} 行。请确认用哪一列。', { names, label, rows })
 }
 
 export function isMapped(mapping: ImportMapping, field: string): boolean {
@@ -136,19 +145,19 @@ export function mappingProblems(
     }
   }
   if (needsSheetChoice(session.format)) {
-    problems.push({ key: 'sheet', kind: 'sheet', text: '工作簿里有不止一个可能的数据表，请确认要导入的工作表。' })
+    problems.push({ key: 'sheet', kind: 'sheet', text: t('工作簿里有不止一个可能的数据表，请确认要导入的工作表。') })
   }
   if (needsAccountChoice(session.accounts)) {
-    problems.push({ key: 'account', kind: 'account', text: '文件里有多个资金账号或股东代码，请确认哪些属于这个账户。' })
+    problems.push({ key: 'account', kind: 'account', text: t('文件里有多个资金账号或股东代码，请确认哪些属于这个账户。') })
   } else if (session.accounts && session.accounts.source !== 'chosen' && accountReview > 0) {
     problems.push({
       key: 'account', kind: 'account',
-      text: `${accountReview} 行的资金账号或股东代码不是这个账户已确认的（以前没有导入过、被排除过，或不是所选的）：请在账户识别里确认。`,
+      text: t('{count} 行的资金账号或股东代码不是这个账户已确认的（以前没有导入过、被排除过，或不是所选的）：请在账户识别里确认。', { count: accountReview }),
     })
   }
   for (const field of session.fields ?? []) {
     if (field.required && !isMapped(session.mapping, field.field) && !acknowledged.includes(field.field)) {
-      problems.push({ key: `required:${field.field}`, kind: 'required', field: field.field, text: `缺少必需的列：${field.label}。` })
+      problems.push({ key: `required:${field.field}`, kind: 'required', field: field.field, text: t('缺少必需的列：{column}。', { column: field.label }) })
     }
   }
   return problems
@@ -178,7 +187,7 @@ export function resumeStep(session: ImportSession, requested: StepId | null): St
 
 export interface ProposeState {
   allowed: boolean
-  /** Why not, in Chinese (the backend's blocker when there is one). */
+  /** Why not (the backend's blocker when there is one). */
   reason: string | null
   /** The button: "生成入账预览（5 笔 · 第 1/1 批）". */
   label: string
@@ -190,8 +199,12 @@ const thousands = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))
 
 /** Rows the file still has outside the ledger: 需处理, 不支持 and 与已入账记录不同 (each with its count). */
 function leftOut(counts: Record<string, number>): string[] {
-  return ([['review', '需处理'], ['unsupported', '不支持'], ['changed', '与已入账记录不同']] as const)
-    .filter(([status]) => (counts[status] ?? 0) > 0).map(([status, label]) => `${counts[status]} 行${label}`)
+  const { review = 0, unsupported = 0, changed = 0 } = counts
+  return [
+    review > 0 && t('{count} 行需处理', { count: review }),
+    unsupported > 0 && t('{count} 行不支持', { count: unsupported }),
+    changed > 0 && t('{count} 行与已入账记录不同', { count: changed }),
+  ].filter((text) => text !== false)
 }
 
 /** 全部已导入: something is imported and nothing else is left (only skipped or merged rows besides). */
@@ -206,26 +219,30 @@ export function nothingToBook(session: ImportSession): string | null {
   if (session.batches?.next !== null && session.batches?.next !== undefined) return null
   const counts = session.counts ?? {}
   const bookable = (counts.new ?? 0) + (counts.possible_duplicate ?? 0)
-  if (bookable === 0 && allImported(session)) return '全部已导入，没有需要入账的新记录。'
-  if (bookable === 0 && leftOut(counts).length > 0) return `没有可以入账的行：${leftOut(counts).join('、')}。`
-  return '没有需要入账的新记录：全部已导入、未勾选或需处理。'
+  if (bookable === 0 && allImported(session)) return t('全部已导入，没有需要入账的新记录。')
+  if (bookable === 0 && leftOut(counts).length > 0) return t('没有可以入账的行：{rows}。', { rows: leftOut(counts).join(t('、')) })
+  return t('没有需要入账的新记录：全部已导入、未勾选或需处理。')
 }
 
 export function proposeState(session: ImportSession): ProposeState {
   const batches = session.batches
   if (session.statement === 'holdings') {
     const opening = session.holdings?.mode === 'opening'
-    const reason = session.blockers[0] ?? (opening ? null : '持仓文件只用于对账，不会生成交易。')
-    return { allowed: !reason, reason, label: '生成期初入账预览', detail: null }
+    const reason = session.blockers[0] ?? (opening ? null : t('持仓文件只用于对账，不会生成交易。'))
+    return { allowed: !reason, reason, label: t('生成期初入账预览'), detail: null }
   }
   const nothing = nothingToBook(session)
   const next = batches?.next ?? null
   const total = batches?.total ?? 0
   const single = (batches?.remaining_batches ?? 0) <= 1
-  const count = single ? `${thousands(batches?.remaining_events ?? 0)} 笔 · ` : ''
-  const label = next ? `生成入账预览（${count}第 ${next}/${total} 批）` : '生成入账预览'
+  const events = batches?.remaining_events ?? 0
+  const label = !next ? t('生成入账预览')
+    : single ? t('生成入账预览（{events} 笔 · 第 {next}/{total} 批）', { events: thousands(events), next, total })
+      : t('生成入账预览（第 {next}/{total} 批）', { next, total })
   const detail = !single
-    ? `还有 ${thousands(batches.remaining_events)} 笔，分 ${batches.remaining_batches} 批，每批最多 ${thousands(batches.limit)} 笔；确认一批后再准备下一批。`
+    ? t('还有 {events} 笔，分 {batches} 批，每批最多 {limit} 笔；确认一批后再准备下一批。', {
+      events: thousands(events), batches: batches.remaining_batches, limit: thousands(batches.limit),
+    })
     : null
   const reason = session.blockers[0] ?? nothing
   return { allowed: !reason, reason, label, detail }
@@ -248,8 +265,11 @@ export interface ColumnOption {
 export function columnOptions(columns: ImportColumn[], sample?: ImportRow): ColumnOption[] {
   return columns.map((column) => {
     const value = sample?.cells?.[column.index]?.trim()
-    const example = value ? `（${value.length > 16 ? `${value.slice(0, 16)}…` : value}）` : ''
-    return { value: String(column.index), label: `第 ${column.index + 1} 列 · ${column.header || '（无表头）'}${example}` }
+    const words = { column: column.index + 1, header: column.header || t('（无表头）') }
+    const label = value
+      ? t('第 {column} 列 · {header}（{example}）', { ...words, example: value.length > 16 ? `${value.slice(0, 16)}…` : value })
+      : t('第 {column} 列 · {header}', words)
+    return { value: String(column.index), label }
   })
 }
 
@@ -261,13 +281,13 @@ export function columnIndex(value: string): number | null {
 /** The mapping as "表头 → 字段" pairs, fee columns joined: "手续费 + 印花税 → 费用". */
 export function mappedPairs(session: Pick<ImportSession, 'columns' | 'mapping' | 'fields'>): { key: string; from: string; to: string }[] {
   const labels = new Map(session.fields.map((field) => [field.field, field.label]))
-  const header = (index: number) => session.columns.find((column) => column.index === index)?.header || `第 ${index + 1} 列`
+  const header = (index: number) => session.columns.find((column) => column.index === index)?.header || t('第 {column} 列', { column: index + 1 })
   const pairs: { key: string; from: string; to: string }[] = []
   for (const field of session.fields) {
     const value = session.mapping[field.field]
     if (field.field === 'fees' || Array.isArray(value)) {
       const list = Array.isArray(value) ? value : []
-      if (list.length) pairs.push({ key: field.field, from: list.map(header).join(' + '), to: '费用' })
+      if (list.length) pairs.push({ key: field.field, from: list.map(header).join(' + '), to: t('费用') })
     } else if (typeof value === 'number') {
       pairs.push({ key: field.field, from: header(value), to: labels.get(field.field) ?? field.field })
     }
@@ -303,10 +323,10 @@ export function feesChange(mapping: ImportMapping, fees: number[]): Record<strin
 }
 
 export const MAPPING_SOURCE_LABEL: Record<string, string> = {
-  saved: '已套用上次为这个账户保存的列对应',
-  preset: '按预设识别',
-  synonyms: '按列名识别',
-  edited: '已修改，会为这个账户和表头记住',
+  saved: t('已套用上次为这个账户保存的列对应'),
+  preset: t('按预设识别'),
+  synonyms: t('按列名识别'),
+  edited: t('已修改，会为这个账户和表头记住'),
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -330,10 +350,10 @@ export function accountFilter(accounts: ImportAccounts, chosen: Iterable<string>
 }
 
 export const ACCOUNT_SOURCE_LABEL: Record<string, string> = {
-  single: '文件里只有一个账户',
-  dominant: '还没有确认：现在只按行数最多的账户预览',
-  chosen: '你已确认',
-  saved: '已套用上次的选择',
+  single: t('文件里只有一个账户'),
+  dominant: t('还没有确认：现在只按行数最多的账户预览'),
+  chosen: t('你已确认'),
+  saved: t('已套用上次的选择'),
 }
 
 /**
@@ -347,7 +367,7 @@ export function accountReviewRows(
   const affected = (rows ?? []).filter((row) => row.status === 'review' && row.needs.includes('account'))
   const reasons = new Map<string, number>()
   for (const row of affected) {
-    const text = row.messages[0] ?? '账户不在所选范围内'
+    const text = row.messages[0] ?? t('账户不在所选范围内')
     reasons.set(text, (reasons.get(text) ?? 0) + 1)
   }
   const count = accounts.rows_kept_out ?? 0

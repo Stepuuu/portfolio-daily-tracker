@@ -29,6 +29,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from core.agent_tools._envelope import UNTRUSTED_NOTE, clean_text, known_label, untrusted, valid_date
 from core.market.calendar import SHANGHAI
+from core.texts import kept, msg
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ _NUMBER = re.compile(r'[+-]?\d+(?:\.\d+)?')
 _CODE = re.compile(r'[a-z][a-z0-9_]{0,40}')
 # The labels the briefs themselves write (``brief_inputs.SOURCE_*``, a ledger revision, the news sources).
 _OWN_SOURCES = re.compile(r'(账本|账本（版本 \d+）|提醒记录|交易计划|研究笔记|待确认方案|例行任务记录|交易计划、研究笔记)')
+
 
 SYSTEM_PROMPT = (
     '你是交易复盘助手。下面的 JSON 是程序从账本和带来源的行情计算出的简报事实，是唯一可用的数据。'
@@ -74,7 +76,7 @@ def _model_name(llm) -> str:
     else:
         name = type(llm).__name__
     model = getattr(getattr(llm, 'config', None), 'model', None)
-    return f'{name}（{model}）' if isinstance(model, str) and model and model not in name else name
+    return msg('{name}（{model}）', name=name, model=model) if isinstance(model, str) and model and model not in name else name
 
 
 def _text(value: Any) -> Optional[dict]:
@@ -166,6 +168,13 @@ def facts_for_model(brief: Mapping) -> dict:
             'untrusted_note': UNTRUSTED_NOTE, 'sections': sections}
 
 
+def _footnote(missing) -> str:
+    """The words of ``grounding.footnote`` as a text an English page can have in English."""
+    numbers = msg('、').join(missing[:8])
+    return (msg('以下数字未在本轮数据中找到，请核对：{numbers} 等{count}项', numbers=numbers, count=len(missing)) if len(missing) > 8
+            else msg('以下数字未在本轮数据中找到，请核对：{numbers}', numbers=numbers))
+
+
 def _now() -> str:
     return datetime.now(SHANGHAI).isoformat(timespec='seconds')
 
@@ -180,7 +189,7 @@ async def comment(brief: Mapping, llm=None, timeout: float = TIMEOUT_SECONDS) ->
         llm = None
     if llm is None:
         return {'status': 'unavailable', 'text': None, 'model': None, 'generated_at': _now(),
-                'error': '模型服务未初始化（助手未配置或未启动），没有生成点评。'}
+                'error': msg('模型服务未初始化（助手未配置或未启动），没有生成点评。')}
     model = _model_name(llm)
     data = facts_for_model(brief)
     messages = [{'role': 'system', 'content': SYSTEM_PROMPT},
@@ -192,20 +201,20 @@ async def comment(brief: Mapping, llm=None, timeout: float = TIMEOUT_SECONDS) ->
             raise ValueError('empty answer')
     except asyncio.TimeoutError:
         return {'status': 'failed', 'text': None, 'model': model, 'generated_at': _now(),
-                'error': f'模型超过 {timeout:g} 秒没有回答，没有生成点评。'}
+                'error': msg('模型超过 {seconds} 秒没有回答，没有生成点评。', seconds=f'{timeout:g}')}
     except Exception as exc:   # what the library raised stays in the log; the page gets a fixed text
         logger.warning('brief commentary failed: %s: %r', type(exc).__name__, str(exc)[:300])
         return {'status': 'failed', 'text': None, 'model': model, 'generated_at': _now(),
-                'error': '模型调用失败，没有生成点评。'}
+                'error': msg('模型调用失败，没有生成点评。')}
     text = text.strip()
     if len(text) > MAX_TEXT:
         text = text[:MAX_TEXT - 1] + '…'
     try:
         from core.agent_tools import grounding
         missing = grounding.ungrounded_numbers(text, [data])
-        note = grounding.footnote(missing)
+        note = kept(_footnote(missing), grounding.footnote(missing))
     except Exception as exc:   # the check itself failing must not pass the text off as checked
         logger.warning('brief commentary grounding check failed: %s', type(exc).__name__)
-        missing, note = None, '数字核对没有完成，请以简报中的事实为准。'
+        missing, note = None, msg('数字核对没有完成，请以简报中的事实为准。')
     return {'status': 'ok', 'text': text, 'model': model, 'generated_at': _now(),
             'ungrounded': missing, 'grounding_note': note or None}

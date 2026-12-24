@@ -29,8 +29,11 @@ import { StartPane } from '@/components/backtest/StartPane'
 import { SweepTab } from '@/components/backtest/SweepTab'
 import { StrategiesTab } from '@/components/backtest/StrategiesTab'
 import { here, useHoldings, usePresets, useReflection, useRun, useStrategies, useToday, type Holdings } from '@/components/backtest/hooks'
+import { t, tc } from '@/lib/i18n'
 
 const LAST_RUN = 'backtest:last-run'
+/** The form of 快速回测 (QuickForm.tsx names it so), to move the focus into it. */
+const QUICK_FORM = `form[aria-label="${t('快速回测')}"]`
 
 function rememberRun(id: string) {
   try {
@@ -49,10 +52,10 @@ function lastRun(): string | null {
 }
 
 type Mode = 'one' | 'several'
-const MODES: { value: Mode; label: string }[] = [{ value: 'one', label: '一个方法' }, { value: 'several', label: '几种方法一起比' }]
+const MODES: { value: Mode; label: string }[] = [{ value: 'one', label: t('一个方法') }, { value: 'several', label: t('几种方法一起比') }]
 
 function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
-  return <SegmentedControl<Mode> ariaLabel="回测方式" options={MODES} value={mode} onChange={onChange} />
+  return <SegmentedControl<Mode> ariaLabel={t('回测方式')} options={MODES} value={mode} onChange={onChange} />
 }
 
 function RunPane({ runId, refill, onResult, onRetry, progressRef }: {
@@ -74,13 +77,13 @@ function RunPane({ runId, refill, onResult, onRetry, progressRef }: {
   if (run.error && !run.snapshot) {
     const gone = run.error.status === 404 && refill
     return (
-      <InlineAlert tone={gone ? 'info' : 'warn'} title={gone ? '这次回测的结果已不在内存里' : '打不开这次回测'} action={gone ? undefined : <Button size="sm" onClick={run.refetch}>重试</Button>}>
-        {gone ? '表单已按同样的设定填好，点“开始回测”会得到同样的结果。' : run.error.message}
+      <InlineAlert tone={gone ? 'info' : 'warn'} title={gone ? t('这次回测的结果已不在内存里') : t('打不开这次回测')} action={gone ? undefined : <Button size="sm" onClick={run.refetch}>{t('重试')}</Button>}>
+        {gone ? t('表单已按同样的设定填好，点“开始回测”会得到同样的结果。') : run.error.message}
       </InlineAlert>
     )
   }
   if (!run.snapshot || run.loading) {
-    return <div role="status" aria-label="正在读取回测"><Skeleton lines={6} h={16} /></div>
+    return <div role="status" aria-label={t('正在读取回测')}><Skeleton lines={6} h={16} /></div>
   }
   if (run.snapshot.status !== 'completed' || !run.result) {
     return <RunProgress ref={progressRef} snapshot={run.snapshot} onRetry={isFinished(run.snapshot.status) ? onRetry : undefined} />
@@ -181,9 +184,9 @@ export default function Backtest() {
   useEffect(() => {
     if (!Object.keys(errors).length) return
     setFolded(false)
-    const field = document.querySelector<HTMLElement>('form[aria-label="快速回测"] [aria-invalid="true"]')
+    const field = document.querySelector<HTMLElement>(`${QUICK_FORM} [aria-invalid="true"]`)
     if (field) field.focus()
-    else document.querySelector<HTMLElement>('form[aria-label="快速回测"] [role="alert"]')?.scrollIntoView({ block: 'center' })
+    else document.querySelector<HTMLElement>(`${QUICK_FORM} [role="alert"]`)?.scrollIntoView({ block: 'center' })
   }, [errors])
 
   useEffect(() => {
@@ -226,7 +229,7 @@ export default function Backtest() {
   }
   const onRetry = () => {
     setFolded(false)
-    window.setTimeout(() => document.querySelector<HTMLElement>('form[aria-label="快速回测"] input:not([type="radio"])')?.focus(), 0)
+    window.setTimeout(() => document.querySelector<HTMLElement>(`${QUICK_FORM} input:not([type="radio"])`)?.focus(), 0)
   }
 
   const run = async () => {
@@ -244,7 +247,7 @@ export default function Backtest() {
       const answer = await startRun(unknown ? { ...built.body, save: false } : built.body)
       if (!still()) {
         rememberRun(answer.run_id)
-        toast.success('回测已经开始', { action: { label: '查看', onClick: () => navigate(backtestHref({ run: answer.run_id })) } })
+        toast.success(t('回测已经开始'), { action: { label: tc('toast', '查看'), onClick: () => navigate(backtestHref({ run: answer.run_id })) } })
         return
       }
       startedHere.current = answer.run_id
@@ -253,28 +256,28 @@ export default function Backtest() {
     } catch (exc) {
       const problem = refusal(exc)
       if (still()) setErrors(refusalErrors(problem, methodParams(form.method, context)))
-      else toast.warn(`回测没有开始：${problem.message}`)
+      else toast.warn(t('回测没有开始：{message}', { message: problem.message }))
     } finally {
       setStarting(false)
     }
   }
 
   const presetsProblem = presets.isError
-    ? `读不到方法列表：${refusal(presets.error).message}`
-    : presets.data && !presets.data.available ? presets.data.detail ?? '预设方法不可用' : null
+    ? t('读不到方法列表：{message}', { message: refusal(presets.error).message })
+    : presets.data && !presets.data.available ? presets.data.detail ?? t('预设方法不可用') : null
 
   return (
     <Page className="gap-4">
-      <h1 className="sr-only">回测</h1>
-      <Tabs items={TABS.map((item) => ({ id: item.id, label: item.label }))} value={tab} onChange={setTab} ariaLabel="回测" />
+      <h1 className="sr-only">{t('回测')}</h1>
+      <Tabs items={TABS.map((item) => ({ id: item.id, label: item.label }))} value={tab} onChange={setTab} ariaLabel={t('回测')} />
       {demo && (tab === 'quick' || tab === 'sweep') && (
         <p className="flex items-start gap-2 text-table text-fg-2">
           <Info size={14} aria-hidden className="mt-[3px] shrink-0 text-fg-3" />
-          <span>演示模式：回测用程序生成的虚构行情，只能选演示持仓里的标的；结果不代表任何真实股票，也不会保存到历史。</span>
+          <span>{t('演示模式：回测用程序生成的虚构行情，只能选演示持仓里的标的；结果不代表任何真实股票，也不会保存到历史。')}</span>
         </p>
       )}
       {lab && tab === 'quick' && (
-        <p className="text-table text-fg-2">研究模式不读取持仓和自选：标的请直接填代码。</p>
+        <p className="text-table text-fg-2">{t('研究模式不读取持仓和自选：标的请直接填代码。')}</p>
       )}
 
       {tab === 'quick' && compare && (

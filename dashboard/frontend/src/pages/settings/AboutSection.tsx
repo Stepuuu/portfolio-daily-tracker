@@ -9,7 +9,7 @@ import { SHORTCUTS } from '@/components/shell/ShortcutsDialog'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme'
 import { ABOUT_TIPS, ASSISTANT_KEYS, DOC_LINKS, MODE_LABEL } from '@/features/settings/about'
-import { readLanguagePreference, t, type LanguagePreference } from '@/lib/i18n'
+import { readLanguagePreference, t, tc, type LanguagePreference } from '@/lib/i18n'
 import { changeLanguage } from '@/components/shell/LanguageSwitch'
 
 function Keys({ rows }: { rows: [string, string][] }) {
@@ -31,12 +31,12 @@ export function AboutSection() {
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference())
   return (
     <>
-      <Panel title="关于">
+      <Panel title={t('关于')}>
         <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-body">
-          <dt className="text-fg-3">版本</dt>
-          <dd className="tabular-nums text-fg">{status?.version ?? '不可用'}</dd>
-          <dt className="text-fg-3">运行模式</dt>
-          <dd className="text-fg">{mode ? MODE_LABEL[mode] : '不可用'}</dd>
+          <dt className="text-fg-3">{tc('app', '版本')}</dt>
+          <dd className="tabular-nums text-fg">{status?.version ?? t('不可用')}</dd>
+          <dt className="text-fg-3">{t('运行模式')}</dt>
+          <dd className="text-fg">{mode ? MODE_LABEL[mode] : t('不可用')}</dd>
         </dl>
       </Panel>
       <Panel title={t('外观')} description={t('只保存在这个浏览器里。')}>
@@ -47,7 +47,7 @@ export function AboutSection() {
               onChange={(next) => changeLanguage(next) && setSpoken(next)}
               options={[
                 { value: 'browser', label: t('跟随浏览器') },
-                { value: 'zh', label: '中文' }, // zh-ok: the language's own name
+                { value: 'zh', label: <span lang="zh-CN">中文</span> }, // zh-ok: the language's own name
                 { value: 'en', label: 'English' },
               ]}
             />
@@ -68,27 +68,27 @@ export function AboutSection() {
           </Field>
         </div>
       </Panel>
-      <Panel title="设置向导" description="重新检查账户、费率、行情、提醒和模型；已经保存的内容不会丢失。">
+      <Panel title={t('设置向导')} description={t('重新检查账户、费率、行情、提醒和模型；已经保存的内容不会丢失。')}>
         <Link to="/setup" className={buttonClass()}>
           <RotateCcw size={16} aria-hidden />
-          重新运行设置向导
+          {t('重新运行设置向导')}
         </Link>
       </Panel>
-      <Panel title="快捷键">
+      <Panel title={t('快捷键')}>
         <div className="flex flex-col gap-4">
           <Keys rows={SHORTCUTS.filter(([keys]) => keys !== 'N' || !lab)} />
           <div className="flex flex-col gap-2 border-t border-line pt-4">
-            <h3 className="text-table font-medium text-fg-2">助手</h3>
+            <h3 className="text-table font-medium text-fg-2">{t('助手')}</h3>
             <Keys rows={ASSISTANT_KEYS} />
           </div>
         </div>
       </Panel>
-      <Panel title="使用说明">
+      <Panel title={t('使用说明')}>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-body text-fg-2 marker:text-fg-3">
           {ABOUT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
         </ul>
       </Panel>
-      <Panel title="文档" description="在项目仓库中打开（新标签页）。">
+      <Panel title={t('文档')} description={t('在项目仓库中打开（新标签页）。')}>
         <ul className="flex flex-col gap-2">
           {DOC_LINKS.map((doc) => (
             <li key={doc.href}>

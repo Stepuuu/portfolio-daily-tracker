@@ -17,6 +17,7 @@ import { Reflection } from './Reflection'
 import { RerunPanel } from './RerunPanel'
 import { FillsTable, RoundTripsTable, UnfilledTable } from './ResultTables'
 import type { ReflectionView } from './hooks'
+import { t, tc } from '@/lib/i18n'
 
 function MoreMetrics({ result }: { result: RunResult }) {
   const [open, setOpen] = useState(false)
@@ -31,7 +32,7 @@ function MoreMetrics({ result }: { result: RunResult }) {
         className={cx('inline-flex w-fit items-center gap-1 rounded-sm text-table text-fg-2 hover:text-fg coarse:min-h-11', focusRing)}
       >
         <Icon size={14} aria-hidden />
-        更多指标（{metrics.length}）
+        {t('更多指标（{count}）', { count: metrics.length })}
       </button>
       {open && (
         <Panel as="div">
@@ -41,12 +42,11 @@ function MoreMetrics({ result }: { result: RunResult }) {
                 <dt className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="text-body text-fg-2">{metric.label}</span>
                   {metric.value === null
-                    ? <span className="text-body text-fg-3">不可用</span>
+                    ? <span className="text-body text-fg-3">{t('不可用')}</span>
                     : <LongValue value={metric.value} className={cx('text-body', numeric, metric.tone === 'flat' ? 'text-fg' : pnlTextClass(metric.tone))} />}
                 </dt>
                 <dd className="text-table text-fg-3">
-                  {metric.value === null && metric.reason ? `${metric.reason}。` : ''}
-                  {metric.note}
+                  {metric.value === null && metric.reason ? t('{reason}。{note}', { reason: metric.reason, note: metric.note ?? '' }) : metric.note}
                 </dd>
               </div>
             ))}
@@ -71,10 +71,12 @@ export function ResultView({ snapshot, result, reflection }: ResultViewProps) {
   // A record saved by an older version: shown with what it has; each part it lacks says 不可用 and why.
   const legacy = legacyView(result)
   const period = facts.period?.first_date && facts.period?.last_date
-    ? `${facts.period.first_date} 至 ${facts.period.last_date}${facts.period.span_label ? `（${facts.period.span_label}）` : ''}`
+    ? facts.period.span_label
+      ? t('{first} 至 {last}（{span}）', { first: facts.period.first_date, last: facts.period.last_date, span: facts.period.span_label })
+      : t('{first} 至 {last}', { first: facts.period.first_date, last: facts.period.last_date })
     : null
   return (
-    <article aria-label="回测结果" className="flex min-w-0 flex-col gap-6">
+    <article aria-label={t('回测结果')} className="flex min-w-0 flex-col gap-6">
       <header className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -85,19 +87,19 @@ export function ResultView({ snapshot, result, reflection }: ResultViewProps) {
             </h2>
             <p className={cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-3', numeric)}>
               <span>{[period, facts.market_label, facts.currency].filter(Boolean).join(' · ')}</span>
-              {facts.demo && <Badge tone="warn">演示数据，不是真实行情</Badge>}
-              {legacy && <Badge tone="warn">旧版本记录（{legacy.savedBy}）</Badge>}
-              {snapshot.kind === 'saved' && <Badge>历史记录</Badge>}
-              {snapshot.kind === 'rerun' && <Badge>重跑</Badge>}
-              {snapshot.kind !== 'saved' && <Badge>{snapshot.saved_to_history ? '已保存到历史' : '没有保存到历史'}</Badge>}
+              {facts.demo && <Badge tone="warn">{t('演示数据，不是真实行情')}</Badge>}
+              {legacy && <Badge tone="warn">{t('旧版本记录（{version}）', { version: legacy.savedBy })}</Badge>}
+              {snapshot.kind === 'saved' && <Badge>{t('历史记录')}</Badge>}
+              {snapshot.kind === 'rerun' && <Badge>{tc('kind', '重跑')}</Badge>}
+              {snapshot.kind !== 'saved' && <Badge>{snapshot.saved_to_history ? t('已保存到历史') : t('没有保存到历史')}</Badge>}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href={exportUrl(snapshot.run_id, 'csv')} download className={buttonClass({ size: 'sm' })}>
-              <Download size={14} aria-hidden />导出 CSV
+              <Download size={14} aria-hidden />{t('导出 CSV')}
             </a>
             <a href={exportUrl(snapshot.run_id, 'json')} download className={buttonClass({ size: 'sm', variant: 'ghost' })}>
-              导出 JSON
+              {t('导出 JSON')}
             </a>
           </div>
         </div>
@@ -107,9 +109,9 @@ export function ResultView({ snapshot, result, reflection }: ResultViewProps) {
       <RerunPanel result={result} />
       <Warnings caveats={warnings} />
 
-      <section aria-label="关键数字" className="flex min-w-0 flex-col gap-2">
+      <section aria-label={t('关键数字')} className="flex min-w-0 flex-col gap-2">
         <StatStrip
-          ariaLabel="关键数字"
+          ariaLabel={t('关键数字')}
           items={keyFigures(result).map((figure) => ({
             label: figure.label, value: figure.value, tone: figure.tone, note: figure.note, unavailableReason: figure.reason ?? undefined, size: 'lg' as const,
           }))}
@@ -121,7 +123,7 @@ export function ResultView({ snapshot, result, reflection }: ResultViewProps) {
       <CaveatPanel caveats={caveats.slice(warnings.length)} warnings={warnings.length} />
 
       {legacy && (
-        <Panel aria-label="旧版本记录" title="旧版本记录没有的部分" description="下面这些在结果里显示为不可用；这条记录不能重跑，导出的文件里同样标明。">
+        <Panel aria-label={t('旧版本记录')} title={t('旧版本记录没有的部分')} description={t('下面这些在结果里显示为不可用；这条记录不能重跑，导出的文件里同样标明。')}>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-table text-fg-2">
             {legacy.parts.map((part) => <li key={part.key} className="whitespace-normal break-words">{part.label}</li>)}
           </ul>

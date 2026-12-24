@@ -1894,12 +1894,14 @@ def _reversed_ids(ledger) -> Optional[set]:
 def _stored_deviations(stored: str) -> List[dict]:
     """They are stored as they were worded, in Chinese; for an English page the messages become translatable again."""
     found = json.loads(stored)
-    if current.get() == 'en':
-        templates = templates_of(_buy_deviations, _sell_deviations, _price_unknown, _no_plan_hint, _conflict, _scope, check_events) \
-            + tuple(map(str, PRICE_LABELS.values()))
-        for item in found:
-            item['message'] = recognised(item['message'], templates)
-    return found
+    return translatable(found) if current.get() == 'en' else found
+
+
+def translatable(deviations: Sequence[Mapping]) -> List[dict]:
+    """Stored deviations with messages an English page can have in English."""
+    templates = templates_of(_buy_deviations, _sell_deviations, _price_unknown, _no_plan_hint, _conflict, _scope, check_events) \
+        + tuple(map(str, PRICE_LABELS.values()))
+    return [{**item, 'message': recognised(item['message'], templates)} for item in deviations]
 
 
 def _link(row, reversed_ids: Optional[set]) -> dict:

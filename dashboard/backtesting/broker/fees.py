@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .market_rules import market_for, instrument_kind
+from core.texts import msg
 
 SCHEDULE_FILE = Path(__file__).with_name("fee_schedules.json")
 CENT = Decimal("0.01")
@@ -123,13 +124,12 @@ def default_schedule() -> FeeSchedule:
 # step with fee_schedules.json markets.<market>.ignored). Level of the caveat:
 # warning where the omission can move a result materially.
 NOT_MODELLED = {
-    "a_share": ("info", "经手费和证管费不单独计算（通常已含在券商佣金里，若你的佣金不含请调高佣金率）；"
-                        "2015-08-01 之前沪市按股数收取的过户费没有建模，按 2015 年起的费率估算。"),
-    "hk": ("warning", "港股 ETF 自 2015-02-13 起免征印花税，这里没有建模：代码无法区分港股 ETF 和股票，"
-                      "所有港股都按股票收取买卖各约 0.1% 的印花税，交易 ETF 时成本被高估、收益被低估；"
-                      "中央结算交收费和券商平台费也没有计入，可把它们算进佣金。"),
-    "us": ("info", "卖出时的 FINRA 交易活动费（TAF，每笔最多几美元）没有计入；"
-                   "费率表最后一行之后的 SEC 费率假定不变（SEC 每个财年至少调整一次）。"),
+    "a_share": ("info", msg("经手费和证管费不单独计算（通常已含在券商佣金里，若你的佣金不含请调高佣金率）；2015-08-01 之前沪市按"
+                            "股数收取的过户费没有建模，按 2015 年起的费率估算。")),
+    "hk": ("warning", msg("港股 ETF 自 2015-02-13 起免征印花税，这里没有建模：代码无法区分港股 ETF 和股票，所有港股都按股票收取买卖各约 0.1% 的印花税，交易 ETF "
+                          "时成本被高估、收益被低估；中央结算交收费和券商平台费也没有计入，可把它们算进佣金。")),
+    "us": ("info", msg("卖出时的 FINRA 交易活动费（TAF，每笔最多几美元）没有计入；费率表最后一行之后的 SEC 费率假定不变"
+                       "（SEC 每个财年至少调整一次）。")),
 }
 
 
@@ -144,7 +144,7 @@ def not_modelled(market: str) -> str:
 HK_ETF_CODE_RANGES = ((2800, 2849), (3000, 3199), (7200, 7399), (7500, 7599), (9000, 9199),
                       (9200, 9399), (9500, 9599), (9800, 9849), (82800, 82849), (83000, 83199),
                       (87200, 87399), (87500, 87599))
-HK_PLATFORM_FEES = "中央结算交收费和券商平台费没有计入，可把它们算进佣金。"
+HK_PLATFORM_FEES = msg("中央结算交收费和券商平台费没有计入，可把它们算进佣金。")
 
 
 def hk_etf_code(symbol: str) -> Optional[bool]:
@@ -166,9 +166,8 @@ def not_modelled_hk(symbols) -> Tuple[str, str]:
         return NOT_MODELLED["hk"]
     etfs = [symbol for symbol, value in found.items() if value]
     if etfs:
-        return ("warning", f"{'、'.join(etfs)} 的代码在港股 ETF（含杠杆及反向产品）的代码段内：港股 ETF 自 "
-                           f"2015-02-13 起免征印花税，这里没有建模，仍按股票收取买卖各约 0.1% 的印花税，成本被高估、"
-                           f"收益被低估；" + HK_PLATFORM_FEES)
+        return ("warning", msg("{symbols} 的代码在港股 ETF（含杠杆及反向产品）的代码段内：港股 ETF 自 2015-02-13 起免征印花税，这里没有建模，仍按股票收取买卖各约 0.1% "
+                               "的印花税，成本被高估、收益被低估；", symbols=msg("、").join(etfs)) + HK_PLATFORM_FEES)
     return ("info", HK_PLATFORM_FEES)
 
 

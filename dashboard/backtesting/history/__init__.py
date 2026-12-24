@@ -30,6 +30,7 @@ import logging
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, List, Dict, Any
+from core.texts import msg, texts_of, with_texts
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,9 @@ TRADE_COLUMNS = (
     ("fees_json", "TEXT"),
     ("reason", "TEXT"),
 )
+# In a JSON column: how the texts of its value were made, so that they can be translated (core.texts.texts_of). The
+# value itself holds the Chinese; get_run puts both together again and never hands the key out.
+TEXTS = "_texts"
 # New JSON columns are returned parsed under these names (the raw *_json key is dropped).
 _JSON_ALIASES = {"manifest_json": "manifest", "result_json": "result", "caveats_json": "caveats", "fees_json": "fees"}
 
@@ -82,6 +86,11 @@ def _json(value) -> Optional[str]:
     if value is None:
         return None
     return json.dumps(_finite(value), ensure_ascii=False, allow_nan=False, default=str)
+
+
+def _with_texts(value: Dict[str, Any]) -> Dict[str, Any]:
+    texts = texts_of(value)
+    return {**value, TEXTS: texts} if texts else value
 
 
 def _canonical(symbol: str) -> Optional[str]:
@@ -321,7 +330,7 @@ class BacktestHistoryStore:
                 broker_config.get("commission_buy", 0.0003) if broker_config else 0.0003,
                 broker_config.get("commission_sell", 0.0013) if broker_config else 0.0013,
                 broker_config.get("slippage_pct", 0.0002) if broker_config else 0.0002,
-                json.dumps(reflection, ensure_ascii=False) if reflection else None,
+                json.dumps(_with_texts(reflection), ensure_ascii=False) if reflection else None,
                 json.dumps(equity_curve, ensure_ascii=False) if equity_curve else None,
                 result_dict.get("summary", ""),
                 json.dumps(tags or [], ensure_ascii=False),
@@ -338,7 +347,7 @@ class BacktestHistoryStore:
                 manifest.get("data_sha256"),
                 manifest.get("engine_version", result_dict.get("engine_version")),
                 _json(manifest) if manifest else None,
-                _json(result) if result else None,
+                _json(_with_texts(result)) if result else None,
                 (result or {}).get("headline_zh") or result_dict.get("headline_zh"),
                 _json(result_dict.get("caveats")),
                 (spec.get("preset") or {}).get("id") if isinstance(spec.get("preset"), dict) else None,
@@ -397,7 +406,7 @@ class BacktestHistoryStore:
             if row is None:
                 return False
             conn.execute("UPDATE backtest_runs SET reflection_text = ? WHERE run_id = ?",
-                         (json.dumps(reflection, ensure_ascii=False), run_id))
+                         (json.dumps(_with_texts(reflection), ensure_ascii=False), run_id))
             conn.execute("DELETE FROM backtest_lessons WHERE run_id = ?", (run_id,))
             self._insert_lessons(conn, run_id, row[0], row[1], reflection.get("lessons") or [])
             conn.commit()
@@ -461,6 +470,7 @@ class BacktestHistoryStore:
 
     def get_run(self, run_id: str) -> Optional[Dict]:
         """获取单次回测完整结果"""
+        from backtesting.saved_texts import told_result
         if self.absent:
             return None
         with sqlite3.connect(self.db_path) as conn:
@@ -487,6 +497,12 @@ class BacktestHistoryStore:
                     result[alias] = json.loads(raw) if raw else None
                 except (json.JSONDecodeError, TypeError):
                     result[alias] = None
+            if isinstance(result["result"], dict):
+                texts = result["result"].pop(TEXTS, None)
+                result["result"] = with_texts(result["result"], texts) if texts else told_result(result["result"])
+            if isinstance(result.get("reflection_text"), dict):
+                texts = result["reflection_text"].pop(TEXTS, None)
+                result["reflection_text"] = with_texts(result["reflection_text"], texts)
             # Field names the history page reads.
             result["primary_symbol"] = result.get("symbol")
             result["equity_curve"] = result.get("equity_curve_json")
@@ -683,21 +699,21 @@ class BacktestHistoryStore:
 #  Records saved without a RunResult (v3.2.1 and earlier)
 # ------------------------------------------------------------------ #
 
-LEGACY_SAVED_BY = "v3.2.1 或更早"
-LEGACY_LABEL = f"旧版本（{LEGACY_SAVED_BY}）"
+LEGACY_SAVED_BY = msg("v3.2.1 或更早")
+LEGACY_LABEL = msg("旧版本（{version}）", version=LEGACY_SAVED_BY)
 # (key, what is missing, its short name); key names the RunResult part (or kind of detail).
 LEGACY_UNAVAILABLE = (
-    ("manifest", "运行清单（设置、数据指纹、引擎和费用表版本）：不能按原设置重跑，也不能核对当时用的行情", "运行清单"),
-    ("benchmark", "“一直持有”和指数的对比", "对照收益"),
-    ("round_trips", "每一笔完整交易（买入到卖出）的明细", "完整交易明细"),
-    ("unfilled", "没有成交的信号", "未成交信号"),
-    ("end_mark", "期末仍持有的仓位按最后收盘价估值的标记", "期末估值标记"),
-    ("prices", "回测用的 K 线", "K 线"),
-    ("monthly_returns", "月度收益", "月度收益"),
-    ("equity_daily", "每日净值：旧版本只保存了最多约 300 个抽样点", "每日净值"),
-    ("metrics", "夏普比率、胜率等其余指标：旧版本算不出时记为 0，和真实的 0 分不开，这里不显示"
-                "（保存的原值在 legacy.saved_metrics）", "其余指标"),
-    ("fills_detail", "每笔成交的费用明细和成交原因", "成交的费用明细和原因"),
+    ("manifest", msg("运行清单（设置、数据指纹、引擎和费用表版本）：不能按原设置重跑，也不能核对当时用的行情"), msg("运行清单")),
+    ("benchmark", msg("“一直持有”和指数的对比"), msg("对照收益")),
+    ("round_trips", msg("每一笔完整交易（买入到卖出）的明细"), msg("完整交易明细")),
+    ("unfilled", msg("没有成交的信号"), msg("未成交信号")),
+    ("end_mark", msg("期末仍持有的仓位按最后收盘价估值的标记"), msg("期末估值标记")),
+    ("prices", msg("回测用的 K 线"), msg("K 线")),
+    ("monthly_returns", msg("月度收益"), msg("月度收益")),
+    ("equity_daily", msg("每日净值：旧版本只保存了最多约 300 个抽样点"), msg("每日净值")),
+    ("metrics", msg("夏普比率、胜率等其余指标：旧版本算不出时记为 0，和真实的 0 分不开，这里不显示"
+                    "（保存的原值在 legacy.saved_metrics）"), msg("其余指标")),
+    ("fills_detail", msg("每笔成交的费用明细和成交原因"), msg("成交的费用明细和原因")),
 )
 # The other statistics of a RunResult's metrics: v3.2.1 wrote 0 where it had none.
 LEGACY_UNSHOWN_METRICS = (
@@ -726,6 +742,7 @@ def legacy_result(saved: Dict[str, Any]) -> Dict[str, Any]:
     {"saved_by", "note_zh", "unavailable": [{"key", "label_zh"}], "saved_metrics": {the other
     statistics exactly as saved, where v3.2.1 wrote 0 for "none"}}. The caveat legacy_result
     (warning) says it in the result too. Nothing is written."""
+    from backtesting.saved_texts import strategy_text
     from backtesting.summary import MARKET_LABELS, METRIC_NOTES, pct, span_label
     symbol = saved.get("symbol") or ""
     try:
@@ -760,7 +777,7 @@ def legacy_result(saved: Dict[str, Any]) -> Dict[str, Any]:
         "market": market, "market_label": MARKET_LABELS.get(market) if market else None,
         "currency": sym.currency if sym is not None else None, "kind": sym.kind if sym is not None else None,
         "source": None, "demo": False,
-        "strategy": {"kind": None, "id": name, "name": name, "class": saved.get("strategy_class") or None,
+        "strategy": {"kind": None, "id": name, "name": strategy_text(name), "class": saved.get("strategy_class") or None,
                      "params": params},
         "period": {"preset": None, "requested_start": saved.get("start_date") or None,
                    "requested_end": saved.get("end_date") or None, "first_date": first, "last_date": last,
@@ -769,9 +786,10 @@ def legacy_result(saved: Dict[str, Any]) -> Dict[str, Any]:
         "first_date": first, "last_date": last, "capital": capital,
         "final_value": _number(saved.get("final_value")) if capital is not None else None,
         "total_return": total, "annualized_return": annual,
-        "same_stock_return": None, "same_stock_reason": f"{LEGACY_LABEL}保存的记录没有“一直持有”的对照。",
+        "same_stock_return": None,
+        "same_stock_reason": msg("{version}保存的记录没有“一直持有”的对照。", version=LEGACY_LABEL),
         "index_ticker": None, "index_name": None, "index_return": None,
-        "index_reason": f"{LEGACY_LABEL}保存的记录没有指数对比。",
+        "index_reason": msg("{version}保存的记录没有指数对比。", version=LEGACY_LABEL),
         "max_drawdown": drawdown, "max_drawdown_peak": None, "max_drawdown_trough": None,
         "closed_trades": None, "winning_trades": None, "losing_trades": None, "open_at_end": None,
         "fills": len(fills), "fees_total": None, "end_mark": None, "adjust": None,
@@ -780,28 +798,31 @@ def legacy_result(saved: Dict[str, Any]) -> Dict[str, Any]:
                        "min": None},
         "slippage_pct": _number(saved.get("slippage_pct")),
     }
-    unavailable = [{"key": key, "label_zh": label if key != "equity_daily" or equity else "净值曲线"}
+    unavailable = [{"key": key, "label_zh": label if key != "equity_daily" or equity else msg("净值曲线")}
                    for key, label, _ in LEGACY_UNAVAILABLE]
-    missing = "、".join(short for _, _, short in LEGACY_UNAVAILABLE)
-    note = (f"这是{LEGACY_LABEL}保存的回测，只保留了当时的汇总指标、抽样净值和成交明细；当时的费用、复权、预热和"
-            f"数据规则与现在不同，结果不能和现在的回测直接比较，也不能重跑。没有的部分：{missing}。")
-    text = f"{LEGACY_LABEL}保存的回测，" + (f"{first} 至 {last}（{span_label(first, last)}）" if first and last
-                                               else "区间不详")
-    text += f"，这个方法收益 {pct(total)}" if total is not None else "，收益不可用"
+    missing = msg("、").join(short for _, _, short in LEGACY_UNAVAILABLE)
+    note = msg("这是{version}保存的回测，只保留了当时的汇总指标、抽样净值和成交明细；当时的费用、复权、预热和"
+               "数据规则与现在不同，结果不能和现在的回测直接比较，也不能重跑。没有的部分：{missing}。",
+               version=LEGACY_LABEL, missing=missing)
+    period = msg("{first} 至 {last}（{span}）", first=first, last=last, span=span_label(first, last)) \
+        if first and last else msg("区间不详")
+    text = msg("{version}保存的回测，{period}", version=LEGACY_LABEL, period=period)
+    text += msg("，这个方法收益 {total}", total=pct(total)) if total is not None else msg("，收益不可用")
     if drawdown is not None and drawdown < 0:
         digits = next((d for d in (1, 2, 3, 4) if round(drawdown * 100, d) != 0), None)
-        text += f"，最大回撤 {pct(drawdown, digits)}" if digits is not None else "，最大回撤不到 0.0001%"
-    text += (f"，共 {len(fills)} 笔成交。" if fills else "，没有成交记录。")
-    text += "这条记录只保留了汇总指标、抽样净值和成交明细，没有“一直持有”和指数的对比。"
+        text += msg("，最大回撤 {drawdown}", drawdown=pct(drawdown, digits)) if digits is not None \
+            else msg("，最大回撤不到 0.0001%")
+    text += msg("，共 {count} 笔成交。", count=len(fills)) if fills else msg("，没有成交记录。")
+    text += msg("这条记录只保留了汇总指标、抽样净值和成交明细，没有“一直持有”和指数的对比。")
     metrics: Dict[str, Any] = {"final_value": facts["final_value"], "total_return": total,
                                "annualized_return": annual, "max_drawdown": drawdown}
     metrics.update({key: None for key in LEGACY_UNSHOWN_METRICS})
-    metrics["undefined"] = {key: f"{LEGACY_LABEL}保存的记录：这个指标算不出时记为 0，和真实的 0 分不开，这里不显示"
-                            for key in LEGACY_UNSHOWN_METRICS}
+    unshown = msg("{version}保存的记录：这个指标算不出时记为 0，和真实的 0 分不开，这里不显示", version=LEGACY_LABEL)
+    metrics["undefined"] = {key: unshown for key in LEGACY_UNSHOWN_METRICS}
     for key, value in (("final_value", metrics["final_value"]), ("total_return", total),
                        ("annualized_return", annual), ("max_drawdown", drawdown)):
         if value is None:
-            metrics["undefined"][key] = f"{LEGACY_LABEL}保存的记录里没有可用的值"
+            metrics["undefined"][key] = msg("{version}保存的记录里没有可用的值", version=LEGACY_LABEL)
     return {
         "run_id": saved.get("run_id"), "created_at": saved.get("created_at") or saved.get("run_date"),
         "legacy": {"saved_by": LEGACY_SAVED_BY, "note_zh": note, "unavailable": unavailable,
@@ -811,7 +832,8 @@ def legacy_result(saved: Dict[str, Any]) -> Dict[str, Any]:
         "metrics": metrics, "metric_notes": METRIC_NOTES,
         "equity": equity, "benchmark": {"same_stock": None, "index": None},
         "round_trips": [], "fills": fills, "unfilled": [], "warmup": None,
-        "assumptions": {"line_zh": f"按{LEGACY_LABEL}当时的费用和成交规则计算", "slippage_pct": facts["slippage_pct"]},
+        "assumptions": {"line_zh": msg("按{version}当时的费用和成交规则计算", version=LEGACY_LABEL),
+                        "slippage_pct": facts["slippage_pct"]},
         "rerun": None, "end_mark": None,
         "manifest": {"legacy": True, "engine_version": None, "spec": None, "coverage": [], "data_sha256": None},
     }

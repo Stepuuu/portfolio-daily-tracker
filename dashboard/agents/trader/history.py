@@ -35,6 +35,7 @@ import json
 from typing import Any, Dict, List, Optional, Sequence
 
 from core.agent_context import MAX_CHARS as MAX_CONTEXT_CHARS
+from core.texts import msg, spoken
 
 MAX_TURNS = 12
 # Everything sent: about 1,500 characters of rules, the memory block (under 6,000), the live
@@ -45,8 +46,8 @@ MAX_CHARS = 36000
 # the shortest a shortened newest message gets, whatever the system prompt leaves
 MIN_KEPT = 2000
 SHORTENED_MARK = '\n\n【……用户消息过长，此处省略了 {count} 个字……】\n\n'
-SHORTENED_NOTE = ('（你的消息有 {total} 个字，超出了一次能发给模型的长度：发送时保留了开头和结尾，省略了其余 {omitted} 个字。'
-                  '如果省略的部分很重要，请分几次发送。）')
+SHORTENED_NOTE = msg('（你的消息有 {total} 个字，超出了一次能发给模型的长度：发送时保留了开头和结尾，省略了其余 {omitted} 个字。'
+                     '如果省略的部分很重要，请分几次发送。）')
 STALE_NOTE = '更早对话中的价格可能已过期，以本轮上下文和工具结果为准'
 OMITTED_NOTE = '为控制长度，已省略更早的 {count} 轮对话。'
 NOTES_HEAD = '【对话历史说明】'
@@ -98,7 +99,7 @@ def shortened_note(shortened: Optional[Dict[str, int]]) -> str:
     """``"\n\n" + SHORTENED_NOTE`` for a ``Window.shortened``, else ``""``."""
     if not shortened:
         return ''
-    return '\n\n' + SHORTENED_NOTE.format(**shortened)
+    return spoken('\n\n' + SHORTENED_NOTE.format(**shortened))
 
 
 def turns(messages: Sequence[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:

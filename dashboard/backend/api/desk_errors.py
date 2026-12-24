@@ -16,10 +16,11 @@ from typing import Callable, TypeVar
 from fastapi import HTTPException
 
 from core import desk_store
+from core.texts import msg
 
 T = TypeVar('T')
 
-BUSY = '系统正忙，暂时无法处理。请稍后重试。'
+BUSY = msg('系统正忙，暂时无法处理。请稍后重试。')
 
 
 def is_busy(exc: BaseException) -> bool:
@@ -33,7 +34,7 @@ def desk_call(operation: Callable[[], T]) -> T:
     try:
         return operation()
     except desk_store.DeskStoreError as exc:
-        raise HTTPException(503, f'数据存储暂时不可用：{exc}') from None
+        raise HTTPException(503, msg('数据存储暂时不可用：{error}', error=exc)) from None
     except sqlite3.OperationalError as exc:
         if not is_busy(exc):
             raise

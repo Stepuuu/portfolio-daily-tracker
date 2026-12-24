@@ -49,6 +49,7 @@ from typing import List, Optional, Tuple
 from core.importers import ImportFailure
 from core.importers.mapping import header_matches
 from core.importers.values import cell_text, clean, workbook_number
+from core.texts import msg
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ZIP_MEMBERS = 500
@@ -62,9 +63,8 @@ HEADER_SCAN = 60
 MIN_HEADER_MATCHES = 3
 _READ_CAP = HEADER_SCAN + MAX_ROWS + 200
 
-MISSING_LIBRARY = '服务器缺少 {library}，无法读取 {kind} 文件。请在券商软件里另存为 CSV 或文本后再导入。'
-NO_HEADER = ('没有找到表头：前 60 行里没有一行包含至少 3 个可识别的列名（例如 成交日期、证券代码、成交数量）。'
-             '请确认这是交割单、对账单或持仓导出文件。')
+MISSING_LIBRARY = msg('服务器缺少 {library}，无法读取 {kind} 文件。请在券商软件里另存为 CSV 或文本后再导入。')
+NO_HEADER = msg('没有找到表头：前 60 行里没有一行包含至少 3 个可识别的列名（例如 成交日期、证券代码、成交数量）。请确认这是交割单、对账单或持仓导出文件。')
 
 
 @dataclass
@@ -143,7 +143,7 @@ def decode(data: bytes) -> Tuple[str, str]:
         try:
             return data.decode('utf-16'), 'UTF-16'
         except UnicodeDecodeError:
-            raise ImportFailure('文件以 UTF-16 标记开头，但内容无法解码。') from None
+            raise ImportFailure(msg('文件以 UTF-16 标记开头，但内容无法解码。')) from None
     try:
         return data.decode('utf-8-sig'), 'UTF-8' + (' (BOM)' if data.startswith(codecs.BOM_UTF8) else '')
     except UnicodeDecodeError:
@@ -151,10 +151,39 @@ def decode(data: bytes) -> Tuple[str, str]:
     try:
         return data.decode('gb18030'), 'GBK'
     except UnicodeDecodeError:
-        raise ImportFailure('无法识别文件编码：既不是 UTF-8，也不是 GBK/GB18030。') from None
+        raise ImportFailure(msg('无法识别文件编码：既不是 UTF-8，也不是 GBK/GB18030。')) from None
 
 
-_DELIMITERS = [('\t', '制表符'), (',', '逗号'), (';', '分号'), ('|', '竖线'), (None, '空格')]
+_DELIMITERS = [('\t', 'tab'), (',', 'comma'), (';', 'semicolon'), ('|', 'pipe'), (None, 'whitespace')]
+#: What ``format_label`` says about a file, by its kind, or for a text file by its delimiter.
+FORMAT_LABELS = {
+    'xlsx': msg('Excel 工作簿 (.xlsx)'), 'xls': msg('Excel 97-2003 工作簿 (.xls)'), 'html': msg('网页表格（{encoding}）'),
+    'tab': msg('{encoding} 制表符分隔文本'), 'comma': msg('{encoding} 逗号分隔文本'),
+    'semicolon': msg('{encoding} 分号分隔文本'), 'pipe': msg('{encoding} 竖线分隔文本'),
+    'whitespace': msg('{encoding} 空格分隔文本'),
+}
+
+
+def format_label(kind: str, encoding: Optional[str], delimiter: Optional[str], extension: str) -> str:
+    label = FORMAT_LABELS[delimiter if kind == 'text' else kind].format(encoding=encoding)
+    if extension in ('.xls', '.xlsx') and kind != extension[1:]:
+        return msg('{label}（扩展名是 {extension}）', label=label, extension=extension)
+    return label
+
+
+def shown_label(table: 'Table') -> str:
+    """The label a session stores is plain text; made again from the same facts it can also be shown in English."""
+    try:
+        label = format_label(table.kind, table.encoding, table.delimiter, table.extension)
+    except KeyError:
+        return table.label
+    return label if label == table.label else table.label
+
+
+def sheet_name(kind: str, name: str) -> str:
+    """The name of a sheet for a sentence: the tables of a web page have the made-up names 表格 1, 表格 2 …"""
+    number = re.fullmatch(r'表格 (\d+)', name) if kind == 'html' else None
+    return msg('表格 {number}', number=number[1]) if number else name
 
 
 def _split(text: str, delimiter: Optional[str], limit: Optional[int] = None) -> List[List[str]]:
@@ -171,14 +200,14 @@ def _split(text: str, delimiter: Optional[str], limit: Optional[int] = None) -> 
             if limit is not None and len(rows) >= limit:
                 break
     except csv.Error:
-        raise ImportFailure('文本文件的格式无法解析（引号或字段过长）。') from None
+        raise ImportFailure(msg('文本文件的格式无法解析（引号或字段过长）。')) from None
     return rows
 
 
 def _text(data: bytes) -> Tuple[_Sheet, str, str]:
     text, encoding = decode(data)
     if '\x00' in text:
-        raise ImportFailure('这不是可识别的表格文件（含有二进制内容）。', 415)
+        raise ImportFailure(msg('这不是可识别的表格文件（含有二进制内容）。'), 415)
     best = None
     for delimiter, name in _DELIMITERS:
         index, score = _best_header(_split(text, delimiter, HEADER_SCAN))
@@ -305,12 +334,12 @@ def _html(data: bytes) -> Tuple[List[_Sheet], str]:
         parser.feed(text)
         tables = parser.finish()
     except Exception:
-        raise ImportFailure('网页格式的表格无法解析。') from None
+        raise ImportFailure(msg('网页格式的表格无法解析。')) from None
     sheets = [_Sheet(f'表格 {i + 1}', [_trim([clean(c) for c in row]) for row in rows[:_READ_CAP]],
                      [frozenset()] * min(len(rows), _READ_CAP))
               for i, rows in enumerate(tables) if rows]
     if not sheets:
-        raise ImportFailure('网页文件里没有表格。', 415)
+        raise ImportFailure(msg('网页文件里没有表格。'), 415)
     return sheets, encoding
 
 
@@ -321,7 +350,7 @@ def _numeric(value) -> bool:
 
 
 _INFLATE_STEP = 64 * 1024
-_UNREADABLE = '无法打开这个 .xlsx 文件：它可能已损坏、加密，或不是表格。'
+_UNREADABLE = msg('无法打开这个 .xlsx 文件：它可能已损坏、加密，或不是表格。')
 
 
 def _expanded_size(data: bytes, member, limit: int) -> int:
@@ -368,16 +397,13 @@ def _check_zip(data: bytes) -> None:
             members = archive.infolist()
     except (zipfile.BadZipFile, OSError, ValueError):
         raise ImportFailure(_UNREADABLE) from None
-    too_large = ImportFailure('这个 .xlsx 文件解压后过大（或压缩比异常），无法安全读取。'
-                              '请在 Excel 中另存为 CSV，或缩短导出的日期范围后再试。', 413)
+    too_large = ImportFailure(msg('这个 .xlsx 文件解压后过大（或压缩比异常），无法安全读取。请在 Excel 中另存为 CSV，或缩短导出的日期范围后再试。'), 413)
     if len(members) > MAX_ZIP_MEMBERS:
-        raise ImportFailure(f'这个 .xlsx 文件包含 {len(members)} 个内部文件，不像券商导出的表格。'
-                            '请在 Excel 中另存为 CSV 后再导入。', 415)
+        raise ImportFailure(msg('这个 .xlsx 文件包含 {count} 个内部文件，不像券商导出的表格。请在 Excel 中另存为 CSV 后再导入。', count=len(members)), 415)
     total = 0
     for member in members:
         if member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-            raise ImportFailure('这个 .xlsx 文件使用了 Excel 不会使用的压缩方式，无法安全读取。'
-                                '请在 Excel 中重新保存或另存为 CSV 后再导入。', 415)
+            raise ImportFailure(msg('这个 .xlsx 文件使用了 Excel 不会使用的压缩方式，无法安全读取。请在 Excel 中重新保存或另存为 CSV 后再导入。'), 415)
         if member.flag_bits & 0x1:
             raise ImportFailure(_UNREADABLE)
         if member.file_size > MAX_MEMBER_BYTES or total + member.file_size > MAX_EXPANDED_BYTES:
@@ -414,7 +440,7 @@ def _sheet_part(data: bytes, worksheet) -> Tuple[dict, dict, list]:
     from xml.etree.ElementTree import iterparse
     path = getattr(worksheet, '_worksheet_path', None)
     if not isinstance(path, str):
-        raise ImportFailure('无法安全读取这个 .xlsx 文件的工作表。请在 Excel 中另存为 CSV 后再导入。', 415)
+        raise ImportFailure(msg('无法安全读取这个 .xlsx 文件的工作表。请在 Excel 中另存为 CSV 后再导入。'), 415)
     numbers, formulas, merges = {}, {}, []
     row_number = column = 0
     with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open(path.lstrip('/')) as part:
@@ -477,7 +503,7 @@ def _xlsx(data: bytes) -> List[_Sheet]:
     try:
         book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception:
-        raise ImportFailure('无法打开这个 .xlsx 文件：它可能已损坏、加密，或不是表格。') from None
+        raise ImportFailure(msg('无法打开这个 .xlsx 文件：它可能已损坏、加密，或不是表格。')) from None
     sheets = []
     try:
         for worksheet in book.worksheets:
@@ -503,7 +529,7 @@ def _xlsx(data: bytes) -> List[_Sheet]:
     except ImportFailure:
         raise
     except Exception:
-        raise ImportFailure('读取 .xlsx 文件时出错：文件可能已损坏。') from None
+        raise ImportFailure(msg('读取 .xlsx 文件时出错：文件可能已损坏。')) from None
     finally:
         book.close()
     return sheets
@@ -520,8 +546,8 @@ def _xls(data: bytes) -> List[_Sheet]:
                                   logfile=io.StringIO(), verbosity=0)
     except Exception as exc:
         if 'encrypt' in str(exc).lower():
-            raise ImportFailure('这个 .xls 文件已加密，请先在 Excel 中取消密码。') from None
-        raise ImportFailure('无法打开这个 .xls 文件：它可能已损坏，或不是 Excel 表格。') from None
+            raise ImportFailure(msg('这个 .xls 文件已加密，请先在 Excel 中取消密码。')) from None
+        raise ImportFailure(msg('无法打开这个 .xls 文件：它可能已损坏，或不是 Excel 表格。')) from None
     sheets = []
     try:
         for index in range(book.nsheets):
@@ -550,7 +576,7 @@ def _xls(data: bytes) -> List[_Sheet]:
                                  bool(getattr(sheet, 'visibility', 0))))
             book.unload_sheet(index)
     except Exception:
-        raise ImportFailure('读取 .xls 文件时出错：文件可能已损坏。') from None
+        raise ImportFailure(msg('读取 .xls 文件时出错：文件可能已损坏。')) from None
     finally:
         book.release_resources()
     return sheets
@@ -572,27 +598,23 @@ def sniff(data: bytes, filename: str = '') -> Table:
 def sniff_all(data: bytes, filename: str = '') -> Tuple[Table, List[Table]]:
     """(the table to import, every data sheet's table including that one)."""
     if not data:
-        raise ImportFailure('文件是空的。')
+        raise ImportFailure(msg('文件是空的。'))
     if len(data) > MAX_BYTES:
-        raise ImportFailure('文件超过 5 MB。请缩短导出的日期范围后再试。', 413)
+        raise ImportFailure(msg('文件超过 5 MB。请缩短导出的日期范围后再试。'), 413)
     extension = ('.' + filename.rsplit('.', 1)[-1].lower()) if '.' in (filename or '') else ''
     encoding = delimiter = None
     if data.startswith(b'PK\x03\x04'):
-        kind, sheets, label = 'xlsx', _xlsx(data), 'Excel 工作簿 (.xlsx)'
+        kind, sheets = 'xlsx', _xlsx(data)
     elif data.startswith(bytes.fromhex('D0CF11E0A1B11AE1')):
-        kind, sheets, label = 'xls', _xls(data), 'Excel 97-2003 工作簿 (.xls)'
+        kind, sheets = 'xls', _xls(data)
     elif _looks_html(data):
-        sheets, encoding = _html(data)
-        kind, label = 'html', f'网页表格（{encoding}）'
+        kind, (sheets, encoding) = 'html', _html(data)
     elif data[:256].lstrip(codecs.BOM_UTF8).lstrip().startswith(b'<?xml'):
-        raise ImportFailure('这是 XML 格式的表格，暂不支持。请在 Excel 中另存为 .xlsx 或 CSV 后再导入。', 415)
+        raise ImportFailure(msg('这是 XML 格式的表格，暂不支持。请在 Excel 中另存为 .xlsx 或 CSV 后再导入。'), 415)
     else:
-        sheet, encoding, delimiter_name = _text(data)
+        sheet, encoding, delimiter = _text(data)
         sheets, kind = [sheet], 'text'
-        delimiter = {'制表符': 'tab', '逗号': 'comma', '分号': 'semicolon', '竖线': 'pipe', '空格': 'whitespace'}[delimiter_name]
-        label = f'{encoding} {delimiter_name}分隔文本'
-    if extension in ('.xls', '.xlsx') and kind != extension[1:]:
-        label += f'（扩展名是 {extension}）'
+    label = format_label(kind, encoding, delimiter, extension)
 
     found = []   # (sheet, header index, score, data rows)
     best_any = None
@@ -621,7 +643,7 @@ def sniff_all(data: bytes, filename: str = '') -> Tuple[Table, List[Table]]:
         rows = sheet.rows
         if len(data_rows) > MAX_ROWS or len(rows) >= _READ_CAP:
             if sheet is chosen[0]:
-                raise ImportFailure(f'表格超过 {MAX_ROWS:,} 行。请分段导出（例如按月）后分别导入。', 413)
+                raise ImportFailure(msg('表格超过 {max_rows} 行。请分段导出（例如按月）后分别导入。', max_rows=f'{MAX_ROWS:,}'), 413)
             continue   # too large to offer as an alternative
         numeric = sorted(set().union(*[sheet.numeric[i] for i in data_rows])) if data_rows else []
         tables.append(Table(kind=kind, rows=rows, header_index=header_index, label=label, encoding=encoding,

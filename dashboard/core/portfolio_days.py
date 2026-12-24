@@ -80,6 +80,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -87,14 +88,16 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
 from core.ledger import portfolio_directory, valid_date
+from core.market import quotes
 from core.market.calendar import SHANGHAI, SessionClock, snapshot_session
 from core.market.instruments import InstrumentError, parse
-from core.texts import msg
+from core.texts import Msg, msg, recognised, templates_of
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +119,12 @@ MAX_BOOKINGS = 100000                    # entries tried against the snapshots o
 # price or a rate had at the report's cutoff, one taken from an earlier snapshot, a holding without a new price.
 RATE_REASON = '汇率 '
 SEEN_REASON, OLDER_REASON, UNTRADED_REASON = '行情时间', '沿用快照', '没有新的成交价'
+_LISTING = re.compile(r'[A-Z]+:[^\s：]+')
+#: The engine's whole sentences: they are stored in Chinese, and ``worded`` finds the text for an English page by them.
+ENGINE_REASONS = (
+    msg('{latest} 没有新的成交价（可能停牌或数据源未更新），按 {session} 的收盘价记入'), msg('收盘竞价后没有新的成交时间，按当日最后成交价记入'),
+    msg('行情时间 {time}（北京时间）'), msg('沿用快照 {time}（北京时间）'), msg('持仓来自旧版持仓文件，尚未迁移到账本'),
+    msg('汇率 {currency}/CNY：{reason}'), msg('汇率时间早于最近一个交易时段，按最后取得的汇率换算'))
 
 EXIT_PRICE = msg('账本记账之前清仓：当日快照已没有该股价格，按前一次快照价估算，不含手续费')
 DAY_PRICE = msg('账本记账之前的变化：按当日快照价估算，不含手续费')
@@ -129,6 +138,25 @@ NEVER_SHOWN = msg('账本有这笔记录，之后的快照没有相应的数量�
 OPENING_DIFFERS = msg('账本期初的数量与最后一次快照不同，待核对')
 CORRECTED = msg('账本在 {day} 更正过这笔记录（原价格 {price}）：在那之前的快照，现金仍按更正前的金额')
 UNREADABLE = msg('{what}这次没有读出来（磁盘读取失败），请稍后重试')
+
+
+@lru_cache(maxsize=1)
+def _engine_templates() -> Tuple[str, ...]:
+    """What the engine words its reasons with: sentences of its own, and those of the judgement of quotes and rates."""
+    constants = tuple(text.key for text in (*ENGINE_REASONS, *vars(quotes).values()) if isinstance(text, Msg))
+    return constants + templates_of(quotes.assess, quotes.derive_fx_status, quotes.build_fx)
+
+
+def worded(reason: str) -> str:
+    """A reason for an estimate as a snapshot stores it, as the text it was made with (``core.texts.recognised``); one that
+    is not known stays as it is. The price's reason comes first, then the rate's, which may hold a ``；`` of its own; in the
+    summary the listing stands before it."""
+    listing, _, rest = reason.partition('：')
+    if rest and _LISTING.fullmatch(listing):
+        return msg('{ticker}：{reason}', ticker=listing, reason=worded(rest))
+    price, _, rate = reason.partition(f'；{RATE_REASON}')
+    parts = [recognised(part, _engine_templates()) for part in ([price, RATE_REASON + rate] if rate else [reason])]
+    return msg('；').join(parts) if rate else parts[0]
 
 
 class RecordsUnreadable(RuntimeError):

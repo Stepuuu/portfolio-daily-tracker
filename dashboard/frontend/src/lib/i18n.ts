@@ -35,6 +35,12 @@ export function locale(): 'zh-CN' | 'en' {
   return shown === 'en' ? 'en' : 'zh-CN'
 }
 
+/** The month in a label, from 10 or '10': its number, as in 10月, or "Oct" in English. */
+export function monthWord(month: number | string): string {
+  const number = Number(month)
+  return (shown === 'en' && 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[number - 1]) || String(number)
+}
+
 /** main.tsx calls it once, before the app is loaded; tests call it to read a module's text in English. */
 export function setLanguage(next: Language, words: Dictionary = {}): void {
   shown = next

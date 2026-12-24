@@ -5,6 +5,7 @@ import { useId, useRef, type CSSProperties, type FormEventHandler, type ReactNod
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { cx, focusRing, useMediaQuery } from '@/components/ui'
 import { useColumnHeight } from './hooks'
+import { language, t, tc } from '@/lib/i18n'
 
 export interface FormShellProps {
   /** The form's accessible name. */
@@ -41,9 +42,9 @@ export function FormShell({ label, onSubmit, footer, summary, folded, onFold, ch
             onClick={() => onFold(!hidden)}
             className={cx('flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-4 py-2 text-left', focusRing)}
           >
-            <span className="min-w-0 truncate text-body text-fg">{summary}</span>
+            <span className={cx('min-w-0 text-body text-fg', language() === 'zh' && 'truncate')}>{summary}</span>
             <span className="inline-flex shrink-0 items-center gap-1 text-table text-accent">
-              {hidden ? '修改' : '收起'}
+              {hidden ? t('修改') : tc('form', '收起')}
               {hidden ? <ChevronDown size={14} aria-hidden /> : <ChevronUp size={14} aria-hidden />}
             </span>
           </button>

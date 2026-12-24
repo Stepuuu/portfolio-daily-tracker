@@ -18,9 +18,11 @@ import tempfile
 import time
 import uuid
 
-from core.lab_data import cached_records, demo_records, import_csv, metadata
+from core import lab_fetch
+from core.lab_data import cached_records, demo_records, import_csv, metadata, validate_records
 from core.lab_models import Connection, ExperimentParams, MarketDatasetRequest, RunRequest
 from core.lab_store import LabStore, LostLease, encode
+from core.texts import msg, recognised, templates_of
 from core.waiting import set_within
 
 logger = logging.getLogger(__name__)
@@ -31,10 +33,11 @@ def safe_message(value):
     text = re.sub(r"(?i)(?:bearer\s+|(?:api[_-]?key|token|secret)\s*[=:]\s*)[^\s,;]+", "[redacted]", text)
     text = re.sub(r"\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]+", "[redacted]", text)
     text = re.sub(r"(?:[A-Za-z]:\\|/)(?:[^\s:;,\"']+[\\/])+[^\s:;,\"']*", "[local path]", text)
-    return text[:1200]
+    # One of our own texts with nothing to hide stays what it was: a msg can still be said in English.
+    return str(value) if text == str(value) and len(text) <= 1200 else text[:1200]
 
 
-EXPERIMENT_FAILED = "实验计算失败（详细原因已记录在服务端日志）"
+EXPERIMENT_FAILED = msg("实验计算失败（详细原因已记录在服务端日志）")
 
 
 def _compute_errors():
@@ -43,7 +46,25 @@ def _compute_errors():
 
 
 COMPUTE_ERRORS = _compute_errors()
-SUBPROCESS_ERRORS = ("研究计算进程失败，请检查数据和方法参数", "研究结果超过大小限制")
+PROCESS_FAILED, TOO_LARGE = msg("研究计算进程失败，请检查数据和方法参数"), msg("研究结果超过大小限制")
+SUBPROCESS_ERRORS = (PROCESS_FAILED, TOO_LARGE)
+OUT_OF_TIME, OUT_OF_CALLS = msg("研究达到时长上限，可查看已完成阶段或重试"), msg("研究已达到模型调用上限")
+PLANNING, JUDGING = msg("模型正在规划研究"), msg("模型正在评价实验依据")
+#: Names the app gives; what is stored is always the Chinese.
+SYNTHETIC, IMPORTED = msg("合成股票 · 方法学习"), msg("导入的股票行情")
+CODEX, CLAUDE = msg("Codex 官方客户端"), msg("Claude Code 官方客户端")
+
+
+def _run_texts():
+    """The texts the worker keeps with a run: its events and why it, or one of its experiments, failed."""
+    return (*COMPUTE_ERRORS, *SUBPROCESS_ERRORS, EXPERIMENT_FAILED, OUT_OF_TIME, OUT_OF_CALLS, PLANNING, JUDGING, lab_fetch.FAILED,
+            *templates_of(LabService._execute, LabStore.submit, LabStore.claim, LabStore.finish, LabStore.cancel,
+                          validate_records, cached_records))
+
+
+def shown(text):
+    """A text kept with a run, as an answer gives it: one of ours is a msg again, so an English page gets its English."""
+    return recognised(text, _run_texts()) if text else text
 
 
 def experiment_error(exc):
@@ -79,9 +100,9 @@ class LabService:
             return
         if not any(d["synthetic"] for d in self.store.datasets()):
             records = demo_records()
-            self.store.add_dataset(metadata(records, "合成股票 · 方法学习", "synthetic", True), records)
+            self.store.add_dataset(metadata(records, SYNTHETIC, "synthetic", True), records)
         if not self.demo and not self.store.connections():
-            for kind, binary, label in (("codex_cli", "codex", "Codex 官方客户端"), ("claude_cli", "claude", "Claude Code 官方客户端")):
+            for kind, binary, label in (("codex_cli", "codex", CODEX), ("claude_cli", "claude", CLAUDE)):
                 if shutil.which(binary):
                     self.store.save_connection({"id": kind, "name": label, "provider": kind, "model": "",
                                                 "base_url": None, "api_key_env": None, "timeout": 120})
@@ -117,14 +138,20 @@ class LabService:
             executable = {"codex_cli": "codex", "claude_cli": "claude"}.get(kind)
             providers.append({**adapter, "id": kind, "label": adapter["label"],
                   "available": bool(shutil.which(executable)) if executable else True,
-                  "reason": "使用官方客户端现有登录" if executable else "使用服务端配置的模型适配器"})
+                  "reason": msg("使用官方客户端现有登录") if executable else msg("使用服务端配置的模型适配器")})
         return {"providers": providers,
                 "limits": {"max_experiments": 6, "max_symbols": 10, "max_rows": 25000,
                            "max_upload_bytes": 8 * 1024 * 1024, "max_timeout_seconds": 1800},
                 "demo": self.demo, "health": self.health(), "protocol_version": "1",
                 "autonomy": "registered_research_tools", "holdout_policy": "validation_only_until_frozen"}
 
-    def import_data(self, content, name="导入的股票行情"):
+    @staticmethod
+    def named(record):
+        """A stored dataset or connection as the page shows it: a name the app gave is a msg again."""
+        name = record.get("name")
+        return {**record, "name": recognised(name, (SYNTHETIC, IMPORTED, CODEX, CLAUDE))} if name else record
+
+    def import_data(self, content, name=IMPORTED):
         records = import_csv(content)
         return self.store.add_dataset(metadata(records, name[:80], "csv"), records)
 
@@ -138,7 +165,7 @@ class LabService:
         else:
             output = await self._subprocess("core.lab_fetch", req, 120)
             if output.get("error"):
-                raise ValueError(output["error"])
+                raise ValueError(recognised(output["error"], (lab_fetch.FAILED,)))
             records = output["records"]
         info = metadata(records, req["name"], req["source"])
         info.update({"selection": req, "adjustment": req["adjustment"],
@@ -153,11 +180,11 @@ class LabService:
             raise ValueError("Unknown research template")
         req["params"] = self.validate_params(req["template_id"], req["params"])
         if info.get("adjustment") and "adjustment" in req["params"] and req["params"]["adjustment"] != info["adjustment"]:
-            raise ValueError("实验的复权声明与所选数据版本不一致")
+            raise ValueError(msg("实验的复权声明与所选数据版本不一致"))
         if self.demo and (req["mode"] != "manual" or not info["synthetic"] or req["refresh_data"]):
-            raise ValueError("演示模式只允许使用合成数据进行手动实验")
+            raise ValueError(msg("演示模式只允许使用合成数据进行手动实验"))
         if req["refresh_data"] and not info.get("selection"):
-            raise ValueError("此数据集没有可刷新的来源，请导入新的数据版本")
+            raise ValueError(msg("此数据集没有可刷新的来源，请导入新的数据版本"))
         if req["mode"] == "agent":
             connection = self.store.connection(req["connection_id"])
             # Freeze public connection settings for restart/reproducibility. No secret values.
@@ -188,6 +215,11 @@ class LabService:
                            "model_calls": checkpoint.get("model_calls", 0),
                            "max_model_calls": checkpoint.get("max_model_calls", 0),
                            "plan": checkpoint.get("plan"), "frozen": checkpoint.get("frozen", False)}
+        run["error"] = shown(run["error"])
+        run["events"] = [{**event, "message": shown(event["message"])} for event in run["events"]]
+        if run["result"] and run["result"].get("experiments"):
+            run["result"]["experiments"] = [{**item, "error": shown(item["error"])} if "error" in item else item
+                                            for item in run["result"]["experiments"]]
         return run
 
     async def _subprocess(self, module, payload, timeout):
@@ -207,9 +239,9 @@ class LabService:
             try:
                 await asyncio.wait_for(process.wait(), timeout)
                 if process.returncode or not output.is_file():
-                    raise ValueError("研究计算进程失败，请检查数据和方法参数")
+                    raise ValueError(PROCESS_FAILED)
                 if output.stat().st_size > 50 * 1024 * 1024:
-                    raise ValueError("研究结果超过大小限制")
+                    raise ValueError(TOO_LARGE)
                 return json.loads(output.read_text())
             finally:
                 if process.returncode is None:
@@ -278,7 +310,7 @@ class LabService:
         def remaining():
             left = req["timeout_seconds"] - (time.time() - cp["started"])
             if left <= 0:
-                raise TimeoutError("研究达到时长上限，可查看已完成阶段或重试")
+                raise TimeoutError(OUT_OF_TIME)
             return left
 
         def save(stage, message):
@@ -286,10 +318,10 @@ class LabService:
 
         async def model_call(stage, callback):
             if cp["model_calls"] >= cp["max_model_calls"]:
-                raise ValueError("研究已达到模型调用上限")
+                raise ValueError(OUT_OF_CALLS)
             # Charge before invoking; crash recovery cannot repeat unrecorded calls for free.
             cp["model_calls"] += 1
-            save(stage, "模型正在规划研究" if stage == "planning" else "模型正在评价实验依据")
+            save(stage, PLANNING if stage == "planning" else JUDGING)
             return await asyncio.wait_for(callback(), remaining())
 
         try:
@@ -297,7 +329,7 @@ class LabService:
             if self.demo:
                 demo_data, _ = self.store.dataset(req["dataset_id"])
                 if req["mode"] != "manual" or not demo_data.get("synthetic") or req.get("refresh_data"):
-                    raise ValueError("演示模式不能执行真实数据或模型任务")
+                    raise ValueError(msg("演示模式不能执行真实数据或模型任务"))
             if not cp.get("dataset_id"):
                 if req.get("refresh_data"):
                     info, _ = self.store.dataset(req["dataset_id"])
@@ -306,7 +338,7 @@ class LabService:
                     cp["dataset_id"] = updated["id"]
                 else:
                     cp["dataset_id"] = req["dataset_id"]
-                save("data", "数据版本已固定，开始检查研究方案")
+                save("data", msg("数据版本已固定，开始检查研究方案"))
             info, records = self.store.dataset(cp["dataset_id"])
             provider = None
             if req["mode"] == "agent":
@@ -327,10 +359,10 @@ class LabService:
                         req["objective"], {"dataset": info, "templates": eligible_templates, "initial_spec": spec,
                                            "base_spec": spec, "fixed_parameters": req["params"]},
                         provider, {"max_experiments": req["max_experiments"], "timeout_seconds": min(300, int(remaining()))}))
-                save("planned", "研究方案已保存；后续修改只参考验证集")
+                save("planned", msg("研究方案已保存；后续修改只参考验证集"))
             proposed = cp["plan"].get("experiments", [])
             if not proposed:
-                raise ValueError("模型没有提供可执行的实验方案")
+                raise ValueError(msg("模型没有提供可执行的实验方案"))
             if "queue" not in cp:
                 cp["queue"] = proposed[:req["max_experiments"]]
             while True:
@@ -346,20 +378,20 @@ class LabService:
                     revised = review.get("revised_spec")
                     if revised:
                         cp["queue"].append(revised)
-                    save("reviewed", "验证集评审已保存")
+                    save("reviewed", msg("验证集评审已保存"))
                 if len(cp["experiments"]) >= min(len(cp["queue"]), req["max_experiments"]):
                     break
                 index = len(cp["experiments"])
                 raw_spec = cp["queue"][index]
                 template = raw_spec.get("template_id", req["template_id"])
                 if template not in {t["id"] for t in eligible_templates}:
-                    raise ValueError("模型选择了未注册的方法或更换了已固定的预测目标")
+                    raise ValueError(msg("模型选择了未注册的方法或更换了已固定的预测目标"))
                 params = raw_spec.get("params", raw_spec.get("parameters", {k: v for k, v in raw_spec.items() if k not in {"template_id", "dataset_id"}}))
                 if raw_spec.get("dataset_id", info["id"]) != info["id"]:
-                    raise ValueError("自动实验不能更换已选择的数据集")
+                    raise ValueError(msg("自动实验不能更换已选择的数据集"))
                 for field in ("horizon", "train_ratio", "validation_ratio", "fee_bps", "slippage_bps", "market", "adjustment", "seed"):
                     if field in params and field in req["params"] and params[field] != req["params"][field]:
-                        raise ValueError("自动实验不能修改已固定的预测期限、切分或成本假设")
+                        raise ValueError(msg("自动实验不能修改已固定的预测期限、切分或成本假设"))
                 target_metadata = next(t for t in self.templates() if t["id"] == template)
                 allowed = target_metadata.get("parameters", {})
                 shared_parameters = {"horizon", "lookback", "train_ratio", "validation_ratio", "fee_bps",
@@ -369,7 +401,7 @@ class LabService:
                 inherited = {key: value for key, value in req["params"].items()
                              if key in allowed and (template == req["template_id"] or key in shared_parameters)}
                 spec = {"template_id": template, **self.validate_params(template, {**inherited, **params}), "source": info["source"]}
-                save("experiment", f"正在运行实验 {index + 1} / {req['max_experiments'] if provider else 1}")
+                save("experiment", msg("正在运行实验 {number} / {most}", number=index + 1, most=req["max_experiments"] if provider else 1))
                 try:
                     result = await self._compute(records, spec, remaining())
                     entry = {"id": f"experiment_{index + 1}", "spec": spec, "result": result, "status": "completed"}
@@ -378,19 +410,20 @@ class LabService:
                     entry = {"id": f"experiment_{index + 1}", "spec": spec, "error": experiment_error(exc),
                              "status": "failed"}
                 cp["experiments"].append(entry)
-                save("evaluated", f"实验 {index + 1} 的结果已保存" if entry["status"] == "completed" else f"实验 {index + 1} 失败：{entry['error']}")
+                save("evaluated", msg("实验 {number} 的结果已保存", number=index + 1) if entry["status"] == "completed"
+                     else msg("实验 {number} 失败：{error}", number=index + 1, error=entry["error"]))
             completed = [x for x in cp["experiments"] if x["status"] == "completed"]
             if not completed:
-                raise ValueError("实验均未通过，已保存失败原因供修订数据或参数")
+                raise ValueError(msg("实验均未通过，已保存失败原因供修订数据或参数"))
             if "selected_id" not in cp:
                 # Compare the same target metric only. The agent never sees test values here.
                 comparable = [x for x in completed if __import__("math").isfinite(self._validation_score(x))]
                 if not comparable:
-                    raise ValueError("没有实验提供有效的验证集误差，无法冻结或评价方案")
+                    raise ValueError(msg("没有实验提供有效的验证集误差，无法冻结或评价方案"))
                 selected = min(comparable, key=self._validation_score)
                 cp["selected_id"] = selected["id"]
                 cp["frozen"] = True
-                save("frozen", "方案已冻结；现在查看最终测试集，不再据此调参")
+                save("frozen", msg("方案已冻结；现在查看最终测试集，不再据此调参"))
             selected = next(x for x in completed if x["id"] == cp["selected_id"])
             if provider and "final_review" not in cp:
                 context = {"phase": "final", "selected_experiment": selected["id"],
@@ -400,7 +433,7 @@ class LabService:
                            "instruction": "解释冻结方案的最终评价。不得提出用于本次测试集的新参数。"}
                 cp["final_review"] = await model_call("reporting", lambda: review_research(req["objective"], context, provider))
                 cp["final_review"].pop("revised_spec", None)
-                save("reported", "最终评价已保存")
+                save("reported", msg("最终评价已保存"))
             output = {**selected["result"], "run_id": identifier, "objective": req["objective"],
                       "dataset": info, "plan": cp["plan"], "selected_experiment": cp["selected_id"],
                       "experiments": [{k: v for k, v in item.items() if k != "result"} | {

@@ -3,7 +3,12 @@
 // backend with its source and time (a percentage is shown with two places, its full value one tap away);
 // null stays 不可用 and the backend's sentence (why, or what the number means) goes on the line under it,
 // never in the value's place. The digest at the end decides what is said first, and folds the rest.
+//
+// A sentence is cut where the value begins or a bracket opens, so these places know the backend's words in both languages
+// (core/routines/*, core/texts_en.py; tests/briefs.test.mjs holds the two together). A brief stored before the
+// English interface stays Chinese on an English page, and is cut as a Chinese one.
 import { UNAVAILABLE, fmtAmount, fmtDate, fmtLong, fmtMoney, fmtRatio, fmtTime, toneOf, type Shown } from '../../lib/format.ts'
+import { language, t, tc } from '../../lib/i18n.ts'
 import type { PnlDirection } from '../../lib/pnlColor.ts'
 import { stockHref } from '../../components/stock/href.ts'
 import { decCmp, decNeg, decShift, decSign } from '../ledger/decimal.ts'
@@ -14,7 +19,7 @@ import type { QuoteStatus } from '../today/types.ts'
 import type { Brief, BriefDay, BriefItem, BriefKind, BriefSection, Fact, FactItem, FactRef } from './types.ts'
 
 export const KINDS: BriefKind[] = ['premarket', 'postmarket']
-export const KIND_LABEL: Record<BriefKind, string> = { premarket: '盘前', postmarket: '盘后' }
+export const KIND_TITLE: Record<BriefKind, string> = { premarket: t('盘前简报'), postmarket: t('盘后简报') }
 
 /** While a brief is being generated the page asks every 2 s; on today's page, or while a retry is scheduled,
  * once a minute. */
@@ -25,7 +30,7 @@ const QUOTE_STATUSES = new Set<string>(['live', 'delayed', 'closed', 'stale', 'p
 
 // -- dates --------------------------------------------------------------------------------------
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WEEKDAYS = [t('周日'), t('周一'), t('周二'), t('周三'), t('周四'), t('周五'), t('周六')]
 
 /** "2026-11-17 周二". */
 export function dateLabel(date: string): string {
@@ -69,12 +74,10 @@ export function pollInterval(day: BriefDay | undefined): number | false {
   return false
 }
 
-export const CALENDAR_UNVERIFIED = '交易日历未核实（按工作日推算）'
-
 /** The mark of a day whose mainland calendar is only the weekday fallback (it may be a holiday), else null. */
 export function calendarMark(day: BriefDay | undefined, date: string | null | undefined): string | null {
   if (!day || !date) return null
-  return day.calendar?.[date] === 'weekday_only' ? CALENDAR_UNVERIFIED : null
+  return day.calendar?.[date] === 'weekday_only' ? t('交易日历未核实（按工作日推算）') : null
 }
 
 // -- a column -----------------------------------------------------------------------------------
@@ -105,22 +108,24 @@ export function columnState(item: BriefItem, demo: boolean): ColumnState {
   }
   switch (item.state) {
     case 'ok':
-      return { ...base, status: generated ? `${generated} 生成` : '已生成', tone: 'neutral', reason: null }
+      return { ...base, status: generated ? t('{time} 生成', { time: generated }) : t('已生成'), tone: 'neutral', reason: null }
     case 'demo':
-      return { ...base, status: item.brief ? `演示数据 · ${generated} 生成` : '演示数据', tone: 'neutral' }
+      return { ...base, status: item.brief ? t('演示数据 · {time} 生成', { time: generated }) : t('演示数据'), tone: 'neutral' }
     case 'running':
-      return { ...base, status: '生成中', tone: 'busy', reason: null }
+      return { ...base, status: t('生成中'), tone: 'busy', reason: null }
     case 'pending':
-      return { ...base, status: '等待生成', tone: 'busy', reason: null }
+      return { ...base, status: t('等待生成'), tone: 'busy', reason: null }
     case 'failed':
-      return { ...base, status: '失败', tone: 'warn', ...offer('rerun') }
+      return { ...base, status: t('失败'), tone: 'warn', ...offer('rerun') }
     case 'skipped':
     case 'unavailable':
       return { ...base, status: item.state_text, tone: 'neutral', ...offer('rerun') }
     case 'scheduled':
-      return { ...base, status: `尚未生成 · ${item.time} 自动生成`, tone: 'neutral', reason: null }
+      return { ...base, status: t('尚未生成 · {time} 自动生成', { time: item.time }), tone: 'neutral', reason: null }
     case 'due':
-      return { ...base, status: '尚未生成', tone: 'neutral', ...offer('run') }
+      return { ...base, status: t('尚未生成'), tone: 'neutral', ...offer('run') }
+    case 'disabled':
+      return { ...base, status: t('已关闭'), tone: 'neutral' }
     default:
       return { ...base, status: item.state_text, tone: 'neutral' }
   }
@@ -145,10 +150,12 @@ function unknown(fact: Fact): boolean {
   return fact.value === null || fact.value === undefined
 }
 
+const STOP = /^(?:止损|stop)$/ // zh-ok: the backend's word
+
 /** `示例宽基（长期账户） 止损 54.00` → the holding's name and which level the row is about. */
 function levelOf(fact: Fact): { subject: string; stop: boolean } | null {
-  const match = fact.metric === 'distance_pct' ? /^(.*?) ?(止损|目标) [\d.,]+$/.exec(fact.label) : null
-  return match && { subject: match[1], stop: match[2] === '止损' }
+  const match = fact.metric === 'distance_pct' ? /^(.*?) ?(止损|目标|stop|target) [\d.,]+$/.exec(fact.label) : null // zh-ok: the backend's words
+  return match && { subject: match[1], stop: STOP.test(match[2]) }
 }
 
 /**
@@ -158,7 +165,7 @@ function levelOf(fact: Fact): { subject: string; stop: boolean } | null {
 function levelDistance(fact: Fact, ratio: string): Shown | null {
   const level = levelOf(fact)
   if (!level) return null
-  if (decSign(ratio) !== 1) return { text: level.stop ? '已触及止损' : '已达到目标' }
+  if (decSign(ratio) !== 1) return { text: level.stop ? t('已触及止损') : t('已达到目标') }
   return fmtRatio(level.stop ? decNeg(ratio) : ratio, { signed: true })
 }
 
@@ -180,6 +187,15 @@ export function factValue(fact: Fact): FactValue {
   return { ...shown, tone: signed ? toneOf(String(value)) : null, missing: false }
 }
 
+/** What is left of a sentence begins like one: "since the close of 11-16" → "Since the close of 11-16". */
+const sentence = (text: string) => (language() === 'en' ? text.charAt(0).toUpperCase() + text.slice(1) : text)
+
+/** The count a sentence starts with: "3 项", "2 笔", "4 trades". */
+const countStart = (value: string) => new RegExp(`^${value}(?: ?(?:项|条|笔|个)| [a-z]+)`) // zh-ok: the backend's words
+
+/** All of a text in brackets, brackets inside it allowed: "（买入 1，卖出 1）", " (1 bought, 1 sold)". */
+const IN_BRACKETS = /^（([^（）]*(?:（[^（）]*）[^（）]*)*)）$|^ \(([^()]*(?:\([^()]*\)[^()]*)*)\)$/
+
 /**
  * A sentence without the value it starts with, which stands on the right of the same row: "3 项" is nothing more,
  * "2 笔（买入 1，卖出 1）" goes on as "买入 1，卖出 1", "+¥480.00（A股 12-22 收盘）" as "A股 12-22 收盘".
@@ -187,16 +203,19 @@ export function factValue(fact: Fact): FactValue {
 function withoutValue(fact: Fact): string {
   const text = fact.text ?? ''
   const starts = fact.unit === 'count'
-    ? [new RegExp(`^${String(fact.value)} ?(?:项|条|笔|个)`).exec(text)?.[0]]
+    ? [countStart(String(fact.value)).exec(text)?.[0]]
     : [factValue(fact).text, factValue(fact).full]
   const start = starts.find((part) => part && text.startsWith(part))
   // An index: "6,050.12 点 +0.50%（纽约 11-16 收盘价）" beside "+0.50%".
-  if (!start) return fact.signed && fact.unit === 'pct' ? text.replace(` ${factValue(fact).text}（`, '（') : text
+  if (!start) {
+    if (!fact.signed || fact.unit !== 'pct') return text
+    return text.replace(` ${factValue(fact).text}（`, '（').replace(` ${factValue(fact).text} (`, ' (')
+  }
   const rest = text.slice(start.length)
-  const inner = /^（([^（）]*(?:（[^（）]*）[^（）]*)*)）$/.exec(rest)
-  if (inner) return inner[1]
+  const inner = IN_BRACKETS.exec(rest)
+  if (inner) return sentence(inner[1] ?? inner[2])
   // A digit or a unit goes on: the value was only the beginning of another figure.
-  return /^[\d.,%]/.test(rest) ? text : rest.replace(/^[，；：\s]+/, '')
+  return /^(?:[\d%]|[.,](?! ))/.test(rest) ? text : sentence(rest.replace(/^[，；：,;:\s]+/, ''))
 }
 
 /**
@@ -205,9 +224,13 @@ function withoutValue(fact: Fact): string {
  * value it is the reason (without the leading 不可用, which the value says).
  */
 export function factDetail(fact: Fact): string | null {
-  if (unknown(fact)) return fact.text.replace(/^不可用：/, '') || null
+  if (unknown(fact)) {
+    const reason = fact.text.replace(/^(?:不可用：|Unavailable: )/, '') // zh-ok: the backend's words
+    return (reason === fact.text ? reason : sentence(reason)) || null
+  }
   const rows = (fact.items ?? []).map((item) => itemText(item).text)
-  if (fact.text && rows.length > 0 && fact.text.split('、').every((part) => rows.some((row) => row.includes(part)))) {
+  const names = (fact.text ?? '').split(language() === 'en' ? /、|, / : '、') // zh-ok: the backend's separator
+  if (fact.text && rows.length > 0 && names.every((part) => rows.some((row) => row.includes(part)))) {
     return null
   }
   return withoutValue(fact) || null
@@ -221,9 +244,9 @@ export function detailParts(detail: string): { first: string; note: string | nul
   const lines = detail.split('\n').map((line) => line.trim()).filter(Boolean)
   if (lines.length < 2) return { first: detail.trim(), note: null, more: null }
   const last = lines[lines.length - 1]
-  const note = /（([^（）]*)）$/.exec(last)
+  const note = /（([^（）]*)）$/.exec(last) ?? (language() === 'en' ? / \(([^()]*)\)$/.exec(last) : null)
   if (note) lines[lines.length - 1] = last.slice(0, note.index)
-  return { first: lines[0], note: note?.[1] ?? null, more: lines.slice(1).filter(Boolean).join('\n') || null }
+  return { first: lines[0], note: note ? sentence(note[1]) : null, more: lines.slice(1).filter(Boolean).join('\n') || null }
 }
 
 /**
@@ -235,7 +258,7 @@ export function factChips(fact: Fact, day: string | null): Chip[] {
   const status = fact.status
   if (!status) return []
   if (unknown(fact)) {
-    return status.code === 'not_queried' ? [{ label: '未查询', tone: 'warn', title: status.reason ?? '没有查询这个数据源' }] : []
+    return status.code === 'not_queried' ? [{ label: t('未查询'), tone: 'warn', title: status.reason ?? t('没有查询这个数据源') }] : []
   }
   const chips: Chip[] = []
   const quoteChip = QUOTE_STATUSES.has(status.code) && status.code !== 'live' && (status.code !== 'closed' || status.estimated)
@@ -248,9 +271,9 @@ export function factChips(fact: Fact, day: string | null): Chip[] {
     const chip = statusChip(quote, day, status.estimated, status.reason, false)
     if (chip) chips.push(status.estimated ? { ...chip, tone: 'warn', title: status.reason ?? chip.title } : chip)
   }
-  if (status.estimated) chips.push({ label: '估算', tone: 'warn', title: status.reason ?? '基于未经核实的行情或汇率' })
+  if (status.estimated) chips.push({ label: t('估算'), tone: 'warn', title: status.reason ?? t('基于未经核实的行情或汇率') })
   if (status.provisional) {
-    chips.push({ label: '盘中价', tone: 'warn', title: status.reason ?? '交易时段尚未结束：这是盘中价，不是收盘价，之后会变' })
+    chips.push({ label: t('盘中价'), tone: 'warn', title: status.reason ?? t('交易时段尚未结束：这是盘中价，不是收盘价，之后会变') })
   }
   return chips
 }
@@ -264,7 +287,7 @@ export function factMeta(fact: Fact, generatedAt: string | null, day: string | n
   const time = fact.as_of && fact.as_of !== generatedAt ? timeLabel(fact.as_of, day) : ''
   const own = [source, time].filter(Boolean).join(' ')
   if (!fact.fx || !fact.fx.rate) return own
-  const rate = [`汇率 ${fact.fx.currency} ${fact.fx.rate}`, sourceLabel(fact.fx.source), fact.fx.as_of ? timeLabel(fact.fx.as_of, day) : '']
+  const rate = [t('汇率 {currency} {rate}', { currency: fact.fx.currency, rate: fact.fx.rate }), sourceLabel(fact.fx.source), fact.fx.as_of ? timeLabel(fact.fx.as_of, day) : '']
     .filter(Boolean).join(' ')
   return own ? `${own} · ${rate}` : rate
 }
@@ -283,14 +306,14 @@ export interface Target {
 /** Where a fact's (or sub-row's) reference leads, among the routes that exist; null for none. */
 export function refTarget(ref: FactRef | null | undefined, routes: ReadonlySet<string>): Target | null {
   if (!ref) return null
-  if (ref.plan_id != null && routes.has('/plans')) return { href: `/plans?plan=${ref.plan_id}`, label: `查看计划 #${ref.plan_id}` }
+  if (ref.plan_id != null && routes.has('/plans')) return { href: `/plans?plan=${ref.plan_id}`, label: t('查看计划 #{id}', { id: ref.plan_id }) }
   if ((ref.alert_event_id != null || ref.alert_rule_id != null) && routes.has('/alerts')) {
-    return { href: '/alerts', label: '查看提醒' }
+    return { href: '/alerts', label: t('查看提醒') }
   }
   if (ref.journal_id != null && routes.has('/notes')) {
-    return { href: `/notes?note=${encodeURIComponent(ref.journal_id)}`, label: '查看笔记' }
+    return { href: `/notes?note=${encodeURIComponent(ref.journal_id)}`, label: t('查看笔记') }
   }
-  if (ref.ticker && routes.has('/stock')) return { href: stockHref(ref.ticker), label: '查看走势和持仓' }
+  if (ref.ticker && routes.has('/stock')) return { href: stockHref(ref.ticker), label: t('查看走势和持仓') }
   return null
 }
 
@@ -385,9 +408,9 @@ function premarketStats(facts: Fact[]): DigestStat[] {
     if (!nearest || decCmp(String(fact.value), String(nearest.value)) === -1) nearest = fact
   }
   const bare = of('without_levels_count')
-  if (nearest) stats.push({ label: '距止损最近', fact: nearest, signed: false, sub: null, note: levelOf(nearest)!.subject })
-  else if (bare) stats.push({ label: '未设止损或目标', fact: bare, signed: false, sub: null, note: null })
-  for (const [metric, label] of [['recent_alert_count', '触发提醒'], ['review_due_count', '到期复查'], ['pending_count', '待确认方案']]) {
+  if (nearest) stats.push({ label: t('距止损最近'), fact: nearest, signed: false, sub: null, note: levelOf(nearest)!.subject })
+  else if (bare) stats.push({ label: t('未设止损或目标'), fact: bare, signed: false, sub: null, note: null })
+  for (const [metric, label] of [['recent_alert_count', t('触发提醒')], ['review_due_count', t('到期复查')], ['pending_count', t('待确认方案')]]) {
     const fact = of(metric)
     if (fact && stats.length < 4) stats.push({ label, fact, signed: false, sub: null, note: null })
   }
@@ -400,14 +423,14 @@ function postmarketStats(facts: Fact[]): DigestStat[] {
     const fact = facts.find((item) => item.metric === metric)
     if (fact) stats.push({ label, fact, signed: false, sub: null, note: null, ...more(fact) })
   }
-  add('day_pnl_total', '今日盈亏', (fact) => {
+  add('day_pnl_total', t('今日盈亏'), (fact) => {
     const pct = fact.figures?.day_pnl_pct
     const ratio = pct === undefined ? null : decShift(pct, -2)
     return { signed: true, sub: ratio === null ? null : fmtRatio(ratio, { signed: true }).text }
   })
-  add('trade_count', '成交', (fact) => ({ note: decSign(String(fact.value)) === 1 ? factDetail(fact) : null }))
-  add('alert_count', '触发提醒')
-  add('levels_reached_count', '越过止损或目标')
+  add('trade_count', tc('count', '成交'), (fact) => ({ note: decSign(String(fact.value)) === 1 ? factDetail(fact) : null }))
+  add('alert_count', t('触发提醒'))
+  add('levels_reached_count', t('越过止损或目标'))
   return stats
 }
 
@@ -419,7 +442,7 @@ export function briefDigest(brief: Pick<Brief, 'kind' | 'sections'>): BriefDiges
     const parts = { shown: [] as Fact[], unavailable: [] as Fact[], zero: [] as Fact[] }
     for (const fact of section.facts) parts[foldOf(fact)].push(fact)
     const fold = (facts: Fact[]): FoldedGroup => ({
-      section, facts, label: facts.length === section.facts.length ? section.title : facts.map((fact) => fact.label).join('、'),
+      section, facts, label: facts.length === section.facts.length ? section.title : facts.map((fact) => fact.label).join(t('、')),
     })
     if (parts.unavailable.length) unavailable.push(fold(parts.unavailable))
     // A section without a single fact is listed too: it was looked at.
@@ -450,8 +473,20 @@ export function commonMeta(facts: Fact[], generatedAt: string | null, day: strin
 
 /** What the header still has to say about a brief's quality: not the count the unavailable line shows anyway. */
 export function headerQuality(brief: Brief, digest: BriefDigest): string | null {
-  const said = `${digest.unavailable.count} 项不可用`
-  return qualityNote(brief)?.split('；').filter((part) => part !== said).join('；') || null
+  const said = `${digest.unavailable.count} 项不可用` // zh-ok: compared with the backend's words
+  if (language() === 'en') return englishQuality(brief, digest)
+  return qualityNote(brief)?.split('；').filter((part) => part !== said).join('；') || null // zh-ok: the same
+}
+
+/** The same from the numbers, so that a brief stored in Chinese has it in English too. */
+function englishQuality({ quality }: Brief, digest: BriefDigest): string | null {
+  if (quality.level === 'complete') return null
+  const counts: [number | undefined, string][] = [
+    [quality.unavailable === digest.unavailable.count ? 0 : quality.unavailable, t('{count} 项不可用', { count: quality.unavailable })],
+    [quality.estimated, t('{count} 项为估算', { count: quality.estimated })],
+    [quality.provisional, t('{count} 项为盘中价（非收盘价）', { count: quality.provisional })],
+  ]
+  return counts.filter(([count]) => count).map(([, text]) => text).join(t('；')) || null
 }
 
 /** Notices that say how dates are kept go behind 口径; what did not happen, or may not hold, stays in the open. */
@@ -464,8 +499,9 @@ export function noticesOf(brief: Pick<Brief, 'notices'>): { shown: Brief['notice
 
 /** `示例宽基（长期账户）` with its account → the name alone. */
 function nameOnly(label: string, account: string | undefined): string {
-  const tail = account ? `（${account}）` : ''
-  return tail && label.endsWith(tail) ? label.slice(0, -tail.length) : label
+  const tails = !account ? [] : language() === 'en' ? [`（${account}）`, ` (${account})`] : [`（${account}）`]
+  const tail = tails.find((text) => label.endsWith(text))
+  return tail ? label.slice(0, -tail.length) : label
 }
 
 export interface PnlRow {

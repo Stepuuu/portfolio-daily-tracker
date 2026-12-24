@@ -33,6 +33,7 @@ from typing import Dict, Iterator, Mapping, Optional
 from core.demo_words import words
 from core.ledger import Ledger
 from core.market.sources_fake import FILE_NAME
+from core.texts import msg
 
 LONG_ACCOUNT, RESEARCH_ACCOUNT = '长期账户', '研究账户'
 
@@ -225,7 +226,7 @@ def seed_briefs(directory: Path, day: date) -> None:
     ledger = Ledger(directory / 'ledger.sqlite3')
     for module, moment in ((premarket, _at(day, 8, 45)), (postmarket, _at(day, 15, 45))):
         brief, _ = asyncio.run(module.build(day.isoformat(), runtime=_runtime(directory, moment), ledger=ledger,
-                                            news_provider='演示模式不联网查询公告与新闻'))
+                                            news_provider=msg('演示模式不联网查询公告与新闻')))
         with desk_store.pinned_now(moment):
             briefs.save(brief)
 

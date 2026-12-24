@@ -19,7 +19,7 @@ MEMORY_TS = (FRONTEND / 'memory.ts').read_text(encoding='utf-8')
 
 def choices(name):
     block = re.search(rf'export const {name}: Choice\[\] = \[(.*?)\n\]', MEMORY_TS, re.S).group(1)
-    return re.findall(r"\{ value: '([^']+)', label: '([^']+)' \}", block)
+    return re.findall(r"\{ value: '([^']+)', label: t\('([^']+)'\) \}", block)
 
 
 def test_the_profile_choices_are_the_backend_enums_with_its_labels():

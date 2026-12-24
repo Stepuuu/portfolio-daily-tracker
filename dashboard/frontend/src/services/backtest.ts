@@ -1,11 +1,12 @@
 // The backtest API (dashboard/backend/api/backtest.py; RunSpec and RunResult in dashboard/backtesting/
 // service.py). Runs: POST /runs (202, run_id) → poll GET /runs/{id}?include_result=false for the stage →
 // GET /runs/{id} for the result; a saved run is found by the same GET. Refusals a person can fix are 4xx
-// with a Chinese `detail` (and `errors: [{field, message}]` for RunSpec checks): read them with `refusal`.
+// with a `detail` (an English one has the Chinese beside it, `detail_original`) and `errors: [{field, message}]` for
+// RunSpec checks: read them with `refusal`.
 // Demo mode allows runs, cancel and the AI reading; history and the bar cache are not kept there, and the
 // other writes answer 403.
 import axios from 'axios'
-import api, { getApiErrorMessage, httpStatus } from './api'
+import api, { apiErrorOriginal, getApiErrorMessage, httpStatus } from './api'
 import type { SweepBody, SweepSnapshot } from '@/features/backtest/sweep'
 import type {
   ApiRefusal, CacheStats, CachedSymbol, Defaults, DownloadAnswer, HistoryList, PresetList, ReflectionSnapshot, RunBody, RunSnapshot,
@@ -27,7 +28,7 @@ export const STRATEGIES_KEY = [...BACKTEST_KEY, 'strategies'] as const
 export const runKey = (id: string, withResult: boolean) => [...BACKTEST_KEY, 'run', id, withResult ? 'result' : 'state'] as const
 export const defaultsKey = (ticker: string) => [...BACKTEST_KEY, 'defaults', ticker] as const
 
-/** A failed request as status, the service's Chinese message and its per-field errors. */
+/** A failed request as status, the service's message (and its Chinese original) and its per-field errors. */
 export function refusal(error: unknown): ApiRefusal {
   const status = httpStatus(error)
   const data = axios.isAxiosError(error) ? (error.response?.data as { detail?: unknown; errors?: unknown } | undefined) : undefined
@@ -38,7 +39,7 @@ export function refusal(error: unknown): ApiRefusal {
     : []
   let message = getApiErrorMessage(error)
   if (status === 403 && message === 'Demo mode is read-only') message = t('演示模式只读：这个操作会改动保存的数据')
-  return { status, message, errors }
+  return { status, message, original: apiErrorOriginal(error), errors }
 }
 
 export async function fetchPresets(): Promise<PresetList> {

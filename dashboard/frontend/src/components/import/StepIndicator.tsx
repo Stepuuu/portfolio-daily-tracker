@@ -1,6 +1,7 @@
 // "1 选择文件 > 2 核对列 > 3 预览与去重 > 4 确认": where the import is; a reachable step is a button.
 import { Check, ChevronRight } from 'lucide-react'
 import { cx, focusRing, numeric } from '@/components/ui'
+import { t } from '@/lib/i18n'
 import { STEPS, type StepId } from '@/features/import/flow'
 
 export interface StepIndicatorProps {
@@ -13,7 +14,7 @@ export interface StepIndicatorProps {
 
 export function StepIndicator({ current, reachable, onSelect, className }: StepIndicatorProps) {
   return (
-    <nav aria-label="导入步骤" className={cx('min-w-0', className)}>
+    <nav aria-label={t('导入步骤')} className={cx('min-w-0', className)}>
       <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 text-body">
         {STEPS.map((step, index) => {
           const active = step.id === current

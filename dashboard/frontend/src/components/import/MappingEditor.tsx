@@ -4,6 +4,7 @@
 import { useId, useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { Badge, Button, Checkbox, Field, Select, cx, numeric } from '@/components/ui'
+import { t } from '@/lib/i18n'
 import {
   columnIndex, columnName, columnOptions, conflictText, feesChange, isMapped, mappedPairs, mappingChange,
 } from '@/features/import/flow'
@@ -37,12 +38,12 @@ export function ConflictChoice({ conflict, session, sample, onPatch, busy, disab
   return (
     <div
       role="group"
-      aria-label={`列冲突：${conflict.label}`}
+      aria-label={t('列冲突：{label}', { label: conflict.label })}
       className={cx('flex flex-col gap-3 rounded-md border px-3 py-3', conflict.resolved ? 'border-line' : 'border-warn/60')}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-body font-medium text-fg">{conflict.label}</span>
-        {conflict.resolved ? <Badge icon={Check}>已确认</Badge> : <Badge tone="warn">需要选择</Badge>}
+        {conflict.resolved ? <Badge icon={Check}>{t('已确认')}</Badge> : <Badge tone="warn">{t('需要选择')}</Badge>}
       </div>
       <p className="text-table text-fg-2">{conflictText(conflict, session.columns)}</p>
       {feeConflict ? (
@@ -64,12 +65,12 @@ export function ConflictChoice({ conflict, session, sample, onPatch, busy, disab
             disabledReason={disabledReason}
             onClick={() => onPatch({ mapping: feesChange(session.mapping, [...fees.filter((index) => !conflict.columns.includes(index)), ...kept]) })}
           >
-            确认费用列
+            {t('确认费用列')}
           </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <div role="radiogroup" aria-label={`“${conflict.label}”用哪一列`} className="flex flex-col gap-1.5">
+          <div role="radiogroup" aria-label={t('“{label}”用哪一列', { label: conflict.label })} className="flex flex-col gap-1.5">
             {conflict.columns.map((index) => (
               <label key={index} className={cx('flex min-w-0 cursor-pointer items-start gap-2 text-body', (busy || disabledReason) && 'cursor-not-allowed')}>
                 <input
@@ -82,10 +83,10 @@ export function ConflictChoice({ conflict, session, sample, onPatch, busy, disab
                 />
                 <span className="min-w-0">
                   <span className="text-fg">{columnName(session.columns, index)}</span>
-                  {conflict.chosen === index && <span className="ml-2 text-table text-fg-3">现在使用</span>}
+                  {conflict.chosen === index && <span className="ml-2 text-table text-fg-3">{t('现在使用')}</span>}
                   {rows.length > 0 && (
                     <span className={cx('block text-table text-fg-3', numeric)}>
-                      {rows.map((row) => `第 ${row.row} 行：${row.cells[index] ?? ''}`).join(' · ')}
+                      {rows.map((row) => t('第 {row} 行：{value}', { row: row.row, value: row.cells[index] ?? '' })).join(' · ')}
                     </span>
                   )}
                 </span>
@@ -100,7 +101,7 @@ export function ConflictChoice({ conflict, session, sample, onPatch, busy, disab
             disabledReason={disabledReason}
             onClick={() => onPatch({ mapping: mappingChange(session.mapping, conflict.field, column) })}
           >
-            用这一列
+            {t('用这一列')}
           </Button>
         </div>
       )}
@@ -132,13 +133,13 @@ export function MappingEditor({ session, sample, onPatch, busy, disabledReason, 
 
   return (
     <div className="flex flex-col gap-3">
-      <ul aria-label="列对应" className="flex flex-wrap gap-x-4 gap-y-1.5 text-table">
+      <ul aria-label={t('列对应')} className="flex flex-wrap gap-x-4 gap-y-1.5 text-table">
         {pairs.map((pair) => (
           <li key={pair.key} className="inline-flex items-center gap-1 text-fg-2">
             <span className="text-fg">{pair.from}</span>
             <span aria-hidden className="text-fg-3">→</span>
             <span>{pair.to}</span>
-            <Check size={12} aria-label="已对应" className="text-accent" />
+            <Check size={12} aria-label={t('已对应')} className="text-accent" />
           </li>
         ))}
       </ul>
@@ -147,24 +148,24 @@ export function MappingEditor({ session, sample, onPatch, busy, disabledReason, 
         const said = acknowledged.includes(field.field)
         return (
           <div key={field.field} className={cx('flex flex-wrap items-end gap-2 rounded-md px-3 py-2', said ? 'bg-fg/[.05]' : 'bg-warn/10')}>
-            <Field label={`缺少必需的列：${field.label}`} className="min-w-[14rem] flex-1" hint={said ? '你已确认文件没有这一列；依赖它的行会留在需处理' : undefined}>
+            <Field label={t('缺少必需的列：{column}', { column: field.label })} className="min-w-[14rem] flex-1" hint={said ? t('你已确认文件没有这一列；依赖它的行会留在需处理') : undefined}>
               <Select
                 size="sm"
                 value={NONE}
                 disabled={blocked}
                 onChange={(event) => onPatch({ mapping: mappingChange(session.mapping, field.field, columnIndex(event.target.value)) })}
-                options={[{ value: NONE, label: '选择对应的列…' }, ...options]}
+                options={[{ value: NONE, label: t('选择对应的列…') }, ...options]}
               />
             </Field>
             {!said && (
-              <Button size="sm" variant="ghost" disabled={blocked} onClick={() => onAcknowledge(field.field)}>文件没有这一列</Button>
+              <Button size="sm" variant="ghost" disabled={blocked} onClick={() => onAcknowledge(field.field)}>{t('文件没有这一列')}</Button>
             )}
           </div>
         )
       })}
 
       <Button size="sm" variant="ghost" className="self-start" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {open ? '收起列对应' : '修改列对应'}
+        {open ? t('收起列对应') : t('修改列对应')}
       </Button>
       {open && (
         <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -177,19 +178,19 @@ export function MappingEditor({ session, sample, onPatch, busy, disabledReason, 
                   value={typeof value === 'number' ? String(value) : NONE}
                   disabled={blocked}
                   onChange={(event) => onPatch({ mapping: mappingChange(session.mapping, field.field, columnIndex(event.target.value)) })}
-                  options={[{ value: NONE, label: '（不使用）' }, ...options]}
+                  options={[{ value: NONE, label: t('（不使用）') }, ...options]}
                 />
               </Field>
             )
           })}
           {session.fields.some((field) => field.field === 'fees') && (
             <fieldset className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-              <legend className="mb-1 text-table text-fg-2">费用列（可多选，合计为费用）</legend>
+              <legend className="mb-1 text-table text-fg-2">{t('费用列（可多选，合计为费用）')}</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                 {session.columns.map((column) => (
                   <Checkbox
                     key={column.index}
-                    label={<span className="text-table">{column.header || `第 ${column.index + 1} 列`}</span>}
+                    label={<span className="text-table">{column.header || t('第 {column} 列', { column: column.index + 1 })}</span>}
                     checked={fees.includes(column.index)}
                     disabled={blocked}
                     onChange={(event) => onPatch({

@@ -33,8 +33,9 @@ from typing import Dict, List, Optional
 
 from core.ledger import LedgerError, replay, replay_as_of
 from core.importers.dedupe import same_listing
-from core.importers.transactions import _CASH_SIGN, BOOKABLE, NOT_HERE, Row, _event, ledger_reason
+from core.importers.transactions import _CASH_SIGN, BOOKABLE, Row, _event, ledger_reason
 from core.importers.values import money, text
+from core.texts import msg
 
 CHUNK = 200
 MAX_BISECT = 12
@@ -69,17 +70,23 @@ def explain(exc: Exception, row: Row, state: Optional[dict]) -> str:
     if 'Insufficient native cash' in message:
         need = Decimal(event['quantity']) * Decimal(event['price']) + Decimal(event.get('fee', '0'))
         have = Decimal(state['cash_balances'].get(unit, '0')) if state else None
-        return (f'现金不足：这笔买入需要 {unit} {money(need)}' + (f'，账本当时只有 {money(have)}' if have is not None else '') +
-                '。可能缺少更早的银行转证券或卖出记录；如确为融资买入，可对这一行选择“允许融资”。')
+        if have is None:
+            return msg('现金不足：这笔买入需要 {unit} {need}。可能缺少更早的银行转证券或卖出记录；如确为融资买入，可对这一行选择“允许融资”。',
+                       unit=unit, need=money(need))
+        return msg('现金不足：这笔买入需要 {unit} {need}，账本当时只有 {have}。可能缺少更早的银行转证券或卖出记录；如确为融资买入，可对这一行选择“允许融资”。',
+                   unit=unit, need=money(need), have=money(have))
     if 'Cannot sell more shares than held' in message:
         held = (state['positions'].get(event.get('ticker'), {}).get('quantity', '0') if state else None)
-        return (f'卖出 {event.get("quantity")} 股，但账本当时' + (f'只持有 {held} 股' if held is not None else '持仓不足') +
-                '。请核对数量；如果数量没错，请先在账本里补录期初持仓或更早的买入。')
+        if held is None:
+            return msg('卖出 {quantity} 股，但账本当时持仓不足。请核对数量；如果数量没错，请先在账本里补录期初持仓或更早的买入。',
+                       quantity=event.get('quantity'))
+        return msg('卖出 {quantity} 股，但账本当时只持有 {held} 股。请核对数量；如果数量没错，请先在账本里补录期初持仓或更早的买入。',
+                   quantity=event.get('quantity'), held=held)
     if 'Split requires an existing position' in message:
-        return f'送转股需要已有持仓，但账本当时没有这只证券。{NOT_HERE}：请先在账本里补录这只证券的持仓或买入。'
+        return msg('送转股需要已有持仓，但账本当时没有这只证券。这一行无法在这里修改：请先在账本里补录这只证券的持仓或买入。')
     if 'Create an opening balance' in message:
-        return f'账户还没有期初余额。{NOT_HERE}：请先建立期初。'
-    return f'账本无法接受这一行：{ledger_reason(exc)}。{NOT_HERE}：请核对后在账本里手工记录，或把它设为跳过。'
+        return msg('账户还没有期初余额。这一行无法在这里修改：请先建立期初。')
+    return msg('账本无法接受这一行：{reason}。这一行无法在这里修改：请核对后在账本里手工记录，或把它设为跳过。', reason=ledger_reason(exc))
 
 
 def opening_date(existing: List[dict], account: str) -> Optional[str]:
@@ -92,23 +99,25 @@ def opening_date(existing: List[dict], account: str) -> Optional[str]:
 def _split_event(row: Row, ctx, state: dict) -> bool:
     held = state['positions'].get(row.ticker)
     if not held:
-        row.set('review', '送转股：账本当时没有这只证券的持仓，无法计算比例。请核对。', needs=['kind'])
+        row.set('review', msg('送转股：账本当时没有这只证券的持仓，无法计算比例。请核对。'), needs=['kind'])
         return False
     held_quantity = Decimal(held['quantity'])
     total = held_quantity + row.split_added
     if row.share_balance is not None and row.share_balance != total:
-        row.set('review', f'送转股：账本持有 {text(held_quantity)} + 到账 {text(row.split_added)} = {text(total)}，'
-                          f'但文件的股份余额是 {text(row.share_balance)}。请核对到账数量。', needs=['quantity'])
+        row.set('review', msg('送转股：账本持有 {held} + 到账 {added} = {total}，但文件的股份余额是 {balance}。请核对到账数量。',
+                              held=text(held_quantity), added=text(row.split_added), total=text(total),
+                              balance=text(row.share_balance)), needs=['quantity'])
         return False
     with localcontext() as context:
         context.prec = 60
         ratio = total / held_quantity
         exact = ratio.quantize(Decimal('1e-12'))
     if exact * held_quantity != total:
-        row.set('review', f'送转股比例 {text(total)}/{text(held_quantity)} 不能用有限小数精确表示，账本按比例记送转股，'
-                          f'会产生零碎股数。{NOT_HERE}：请把它设为跳过，再在账本里手工调整这只证券的持仓。')
+        row.set('review', msg('送转股比例 {total}/{held} 不能用有限小数精确表示，账本按比例记送转股，会产生零碎股数。这一行无法在这里修改：请把它设为跳过，'
+                              '再在账本里手工调整这只证券的持仓。', total=text(total), held=text(held_quantity)))
         return False
-    row.notes.append(f'送转股比例 = ({text(held_quantity)} + {text(row.split_added)}) / {text(held_quantity)} = {text(exact)}')
+    row.notes.append(msg('送转股比例 = ({held} + {added}) / {held} = {ratio}', held=text(held_quantity),
+                         added=text(row.split_added), ratio=text(exact)))
     event = _event(row, ctx, '', kind='split', ticker=row.ticker, ratio=exact)
     if event is None:
         return False
@@ -124,10 +133,10 @@ def simulate(rows: List[Row], existing: List[dict], account: str, ctx) -> Option
     kept = []
     for row in candidates:
         if start and row.date < start:
-            row.set('skipped', f'早于账户期初（{start}）：期初余额应已包含这一笔。')
+            row.set('skipped', msg('早于账户期初（{start}）：期初余额应已包含这一笔。', start=start))
             continue
         if start and row.date == start:
-            row.notes.append(f'与账户期初同一天（{start}）：如果期初余额已经包含这一笔，请取消勾选。')
+            row.notes.append(msg('与账户期初同一天（{start}）：如果期初余额已经包含这一笔，请取消勾选。', start=start))
         kept.append(row)
     candidates = kept
     try:
@@ -204,8 +213,7 @@ def _full(candidates: List[Row], existing: List[dict], account: str, as_of: str)
     """Interleaved with confirmed events: replay everything, bisect to find refused rows."""
     for row in candidates:
         if row.category == 'split' and not row.events:
-            row.set('review', '账本里已有日期在这一行之后的记录，导入无法确定送转股前的持股数量，也就算不出送转比例。'
-                              f'{NOT_HERE}：请把它设为跳过，再在账本里按比例记录这次送转股。')
+            row.set('review', msg('账本里已有日期在这一行之后的记录，导入无法确定送转股前的持股数量，也就算不出送转比例。这一行无法在这里修改：请把它设为跳过，再在账本里按比例记录这次送转股。'))
     rows = [r for r in candidates if r.status in BOOKABLE]
     for attempt in range(MAX_BISECT + 1):
         try:
@@ -215,7 +223,7 @@ def _full(candidates: List[Row], existing: List[dict], account: str, as_of: str)
             pass
         if attempt == MAX_BISECT:
             for row in rows:
-                row.set('review', f'与账本里较晚的记录交错，无法逐行校验。{NOT_HERE}：请缩小导入的日期范围后重新导入。')
+                row.set('review', msg('与账本里较晚的记录交错，无法逐行校验。这一行无法在这里修改：请缩小导入的日期范围后重新导入。'))
             rows = []
             break
         low, high = 1, len(rows)
@@ -230,10 +238,10 @@ def _full(candidates: List[Row], existing: List[dict], account: str, as_of: str)
         needs: List[str] = []
         try:
             replay(_sequenced(existing, rows[:low]))
-            reason = f'与账本里较晚的记录冲突。{NOT_HERE}：请核对账本里日期更晚的记录'
+            reason = msg('与账本里较晚的记录冲突。这一行无法在这里修改：请核对账本里日期更晚的记录')
         except LedgerError as exc:
             reason, needs = explain(exc, culprit, None), refusal_needs(exc)
-        culprit.set('review', reason + '（账本里有日期更晚的记录，请核对）', needs=needs)
+        culprit.set('review', reason + msg('（账本里有日期更晚的记录，请核对）'), needs=needs)
         rows.remove(culprit)
     try:
         final = replay_as_of(_sequenced(existing, rows), as_of)  # the file's balances are as of its last date
@@ -251,9 +259,9 @@ def balances(rows: List[Row], state: Optional[dict], existing: List[dict], accou
     share_rows = [r for r in ordered if r.share_balance is not None and r.code and r.category != 'repo'
                   and (r.ticker or r.status == 'review' and r.share_balance != 0)]
     if not cash_rows and not share_rows:
-        return {'available': False, 'reason': '文件没有资金余额或股份余额列，无法对账。'}
+        return {'available': False, 'reason': msg('文件没有资金余额或股份余额列，无法对账。')}
     if state is None:
-        return {'available': False, 'reason': '账户还没有期初余额，或账本无法计算导入后的余额，暂时无法对账。'}
+        return {'available': False, 'reason': msg('账户还没有期初余额，或账本无法计算导入后的余额，暂时无法对账。')}
     last_date = ordered[-1].date if ordered else None
     cash = {}
     for row in cash_rows:
@@ -270,8 +278,9 @@ def balances(rows: List[Row], state: Optional[dict], existing: List[dict], accou
         status = '差额' if abs(difference) >= TOLERANCE else '未核对' if pending else '一致'
         cash_items.append({'currency': unit, 'file': text(row.cash_balance), 'ledger': text(ledger_value),
                            'difference': text(difference), 'row': row.row, 'status': status,
-                           'label': {'一致': '一致', '差额': f'差 {unit} {_cents(text(difference))}',
-                                     '未核对': f'未核对：还有 {len(pending)} 行没有入账'}[status]})
+                           'label': {'一致': msg('一致'), '差额': msg('差 {unit} {amount}', unit=unit,
+                                                           amount=_cents(text(difference))),
+                                     '未核对': msg('未核对：还有 {count} 行没有入账', count=len(pending))}[status]})
     latest: Dict[str, Row] = {}
     for row in share_rows:
         latest[row.ticker or row.code] = row
@@ -280,7 +289,7 @@ def balances(rows: List[Row], state: Optional[dict], existing: List[dict], accou
         if not row.ticker:
             positions.append({'ticker': None, 'code': row.code, 'name': row.name, 'file': text(row.share_balance),
                               'ledger': None, 'difference': None, 'row': row.row, 'status': '未核对',
-                              'label': '代码未确定，未核对'})
+                              'label': msg('代码未确定，未核对')})
             continue
         ledger_value = _listing_quantity(state, row.ticker)
         difference = ledger_value - row.share_balance
@@ -290,13 +299,14 @@ def balances(rows: List[Row], state: Optional[dict], existing: List[dict], accou
         status = '差额' if difference != 0 else '未核对' if pending else '一致'
         positions.append({'ticker': row.ticker, 'code': row.code, 'name': row.name, 'file': text(row.share_balance),
                           'ledger': text(ledger_value), 'difference': text(difference), 'row': row.row,
-                          'status': status, 'label': {'一致': '一致', '差额': f'差 {text(difference)} 股',
-                                                      '未核对': f'未核对：还有 {len(pending)} 行没有入账'}[status]})
+                          'status': status, 'label': {'一致': msg('一致'), '差额': msg('差 {quantity} 股', quantity=text(difference)),
+                                                      '未核对': msg('未核对：还有 {count} 行没有入账', count=len(pending))}[status]})
     causes = _causes(rows, cash_items, positions, existing, last_date, account)
     agreed = sum(1 for p in positions if p['status'] == '一致')
-    summary = ' · '.join(
-        [f"导入后 {c['currency']} 现金 {_cents(c['ledger'])}，券商资金余额 {_cents(c['file'])}，{c['label']}"
-         for c in cash_items] + ([f'股份余额 {agreed}/{len(positions)} 一致'] if positions else []))
+    summary = msg(' · ').join(
+        [msg('导入后 {currency} 现金 {ledger}，券商资金余额 {file}，{label}', currency=c['currency'], ledger=_cents(c['ledger']),
+             file=_cents(c['file']), label=c['label'])
+         for c in cash_items] + ([msg('股份余额 {agreed}/{count} 一致', agreed=agreed, count=len(positions))] if positions else []))
     return {'available': True, 'as_of': last_date, 'cash': cash_items, 'positions': positions, 'causes': causes,
             'summary': summary,
             'consistent': all(c['status'] == '一致' for c in cash_items) and all(p['status'] == '一致' for p in positions)}
@@ -313,7 +323,8 @@ def _causes(rows, cash_items, positions, existing, last_date, account) -> List[s
             pending = [r.row for r in rows if r.ticker == item['ticker'] and not (r.status in BOOKABLE and r.include)
                        and r.status not in ('imported', 'skipped')]
             if pending:
-                causes.append(f"{item['ticker']} 有 {len(pending)} 行没有入账（第 {'、'.join(map(str, pending))} 行）")
+                causes.append(msg('{ticker} 有 {count} 行没有入账（第 {rows} 行）', ticker=item['ticker'], count=len(pending),
+                                  rows=msg('、').join(map(str, pending))))
     if all(c['status'] == '一致' for c in cash_items):
         return causes
     excluded = defaultdict(lambda: [0, Decimal(0)])
@@ -325,12 +336,13 @@ def _causes(rows, cash_items, positions, existing, last_date, account) -> List[s
     total = sum((value for _count, value in excluded.values()), Decimal(0))
     from core.importers.transactions import STATUS_LABELS
     for status, (count, value) in sorted(excluded.items()):
-        causes.append(f'{STATUS_LABELS[status]} {count} 行没有入账，资金变动合计 {money(value)}')
+        causes.append(msg('{status} {count} 行没有入账，资金变动合计 {money}', status=STATUS_LABELS[status],
+                          count=count, money=money(value)))
     for item in cash_items:
         if item['status'] == '差额' and total and abs(Decimal(item['difference']) + total) < TOLERANCE:
-            causes.append('差额正好等于这些未入账行的资金变动合计')
+            causes.append(msg('差额正好等于这些未入账行的资金变动合计'))
     later = [e for e in existing if e.get('account') == account and last_date and e['date'] > last_date]
     if later:
-        causes.append(f'账本里还有 {len(later)} 笔日期晚于 {last_date} 的记录，文件余额不包含它们')
-    causes.append('也可能是期初现金、更早的记录或手工录入的金额与券商不一致')
+        causes.append(msg('账本里还有 {count} 笔日期晚于 {last_date} 的记录，文件余额不包含它们', count=len(later), last_date=last_date))
+    causes.append(msg('也可能是期初现金、更早的记录或手工录入的金额与券商不一致'))
     return causes

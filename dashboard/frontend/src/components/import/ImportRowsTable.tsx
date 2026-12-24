@@ -7,6 +7,7 @@
 import { ChevronLeft, ChevronRight, Pencil, SkipForward, Undo2 } from 'lucide-react'
 import { Badge, Button, Checkbox, DataTable, EmptyState, LongValue, Tabs, cx, numeric, type Column } from '@/components/ui'
 import { longLine } from '@/lib/format'
+import { t, tc } from '@/lib/i18n'
 import {
   PAGE_SIZE, neededColumns, pageCount, pageLabel, rowActions, rowExplanation, rowLines, statusLabel, statusTabs, statusTone,
   type FigureField, type RowLine,
@@ -31,7 +32,7 @@ export interface ImportRowsTableProps {
   disabledReason?: string
 }
 
-const PENDING_TEXT = '待填写'
+const PENDING_TEXT = t('待填写')
 
 const NOTE: Partial<Record<FigureField, 'priceNote' | 'feeNote'>> = { price: 'priceNote', fee: 'feeNote' }
 
@@ -93,20 +94,20 @@ export function ImportRowsTable({
       <div className="flex justify-end gap-1">
         {offered.edit && (
           <Button size="sm" variant="secondary" icon={Pencil} disabledReason={disabledReason} disabled={busy} onClick={() => onEdit(row)}
-            aria-label={`处理第 ${row.row} 行`} title={tip('处理')}>
-            {text('处理')}
+            aria-label={t('处理第 {row} 行', { row: row.row })} title={tip(t('处理'))}>
+            {text(t('处理'))}
           </Button>
         )}
         {offered.skip && (
           <Button size="sm" variant="ghost" icon={SkipForward} disabledReason={disabledReason} disabled={busy} onClick={() => onSkip(row)}
-            aria-label={`跳过第 ${row.row} 行`} title={tip('跳过')}>
-            {text('跳过')}
+            aria-label={t('跳过第 {row} 行', { row: row.row })} title={tip(t('跳过'))}>
+            {text(t('跳过'))}
           </Button>
         )}
         {offered.reset && (
           <Button size="sm" variant="ghost" icon={Undo2} disabledReason={disabledReason} disabled={busy} onClick={() => onReset(row)}
-            aria-label={`撤销第 ${row.row} 行的修改`} title={tip('撤销修改')}>
-            {text('撤销修改')}
+            aria-label={t('撤销第 {row} 行的修改', { row: row.row })} title={tip(t('撤销修改'))}>
+            {text(t('撤销修改'))}
           </Button>
         )}
       </div>
@@ -115,7 +116,7 @@ export function ImportRowsTable({
 
   const include = (row: ImportRow) => (row.can_include ? (
     <Checkbox
-      aria-label={`第 ${row.row} 行入账`}
+      aria-label={t('第 {row} 行入账', { row: row.row })}
       checked={row.include}
       disabled={blocked}
       onChange={(event) => onInclude(row, event.target.checked)}
@@ -123,22 +124,22 @@ export function ImportRowsTable({
   ) : null)
 
   const columns: Column<ImportRow>[] = [
-    { key: 'include', header: <span className="sr-only">入账</span>, label: '入账', width: 36, render: include },
-    { key: 'row', header: '行', numeric: true, width: 48, render: (row) => <span className="text-fg-3">{row.row}</span> },
-    { key: 'date', header: '日期', render: (row) => <Cells row={row} lines={lines(row)} field="date" numericCell /> },
-    { key: 'kind', header: '类型', render: (row) => <Cells row={row} lines={lines(row)} field="kind" /> },
-    { key: 'subject', header: '标的', render: (row) => <Subject row={row} lines={lines(row)} /> },
-    { key: 'quantity', header: '数量', numeric: true, render: (row) => <Cells row={row} lines={lines(row)} field="quantity" numericCell /> },
-    { key: 'price', header: statement === 'holdings' ? '成本价' : '价格', numeric: true, render: (row) => <Cells row={row} lines={lines(row)} field="price" numericCell /> },
+    { key: 'include', header: <span className="sr-only">{t('入账')}</span>, label: t('入账'), width: 36, render: include },
+    { key: 'row', header: t('行'), numeric: true, width: 48, render: (row) => <span className="text-fg-3">{row.row}</span> },
+    { key: 'date', header: t('日期'), render: (row) => <Cells row={row} lines={lines(row)} field="date" numericCell /> },
+    { key: 'kind', header: t('类型'), render: (row) => <Cells row={row} lines={lines(row)} field="kind" /> },
+    { key: 'subject', header: t('标的'), render: (row) => <Subject row={row} lines={lines(row)} /> },
+    { key: 'quantity', header: t('数量'), numeric: true, render: (row) => <Cells row={row} lines={lines(row)} field="quantity" numericCell /> },
+    { key: 'price', header: statement === 'holdings' ? t('成本价') : t('价格'), numeric: true, render: (row) => <Cells row={row} lines={lines(row)} field="price" numericCell /> },
     ...(statement === 'holdings' ? [] : [
-      { key: 'fee', header: '费用', numeric: true, render: (row: ImportRow) => <Cells row={row} lines={lines(row)} field="fee" numericCell /> },
-      { key: 'amount', header: '金额（原币）', numeric: true, render: (row: ImportRow) => <Cells row={row} lines={lines(row)} field="amount" numericCell /> },
+      { key: 'fee', header: t('费用'), numeric: true, render: (row: ImportRow) => <Cells row={row} lines={lines(row)} field="fee" numericCell /> },
+      { key: 'amount', header: tc('导入', '金额（原币）'), numeric: true, render: (row: ImportRow) => <Cells row={row} lines={lines(row)} field="amount" numericCell /> },
     ]),
     {
-      key: 'status', header: '状态',
+      key: 'status', header: t('状态'),
       render: (row) => <Badge tone={statusTone(row.status)}>{statusLabel(row.status, session.status_labels) || row.status_label}</Badge>,
     },
-    { key: 'actions', header: <span className="sr-only">操作</span>, label: '操作', align: 'right', render: (row) => actions(row, true) },
+    { key: 'actions', header: <span className="sr-only">{t('操作')}</span>, label: t('操作'), align: 'right', render: (row) => actions(row, true) },
   ]
 
   const extra = (row: ImportRow) => {
@@ -174,15 +175,15 @@ export function ImportRowsTable({
         </div>
         {all.map((line) => {
           const figures = longLine((pick) => [
-            line.quantity.text && `${pick(line.quantity)}${statement === 'holdings' ? ' 股' : ''}`,
-            line.price.text && `@ ${pick(line.price)}${line.priceNote ? `（${line.priceNote}）` : ''}`,
-            line.fee.text && `费 ${pick(line.fee)}${line.feeNote ? `（${line.feeNote}）` : ''}`,
+            line.quantity.text && (statement === 'holdings' ? t('{quantity} 股', { quantity: pick(line.quantity) }) : pick(line.quantity)),
+            line.price.text && (line.priceNote ? t('@ {price}（{note}）', { price: pick(line.price), note: line.priceNote }) : `@ ${pick(line.price)}`),
+            line.fee.text && (line.feeNote ? t('费 {fee}（{note}）', { fee: pick(line.fee), note: line.feeNote }) : t('费 {fee}', { fee: pick(line.fee) })),
             line.amount.text && pick(line.amount),
           ].filter(Boolean).join(' · '))
           return figures.text ? <p key={`${line.key}:n`} className={cx('text-table text-fg-2', numeric)}><LongValue value={figures} /></p> : null
         })}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-caption text-fg-3">第 {row.row} 行</p>
+          <p className="text-caption text-fg-3">{t('第 {row} 行', { row: row.row })}</p>
           {actions(row, false)}
         </div>
       </div>
@@ -192,13 +193,13 @@ export function ImportRowsTable({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <Tabs
-        ariaLabel="按状态筛选"
+        ariaLabel={t('按状态筛选')}
         items={tabs.map((tab) => ({ id: tab.id, label: tab.label, count: tab.count }))}
         value={status ?? 'all'}
         onChange={(id) => onFilter(id === 'all' ? null : id)}
       />
       <DataTable
-        caption="导入预览"
+        caption={t('导入预览')}
         columns={columns}
         rows={rows}
         rowKey={(row) => String(row.row)}
@@ -207,16 +208,16 @@ export function ImportRowsTable({
         mobile="cards"
         card={card}
         renderRowExtra={extra}
-        empty={<EmptyState title="这个筛选下没有行" />}
+        empty={<EmptyState title={t('这个筛选下没有行')} />}
       />
       <div className={cx('flex flex-wrap items-center justify-between gap-2 text-table text-fg-2', numeric)}>
         <span role="status">{pageLabel(offset, rows.length, total)}</span>
         {pages > 1 && (
           <div className="flex items-center gap-1">
-            <Button size="sm" variant="ghost" icon={ChevronLeft} disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>上一页</Button>
+            <Button size="sm" variant="ghost" icon={ChevronLeft} disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>{t('上一页')}</Button>
             <span className="px-1">{page} / {pages}</span>
             <Button size="sm" variant="ghost" disabled={page >= pages || loading} onClick={() => onPage(page + 1)}>
-              下一页<ChevronRight size={14} aria-hidden />
+              {t('下一页')}<ChevronRight size={14} aria-hidden />
             </Button>
           </div>
         )}

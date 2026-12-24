@@ -5,6 +5,7 @@ import { Check, Circle, Loader2, X } from 'lucide-react'
 import { Badge, Button, InlineAlert, cx, numeric } from '@/components/ui'
 import { progressSteps, statusChip } from '@/features/backtest/result'
 import { cancelRun, refusal, type RunSnapshot } from '@/services/backtest'
+import { t } from '@/lib/i18n'
 
 const ICONS = { done: Check, active: Loader2, pending: Circle, stopped: X } as const
 
@@ -28,13 +29,13 @@ export const RunProgress = forwardRef<HTMLDivElement, { snapshot: RunSnapshot; o
     }
   }
   return (
-    <div ref={ref} tabIndex={-1} role="status" aria-label="回测进度" className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 outline-none">
+    <div ref={ref} tabIndex={-1} role="status" aria-label={t('回测进度')} className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 outline-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-title text-fg">{live ? '正在回测' : '回测没有完成'}</h2>
+          <h2 className="text-title text-fg">{live ? t('正在回测') : t('回测没有完成')}</h2>
           <Badge tone={chip.tone}>{chip.text}</Badge>
         </div>
-        {live && <Button size="sm" variant="ghost" icon={X} loading={cancelling} onClick={() => void cancel()}>取消</Button>}
+        {live && <Button size="sm" variant="ghost" icon={X} loading={cancelling} onClick={() => void cancel()}>{t('取消')}</Button>}
       </div>
       <ol className="flex flex-col gap-2 sm:flex-row sm:gap-6">
         {steps.map((step) => {
@@ -52,13 +53,13 @@ export const RunProgress = forwardRef<HTMLDivElement, { snapshot: RunSnapshot; o
           )
         })}
       </ol>
-      {live && <p className="text-table text-fg-3">第一次回测一只股票要下载行情，约 5–20 秒；之后用本地缓存。可以离开这一页，回来时进度还在。</p>}
+      {live && <p className="text-table text-fg-3">{t('第一次回测一只股票要下载行情，约 5–20 秒；之后用本地缓存。可以离开这一页，回来时进度还在。')}</p>}
       {snapshot.status === 'failed' && (
-        <InlineAlert tone="warn" title="回测失败" action={onRetry && <Button size="sm" onClick={onRetry}>修改后重试</Button>}>
-          {snapshot.error?.message ?? '服务没有给出原因'}
+        <InlineAlert tone="warn" title={t('回测失败')} action={onRetry && <Button size="sm" onClick={onRetry}>{t('修改后重试')}</Button>}>
+          {snapshot.error?.message ?? t('服务没有给出原因')}
         </InlineAlert>
       )}
-      {snapshot.status === 'cancelled' && <InlineAlert tone="warn">回测已取消，没有结果。</InlineAlert>}
+      {snapshot.status === 'cancelled' && <InlineAlert tone="warn">{t('回测已取消，没有结果。')}</InlineAlert>}
       {problem && <InlineAlert tone="warn">{problem}</InlineAlert>}
     </div>
   )

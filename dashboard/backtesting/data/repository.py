@@ -76,6 +76,7 @@ from backtesting.data.store import (
 )
 from backtesting.data.symbols import INDEX, Symbol, resolve
 from core.provider_errors import log_failure
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +253,7 @@ def normalize_adjust(adjust) -> str:
     if value == "none":
         value = ""
     if value not in SUPPORTED_ADJUSTMENTS:
-        raise ValueError(f"不支持的复权方式 {adjust!r}; 可选 qfq (前复权) / hfq (后复权) / 空 (不复权)")
+        raise ValueError(msg("不支持的复权方式 {adjust}; 可选 qfq (前复权) / hfq (后复权) / 空 (不复权)", adjust=f"{adjust!r}"))
     return value
 
 
@@ -321,7 +322,7 @@ class BarRepository:
         except BarsUnavailableError as exc:
             if not hints:
                 raise
-            raise BarsUnavailableError(f"{exc} {' '.join(hints)}") from None
+            raise BarsUnavailableError(msg(" ").join([str(exc), *hints])) from None
         before = frame[frame.index < start_ts]
         if warmup_bars and len(before) < warmup_bars and len(frame) \
                 and frame.index[0] <= load_start + pd.Timedelta(days=10):
@@ -470,8 +471,9 @@ class BarRepository:
         if adjust in available:
             return []
         return [
-            f"本地另有{_ADJUST_NAMES[other]}数据 ({info['store_key']}, {info['first']}~{info['last']}, "
-            f"来源 {'+'.join(info['sources'])}) 未使用; 要用它请选择{_ADJUST_NAMES[other]}"
+            msg("本地另有{adjusted}数据 ({key}, {first}~{last}, 来源 {sources}) 未使用; 要用它请选择{adjusted}",
+                adjusted=_ADJUST_NAMES[other], key=info["store_key"], first=info["first"], last=info["last"],
+                sources="+".join(info["sources"]))
             for other, info in available.items() if other in _ADJUST_NAMES
         ]
 
@@ -550,16 +552,16 @@ class BarRepository:
         short = held is not None and allow_download and not held["seam"] and need_before > 0 \
             and len(self._read(held["key"], held["since"], window_start - pd.Timedelta(days=1), adjust)) < need_before
         if held is not None and not short and (not held["seam"] or not allow_download):
-            return self._read_window(held, hi, adjust, now, None if allow_download else "未允许下载", stale)
+            return self._read_window(held, hi, adjust, now, None if allow_download else msg("未允许下载"), stale)
 
         warnings: List[str] = []
-        reason = "未允许下载"
+        reason = msg("未允许下载")
         if allow_download:
             try:
                 frame = self.loader.get_daily(sym.ticker, _day(lo), _day(hi), adjust)
                 require_valid_daily_bars(frame, symbol=sym.ticker, adjust=adjust)
             except Exception as exc:  # network, provider or validation failure
-                reason = f"下载失败 ({_why_failed(sym.ticker, exc)})"
+                reason = msg("下载失败 ({why})", why=_why_failed(sym.ticker, exc))
             else:
                 # Judged at the time the frame was fetched: a loader may hand back a
                 # frame it fetched earlier (attrs["fetched_at"]). A bar dated after the
@@ -620,11 +622,11 @@ class BarRepository:
             if best == sym.ticker:
                 break
         stale += best_stale
-        label = adjust or "不复权"
         if best is None:
             raise BarsUnavailableError(
-                f"{sym.ticker} ({label}) {_day(lo)}~{_day(hi)} 本地没有缓存数据, 且{reason}. "
-                f"请联网重试, 或导入覆盖该区间的 CSV."
+                msg("{ticker} {adjust} {first}~{last} 本地没有缓存数据, 且{reason}. 请联网重试, 或导入覆盖该区间的 CSV.",
+                    ticker=sym.ticker, adjust=f"({adjust})" if adjust else msg("(不复权)"),
+                    first=_day(lo), last=_day(hi), reason=reason)
             )
         warnings.append(
             f"离线: 只用本地缓存 {_day(best_frame.index[0])}~{_day(best_frame.index[-1])} "
@@ -706,7 +708,7 @@ class BarRepository:
         return "+".join(sources) if sources else "unknown"
 
 
-_ADJUST_NAMES = {"qfq": "前复权", "hfq": "后复权", "": "不复权"}
+_ADJUST_NAMES = {"qfq": msg("前复权"), "hfq": msg("后复权"), "": msg("不复权")}
 
 UNADJUSTED_NOTE = (
     "不复权价格: 分红、送转、拆合股和配股都没有计入, 除权日的价格下跳会被当成亏损, 分红现金也不会到账, "

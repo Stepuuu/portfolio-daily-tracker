@@ -14,6 +14,7 @@ import {
   primaryClass,
   Select,
 } from "./LabUi";
+import { t } from '@/lib/i18n';
 
 const emptyProfile = (): LabConnection => ({
   id: `connection-${Date.now()}`,
@@ -54,7 +55,7 @@ export default function LabConnections() {
       await labService.saveConnection(profile);
       await client.invalidateQueries({ queryKey: ["lab-connections"] });
       setDraft(null);
-      setNotice("连接配置已保存。可以检查接入条件，再返回工作台开始研究。");
+      setNotice(t('连接配置已保存。可以检查接入条件，再返回工作台开始研究。'));
     } catch (e) {
       setError(getApiErrorMessage(e));
     } finally {
@@ -70,8 +71,14 @@ export default function LabConnections() {
       const ready =
         (result.available ?? result.ok ?? result.configured) &&
         result.authenticated !== false;
+      const reason =
+        result.reason ||
+        result.message ||
+        t('此检查不发送模型请求；实际可用性会在研究开始时验证。');
       setNotice(
-        `${ready ? "接入条件已就绪" : "接入条件尚未满足"}：${result.reason || result.message || "此检查不发送模型请求；实际可用性会在研究开始时验证。"}`,
+        ready
+          ? t('接入条件已就绪：{reason}', { reason })
+          : t('接入条件尚未满足：{reason}', { reason }),
       );
     } catch (e) {
       setError(getApiErrorMessage(e));
@@ -81,8 +88,8 @@ export default function LabConnections() {
   }
   return (
     <Panel
-      title="研究模型接入"
-      detail="手动实验可以独立运行。自动研究可使用兼容 API 或已经安装并登录的官方客户端。"
+      title={t('研究模型接入')}
+      detail={t('手动实验可以独立运行。自动研究可使用兼容 API 或已经安装并登录的官方客户端。')}
       action={
         <button
           className={buttonClass}
@@ -96,7 +103,7 @@ export default function LabConnections() {
           }}
         >
           <Plus size={15} />
-          新增连接
+          {t('新增连接')}
         </button>
       }
     >
@@ -130,7 +137,7 @@ export default function LabConnections() {
                     {profile.name}
                   </h3>
                   <p className="mt-1 break-all text-caption text-fg-3">
-                    {profile.provider} · {profile.model || "客户端默认模型"}
+                    {profile.provider} · {profile.model || t('客户端默认模型')}
                   </p>
                 </div>
               </div>
@@ -142,7 +149,7 @@ export default function LabConnections() {
                     setNotice("");
                   }}
                 >
-                  编辑
+                  {t('编辑')}
                 </button>
                 <button
                   className={buttonClass}
@@ -154,7 +161,7 @@ export default function LabConnections() {
                   ) : (
                     <Check size={14} />
                   )}
-                  检查接入条件
+                  {t('检查接入条件')}
                 </button>
               </div>
             </article>
@@ -162,7 +169,7 @@ export default function LabConnections() {
         </div>
         {profiles.isSuccess && !profiles.data.length && !draft && (
           <p className="rounded-lg border border-dashed border-line p-5 text-body leading-6 text-fg-3">
-            还没有研究模型连接。可以先运行手动实验，或添加一个连接开始自动研究。
+            {t('还没有研究模型连接。可以先运行手动实验，或添加一个连接开始自动研究。')}
           </p>
         )}
         {capabilities.isError && (
@@ -179,7 +186,7 @@ export default function LabConnections() {
                 title={p.reason}
                 className={`rounded-lg border px-2 py-1 text-caption ${p.available ? "border-line-input/60 text-fg" : "border-line text-fg-3"}`}
               >
-                {p.label} · {p.available ? "可配置" : p.reason || "未就绪"}
+                {p.label} · {p.available ? t('可配置') : p.reason || t('未就绪')}
               </span>
             ))}
           </div>
@@ -197,16 +204,16 @@ export default function LabConnections() {
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="连接名称">
+              <Field label={t('连接名称')}>
                 <Input
                   required
                   maxLength={80}
                   value={draft.name}
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                  placeholder="我的研究模型"
+                  placeholder={t('我的研究模型')}
                 />
               </Field>
-              <Field label="接入方式">
+              <Field label={t('接入方式')}>
                 <Select
                   value={draft.provider}
                   onChange={(e) =>
@@ -232,11 +239,11 @@ export default function LabConnections() {
                 </Select>
               </Field>
               <Field
-                label="模型名称"
+                label={t('模型名称')}
                 help={
                   cli
-                    ? "留空使用客户端默认模型。"
-                    : "填写服务提供方实际支持的模型 ID。"
+                    ? t('留空使用客户端默认模型。')
+                    : t('填写服务提供方实际支持的模型 ID。')
                 }
               >
                 <Input
@@ -250,7 +257,7 @@ export default function LabConnections() {
                   }
                 />
               </Field>
-              <Field label="单次模型调用超时（秒）">
+              <Field label={t('单次模型调用超时（秒）')}>
                 <Input
                   type="number"
                   min={10}
@@ -265,8 +272,8 @@ export default function LabConnections() {
               {!cli && (
                 <>
                   <Field
-                    label="API 地址（可选）"
-                    help="留空使用服务默认地址。地址中不要包含密钥。"
+                    label={t('API 地址（可选）')}
+                    help={t('留空使用服务默认地址。地址中不要包含密钥。')}
                   >
                     <Input
                       type="url"
@@ -278,8 +285,8 @@ export default function LabConnections() {
                     />
                   </Field>
                   <Field
-                    label="密钥环境变量名"
-                    help="填写变量名称；密钥在启动后端的环境中设置。"
+                    label={t('密钥环境变量名')}
+                    help={t('填写变量名称；密钥在启动后端的环境中设置。')}
                   >
                     <Input
                       pattern="[A-Z][A-Z0-9_]*"
@@ -295,12 +302,12 @@ export default function LabConnections() {
             </div>
             {cli && (
               <p className="text-caption leading-6 text-fg-3">
-                使用后端所在环境中客户端已有的登录状态。连接检查确认客户端可找到；授权或网络问题会在任务事件中显示。
+                {t('使用后端所在环境中客户端已有的登录状态。连接检查确认客户端可找到；授权或网络问题会在任务事件中显示。')}
               </p>
             )}
             {readOnlyReason && (
               <p role="status" className="text-caption text-fg-3">
-                {readOnlyReason}：现在不能保存连接。
+                {t('{readOnlyReason}：现在不能保存连接。', { readOnlyReason })}
               </p>
             )}
             <div className="flex gap-3">
@@ -314,7 +321,7 @@ export default function LabConnections() {
                 ) : (
                   <Save size={16} />
                 )}
-                保存连接
+                {t('保存连接')}
               </button>
               <button
                 type="button"
@@ -322,7 +329,7 @@ export default function LabConnections() {
                 disabled={!!busy}
                 onClick={() => setDraft(null)}
               >
-                取消编辑
+                {t('取消编辑')}
               </button>
             </div>
           </form>

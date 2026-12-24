@@ -43,7 +43,9 @@
 import { fmtPct } from '../../lib/format.ts'
 import { decAdd, decCmp, decMul } from '../ledger/decimal.ts'
 import { percentChange } from '../market/decimal.ts'
+import { FEE_NAMES, SIDES, UNITS, worded } from './words.ts'
 import type { ApiRefusal, Defaults, Preset, PresetParam, RunBody, StrategyInfo } from './types.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
@@ -54,18 +56,18 @@ export type TabId = 'quick' | 'sweep' | 'history' | 'data' | 'strategies'
 export type LinkSource = 'holding' | 'plan' | 'watch'
 
 export const TABS: { id: TabId; label: string }[] = [
-  { id: 'quick', label: '快速回测' },
-  { id: 'sweep', label: '参数搜索' },
-  { id: 'history', label: '历史' },
-  { id: 'data', label: '数据' },
-  { id: 'strategies', label: '策略文件' },
+  { id: 'quick', label: t('快速回测') },
+  { id: 'sweep', label: t('参数搜索') },
+  { id: 'history', label: t('历史') },
+  { id: 'data', label: t('数据') },
+  { id: 'strategies', label: t('策略文件') },
 ]
 
 export const PERIODS: { value: PeriodPreset; label: string }[] = [
-  { value: '1y', label: '近1年' },
-  { value: '3y', label: '近3年' },
-  { value: '5y', label: '近5年' },
-  { value: 'custom', label: '自定义' },
+  { value: '1y', label: t('近1年') },
+  { value: '3y', label: t('近3年') },
+  { value: '5y', label: t('近5年') },
+  { value: 'custom', label: t('自定义') },
 ]
 
 /** The method of a run: a preset from GET /presets or a strategy from GET /strategies. */
@@ -175,18 +177,19 @@ function boundText(value: number, unit: string | undefined): string {
 export function checkNumber(text: string, bounds: Bounds): string | null {
   const value = text.trim()
   if (value === '') return null
-  if (!NUMBER.test(value)) return `${bounds.label}应为数字`
+  if (!NUMBER.test(value)) return t('{label}应为数字', { label: bounds.label })
   const number = Number(value) // exact-ok: checking typed input against bounds
-  if (bounds.integer && !Number.isInteger(number)) return `${bounds.label}应为整数`
+  if (bounds.integer && !Number.isInteger(number)) return t('{label}应为整数', { label: bounds.label })
   const { min, max, unit } = bounds
   const low = min !== null && min !== undefined && (bounds.minExclusive ? number <= min : number < min)
   const high = max !== null && max !== undefined && (bounds.maxExclusive ? number >= max : number > max)
   if (low || high) {
     if (min !== null && min !== undefined && max !== null && max !== undefined && !bounds.minExclusive && !bounds.maxExclusive) {
-      return `${bounds.label}应在 ${boundText(min, unit)} 到 ${boundText(max, unit)} 之间`
+      return t('{label}应在 {min} 到 {max} 之间', { label: bounds.label, min: boundText(min, unit), max: boundText(max, unit) })
     }
-    if (low) return `${bounds.label}${bounds.minExclusive ? '必须大于' : '不能小于'} ${boundText(min!, unit)}`
-    return `${bounds.label}${bounds.maxExclusive ? '必须小于' : '不能大于'} ${boundText(max!, unit)}`
+    const said = { label: bounds.label, bound: boundText(low ? min! : max!, unit) }
+    if (low) return bounds.minExclusive ? t('{label}必须大于 {bound}', said) : t('{label}不能小于 {bound}', said)
+    return bounds.maxExclusive ? t('{label}必须小于 {bound}', said) : t('{label}不能大于 {bound}', said)
   }
   return null
 }
@@ -233,20 +236,20 @@ function strategyValue(text: string, original: unknown): number | string | boole
 export function buildRunBody(form: FormState, context: BuildContext): BuildResult {
   const errors: FieldErrors = {}
   const body: RunBody = { ticker: form.ticker.trim() }
-  if (!body.ticker) errors.ticker = '请填写要回测的标的，例如 600519 或 SHA:600519'
+  if (!body.ticker) errors.ticker = t('请填写要回测的标的，例如 600519 或 SHA:600519')
 
   if (!form.method) {
-    errors.method = '请选择一个方法'
+    errors.method = t('请选择一个方法')
   } else if (form.method.kind === 'preset') {
     const preset = context.presets.find((item) => item.id === form.method!.id)
-    if (!preset) errors.method = '这个方法现在不可用，请重新选择'
+    if (!preset) errors.method = t('这个方法现在不可用，请重新选择')
     body.preset = form.method.id
     const params: Record<string, number | string> = {}
     for (const param of preset?.params ?? []) {
       const text = (form.params[param.key] ?? '').trim()
       if (text === '') continue
       if (isDateParam(param)) {
-        if (!validDay(text)) errors[`param:${param.key}`] = `${param.label}应为 YYYY-MM-DD 格式的日期`
+        if (!validDay(text)) errors[`param:${param.key}`] = t('{label}应为 YYYY-MM-DD 格式的日期', { label: param.label })
         params[param.key] = text
         continue
       }
@@ -262,7 +265,7 @@ export function buildRunBody(form: FormState, context: BuildContext): BuildResul
     for (const [key, original] of Object.entries(strategy?.parameters ?? {})) {
       const text = form.params[key]
       if (text === undefined || text.trim() === '') continue
-      if (typeof original === 'number' && !NUMBER.test(text.trim())) errors[`param:${key}`] = `${key} 应为数字`
+      if (typeof original === 'number' && !NUMBER.test(text.trim())) errors[`param:${key}`] = t('{key} 应为数字', { key })
       params[key] = strategyValue(text, original)
     }
     if (Object.keys(params).length) body.params = params
@@ -270,14 +273,14 @@ export function buildRunBody(form: FormState, context: BuildContext): BuildResul
 
   if (form.period === 'custom') {
     body.period = 'custom'
-    if (!form.start.trim()) errors.start = '自定义区间需要开始日期'
-    else if (!validDay(form.start.trim())) errors.start = '开始日期应为 YYYY-MM-DD'
+    if (!form.start.trim()) errors.start = t('自定义区间需要开始日期')
+    else if (!validDay(form.start.trim())) errors.start = t('开始日期应为 YYYY-MM-DD')
     else body.start_date = form.start.trim()
     if (form.end.trim()) {
-      if (!validDay(form.end.trim())) errors.end = '结束日期应为 YYYY-MM-DD'
+      if (!validDay(form.end.trim())) errors.end = t('结束日期应为 YYYY-MM-DD')
       else body.end_date = form.end.trim()
     }
-    if (body.start_date && body.end_date && body.start_date >= body.end_date) errors.end = '结束日期必须晚于开始日期'
+    if (body.start_date && body.end_date && body.start_date >= body.end_date) errors.end = t('结束日期必须晚于开始日期')
   } else if (form.period !== '3y') {
     body.period = form.period
   }
@@ -288,29 +291,29 @@ export function buildRunBody(form: FormState, context: BuildContext): BuildResul
     if (problem) errors[key] = problem
     else set(Number(text.trim())) // exact-ok: typed input to the request's number
   }
-  numberField('capital', form.capital, { label: '本金', min: 0, minExclusive: true, max: 1e12 }, (v) => { body.capital = v })
+  numberField('capital', form.capital, { label: t('本金'), min: 0, minExclusive: true, max: 1e12 }, (v) => { body.capital = v })
   const rate = (key: FieldKey, text: string, label: string, set: (value: number) => void) => {
     if (!text.trim()) return
     const problem = checkNumber(text, { label, min: 0, max: 1, maxExclusive: true, unit: '%' })
     if (problem) errors[key] = problem
     else set(percentToFraction(text))
   }
-  rate('commissionBuy', form.commissionBuy, '买入佣金率', (v) => { body.commission_buy = v })
-  rate('commissionSell', form.commissionSell, '卖出佣金率', (v) => { body.commission_sell = v })
-  numberField('minCommission', form.minCommission, { label: '每笔最低佣金', min: 0, max: 1000 }, (v) => { body.min_commission = v })
+  rate('commissionBuy', form.commissionBuy, t('买入佣金率'), (v) => { body.commission_buy = v })
+  rate('commissionSell', form.commissionSell, t('卖出佣金率'), (v) => { body.commission_sell = v })
+  numberField('minCommission', form.minCommission, { label: t('每笔最低佣金'), min: 0, max: 1000 }, (v) => { body.min_commission = v })
   if (form.slippage.trim()) {
-    const problem = checkNumber(form.slippage, { label: '滑点', min: 0, max: 5, maxExclusive: true, unit: '%' })
+    const problem = checkNumber(form.slippage, { label: t('滑点'), min: 0, max: 5, maxExclusive: true, unit: '%' })
     if (problem) errors.slippage = problem
     else body.slippage_pct = percentToFraction(form.slippage)
   }
-  numberField('lotSize', form.lotSize, { label: '每手股数', min: 1, max: 1_000_000, integer: true }, (v) => { body.lot_size = v })
-  numberField('warmup', form.warmup, { label: '预热', min: 0, max: 400, integer: true, unit: ' 根' }, (v) => { body.warmup = v })
+  numberField('lotSize', form.lotSize, { label: t('每手股数'), min: 1, max: 1_000_000, integer: true }, (v) => { body.lot_size = v })
+  numberField('warmup', form.warmup, { label: t('预热'), min: 0, max: 400, integer: true, unit: t(' 根') }, (v) => { body.warmup = v })
   if (form.adjust !== 'qfq') body.adjust = form.adjust === 'none' ? 'none' : form.adjust
   if (form.adjust === 'none' && form.allowUnadjusted) body.allow_unadjusted = true
   if (form.benchmark === 'none') body.benchmark = 'none'
   if (form.benchmark === 'custom') {
     const code = form.benchmarkCode.trim().toUpperCase()
-    if (!code) errors.benchmark = '请填写指数代码，例如 IDX:000905'
+    if (!code) errors.benchmark = t('请填写指数代码，例如 IDX:000905')
     else body.benchmark = code
   }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, body }
@@ -328,11 +331,11 @@ export function paramUnit(param: Pick<PresetParam, 'unit'>): string | undefined 
 
 /** One line under a parameter: its default and range, e.g. "默认 20 日 · 可填 2–250". */
 export function paramHint(param: PresetParam): string {
-  if (isDateParam(param)) return param.default ? `默认 ${param.default}` : '留空表示从区间第一个交易日买入'
+  if (isDateParam(param)) return param.default ? t('默认 {default}', { default: param.default }) : t('留空表示从区间第一个交易日买入')
   const unit = param.unit && param.unit !== '%' ? ` ${param.unit}` : param.unit ?? ''
   const parts: string[] = []
-  if (param.default !== null && param.default !== undefined && param.default !== '') parts.push(`默认 ${param.default}${unit}`)
-  if (param.min !== null && param.max !== null) parts.push(`可填 ${param.min}–${param.max}${unit}`)
+  if (param.default !== null && param.default !== undefined && param.default !== '') parts.push(t('默认 {default}{unit}', { default: param.default, unit }))
+  if (param.min !== null && param.max !== null) parts.push(t('可填 {min}–{max}{unit}', { min: param.min, max: param.max, unit }))
   return parts.join(' · ')
 }
 
@@ -346,48 +349,51 @@ const SPEC_FIELDS: Record<string, FieldKey> = {
   allow_unadjusted: 'adjust', benchmark: 'benchmark', warmup: 'warmup',
 }
 
-// Words that name a field in the service's messages, checked in this order.
+// Words that name a field in the service's messages, checked in this order. They are the Chinese ones: an English
+// answer carries the Chinese message beside the shown one (`detail_original`).
 const MESSAGE_FIELDS: [RegExp, FieldKey][] = [
-  [/开始日期|start_date|自定义区间/, 'start'],
-  [/结束日期|end_date/, 'end'],
-  [/对比基准|指数代码|IDX:/, 'benchmark'],
-  [/本金|初始资金/, 'capital'],
-  [/买入佣金/, 'commissionBuy'],
-  [/卖出佣金/, 'commissionSell'],
-  [/最低佣金/, 'minCommission'],
-  [/滑点/, 'slippage'],
-  [/每手|整手|lot_size/, 'lotSize'],
-  [/预热|warmup/, 'warmup'],
-  [/复权|除权/, 'adjust'],
-  [/预设方法|方法|策略/, 'method'],
-  [/标的|代码|演示模式只能|指数，不能/, 'ticker'],
+  [/开始日期|start_date|自定义区间/, 'start'], // zh-ok
+  [/结束日期|end_date/, 'end'], // zh-ok
+  [/对比基准|指数代码|IDX:/, 'benchmark'], // zh-ok
+  [/本金|初始资金/, 'capital'], // zh-ok
+  [/买入佣金/, 'commissionBuy'], // zh-ok
+  [/卖出佣金/, 'commissionSell'], // zh-ok
+  [/最低佣金/, 'minCommission'], // zh-ok
+  [/滑点/, 'slippage'], // zh-ok
+  [/每手|整手|lot_size/, 'lotSize'], // zh-ok
+  [/预热|warmup/, 'warmup'], // zh-ok
+  [/复权|除权/, 'adjust'], // zh-ok
+  [/预设方法|方法|策略/, 'method'], // zh-ok
+  [/标的|代码|演示模式只能|指数，不能/, 'ticker'], // zh-ok
 ]
 
 // Messages about two parameters together (the presets' own checks, backtesting/presets.py), shown next to
 // each of them when the method has both.
 const PARAM_PAIRS: [RegExp, string[]][] = [
-  [/买入的 RSI 线.*卖出的 RSI 线/, ['buy_below', 'sell_above']],
+  [/买入的 RSI 线.*卖出的 RSI 线/, ['buy_below', 'sell_above']], // zh-ok
 ]
 
 /**
  * Where to show the service's refusal of a run: the field each message is about (from `errors[].field`,
- * a parameter's 「label」, or the words of the message), else `form`. Messages are shown as the service
- * wrote them (Chinese). A server error (5xx) is never a field's fault.
+ * a parameter's 「label」, “label” in English, or the words of the message), else `form`. Messages are shown as
+ * the service wrote them; the words are looked for in the Chinese message. A server error (5xx) is never a field's fault.
  */
 export function refusalErrors(refusal: ApiRefusal, params: PresetParam[]): FieldErrors {
   const out: FieldErrors = {}
   const add = (key: FieldKey, message: string) => {
-    out[key] = out[key] ? `${out[key]}；${message}` : message
+    out[key] = out[key] ? `${out[key]}${t('；')}${message}` : message
   }
   if (refusal.status === undefined || refusal.status >= 500 || refusal.status === 429) {
     add('form', refusal.message)
     return out
   }
+  const original = refusal.original ?? refusal.message
   const items = refusal.errors.length ? refusal.errors : [{ field: '', message: refusal.message }]
   for (const item of items) {
     const message = item.message || refusal.message
+    const words = message === refusal.message ? original : message
     const field = item.field ? SPEC_FIELDS[item.field] : undefined
-    const param = params.find((p) => message.includes(`「${p.label}」`) || message.startsWith(p.label))
+    const param = params.find(({ label }) => message.includes(`「${label}」`) || message.includes(`“${label}”`) || message.startsWith(label))
       ?? (item.field === 'params' || !field ? params.find((p) => message.includes(p.label)) : undefined)
     if (param && (!field || item.field === 'params')) {
       add(`param:${param.key}`, message)
@@ -397,12 +403,12 @@ export function refusalErrors(refusal: ApiRefusal, params: PresetParam[]): Field
       add(field, message)
       continue
     }
-    const pair = PARAM_PAIRS.find(([pattern, keys]) => pattern.test(message) && keys.every((key) => params.some((p) => p.key === key)))
+    const pair = PARAM_PAIRS.find(([pattern, keys]) => pattern.test(words) && keys.every((key) => params.some((p) => p.key === key)))
     if (pair) {
       for (const key of pair[1]) add(`param:${key}`, message)
       continue
     }
-    const matched = MESSAGE_FIELDS.find(([pattern]) => pattern.test(message))
+    const matched = MESSAGE_FIELDS.find(([pattern]) => pattern.test(words))
     add(matched ? matched[1] : 'form', message)
   }
   return out
@@ -507,7 +513,7 @@ export interface Prefill {
   conversions: Record<string, string>
 }
 
-const SOURCE_TEXT: Record<LinkSource, string> = { holding: '来自持仓', plan: '来自交易计划', watch: '来自行情' }
+const SOURCE_TEXT: Record<LinkSource, string> = { holding: t('来自持仓'), plan: t('来自交易计划'), watch: t('来自行情') }
 
 function stripSign(text: string): string {
   return text.startsWith('-') ? text.slice(1) : text
@@ -524,7 +530,7 @@ export function prefillFromLink(link: EntryLink, context: BuildContext, base: Fo
     method = { kind: 'strategy', id: link.strategy }
   } else if (link.preset) {
     if (context.presets.some((item) => item.id === link.preset)) method = { kind: 'preset', id: link.preset }
-    else notes.push(`链接里的方法 ${link.preset} 现在没有，已改用默认方法`)
+    else notes.push(t('链接里的方法 {preset} 现在没有，已改用默认方法', { preset: link.preset }))
   }
   form.method = method ?? defaultMethod(context.presets)
   const params = methodParams(form.method, context)
@@ -535,21 +541,23 @@ export function prefillFromLink(link: EntryLink, context: BuildContext, base: Fo
   }
   // A plan's absolute prices as % of its entry price, for presets that take stop / target in %.
   if (link.entryPrice) {
-    const convert = (key: string, price: string | null, what: string, below: boolean) => {
+    const convert = (key: string, price: string | null, below: boolean) => {
       const param = params.find((item) => item.key === key)
       if (!param || !price || form.params[key] !== undefined) return
       const change = percentChange(link.entryPrice, price, 2)
       if (change === null) return
       const lower = change.startsWith('-')
       if (lower !== below || change === '0' || change === '0.00') {
-        conversions[key] = `计划${what}价 ${price} ${below ? '不低于' : '不高于'}买入价 ${link.entryPrice}，没有换算`
+        const said = { price, entry: link.entryPrice }
+        conversions[key] = below ? t('计划止损价 {price} 不低于买入价 {entry}，没有换算', said) : t('计划止盈价 {price} 不高于买入价 {entry}，没有换算', said)
         return
       }
       form.params[key] = stripSign(change)
-      conversions[key] = `按计划换算：${what}价 ${price} 相对计划买入价 ${link.entryPrice} 为 ${stripSign(change)}%`
+      const said = { price, entry: link.entryPrice, percent: stripSign(change) }
+      conversions[key] = below ? t('按计划换算：止损价 {price} 相对计划买入价 {entry} 为 {percent}%', said) : t('按计划换算：止盈价 {price} 相对计划买入价 {entry} 为 {percent}%', said)
     }
-    convert('stop_pct', link.stopPrice, '止损', true)
-    convert('target_pct', link.targetPrice, '止盈', false)
+    convert('stop_pct', link.stopPrice, true)
+    convert('target_pct', link.targetPrice, false)
   }
   if (link.start) {
     form.period = 'custom'
@@ -558,7 +566,7 @@ export function prefillFromLink(link: EntryLink, context: BuildContext, base: Fo
   } else if (link.period) form.period = link.period
   if (link.warmup) form.warmup = link.warmup
   if (link.capital) form.capital = link.capital
-  if (link.from) notes.unshift(SOURCE_TEXT[link.from] + (link.plan ? `（计划 #${link.plan}）` : ''))
+  if (link.from) notes.unshift(link.plan ? t('{source}（计划 #{plan}）', { source: SOURCE_TEXT[link.from], plan: link.plan }) : SOURCE_TEXT[link.from])
   return { form, notes, conversions }
 }
 
@@ -613,19 +621,23 @@ export function planLink(plan: PlanLinkInput): string {
 // -------------------------------------------------------------------------------------------------
 // What the form says about the defaults
 
-const UNITS: Record<string, string> = { CNY: '元', HKD: '港元', USD: '美元' }
 
 /** The market default commission and the taxes the schedule adds, for the hint under the fee fields. */
 export function feeDefaultsLine(defaults: Pick<Defaults, 'commission' | 'currency' | 'taxes'> | null | undefined): string {
   if (!defaults?.commission || typeof defaults.commission.rate !== 'number') {
-    return '留空按市场默认佣金；印花税、过户费等法定费用由系统按成交日另计，不要算进佣金率'
+    return t('留空按市场默认佣金；印花税、过户费等法定费用由系统按成交日另计，不要算进佣金率')
   }
   const unit = UNITS[defaults.currency] ?? defaults.currency
   const { rate, min } = defaults.commission
-  const commission = rate === 0 && !min ? '佣金 0' : `佣金 ${fractionToPercentText(rate)}%，每笔最低 ${min ?? 0} ${unit}`
-  const taxes = (defaults.taxes ?? []).map((tax) => `${tax.side_label ?? ''}${tax.name ?? ''}`).filter(Boolean)
-  const extra = taxes.length ? `；${taxes.join('、')}按成交日的法定费率另计，不含在佣金里` : '；这个市场没有另计的印花税'
-  return `留空按市场默认：${commission}${extra}`
+  const commission = rate === 0 && !min ? t('佣金 0') : t('佣金 {rate}%，每笔最低 {min} {unit}', { rate: fractionToPercentText(rate), min: min ?? 0, unit })
+  const taxes = (defaults.taxes ?? [])
+    .map((tax) => {
+      const [side, name] = [worded(tax.side_label, SIDES[(tax.sides ?? []).join('/')]), worded(tax.name, FEE_NAMES[tax.id])]
+      return side && name ? t('{side}{name}', { side, name }) : side || name || ''
+    }).filter(Boolean)
+  return taxes.length
+    ? t('留空按市场默认：{commission}；{taxes}按成交日的法定费率另计，不含在佣金里', { commission, taxes: taxes.join(t('、')) })
+    : t('留空按市场默认：{commission}；这个市场没有另计的印花税', { commission })
 }
 
 /** Edited advanced settings in words, e.g. ["本金 50000", "滑点 0.1%"], for the line above the run button. */
@@ -639,18 +651,20 @@ export function changedSettings(
   // A value equal to the market default (as a run opened from history carries it) is not an edit.
   const same = (typed: string, value: number | null | undefined) => finite(value) && decCmp(typed, String(value)) === 0
   const capital = form.capital.trim()
-  if (capital && !same(capital, defaults?.capital)) out.push(`本金 ${capital}${unit ? ` ${unit}` : ''}`)
+  const behind = unit ? ` ${unit}` : ''
+  if (capital && !same(capital, defaults?.capital)) out.push(t('本金 {amount}', { amount: `${capital}${behind}` }))
   if (form.commissionBuy.trim() || form.commissionSell.trim()) {
-    out.push(`佣金 买 ${form.commissionBuy.trim() || '默认'}${form.commissionBuy.trim() ? '%' : ''} / 卖 ${form.commissionSell.trim() || '默认'}${form.commissionSell.trim() ? '%' : ''}`)
+    const rate = (typed: string) => (typed.trim() ? `${typed.trim()}%` : tc('inline', '默认'))
+    out.push(t('佣金 买 {buy} / 卖 {sell}', { buy: rate(form.commissionBuy), sell: rate(form.commissionSell) }))
   }
-  if (form.minCommission.trim()) out.push(`每笔最低佣金 ${form.minCommission.trim()}${unit ? ` ${unit}` : ''}`)
+  if (form.minCommission.trim()) out.push(t('每笔最低佣金 {amount}', { amount: `${form.minCommission.trim()}${behind}` }))
   const slippage = form.slippage.trim()
-  if (slippage && !(finite(defaults?.slippage_pct) && decCmp(slippage, fractionToPercentText(defaults?.slippage_pct)) === 0)) out.push(`滑点 ${slippage}%`)
-  if (form.lotSize.trim()) out.push(`每手 ${form.lotSize.trim()} 股`)
-  if (form.warmup.trim()) out.push(`预热 ${form.warmup.trim()} 根`)
-  if (form.adjust !== 'qfq') out.push(form.adjust === 'hfq' ? '后复权' : '不复权')
-  if (form.benchmark === 'none') out.push('不对比指数')
-  if (form.benchmark === 'custom' && form.benchmarkCode.trim()) out.push(`对比 ${form.benchmarkCode.trim().toUpperCase()}`)
+  if (slippage && !(finite(defaults?.slippage_pct) && decCmp(slippage, fractionToPercentText(defaults?.slippage_pct)) === 0)) out.push(t('滑点 {slippage}%', { slippage }))
+  if (form.lotSize.trim()) out.push(t('每手 {shares} 股', { shares: form.lotSize.trim() }))
+  if (form.warmup.trim()) out.push(t('预热 {bars} 根', { bars: form.warmup.trim() }))
+  if (form.adjust !== 'qfq') out.push(form.adjust === 'hfq' ? tc('inline', '后复权') : tc('inline', '不复权'))
+  if (form.benchmark === 'none') out.push(tc('inline', '不对比指数'))
+  if (form.benchmark === 'custom' && form.benchmarkCode.trim()) out.push(t('对比 {code}', { code: form.benchmarkCode.trim().toUpperCase() }))
   return out
 }
 

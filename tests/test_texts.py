@@ -102,6 +102,26 @@ def test_an_english_answer_keeps_the_chinese_of_what_the_page_reads_as_a_code(sp
                            'items': ['No quote'], 'label': 'Holdings'}
 
 
+def test_content_stored_as_json_keeps_how_its_texts_were_made_beside_it():
+    content = {'label': msg('持仓'), 'note': '持仓', 'n': 1, 'rows': [{'text': '示例'}, {'text': msg('、').join([msg('持仓'), 'X'])}]}
+    beside = texts.texts_of(content)
+    assert set(beside) == {'label', 'rows'} and set(beside['rows']) == {'1'}
+    assert texts.texts_of({'note': '持仓', 'rows': [1, None]}) is None
+    stored, beside = json.loads(json.dumps([content, beside], ensure_ascii=False))
+    again = texts.with_texts(stored, beside)
+    assert again == stored == content and english(again['label']) == 'Holdings'
+    assert english(again['rows'][1]['text']) == 'Holdings, X' and type(again['note']) is str
+    # A record that is damaged, or says something else than what is stored, leaves the stored words.
+    for damaged in (None, [], 'x', {'label': 5}, {'label': {'key': '{a}', 'values': {}}}, {'label': {'key': '现金', 'values': {}}}):
+        assert english(texts.with_texts(stored, damaged)['label']) == '持仓', damaged
+
+
+def test_a_text_that_was_not_cut_stays_translatable():
+    text = msg('没有行情')
+    assert texts.kept(text, text[:100]) is text and texts.kept(text, text.strip()) is text
+    assert type(texts.kept(text, text[:2])) is str and texts.kept(text, text[:2]) == '没有'
+
+
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient

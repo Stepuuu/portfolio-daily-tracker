@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Badge, DataTable, LongValue, Panel, cx, focusRing, numeric, useMediaQuery, type Column, type PanelFold } from '@/components/ui'
 import { UNAVAILABLE, toneOf } from '@/lib/format'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { wanColumn } from '@/lib/trackerFormat'
 import { dailyRecords, estimatedMonths, flowText, ratioText, returnOf, wholeMonth } from '@/features/performance/series'
@@ -13,8 +15,8 @@ const signed = (text: string) => <span className={text === UNAVAILABLE ? 'text-f
 const note = (point: PerformancePoint): string =>
   [
     flowText(point.flow),
-    point.sessions > 1 && `含 ${point.sessions} 个交易日`,
-    point.source_date !== point.date && `记录保存于 ${point.source_date.slice(5)}`,
+    point.sessions > 1 && t('含 {count} 个交易日', { count: point.sessions }),
+    point.source_date !== point.date && t('记录保存于 {day}', { day: point.source_date.slice(5) }),
   ].filter(Boolean).join(' · ')
 
 /** Every day of the period, by month; only the newest month is open at first. A day opens its holdings above. */
@@ -41,7 +43,7 @@ export function Records({ data, date, onDay, fold }: {
   }, [rows, data.months, phone])
   const columns: Column<PerformancePoint>[] = [
     {
-      key: 'date', header: '日期',
+      key: 'date', header: t('日期'),
       render: (point) => (
         <span className="flex items-center gap-2">
           <button
@@ -55,18 +57,18 @@ export function Records({ data, date, onDay, fold }: {
           >
             {phone ? point.date.slice(5) : point.date}
           </button>
-          {!phone && !every && !marked.has(point.date.slice(0, 7)) && point.estimated && <Badge tone="warn">估算</Badge>}
+          {!phone && !every && !marked.has(point.date.slice(0, 7)) && point.estimated && <Badge tone="warn">{t('估算')}</Badge>}
         </span>
       ),
     },
-    { key: 'value', header: '净资产', numeric: true, hideUnder: 350, render: (point) => <LongValue value={assets(point.value)} plain /> },
-    { key: 'contributed', header: '累计净投入', numeric: true, hideUnder: 760, render: (point) => <span className="text-fg-2">{contributed(point.contributed).text}</span> },
-    { key: 'pnl', header: '当日盈亏', numeric: true, render: (point) => signed(pnl(point.pnl, { signed: true }).text) },
-    { key: 'return', header: phone ? '收益率' : '当日收益率', numeric: true, render: (point) => signed(ratioText(point.return)) },
-    { key: 'index', header: '区间累计', numeric: true, hideUnder: 620, render: (point) => signed(ratioText(returnOf(point.index))) },
-    { key: 'drawdown', header: '回撤', numeric: true, hideUnder: 700, render: (point) => <span className="text-fg-2">{ratioText(point.drawdown, false)}</span> },
+    { key: 'value', header: t('净资产'), numeric: true, hideUnder: 350, render: (point) => <LongValue value={assets(point.value)} plain /> },
+    { key: 'contributed', header: t('累计净投入'), numeric: true, hideUnder: 760, render: (point) => <span className="text-fg-2">{contributed(point.contributed).text}</span> },
+    { key: 'pnl', header: t('当日盈亏'), numeric: true, render: (point) => signed(pnl(point.pnl, { signed: true }).text) },
+    { key: 'return', header: phone ? t('收益率') : t('当日收益率'), numeric: true, render: (point) => signed(ratioText(point.return)) },
+    { key: 'index', header: t('区间累计'), numeric: true, hideUnder: 620, render: (point) => signed(ratioText(returnOf(point.index))) },
+    { key: 'drawdown', header: t('回撤'), numeric: true, hideUnder: 700, render: (point) => <span className="text-fg-2">{ratioText(point.drawdown, false)}</span> },
     ...(rows.some(note) ? [{
-      key: 'note', header: '备注', hideUnder: 900, render: (point: PerformancePoint) => <span className="text-fg-3">{note(point)}</span>,
+      key: 'note', header: t('备注'), hideUnder: 900, render: (point: PerformancePoint) => <span className="text-fg-3">{note(point)}</span>,
     }] : []),
   ]
   const result = (month: string) => {
@@ -75,9 +77,12 @@ export function Records({ data, date, onDay, fold }: {
   }
   if (!rows.length) return null
   return (
-    <Panel title="每日记录" description={`点一天，看那天的持仓${every ? ' · 每一天都含估算' : ''}`} padding="none" fold={fold}>
+    <Panel
+      title={t('每日记录')} description={[t('点一天，看那天的持仓'), every && t('每一天都含估算')].filter(Boolean).join(' · ')}
+      padding="none" fold={fold}
+    >
       <DataTable
-        caption="每日记录"
+        caption={t('每日记录')}
         density="compact"
         columns={columns}
         rows={rows}
@@ -85,7 +90,14 @@ export function Records({ data, date, onDay, fold }: {
         onRowClick={(point) => onDay(point.source_date)}
         groupBy={{
           key: (point) => point.date.slice(0, 7),
-          header: (month, list) => (phone ? month : <>{monthText(month)}<span className="ml-2 font-normal text-fg-3">{list.length} 天{!every && marked.has(month) && ' · 每天都含估算'}</span></>),
+          header: (month, list) => (phone ? month : (
+            <>
+              {monthText(month)}
+              <span className="ml-2 font-normal text-fg-3">
+                {tx('{count} 天', { count: list.length })}{!every && marked.has(month) && ` · ${t('每天都含估算')}`}
+              </span>
+            </>
+          )),
           summary: (month) => {
             const found = result(month)
             return found ? { pnl: signed(pnl(found.pnl, { signed: true }).text), return: signed(ratioText(found.return)) } : {}

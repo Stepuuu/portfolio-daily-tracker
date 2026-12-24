@@ -87,12 +87,14 @@ from backtesting.broker.simulated import BrokerConfig
 from backtesting.data.repository import BarsUnavailableError, bars_sha256, normalize_adjust
 from backtesting.data.symbols import INDEX, Symbol, SymbolError, resolve
 from backtesting.engine import ENGINE_VERSION, BacktestEngine, MarketDataUnavailableError, RunCancelled
+from backtesting.saved_texts import strategy_text
+from core.texts import kept, msg, recognised
 
 logger = logging.getLogger(__name__)
 
-STAGES = (("prepare_data", "准备数据"), ("simulate", "模拟交易"), ("stats", "统计"))
-STAGE_LABELS = {**dict(STAGES), "done": "完成"}
-STAGE_DETAILS = {"cache": "本地缓存", "download": "正在下载（首次约 5–20 秒）", "demo": "演示数据（本地生成）"}
+STAGES = (("prepare_data", msg("准备数据")), ("simulate", msg("模拟交易")), ("stats", msg("统计")))
+STAGE_LABELS = {**dict(STAGES), "done": msg("完成")}
+STAGE_DETAILS = {"cache": msg("本地缓存"), "download": msg("正在下载（首次约 5–20 秒）"), "demo": msg("演示数据（本地生成）")}
 
 DEFAULT_CAPITAL = 100_000.0
 DEFAULT_SLIPPAGE = 0.0005            # 0.05% per side (plan section 7)
@@ -104,22 +106,26 @@ EARLIEST_DATE = date(1990, 1, 1)
 MARKET_CODES = {"CN": market_rules.A_SHARE, "HK": market_rules.HK, "US": market_rules.US}
 INDEX_BENCHMARKS = {"CN": "IDX:000300", "HK": "IDX:HSI", "US": "IDX:SPX"}
 INDEX_NAMES = {
-    "IDX:000001": "上证指数", "IDX:000016": "上证50", "IDX:000300": "沪深300", "IDX:000688": "科创50",
-    "IDX:000852": "中证1000", "IDX:000905": "中证500", "IDX:399001": "深证成指", "IDX:399006": "创业板指",
-    "IDX:HSI": "恒生指数", "IDX:HSTECH": "恒生科技指数", "IDX:IXIC": "纳斯达克综合指数",
-    "IDX:DJIA": "道琼斯工业平均", "IDX:SPX": "标普500",
+    "IDX:000001": msg("上证指数"), "IDX:000016": msg("上证50"), "IDX:000300": msg("沪深300"), "IDX:000688": msg("科创50"),
+    "IDX:000852": msg("中证1000"), "IDX:000905": msg("中证500"), "IDX:399001": msg("深证成指"), "IDX:399006": msg("创业板指"),
+    "IDX:HSI": msg("恒生指数"), "IDX:HSTECH": msg("恒生科技指数"), "IDX:IXIC": msg("纳斯达克综合指数"),
+    "IDX:DJIA": msg("道琼斯工业平均"), "IDX:SPX": msg("标普500"),
 }
 FEE_COMPONENT_NAMES = {
-    "stamp_duty": "印花税", "transfer_fee": "过户费", "trading_fee": "交易费", "sfc_levy": "证监会征费",
-    "afrc_levy": "会财局征费", "sec_fee": "SEC 费",
+    "stamp_duty": msg("印花税"), "transfer_fee": msg("过户费"), "trading_fee": msg("交易费"), "sfc_levy": msg("证监会征费"),
+    "afrc_levy": msg("会财局征费"), "sec_fee": msg("SEC 费"),
 }
-SIDE_NAMES = {("sell",): "卖出", ("buy",): "买入", ("buy", "sell"): "双边"}
+FEE_RATES = {
+    "transfer_fee": msg("过户费 {rate}"), "trading_fee": msg("交易费 {rate}"), "sfc_levy": msg("证监会征费 {rate}"),
+    "afrc_levy": msg("会财局征费 {rate}"),
+}
+SIDE_NAMES = {("sell",): msg("卖出"), ("buy",): msg("买入"), ("buy", "sell"): msg("双边")}
 UNFILLED_REASON_ZH = {
-    "lot_unaffordable": "一手超过可用资金", "insufficient_cash": "资金不足", "limit_up": "涨停买不进",
-    "limit_down": "跌停卖不出", "suspended": "停牌或缺少当日行情", "t_plus_one": "T+1 当日不能卖出",
-    "volume_cap": "超过当日成交量的 10%", "limit_queue": "涨跌停排队只成交一部分", "below_min_lot": "数量不足一手",
-    "no_position": "没有可卖持仓", "price_not_reached": "限价未触及", "lot_rounding": "数量不是整手",
-    "end_of_data": "数据结束时仍未成交",
+    "lot_unaffordable": msg("一手超过可用资金"), "insufficient_cash": msg("资金不足"), "limit_up": msg("涨停买不进"),
+    "limit_down": msg("跌停卖不出"), "suspended": msg("停牌或缺少当日行情"), "t_plus_one": msg("T+1 当日不能卖出"),
+    "volume_cap": msg("超过当日成交量的 10%"), "limit_queue": msg("涨跌停排队只成交一部分"), "below_min_lot": msg("数量不足一手"),
+    "no_position": msg("没有可卖持仓"), "price_not_reached": msg("限价未触及"), "lot_rounding": msg("数量不是整手"),
+    "end_of_data": msg("数据结束时仍未成交"),
 }
 
 
@@ -142,12 +148,12 @@ class UserError(Exception):
 # ------------------------------------------------------------------ #
 
 FIELD_LABELS = {
-    "ticker": "标的代码", "preset": "方法", "strategy": "策略", "params": "参数", "period": "区间",
-    "start_date": "开始日期", "end_date": "结束日期", "capital": "本金", "commission_rate": "佣金率",
-    "commission_buy": "买入佣金率", "commission_sell": "卖出佣金率", "min_commission": "最低佣金",
-    "slippage_pct": "滑点", "lot_size": "每手股数", "adjust": "复权方式", "allow_unadjusted": "允许不复权",
-    "benchmark": "对比基准", "warmup": "预热期", "tags": "标签", "notes": "备注", "save": "保存到历史",
-    "symbol": "标的代码", "initial_cash": "初始资金", "with_reflection": "生成解读",
+    "ticker": msg("标的代码"), "preset": msg("方法"), "strategy": msg("策略"), "params": msg("参数"), "period": msg("区间"),
+    "start_date": msg("开始日期"), "end_date": msg("结束日期"), "capital": msg("本金"), "commission_rate": msg("佣金率"),
+    "commission_buy": msg("买入佣金率"), "commission_sell": msg("卖出佣金率"), "min_commission": msg("最低佣金"),
+    "slippage_pct": msg("滑点"), "lot_size": msg("每手股数"), "adjust": msg("复权方式"), "allow_unadjusted": msg("允许不复权"),
+    "benchmark": msg("对比基准"), "warmup": msg("预热期"), "tags": msg("标签"), "notes": msg("备注"), "save": msg("保存到历史"),
+    "symbol": msg("标的代码"), "initial_cash": msg("初始资金"), "with_reflection": msg("生成解读"),
 }
 
 
@@ -201,66 +207,68 @@ class RunSpec(BaseModel):
 def parse_day(value) -> date:
     text = str(value).strip()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        raise ValueError(f"日期应写成 YYYY-MM-DD, 收到 {value!r}")
+        raise ValueError(msg("日期应写成 YYYY-MM-DD, 收到 {value}", value=f"{value!r}"))
     try:
         day = date.fromisoformat(text)
     except ValueError:
-        raise ValueError(f"不存在的日期 {value!r}") from None
+        raise ValueError(msg("不存在的日期 {value}", value=f"{value!r}")) from None
     if day < EARLIEST_DATE:
-        raise ValueError(f"日期不能早于 {EARLIEST_DATE.isoformat()}")
+        raise ValueError(msg("日期不能早于 {earliest_date}", earliest_date=EARLIEST_DATE.isoformat()))
     return day
 
 
 def _error_text(error: Dict[str, Any]) -> Tuple[str, str]:
     loc = [str(part) for part in error.get("loc", ())]
     name = loc[0] if loc else ""
-    label = FIELD_LABELS.get(name, name or "请求")
+    label = FIELD_LABELS.get(name, name or msg("请求"))
     if len(loc) > 1:
         label += "." + ".".join(loc[1:])
     kind, ctx = error.get("type", ""), error.get("ctx") or {}
     if kind == "missing":
-        text = f"{label}不能为空"
+        text = msg("{label}不能为空", label=label)
     elif kind == "extra_forbidden":
-        text = f"不认识的字段 {name}"
+        text = msg("不认识的字段 {name}", name=name)
     elif kind == "greater_than":
-        text = f"{label}必须大于 {ctx.get('gt')}"
+        text = msg("{label}必须大于 {gt}", label=label, gt=ctx.get('gt'))
     elif kind == "greater_than_equal":
-        text = f"{label}不能小于 {ctx.get('ge')}"
+        text = msg("{label}不能小于 {ge}", label=label, ge=ctx.get('ge'))
     elif kind == "less_than":
-        text = f"{label}必须小于 {ctx.get('lt')}"
+        text = msg("{label}必须小于 {lt}", label=label, lt=ctx.get('lt'))
     elif kind == "less_than_equal":
-        text = f"{label}不能大于 {ctx.get('le')}"
+        text = msg("{label}不能大于 {le}", label=label, le=ctx.get('le'))
     elif kind in ("int_parsing", "int_type", "int_from_float"):
-        text = f"{label}必须是整数"
+        text = msg("{label}必须是整数", label=label)
     elif kind in ("float_parsing", "float_type", "finite_number"):
-        text = f"{label}必须是有限的数字"
+        text = msg("{label}必须是有限的数字", label=label)
     elif kind in ("bool_parsing", "bool_type"):
-        text = f"{label}必须是 true 或 false"
+        text = msg("{label}必须是 true 或 false", label=label)
     elif kind == "string_type":
-        text = f"{label}必须是文本"
+        text = msg("{label}必须是文本", label=label)
     elif kind in ("dict_type", "model_type"):
-        text = f"{label}必须是对象"
+        text = msg("{label}必须是对象", label=label)
     elif kind == "list_type":
-        text = f"{label}必须是列表"
+        text = msg("{label}必须是列表", label=label)
     elif kind == "too_long":
-        text = f"{label}太长"
+        text = msg("{label}太长", label=label)
     elif kind == "literal_error":
-        text = f"{label}只能是 {str(ctx.get('expected', '')).replace(' or ', ' 或 ')}"
+        text = msg("{label}只能是 {expected}", label=label,
+                   expected=msg(" 或 ").join(str(ctx.get("expected", "")).split(" or ")))
     elif kind == "value_error":
-        text = f"{label}: {str(error.get('msg', '')).replace('Value error, ', '')}"
+        # The exception itself: what pydantic makes of it is a plain text, without its English.
+        text = label + ": " + (str(ctx["error"]) if "error" in ctx else error.get("msg", ""))
     else:
-        text = f"{label}格式不正确"
+        text = msg("{label}格式不正确", label=label)
     return name, text
 
 
 def validation_error(exc: ValidationError) -> UserError:
     errors = [dict(zip(("field", "message"), _error_text(item))) for item in exc.errors()]
-    return UserError("；".join(item["message"] for item in errors) or "请求格式不正确", 422, errors)
+    return UserError(msg("；").join(item["message"] for item in errors) or msg("请求格式不正确"), 422, errors)
 
 
 def parse_spec(body: Any) -> RunSpec:
     if not isinstance(body, dict):
-        raise UserError("请求体必须是 JSON 对象")
+        raise UserError(msg("请求体必须是 JSON 对象"))
     try:
         return RunSpec.model_validate(body)
     except ValidationError as exc:
@@ -283,7 +291,7 @@ def _planning(method):
         except (ValueError, TypeError, LookupError, ArithmeticError) as exc:
             logger.warning("[Backtest] request refused while planning (%s)", type(exc).__name__, exc_info=True)
             text = str(exc)
-            message = text if _CJK.search(text) and len(text) <= 300 else "请求参数不正确，请检查后重试"
+            message = text if _CJK.search(text) and len(text) <= 300 else msg("请求参数不正确，请检查后重试")
             raise UserError(message, 422) from None
     return wrapper
 
@@ -298,7 +306,7 @@ def _preset_call(function, preset: str, params: Dict[str, Any]):
         raise UserError(str(exc)) from None
     except Exception:
         logger.exception("[Backtest] preset %r failed while building", preset)
-        raise UserError("预设方法内部出错，详情见服务端日志", 500) from None
+        raise UserError(msg("预设方法内部出错，详情见服务端日志"), 500) from None
 
 
 def preset_entry_day(info: Dict[str, Any]) -> Optional[date]:
@@ -314,7 +322,7 @@ def preset_entry_day(info: Dict[str, Any]) -> Optional[date]:
     try:
         return parse_day(value)
     except ValueError as exc:
-        raise UserError(f"买入日期：{exc}") from None
+        raise UserError(msg("买入日期：{exc}", exc=exc)) from None
 
 
 # ------------------------------------------------------------------ #
@@ -332,7 +340,10 @@ def load_presets():
         raise
 
 
-PRESETS_MISSING = "预设方法尚未安装（缺少 backtesting/presets.py），请改用策略 id 或升级"
+# Of what strategies/rules.py says of a saved rule, the one that a sound record can meet (that file is part of the
+# fingerprint of every saved run, so its texts are named here instead of being changed there).
+_SPEC_ERRORS = (msg("不支持的 spec 版本 {version} (当前 {current})"),)
+PRESETS_MISSING = msg("预设方法尚未安装（缺少 backtesting/presets.py），请改用策略 id 或升级")
 
 
 # ------------------------------------------------------------------ #
@@ -638,7 +649,7 @@ class TaskRegistry:
     def add(self, task: RunTask, *, limit: bool = True) -> RunTask:
         with self._lock:
             if limit and self._active() >= self.max_active:
-                raise UserError(f"同时进行的回测已有 {self.max_active} 个，请等其中一个完成后再试", 429)
+                raise UserError(msg("同时进行的回测已有 {count} 个，请等其中一个完成后再试", count=self.max_active), 429)
             self._tasks[task.id] = task
             self._evict()
         return task
@@ -720,22 +731,23 @@ class BacktestService:
             tickers = demo_tickers()
             key = str(text).strip().upper().replace("：", ":")
             if key not in tickers:
-                allowed = "、".join(tickers) or "无"
-                raise UserError(f"演示模式只能回测演示持仓里的标的：{allowed}", 403)
+                allowed = msg("、").join(tickers) or msg("无")
+                raise UserError(msg("演示模式只能回测演示持仓里的标的：{allowed}", allowed=allowed), 403)
             return demo_symbol(key), tickers[key]["name"]
         try:
             symbol = resolve(text)
         except SymbolError as exc:
             raise UserError(str(exc)) from None
         if symbol.kind == INDEX:
-            raise UserError(f"{symbol.ticker} 是指数，不能直接买卖；请回测跟踪它的 ETF（例如沪深300 可用 SHA:510300）")
+            raise UserError(msg("{ticker} 是指数，不能直接买卖；请回测跟踪它的 ETF（例如沪深300 可用 SHA:510300）",
+                                ticker=symbol.ticker))
         return symbol, instrument_name(symbol.ticker)
 
     def _strategy(self, preset: Optional[str], strategy: Optional[str], params: Dict[str, Any], legacy: bool):
         if bool(preset) == bool(strategy):
-            raise UserError("请在预设方法 (preset) 和策略 (strategy) 中选一个")
+            raise UserError(msg("请在预设方法 (preset) 和策略 (strategy) 中选一个"))
         if not isinstance(params, dict):
-            raise UserError("参数 (params) 必须是对象")
+            raise UserError(msg("参数 (params) 必须是对象"))
         if preset:
             module = self.presets_loader()
             if module is None:
@@ -751,13 +763,13 @@ class BacktestService:
                     "params": _jsonable(dict(params)), "resolved": _jsonable(resolved) if resolved else None}
             return cls, dict(kwargs), info
         if self.strategy_resolver is None:
-            raise UserError("没有可用的策略列表", 503)
+            raise UserError(msg("没有可用的策略列表"), 503)
         try:
             cls = self.strategy_resolver(strategy)
         except ValueError as exc:
             raise UserError(str(exc)) from None
         kwargs = check_strategy_params(cls, params, strict=not legacy)
-        info = {"kind": "strategy", "id": strategy, "name": getattr(cls, "name", cls.__name__),
+        info = {"kind": "strategy", "id": strategy, "name": strategy_text(getattr(cls, "name", cls.__name__)),
                 "class": cls.__name__, "params": _jsonable(kwargs)}
         return cls, kwargs, info
 
@@ -770,9 +782,9 @@ class BacktestService:
         try:
             index = resolve(value)
         except SymbolError as exc:
-            raise UserError(f"对比基准: {exc}") from None
+            raise UserError(msg("对比基准: {exc}", exc=exc)) from None
         if index.kind != INDEX:
-            raise UserError("对比基准只能是 auto、none 或指数代码（如 IDX:000300）")
+            raise UserError(msg("对比基准只能是 auto、none 或指数代码（如 IDX:000300）"))
         return index.ticker
 
     @_planning
@@ -783,26 +795,27 @@ class BacktestService:
         today = self.today()
         if spec.period == "custom":
             if not spec.start_date:
-                raise UserError("自定义区间需要开始日期 (start_date)")
+                raise UserError(msg("自定义区间需要开始日期 (start_date)"))
             start = date.fromisoformat(spec.start_date)
             end = date.fromisoformat(spec.end_date) if spec.end_date else today
         else:
             if spec.start_date or spec.end_date:
-                raise UserError(f"区间 {spec.period} 按今天自动计算；要指定日期请把 period 设为 custom")
+                raise UserError(msg("区间 {period} 按今天自动计算；要指定日期请把 period 设为 custom", period=spec.period))
             end = today
             start = years_before(today, PERIOD_YEARS[spec.period])
         entry_day = preset_entry_day(info)
         if entry_day:
             if entry_day > end:
-                raise UserError(f"买入日期 {entry_day} 晚于回测结束日期 {end}")
+                raise UserError(msg("买入日期 {entry_day} 晚于回测结束日期 {end}", entry_day=entry_day, end=end))
             if entry_day < start:
                 if spec.period == "custom":
-                    raise UserError(f"买入日期 {entry_day} 早于回测开始日期 {start}；请把开始日期提前")
+                    raise UserError(msg("买入日期 {entry_day} 早于回测开始日期 {start}；请把开始日期提前", entry_day=entry_day,
+                                        start=start))
                 start = entry_day           # a holding is backtested from its entry date
         if end > today:
             end = today
         if start >= end:
-            raise UserError(f"开始日期 {start} 必须早于结束日期 {end}")
+            raise UserError(msg("开始日期 {start} 必须早于结束日期 {end}", start=start, end=end))
         commission_buy = spec.commission_buy if spec.commission_buy is not None else spec.commission_rate
         commission_sell = spec.commission_sell if spec.commission_sell is not None else spec.commission_rate
         warmup = spec.warmup if spec.warmup is not None else auto_warmup(cls, kwargs)
@@ -839,14 +852,14 @@ class BacktestService:
         except ValueError as exc:
             raise UserError(str(exc)) from None
         if start >= end:
-            raise UserError(f"开始日期 {start} 必须早于结束日期 {end}")
+            raise UserError(msg("开始日期 {start} 必须早于结束日期 {end}", start=start, end=end))
         try:
             adjust = normalize_adjust(req.adjust)
         except ValueError as exc:
             raise UserError(str(exc)) from None
         if not (isinstance(req.initial_cash, (int, float)) and math.isfinite(req.initial_cash)
                 and req.initial_cash > 0):
-            raise UserError("初始资金必须是大于 0 的数字")
+            raise UserError(msg("初始资金必须是大于 0 的数字"))
         broker = {"commission_buy": req.commission_buy, "commission_sell": req.commission_sell,
                   "min_commission": req.min_commission, "slippage_pct": req.slippage_pct,
                   "lot_size": req.lot_size, "market": MARKET_CODES[symbol.market]}
@@ -875,10 +888,10 @@ class BacktestService:
         manifest = saved.get("manifest") or {}
         spec = manifest.get("spec")
         if not spec:
-            raise UserError("这条记录是旧版本保存的，缺少复现所需的设置（运行清单），无法重跑")
+            raise UserError(msg("这条记录是旧版本保存的，缺少复现所需的设置（运行清单），无法重跑"))
         demo = storage.demo_mode()
         if bool(spec.get("demo")) != demo:
-            raise UserError("演示数据的记录只能在演示模式下重跑，真实记录只能在正常模式下重跑", 403)
+            raise UserError(msg("演示数据的记录只能在演示模式下重跑，真实记录只能在正常模式下重跑"), 403)
         symbol, name = self._symbol(spec["ticker"], demo)
         strategy = spec.get("strategy") or {}
         saved_definition = spec.get("strategy_definition")
@@ -903,7 +916,8 @@ class BacktestService:
         else:
             benchmark, known = self._saved_benchmark(saved, spec, symbol)
             if not known:
-                unverified.append(f"对比指数（“auto”现在是 {INDEX_NAMES.get(benchmark, benchmark) or '不比较'}）")
+                unverified.append(msg("对比指数（“auto”现在是 {index}）",
+                                      index=INDEX_NAMES.get(benchmark, benchmark) or msg("不比较")))
         broker = {key: spec.get(key) for key in ("commission_buy", "commission_sell", "min_commission",
                                                  "slippage_pct", "lot_size")}
         if spec.get("sell_rate_includes"):
@@ -955,7 +969,7 @@ class BacktestService:
         source is never executed."""
         from backtesting.strategies.rules import RuleStrategy, normalize_spec
         kind, strategy_id = definition.get("kind"), definition.get("id")
-        name = strategy.get("name") or strategy_id
+        name = strategy_text(strategy.get("name"), strategy_id if kind == "preset" else None) or strategy_id
         saved_parameters = definition.get("parameters") or {}
         notes: List[Dict[str, str]] = []
         if kind == "preset":
@@ -975,12 +989,13 @@ class BacktestService:
                 try:
                     cls, kwargs = RuleStrategy, {"spec": normalize_spec(copy.deepcopy(rule))}
                 except ValueError as exc:
-                    raise UserError(f"保存的规则无法在这个版本重放：{exc}") from None
+                    raise UserError(msg("保存的规则无法在这个版本重放：{exc}",
+                                        exc=recognised(str(exc), _SPEC_ERRORS))) from None
             elif current is not None:
                 cls = current[0]
                 kwargs = {key: copy.deepcopy(value) for key, value in saved_parameters.items()}
             else:
-                raise UserError(f"预设方法 {strategy_id} 现在不可用，无法按保存的设置重跑")
+                raise UserError(msg("预设方法 {name} 现在不可用，无法按保存的设置重跑", name=strategy_id))
             today = None if current is None else _jsonable({**(getattr(current[0], "parameters", None) or {}),
                                                            **current[1]})
             if current is None or current[0].__name__ != definition.get("class") or today != saved_parameters:
@@ -989,27 +1004,29 @@ class BacktestService:
                     "params": strategy.get("params") or {}, "resolved": kwargs.get("spec")}
         else:
             if self.strategy_resolver is None:
-                raise UserError("没有可用的策略列表", 503)
+                raise UserError(msg("没有可用的策略列表"), 503)
             try:
                 cls = self.strategy_resolver(strategy_id)
             except ValueError as exc:
-                raise UserError(f"策略 {strategy_id} 现在不可用，无法重跑：{exc}") from None
+                raise UserError(msg("策略 {name} 现在不可用，无法重跑：{exc}", name=strategy_id, exc=exc)) from None
             kwargs = check_strategy_params(cls, dict(saved_parameters), strict=False)
-            info = {"kind": "strategy", "id": strategy_id, "name": getattr(cls, "name", cls.__name__),
+            info = {"kind": "strategy", "id": strategy_id, "name": strategy_text(getattr(cls, "name", cls.__name__)),
                     "class": cls.__name__, "params": strategy.get("params") or {}}
         now = strategy_definition(cls, kwargs, info)
         changes = []
         if now["class"] != definition.get("class"):
-            changes.append(f"类 {definition.get('class')} → {now['class']}")
+            changes.append(msg("类 {before} → {after}", before=definition.get("class"), after=now["class"]))
         if now["source_sha256"] != definition.get("source_sha256"):
             before, after = definition.get("source_sha256"), now["source_sha256"]
-            changes.append(f"源码 {(before or '未记录')[:8]} → {(after or '读不到')[:8]}")
+            changes.append(msg("源码 {before} → {after}", before=before[:8] if before else msg("未记录"),
+                               after=after[:8] if after else msg("读不到")))
         if kind != "preset":
             current_keys = set(getattr(cls, "parameters", None) or {})
             gone, new = sorted(set(saved_parameters) - current_keys), sorted(current_keys - set(saved_parameters))
             if gone or new:
-                changes.append("参数 " + "；".join(([f"去掉了 {'、'.join(gone)}"] if gone else [])
-                                                   + ([f"新增 {'、'.join(new)}"] if new else [])))
+                changes.append(msg("参数 {changes}", changes=msg("；").join(
+                    ([msg("去掉了 {names}", names=msg("、").join(gone))] if gone else [])
+                    + ([msg("新增 {names}", names=msg("、").join(new))] if new else []))))
         moved, unknown = compare_dependencies(definition.get("dependencies"), now["dependencies"])
         local_before, local_now = definition.get("local_modules"), now.get("local_modules") or {}
         if isinstance(local_before, dict):
@@ -1019,7 +1036,7 @@ class BacktestService:
             # Saved before the project's own modules were fingerprinted: they cannot be compared.
             unknown = unknown + [name.replace(".", "/") + ".py" for name in local_now]
         if moved:
-            changes.append("依赖的代码 " + "；".join(moved))
+            changes.append(msg("依赖的代码 {changes}", changes=msg("；").join(moved)))
         if changes:
             notes = [summary.strategy_changed_caveat(name, changes=changes)] + notes
             return cls, kwargs, info, notes, False
@@ -1042,8 +1059,8 @@ class BacktestService:
             thread.start()
         except RuntimeError:               # no thread for it: failed, never left "queued"
             logger.exception("[Backtest] run %s could not start", plan.run_id)
-            self._finish(task, status="failed", error={"status": 503, "message": "服务器暂时不能开始新的回测，请稍后再试"})
-            raise UserError("服务器暂时不能开始新的回测，请稍后再试", 503) from None
+            self._finish(task, status="failed", error={"status": 503, "message": msg("服务器暂时不能开始新的回测，请稍后再试")})
+            raise UserError(msg("服务器暂时不能开始新的回测，请稍后再试"), 503) from None
         return task
 
     def run_inline(self, plan: Plan, kind: str = "legacy", reflect_after: bool = False) -> RunTask:
@@ -1072,11 +1089,11 @@ class BacktestService:
         except UserError as exc:
             final = {"status": "failed", "error": {"status": exc.status, "message": exc.message}}
         except (MarketDataUnavailableError, BarsUnavailableError) as exc:
-            final = {"status": "failed", "error": {"status": 422, "message": f"没有取到行情：{exc}"}}
+            final = {"status": "failed", "error": {"status": 422, "message": msg("没有取到行情：{exc}", exc=exc)}}
         except BaseException:          # an internal error: logged, never echoed; the worker ends cleanly
             logger.exception("[Backtest] run %s failed", plan.run_id)
             final = {"status": "failed",
-                     "error": {"status": 500, "message": "回测内部错误，详情见服务端日志"}}
+                     "error": {"status": 500, "message": msg("回测内部错误，详情见服务端日志")}}
         finally:
             self._finish(task, **final)
 
@@ -1087,7 +1104,7 @@ class BacktestService:
                 task.update(**final)
             if not task.finished:           # nothing above set a final state
                 task.update(status="failed", error=task.error or {
-                    "status": 500, "message": "回测内部错误（未知），详情见服务端日志"})
+                    "status": 500, "message": msg("回测内部错误（未知），详情见服务端日志")})
             task.update(stage="done" if task.status == "completed" else task.stage,
                         finished_at=datetime.now().isoformat(timespec="seconds"))
         task.done_event.set()
@@ -1126,10 +1143,10 @@ class BacktestService:
                         ticker=plan.symbol, allow_partial=True)
         coverage = engine.coverage[plan.label]
         if plan.adjust == "" and coverage.suspected_corporate_actions and not plan.allow_unadjusted:
-            dates = "、".join(coverage.suspected_corporate_actions[:5])
+            dates = msg("、").join(coverage.suspected_corporate_actions[:5])
             raise UserError(
-                f"不复权价格在 {dates} 有疑似除权或拆合股的跳空，回测会把它当成真实涨跌；请改用前复权 (qfq)，"
-                f"或确认后设置 allow_unadjusted=true 再运行（结果会带上提醒）。")
+                msg("不复权价格在 {dates} 有疑似除权或拆合股的跳空，回测会把它当成真实涨跌；请改用前复权 (qfq)，或确认后设置 allow_unadjusted=true 再运行（结果会带上提醒）。",
+                    dates=dates))
         engine.add_strategy(plan.strategy_cls, **plan.strategy_kwargs)
         task.report("simulate", 0.0)
         result = engine.run()
@@ -1206,7 +1223,7 @@ class BacktestService:
         if plan.benchmark is not None and first and last:
             index_part, index_reason, index_coverage = self._index_benchmark(engine, plan, equity)
         elif plan.demo and (plan.benchmark_choice or "auto").strip().lower() != "none":
-            index_reason = "演示模式没有指数行情，没有和大盘指数比较。"
+            index_reason = msg("演示模式没有指数行情，没有和大盘指数比较。")
 
         peak, trough = drawdown_dates(equity)
         marks = end_mark_positions(result)
@@ -1333,7 +1350,7 @@ class BacktestService:
             bars, coverage = engine.repository.load(plan.benchmark, lo, last, adjust="")
         except (BarsUnavailableError, ValueError) as exc:
             logger.info("[Backtest] index %s unavailable (%s)", plan.benchmark, type(exc).__name__)
-            return None, f"{name} 行情无法获取（本地没有，下载也没有成功），没有和指数比较；指数一栏显示为不可用，不是 0。", None
+            return None, msg("{name} 行情无法获取（本地没有，下载也没有成功），没有和指数比较；指数一栏显示为不可用，不是 0。", name=name), None
         closes = bars["close"].astype(float)
         closes.index = pd.DatetimeIndex(closes.index).normalize()
         closes = closes[~closes.index.duplicated(keep="last")].dropna()
@@ -1344,29 +1361,33 @@ class BacktestService:
             same_calendar=index_market == plan.symbol.market, index_market=index_market)
 
         def listed(dates):
-            return "、".join(dates[:5]) + (f" 等 {len(dates)} 天" if len(dates) > 5 else "")
+            shown = msg("、").join(dates[:5])
+            return msg("{days} 等 {count} 天", days=shown, count=len(dates)) if len(dates) > 5 else shown
 
         # The index's own bars must be as trustworthy as the run's: a splice of two downloads
         # (a false jump at the seam) or provisional bars dropped inside the run is no comparison.
         if coverage.unverified or coverage.splice_seams:
             seams = list(coverage.splice_seams or coverage.unverified)
-            return None, (f"{name} 的行情在 {listed(seams)} 处由本地缓存里两次下载拼接而成，无法核对复权锚点，"
-                          f"拼接处可能有假的涨跌；没有和指数比较。指数一栏显示为不可用，不是 0。"), coverage.to_dict()
+            return None, msg("{name} 的行情在 {days} 处由本地缓存里两次下载拼接而成，无法核对复权锚点，拼接处可能有假的涨跌；"
+                             "没有和指数比较。指数一栏显示为不可用，不是 0。", name=name, days=listed(seams)), coverage.to_dict()
         dropped = [day for day in coverage.dropped_provisional or [] if first <= day <= last]
         if dropped:
-            return None, (f"{name} 在 {listed(dropped)} 的 K 线是收盘前取得的临时数据，已去掉，也没能重新下载；"
-                          f"这些天没有指数的最终行情，没有和指数比较。指数一栏显示为不可用，不是 0。"), coverage.to_dict()
+            return None, msg("{name} 在 {days} 的 K 线是收盘前取得的临时数据，已去掉，也没能重新下载；"
+                             "这些天没有指数的最终行情，没有和指数比较。指数一栏显示为不可用，不是 0。", name=name,
+                             days=listed(dropped)), coverage.to_dict()
         if gaps:
             unknown = sorted({pd.Timestamp(day).year for day in gaps
                               if index_market != plan.symbol.market and index_market_closed(day, index_market) is None})
-            why = (f"（这些是回测期间的交易日；{'、'.join(map(str, unknown))} 年没有{name}所在市场的休市表，"
-                   f"无法确认这些天休市）" if unknown else f"（这些是回测期间的交易日，不是{name}所在市场的休市日）")
-            return None, (f"{name} 在 {listed(gaps)} 没有行情{why}，"
-                          f"本地有 {coverage.first}~{coverage.last}；不能用前一天的收盘价代替，没有和指数比较。"
-                          f"指数一栏显示为不可用，不是 0。"), coverage.to_dict()
+            why = msg("（这些是回测期间的交易日；{years} 年没有{name}所在市场的休市表，无法确认这些天休市）",
+                      years=msg("、").join(map(str, unknown)), name=name) if unknown \
+                else msg("（这些是回测期间的交易日，不是{name}所在市场的休市日）", name=name)
+            return None, msg("{name} 在 {days} 没有行情{why}，本地有 {first}~{last}；不能用前一天的收盘价代替，"
+                             "没有和指数比较。指数一栏显示为不可用，不是 0。", name=name, days=listed(gaps), why=why,
+                             first=coverage.first, last=coverage.last), coverage.to_dict()
         if contradicted:
-            return None, (f"{name} 在 {listed(contradicted)} 有行情，但按休市表那几天{name}所在市场休市；"
-                          f"指数数据与交易日历矛盾，没有和指数比较。指数一栏显示为不可用，不是 0。"), coverage.to_dict()
+            return None, msg("{name} 在 {days} 有行情，但按休市表那几天{name}所在市场休市；指数数据与交易日历矛盾，"
+                             "没有和指数比较。指数一栏显示为不可用，不是 0。", name=name, days=listed(contradicted)), \
+                coverage.to_dict()
         aligned = closes.reindex(closes.index.union(pd.DatetimeIndex([pd.Timestamp(day) for day in days])))
         aligned = aligned.ffill()                    # only the closures index_session_gaps confirmed
         base = float(closes[closes.index <= pd.Timestamp(days[0])].iloc[-1])
@@ -1430,10 +1451,10 @@ class BacktestService:
     def reflect(self, run_id: str, task: Optional[RunTask] = None) -> RunTask:
         task = task or self.find(run_id)
         if task is None:
-            raise UserError(f"没有找到回测 {run_id}", 404)
+            raise UserError(msg("没有找到回测 {run_id}", run_id=run_id), 404)
         with task.lock:                     # one reading at a time per run
             if task.status != "completed" or not task.result:
-                raise UserError("回测还没有完成，完成后才能生成解读", 409)
+                raise UserError(msg("回测还没有完成，完成后才能生成解读"), 409)
             if task.reflecting:
                 return task
             task.set_reflection({"status": "pending", "result": None, "message": None},
@@ -1450,12 +1471,13 @@ class BacktestService:
             thread.start()
         except RuntimeError:
             logger.warning("[Backtest] 解读未能启动 (RuntimeError)")
-            self._publish_reflection(task, {"status": "failed", "result": None, "message": "解读没有启动（服务器忙）"},
+            self._publish_reflection(task, {"status": "failed", "result": None,
+                                            "message": msg("解读没有启动（服务器忙）")},
                                      {"reflection_status": "failed"})
 
     def _reflect_work(self, task: RunTask) -> None:
         from backtesting.reflection.llm_reflector import safe_error_summary
-        state = {"status": "failed", "result": None, "message": "解读没有生成（内部错误）"}
+        state = {"status": "failed", "result": None, "message": msg("解读没有生成（内部错误）")}
         legacy = {"reflection_status": "failed"}
         try:
             reflector = self.reflector_factory(not storage.demo_mode())
@@ -1471,7 +1493,8 @@ class BacktestService:
         except Exception as exc:
             # Provider errors can quote request headers (a key); only the class is logged.
             logger.warning("[Backtest] 解读失败 (%s)", safe_error_summary(exc))
-            state = {"status": "failed", "result": None, "message": f"解读没有生成（{type(exc).__name__}）"}
+            state = {"status": "failed", "result": None,
+                     "message": msg("解读没有生成（{kind}）", kind=type(exc).__name__)}
         except BaseException as exc:
             logger.warning("[Backtest] 解读失败 (%s)", type(exc).__name__)
         finally:
@@ -1608,8 +1631,9 @@ def resolved_settings(plan) -> Dict[str, Any]:
     })
 
 
-SETTING_LABELS = {"lot": "每手股数规则", "commission": "佣金（含市场默认值）", "broker_config": "撮合规则（涨跌停、T+1、成交量上限等）",
-                  "fee_schedule_sha256": "税费表", "same_stock_spec": "“一直持有”对照的规则"}
+SETTING_LABELS = {"lot": msg("每手股数规则"), "commission": msg("佣金（含市场默认值）"),
+                  "broker_config": msg("撮合规则（涨跌停、T+1、成交量上限等）"),
+                  "fee_schedule_sha256": msg("税费表"), "same_stock_spec": msg("“一直持有”对照的规则")}
 
 
 def settings_caveats(before: Optional[Dict[str, Any]], after: Dict[str, Any], *,
@@ -1626,7 +1650,7 @@ def settings_caveats(before: Optional[Dict[str, Any]], after: Dict[str, Any], *,
         if old_version and old_version != after.get("fee_schedule_version"):
             out.append(summary.settings_changed_caveat([SETTING_LABELS["fee_schedule_sha256"]]))
         unknown = [label for key, label in SETTING_LABELS.items() if key != "fee_schedule_sha256" or not old_version]
-        out.append(summary.settings_unverified_caveat(list(unverified) + unknown + ["运行环境的版本"]))
+        out.append(summary.settings_unverified_caveat(list(unverified) + unknown + [msg("运行环境的版本")]))
         return out
     changed = [label for key, label in SETTING_LABELS.items() if key in before and before.get(key) != after.get(key)]
     if changed:
@@ -1642,7 +1666,7 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]+")
 
 
 def _one_line(text, limit: int) -> str:
-    text = _CONTROL.sub(" ", str(text)).strip()
+    text = kept(text, _CONTROL.sub(" ", str(text)).strip())
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
@@ -1978,15 +2002,15 @@ def compare_dependencies(saved, now: Dict[str, Optional[str]]) -> Tuple[List[str
     modules whose source differs (or that were added or removed), as Chinese fragments,
     and what could not be compared."""
     if not isinstance(saved, dict):
-        return [], ["它依赖的指标和策略代码（backtesting/factors、backtesting/strategies 下的模块）"]
+        return [], [msg("它依赖的指标和策略代码（backtesting/factors、backtesting/strategies 下的模块）")]
     changed, unknown = [], []
     for name in sorted(set(saved) | set(now)):
         path = name.replace(".", "/") + ".py"
         before, after = saved.get(name), now.get(name)
         if name not in saved:
-            changed.append(f"新增 {path}")
+            changed.append(msg("新增 {path}", path=path))
         elif name not in now:
-            changed.append(f"不再使用 {path}")
+            changed.append(msg("不再使用 {path}", path=path))
         elif before is None or after is None:
             unknown.append(path)
         elif before != after:
@@ -2055,18 +2079,19 @@ def check_strategy_params(cls, params: Dict[str, Any], *, strict: bool) -> Dict[
     for key, value in params.items():
         if key not in defaults:
             if strict:
-                known = "、".join(defaults) or "无"
-                raise UserError(f"策略 {cls.__name__} 没有参数 {key}；可用参数：{known}")
+                known = msg("、").join(defaults) or msg("无")
+                raise UserError(msg("策略 {name} 没有参数 {key}；可用参数：{known}", name=cls.__name__, key=key,
+                                    known=known))
             out[key] = value
             continue
         default = defaults[key]
         if isinstance(default, (int, float)) and not isinstance(default, bool):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-                raise UserError(f"参数 {key} 必须是有限的数字，收到 {value!r}")
+                raise UserError(msg("参数 {key} 必须是有限的数字，收到 {value}", key=key, value=f"{value!r}"))
             if isinstance(default, int) and float(value).is_integer():
                 value = int(value)
         elif isinstance(default, bool) and not isinstance(value, bool):
-            raise UserError(f"参数 {key} 必须是 true 或 false，收到 {value!r}")
+            raise UserError(msg("参数 {key} 必须是 true 或 false，收到 {value}", key=key, value=f"{value!r}"))
         out[key] = value
     return out
 
@@ -2136,20 +2161,21 @@ def check_broker(broker: Dict[str, Any]) -> None:
     def number(value):
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
 
-    for key, label in (("commission_buy", "买入佣金率"), ("commission_sell", "卖出佣金率")):
+    for key, label in (("commission_buy", msg("买入佣金率")), ("commission_sell", msg("卖出佣金率"))):
         value = broker.get(key)
         if value is not None and not (number(value) and 0 <= value < 1):
-            raise UserError(f"{label}必须是 0 到 1 之间的小数（0.0003 表示 0.03%），收到 {value!r}")
+            raise UserError(msg("{label}必须是 0 到 1 之间的小数（0.0003 表示 0.03%），收到 {value}", label=label,
+                                value=f"{value!r}"))
     minimum = broker.get("min_commission")
     if minimum is not None and not (number(minimum) and minimum >= 0):
-        raise UserError(f"最低佣金不能为负数，收到 {minimum!r}")
+        raise UserError(msg("最低佣金不能为负数，收到 {value}", value=f"{minimum!r}"))
     slippage = broker.get("slippage_pct")
     if not (number(slippage) and 0 <= slippage < 1):
-        raise UserError(f"滑点必须是 0 到 1 之间的小数（0.0005 表示 0.05%），收到 {slippage!r}")
+        raise UserError(msg("滑点必须是 0 到 1 之间的小数（0.0005 表示 0.05%），收到 {value}", value=f"{slippage!r}"))
     try:
         make_broker_config(broker)
     except ValueError:
-        raise UserError("交易成本设置不正确") from None
+        raise UserError(msg("交易成本设置不正确")) from None
 
 
 def make_broker_config(broker: Dict[str, Any]) -> BrokerConfig:
@@ -2306,7 +2332,7 @@ def same_stock_benchmark(engine: BacktestEngine, plan: "Plan", bars: Optional[pd
     feed = engine._data_feeds.get(plan.label)
     frame = bars if bars is not None else (engine.loaded_frame(plan.label) if feed is not None else None)
     if feed is None or frame is None or len(frame) <= feed.warmup:
-        part["reason"] = "这段区间没有可以交易的日子，算不出“一直持有”的对照收益。"
+        part["reason"] = msg("这段区间没有可以交易的日子，算不出“一直持有”的对照收益。")
         return part
     # Everything about the comparison, its lazily computed statistics included, stays
     # inside this boundary: it can only make the comparison unavailable, never change or
@@ -2322,10 +2348,11 @@ def same_stock_benchmark(engine: BacktestEngine, plan: "Plan", bars: Optional[pd
         if not buys:
             reasons = [UNFILLED_REASON_ZH.get(entry.get("reason"), entry.get("reason")) for entry in held.unfilled
                        if entry.get("direction") == "buy"]
-            why = f"（{reasons[0]}）" if reasons else ""
+            why = msg("（{why}）", why=reasons[0]) if reasons else ""
             unit = summary.CURRENCY_UNITS.get(plan.symbol.currency, plan.symbol.currency)
-            part["reason"] = (f"按同样的本金 {plan.capital:,.2f} {unit}、每手股数和费用，一直持有 {plan.symbol.ticker} "
-                              f"也买不进{why}，没有“一直持有”的对照收益；这一栏是不可用，不是 0。")
+            part["reason"] = msg("按同样的本金 {capital} {unit}、每手股数和费用，一直持有 {ticker} 也买不进{why}，"
+                                 "没有“一直持有”的对照收益；这一栏是不可用，不是 0。", capital=f"{plan.capital:,.2f}", unit=unit,
+                                 ticker=plan.symbol.ticker, why=why)
             return part
         rows = equity_rows(held)
         first = buys[0]
@@ -2341,7 +2368,7 @@ def same_stock_benchmark(engine: BacktestEngine, plan: "Plan", bars: Optional[pd
         }
     except Exception:                   # the comparison must never fail the run itself
         logger.exception("[Backtest] the same-stock comparison of run %s failed", plan.run_id)
-        part["reason"] = "“一直持有”的对照没有算出来（内部错误，详情见服务端日志）；这一栏是不可用，不是 0。"
+        part["reason"] = msg("“一直持有”的对照没有算出来（内部错误，详情见服务端日志）；这一栏是不可用，不是 0。")
         return part
     part.update(found)
     return part
@@ -2355,7 +2382,7 @@ def with_executable_benchmark(metrics: Dict[str, Any], same_part: Dict[str, Any]
     same = same_part.get("total_return")
     if same is None:
         out["benchmark_return"] = out["alpha"] = None
-        reason = same_part.get("reason") or "没有“一直持有”的对照收益"
+        reason = same_part.get("reason") or msg("没有“一直持有”的对照收益")
         undefined["benchmark_return"] = undefined["alpha"] = reason
     else:
         out["benchmark_return"] = round(same, 6)
@@ -2436,18 +2463,18 @@ def price_rows(engine: BacktestEngine, label: str, bars: Optional[pd.DataFrame] 
 
 def lot_text(lot) -> str:
     if lot.assumed:
-        return f"每手按 {lot.minimum} 股（请核对）"
+        return msg("每手按 {minimum} 股（请核对）", minimum=lot.minimum)
     if lot.minimum == lot.step == 1:
-        return "按 1 股交易"
+        return msg("按 1 股交易")
     if lot.step == 1:
-        return f"最少 {lot.minimum} 股，之后 1 股递增"
-    return f"每手 {lot.minimum} 股"
+        return msg("最少 {minimum} 股，之后 1 股递增", minimum=lot.minimum)
+    return msg("每手 {minimum} 股", minimum=lot.minimum)
 
 
 def identity_line(symbol: Symbol, name: Optional[str], lot) -> str:
     parts = ([name] if name and name != symbol.ticker else []) + [
         symbol.ticker, summary.MARKET_LABELS[symbol.market], symbol.currency, lot_text(lot)]
-    return " · ".join(parts)
+    return msg(" · ").join(parts)
 
 
 def dated_rate_text(schedule, market: str, component: str, start=None, end=None) -> str:
@@ -2463,9 +2490,10 @@ def dated_rate_text(schedule, market: str, component: str, start=None, end=None)
     rate, _ = schedule.rate(market, component, first)
     changes = sorted((date.fromisoformat(row["from"]), row["rate"])
                      for row in schedule.components(market)[component]["rows"])
-    later = [f"{when.isoformat()} 起 {float(value) * 100:.3g}%" for when, value in changes
-             if first < when <= (last or first)]
-    return f"{float(rate) * 100:.3g}%" + (f"（{'、'.join(later)}）" if later else "")
+    later = [msg("{when} 起 {rate}%", when=when.isoformat(), rate=f"{float(value) * 100:.3g}")
+             for when, value in changes if first < when <= (last or first)]
+    shown = f"{float(rate) * 100:.3g}%"
+    return msg("{rate}（{changes}）", rate=shown, changes=msg("、").join(later)) if later else shown
 
 
 def assumptions_line(plan, start=None, end=None) -> str:
@@ -2484,35 +2512,39 @@ def assumptions_line(plan, start=None, end=None) -> str:
     minimum = broker.get("min_commission")
     rate = float(rate_default) if buy is None and sell is None else None
     if rate is not None:
-        commission = "佣金 0" if rate == 0 and (minimum or float(min_default)) == 0 else \
-            f"佣金 {rate * 100:.3g}% 最低 {float(minimum if minimum is not None else min_default):g} {unit}"
+        commission = msg("佣金 0") if rate == 0 and (minimum or float(min_default)) == 0 else \
+            msg("佣金 {rate} 最低 {least} {unit}", rate=f"{rate * 100:.3g}%",
+                least=f"{float(minimum if minimum is not None else min_default):g}", unit=unit)
     else:
         sides = {f"{(buy if buy is not None else float(rate_default)) * 100:.3g}%",
                  f"{(sell if sell is not None else float(rate_default)) * 100:.3g}%"}
-        commission = f"佣金 {'/'.join(sorted(sides))} 最低 {float(minimum if minimum is not None else min_default):g} {unit}"
+        commission = msg("佣金 {rate} 最低 {least} {unit}", rate="/".join(sorted(sides)),
+                         least=f"{float(minimum if minimum is not None else min_default):g}", unit=unit)
     kind = market_rules.instrument_kind(plan.symbol.ticker, market)
     included = set(broker.get("sell_rate_includes") or [])
     taxes = []
     for component, spec in schedule.components(market).items():
         if kind not in spec["applies_to"]:
             continue
-        name = FEE_COMPONENT_NAMES.get(component, component)
-        side = SIDE_NAMES.get(tuple(spec["sides"]), "")
+        both = "buy" in spec["sides"]
         if component == "sec_fee":
-            taxes.append(f"{side} SEC 费按当时费率")
+            taxes.append(msg("卖出 SEC 费按当时费率"))
         elif component == "stamp_duty" and component in included:
             # A legacy request's sell rate already holds it (translate_legacy_fees).
-            taxes.append(f"卖出{name}含在卖出佣金里" if side != "双边" else f"买入{name}按当时税率，卖出{name}含在卖出佣金里")
+            taxes.append(msg("买入印花税按当时税率，卖出印花税含在卖出佣金里") if both else msg("卖出印花税含在卖出佣金里"))
         elif component == "stamp_duty":
-            taxes.append(f"{side}{name}按当时税率" if side != "双边" else f"{name}按当时税率（双边）")
+            taxes.append(msg("印花税按当时税率（双边）") if both else msg("卖出印花税按当时税率"))
         else:
-            taxes.append(f"{name} {dated_rate_text(schedule, market, component, start, end)}")
-    fees = f"{label}费率（{'，'.join([commission] + taxes)}）"
+            taxes.append(FEE_RATES[component].format(
+                rate=dated_rate_text(schedule, market, component, start, end)))
+    fees = msg("{market}费率（{fees}）", market=label, fees=msg("，").join([commission] + taxes))
     slippage = float(broker.get("slippage_pct") if broker.get("slippage_pct") is not None else DEFAULT_SLIPPAGE)
     benchmark = getattr(plan, "benchmark", None)
-    compare = f"对比{INDEX_NAMES.get(benchmark, benchmark)}" if benchmark else "不对比指数"
-    adjust = summary.ADJUST_LABELS.get(getattr(plan, "adjust", "qfq"), "前复权")
-    return f"{fees}，滑点 {slippage * 100:.3g}%，次日开盘成交，{adjust}，{compare}"
+    line = {"hfq": msg("{fees}，滑点 {slippage}%，次日开盘成交，后复权，{compare}"),
+            "": msg("{fees}，滑点 {slippage}%，次日开盘成交，不复权，{compare}")}.get(
+        getattr(plan, "adjust", "qfq"), msg("{fees}，滑点 {slippage}%，次日开盘成交，前复权，{compare}"))
+    return line.format(fees=fees, slippage=f"{slippage * 100:.3g}", compare=msg(
+        "对比{index}", index=INDEX_NAMES.get(benchmark, benchmark)) if benchmark else msg("不对比指数"))
 
 
 def legacy_response(plan: Plan, result, run_result: Dict[str, Any]) -> Dict[str, Any]:

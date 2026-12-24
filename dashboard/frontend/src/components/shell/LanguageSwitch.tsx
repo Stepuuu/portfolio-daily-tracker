@@ -1,5 +1,5 @@
 // The language: a button that names the other one in its own words (the header, 更多 on a phone, the demo's line), and
-// two lines under the header, for a page that has no English yet and for somebody who has read the app in Chinese so far.
+// a line under the header for somebody who has read the app in Chinese so far.
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui'
@@ -26,11 +26,6 @@ export function LanguageSwitch({ full = false, className }: { /** The language's
 }
 
 const LINE = 'flex min-h-7 flex-wrap items-center justify-center gap-x-2 border-b border-line bg-surface-2 px-4 text-caption text-fg-2'
-
-/** English pages only: the open page, or what the words name, is not translated yet. */
-export function ChineseOnlyNote({ children = 'This page is in Chinese only for now.' }: { children?: string }) {
-  return <p lang="en" className={LINE}>{children}</p>
-}
 
 /** Chinese pages only, once: the browser asks for English, and the app has it now (index.html decides who is told). */
 export function EnglishNote() {

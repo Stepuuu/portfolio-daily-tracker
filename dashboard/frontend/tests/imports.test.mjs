@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   MAX_IMPORT_BYTES, STEPS, acceptedValues, accountFilter, accountReviewRows, columnName, columnOptions, confirmedEvents,
   feesChange, mappedPairs, mappingChange, mappingProblems, needsAccountChoice, needsSheetChoice, nothingToBook,
-  proposeState, readImportUrl, resumeStep, structuralProblems, windowParams, writeImportUrl,
+  proposeState, readImportUrl, resumeStep, sheetLabel, structuralProblems, windowParams, writeImportUrl,
 } from '../src/features/import/flow.ts';
 import {
   DERIVED_FEE, DERIVED_PRICE, FIRST_PAGE, NEED_COLUMN, NOT_HERE, PAGE_SIZE, REVIEW_SAMPLE, neededColumns, pageCount, pageLabel,
@@ -24,6 +24,8 @@ import { reconAckKey, reconLines, reconNeedsAck, reconTally } from '../src/featu
 import {
   NEXT_LABEL, confirmFailure, deleteFailure, patchFailure, proposeFailure, readFailure, uploadFailure,
 } from '../src/features/import/errors.ts';
+import { setLanguage } from '../src/lib/i18n.ts';
+import english from '../src/i18n/en/imports.ts';
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -519,4 +521,32 @@ test('全部已导入 only when nothing is left: no review, unsupported or chang
     assert.notEqual(nothingToBook(mixed), '全部已导入，没有需要入账的新记录。', JSON.stringify(left));
   }
   assert.match(nothingToBook(session({ ...done, counts: counts({ unsupported: 1 }) })), /1 行不支持/);
+});
+
+test('in English the page still decides by the Chinese of the backend, and shows the translation', () => {
+  setLanguage('en', english);
+  try {
+    const sentence = 'The ledger cannot accept this row: more is sold than held. This row cannot be changed here: check the file, or set it to skip.';
+    const stuck = row({ status: 'review', needs: [], messages: ['First reason.', sentence],
+      messages_original: ['第一个原因。', `账本无法接受这一行：卖出超过了持仓。${NOT_HERE}：请核对文件，或把它设为跳过。`] });
+    const explained = rowExplanation(stuck);
+    assert.equal(explained.unfixable, sentence);
+    assert.deepEqual(explained.reasons, ['First reason.']);
+    // 证券买入 says the same as 买入, whatever that is called on the page; 撤单 says more than 跳过.
+    assert.equal(statedKind(row({ category_label: 'Buy', category_label_original: '买入' }), 'transactions'), 'Buy');
+    assert.equal(statedKind(row({ category: 'skip', category_label: 'Skipped', category_label_original: '跳过', action: '撤单' }), 'transactions'),
+      'Skipped (撤单)');
+    // The status of a reconciliation line is a code; the label beside it is the text.
+    const recon = { available: true, as_of: '2026-11-14', causes: [], summary: '', consistent: false, positions: [], cash: [
+      { currency: 'CNY', file: '90', ledger: '100', difference: '10', status: '差额', label: 'Differs by CNY 10.00', row: 3 },
+      { currency: 'HKD', file: '5', ledger: '5', difference: '0', status: '一致', label: 'Match', row: 4 }] };
+    assert.deepEqual(reconLines(recon).map((line) => [line.state, line.detail]), [['mismatch', 'Differs by CNY 10.00'], ['ok', null]]);
+    assert.equal(reconNeedsAck(recon), true);
+    // The tables of a web page are numbered by the backend, and that name is sent back as it is.
+    assert.equal(sheetLabel({ type: 'html' }, '表格 2'), 'Table 2');
+    assert.equal(sheetLabel({ type: 'xlsx' }, '表格 2'), '表格 2', 'a sheet a person named so');
+  } finally {
+    setLanguage('zh');
+  }
+  assert.equal(sheetLabel({ type: 'html' }, '表格 2'), '表格 2');
 });

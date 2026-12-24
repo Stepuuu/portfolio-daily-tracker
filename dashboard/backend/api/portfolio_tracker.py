@@ -10,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from core.market.names import name_groups
+from core.portfolio_days import worded
+from core.texts import current, msg
 
 router = APIRouter()
 
@@ -31,7 +33,7 @@ def _valid_date(value: str) -> bool:
 
 def _validate_date(value):
     if value is not None and not _valid_date(value):
-        raise HTTPException(status_code=422, detail="日期必须为有效的 YYYY-MM-DD")
+        raise HTTPException(status_code=422, detail=msg("日期必须为有效的 YYYY-MM-DD"))
 
 
 def _dated_files(directory):
@@ -230,6 +232,22 @@ def _build_synthetic_snapshot(target_date: str) -> Optional[dict]:
     }
 
 
+def _with_words(snapshot: dict) -> dict:
+    """The snapshot as it is; for an English page the reasons the engine stored in Chinese can be translated again, and
+    the summary's have the Chinese beside them (a row's get it from ``core.texts.ORIGINALS``)."""
+    if current.get() != "en":
+        return snapshot
+    for group in (snapshot.get("groups") or {}).values():
+        for position in group.get("positions") or []:
+            if isinstance(position.get("estimated_reason"), str):
+                position["estimated_reason"] = worded(position["estimated_reason"])
+    summary = snapshot.get("summary") or {}
+    if isinstance(summary.get("estimated_reasons"), list):
+        stored = [str(reason) for reason in summary["estimated_reasons"]]
+        summary.update(estimated_reasons=[worded(reason) for reason in stored], estimated_reasons_original=stored)
+    return snapshot
+
+
 @router.get("/snapshot")
 async def get_snapshot(date: Optional[str] = Query(None, description="日期 YYYY-MM-DD，默认最新")):
     """获取指定日期的快照"""
@@ -241,7 +259,7 @@ async def get_snapshot(date: Optional[str] = Query(None, description="日期 YYY
     else:
         available = await list_dates()
         if not available["dates"]:
-            raise HTTPException(status_code=404, detail="没有快照数据")
+            raise HTTPException(status_code=404, detail=msg("没有快照数据"))
         date = available["dates"][0]
         path = os.path.join(snap_dir, f"{date}.json")
 
@@ -250,9 +268,9 @@ async def get_snapshot(date: Optional[str] = Query(None, description="日期 YYY
         # Snapshot file missing — build synthetic from CSV + closest snapshot
         data = _build_synthetic_snapshot(date)
     if not data:
-        raise HTTPException(status_code=404, detail=f"快照不存在: {date}")
+        raise HTTPException(status_code=404, detail=msg("快照不存在: {date}", date=date))
     await asyncio.to_thread(name_groups, data.get("groups"))
-    return data
+    return _with_words(data)
 
 
 @router.get("/holdings")

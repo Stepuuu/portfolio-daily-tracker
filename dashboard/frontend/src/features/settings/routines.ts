@@ -2,10 +2,14 @@
 // switch and time (from the environment, `settings`), today's run, the last success and the next attempt.
 // What the status cannot say is 不可用, never blank. Pure TypeScript (node tests).
 import { fmtDateTime, fmtTime } from '../../lib/format.ts'
+import { t, tc } from '../../lib/i18n.ts'
 import { DISPLAY_ZONE } from '../today/session.ts'
 import { isWaiting, type RoutineRun, type RoutineStatus, type RoutinesStatus } from '../today/snapshot.ts'
 
-export const UNAVAILABLE = '不可用'
+export const UNAVAILABLE = t('不可用')
+/** `switch` of a routine that runs by itself, and of one that does not. */
+export const ON = tc('switch', '开')
+export const OFF = tc('switch', '关')
 
 export interface RoutineSetting {
   enabled: boolean
@@ -53,8 +57,8 @@ function todayText(routine: RoutineStatusFull): { text: string; warn: boolean; d
   const run = routine.today
   if (routine.error) return { text: UNAVAILABLE, warn: true, detail: routine.error }
   if (!run) {
-    if (!routine.trading_date || !routine.due_at) return { text: '今日休市', warn: false, detail: null }
-    return { text: '还没运行', warn: false, detail: null }
+    if (!routine.trading_date || !routine.due_at) return { text: t('今日休市'), warn: false, detail: null }
+    return { text: t('还没运行'), warn: false, detail: null }
   }
   const label = run.status_text || run.status
   const finished = run.finished_at ? ` ${fmtTime(run.finished_at, { timeZone: DISPLAY_ZONE, seconds: false })}` : ''
@@ -78,14 +82,14 @@ export function routineRows(report: RoutinesReport | undefined): RoutineRow[] {
     return {
       kind: routine.kind,
       title: routine.title || routine.kind,
-      switch: setting ? (setting.enabled ? '开' : '关') : UNAVAILABLE,
+      switch: setting ? (setting.enabled ? ON : OFF) : UNAVAILABLE,
       time: setting?.time || UNAVAILABLE,
       problem: setting?.problem ?? null,
       today: today.text,
       todayWarn: today.warn,
       detail: today.detail,
-      last: routine.last_success?.finished_at ? at(routine.last_success.finished_at) : '还没有',
-      next: routine.next_due_at ? at(routine.next_due_at) : (setting && !setting.enabled ? '已关闭' : UNAVAILABLE),
+      last: routine.last_success?.finished_at ? at(routine.last_success.finished_at) : t('还没有'),
+      next: routine.next_due_at ? at(routine.next_due_at) : (setting && !setting.enabled ? t('已关闭') : UNAVAILABLE),
       lines,
     }
   })

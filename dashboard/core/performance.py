@@ -3,7 +3,7 @@
 Pure functions over ``core.portfolio_days`` and the confirmed ledger's events: nothing here reads a file, asks the
 network or knows about HTTP (``backend/api/performance.py`` does). Every number is a ``Decimal`` and leaves as a decimal
 string: money in CNY to the cent, ratios (not percent) to ten places. ``None`` means the figure cannot be worked out,
-and a reason in Chinese stands next to it; it is never 0. ``docs/ACCOUNTING.md`` has the definitions in prose.
+and a reason (``core.texts.msg``) stands next to it; it is never 0. ``docs/ACCOUNTING.md`` has the definitions in prose.
 
 Returns (``performance``)
     V is a day's net assets (borrowed cash is negative), C the contributed capital. A day's flow is the change of C,
@@ -57,6 +57,7 @@ from core import portfolio_days
 from core.market.calendar import CN, SessionClock, snapshot_session
 from core.market.instruments import HK, US, InstrumentError, parse
 from core.portfolio_days import AccountDay, Change, DayRow, Holding, Snapshot
+from core.texts import msg
 
 ZERO, ONE = Decimal(0), Decimal(1)
 CENT, RATIO = Decimal('0.01'), Decimal('1e-10')
@@ -75,52 +76,52 @@ EXTREME_DAYS = 5                         # best and worst days listed
 FLOW_TOLERANCE = ONE                     # CNY by which a stored flow may differ from the change of the capital
 FUND_JUMP = Decimal('0.03')              # before the ledger, a larger change of the fund is a purchase or a sale
 
-NO_ROWS = '这段时间没有每日记录'
-NO_ROWS_YET = '今年还没有每日记录'
-ONE_ROW = '只有一天的记录，没有前一天可以比较'
-CHAIN_BROKEN = '{day} 的前一日净资产不大于 0，当天的收益率算不出来，之后的累计收益率也接不上'
-NOT_ANNUAL = f'区间不足 {MIN_DAYS} 天，不折算成年化'
-NOT_WEIGHTED = f'区间不足 {MIN_DAYS} 天，不计算资金加权收益率'
-NO_CAPITAL = '累计净投入不大于 0，比例没有意义'
-LOST_ALL = '累计收益率不高于 -100%，不能折算成年化'
-FEW_RECORDS = f'每日记录不足 {MIN_RECORDS} 个，不计算'
-NO_RETURNS = '区间内没有可用的每日收益率'
-NO_VARIATION = '每日收益率没有波动，不计算'
-NO_GAIN, NO_LOSS = '区间内没有上涨的日子', '区间内没有下跌的日子'
-WEIGHTED_BASE = '期初或期末净资产不大于 0，算不出资金加权收益率'
-WEIGHTED_SOLUTIONS = '按这段时间的出入金，资金加权收益率没有唯一的解'
+NO_ROWS = msg('这段时间没有每日记录')
+NO_ROWS_YET = msg('今年还没有每日记录')
+ONE_ROW = msg('只有一天的记录，没有前一天可以比较')
+CHAIN_BROKEN = msg('{day} 的前一日净资产不大于 0，当天的收益率算不出来，之后的累计收益率也接不上')
+NOT_ANNUAL = msg('区间不足 {days} 天，不折算成年化', days=MIN_DAYS)
+NOT_WEIGHTED = msg('区间不足 {days} 天，不计算资金加权收益率', days=MIN_DAYS)
+NO_CAPITAL = msg('累计净投入不大于 0，比例没有意义')
+LOST_ALL = msg('累计收益率不高于 -100%，不能折算成年化')
+FEW_RECORDS = msg('每日记录不足 {count} 个，不计算', count=MIN_RECORDS)
+NO_RETURNS = msg('区间内没有可用的每日收益率')
+NO_VARIATION = msg('每日收益率没有波动，不计算')
+NO_GAIN, NO_LOSS = msg('区间内没有上涨的日子'), msg('区间内没有下跌的日子')
+WEIGHTED_BASE = msg('期初或期末净资产不大于 0，算不出资金加权收益率')
+WEIGHTED_SOLUTIONS = msg('按这段时间的出入金，资金加权收益率没有唯一的解')
 
-NO_SNAPSHOT = '这段时间没有持仓快照'
-NET_NOT_POSITIVE = '净资产不大于 0，算不出杠杆'
-NO_RATE = '快照里没有 {currency} 的汇率，融资负债算不出来'
-NET_CASH_ONLY = '这一天的快照只有现金合计，没有分币种，融资负债不确定'
-AT_LEAST = '，至少 ¥{amount}'
-NOTHING_INVESTED = '没有持仓，也没有基金'
+NO_SNAPSHOT = msg('这段时间没有持仓快照')
+NET_NOT_POSITIVE = msg('净资产不大于 0，算不出杠杆')
+NO_RATE = msg('快照里没有 {currency} 的汇率，融资负债算不出来')
+NET_CASH_ONLY = msg('这一天的快照只有现金合计，没有分币种，融资负债不确定')
+AT_LEAST = msg('，至少 ¥{amount}')
+NOTHING_INVESTED = msg('没有持仓，也没有基金')
 
-NO_HOLDINGS_BEFORE = '这一天以前没有持仓记录'
-NO_SNAPSHOT_THEN = '{day} 没有持仓快照，到下一次快照为止的盈亏分不到每只股票'
-NO_HOLDINGS = '这段时间没有持仓快照，分不出每只股票的贡献'
-TRADES_ESTIMATED = '账本开始记账以前的买卖按快照价估算，不含手续费'
-START_ESTIMATED, END_ESTIMATED = '区间起点的价格或汇率是估算：{reason}', '区间终点的价格或汇率是估算：{reason}'
-NO_PRICE = '有一笔买卖缺少价格或汇率，那天的盈亏没有算进来'
-UNMATCHED = '有数量变化和账本的买卖对不上，待核对'
-UNSURE_DAY = '快照的现金或持仓和账本对不上，有买卖算在哪一天无法确定'
+NO_HOLDINGS_BEFORE = msg('这一天以前没有持仓记录')
+NO_SNAPSHOT_THEN = msg('{day} 没有持仓快照，到下一次快照为止的盈亏分不到每只股票')
+NO_HOLDINGS = msg('这段时间没有持仓快照，分不出每只股票的贡献')
+TRADES_ESTIMATED = msg('账本开始记账以前的买卖按快照价估算，不含手续费')
+START_ESTIMATED, END_ESTIMATED = msg('区间起点的价格或汇率是估算：{reason}'), msg('区间终点的价格或汇率是估算：{reason}')
+NO_PRICE = msg('有一笔买卖缺少价格或汇率，那天的盈亏没有算进来')
+UNMATCHED = msg('有数量变化和账本的买卖对不上，待核对')
+UNSURE_DAY = msg('快照的现金或持仓和账本对不上，有买卖算在哪一天无法确定')
 # The first or the last day of the range, by ``Holding.estimates``: words that are the same for every row and every day.
 ENDS_ESTIMATED = {
-    'seen': '区间起止日的价格取自保存快照时的行情，没有核对收盘价', 'carried': '区间起止日没有新的成交价，沿用更早的价格',
-    'price': '区间起止日的价格未经核实', 'rate': '区间起止日的汇率未经核实'}
+    'seen': msg('区间起止日的价格取自保存快照时的行情，没有核对收盘价'), 'carried': msg('区间起止日没有新的成交价，沿用更早的价格'),
+    'price': msg('区间起止日的价格未经核实'), 'rate': msg('区间起止日的汇率未经核实')}
 CAUSES = (TRADES_ESTIMATED, *ENDS_ESTIMATED.values(), UNMATCHED)        # in the order they are listed; others follow
 
-ACCOUNT_ENTERED = '{day} 起有账户「{account}」的记录：它当时的净资产 ¥{amount} 算作转入，不算那天的盈亏'
-ACCOUNT_LEFT = '{day} 起没有账户「{account}」的记录：它最后的净资产 ¥{amount} 算作转出，不算那天的盈亏'
-OPENED_DIFFERENTLY = '账本在 {day} 开账时，账户「{account}」的累计净投入从 ¥{before} 变为 ¥{after}，差额算作资金进出：如果当时没有转入或转出，那天的收益率不是真实的盈亏'
-SMALL_BASE = '{days} 的前一日净资产不到累计净投入的 5%：这样算出的收益率没有参考意义，平均涨跌、盈亏比和波动率也受它影响'
-BELOW_NOTHING = '{days} 的净资产变成负数，当天的收益率低于 -100%'
+ACCOUNT_ENTERED = msg('{day} 起有账户「{account}」的记录：它当时的净资产 ¥{amount} 算作转入，不算那天的盈亏')
+ACCOUNT_LEFT = msg('{day} 起没有账户「{account}」的记录：它最后的净资产 ¥{amount} 算作转出，不算那天的盈亏')
+OPENED_DIFFERENTLY = msg('账本在 {day} 开账时，账户「{account}」的累计净投入从 ¥{before} 变为 ¥{after}，差额算作资金进出：如果当时没有转入或转出，那天的收益率不是真实的盈亏')
+SMALL_BASE = msg('{days} 的前一日净资产不到累计净投入的 5%：这样算出的收益率没有参考意义，平均涨跌、盈亏比和波动率也受它影响')
+BELOW_NOTHING = msg('{days} 的净资产变成负数，当天的收益率低于 -100%')
 SMALL_SHARE = Decimal('0.05')            # of the contributed capital: net assets below it are next to nothing
-LARGE_FLOW = '{days} 转入或转出的资金超过前一日净资产的 30%：当天的收益率按资金收盘后才进出计算，如果这笔钱当天就参与了买卖，算出的收益率会偏大或偏小'
+LARGE_FLOW = msg('{days} 转入或转出的资金超过前一日净资产的 30%：当天的收益率按资金收盘后才进出计算，如果这笔钱当天就参与了买卖，算出的收益率会偏大或偏小')
 LARGE_SHARE = Decimal('0.3')             # of the net assets of the day before: a day of 2% can be off by 0.6 points and more
 
-BENCHMARK_LATE = '指数日线从 {day} 开始，没有区间起点当天的点位'
+BENCHMARK_LATE = msg('指数日线从 {day} 开始，没有区间起点当天的点位')
 
 Rows = Sequence[DayRow]
 
@@ -581,7 +582,8 @@ def _notes(inside: Sequence[Day], snapshots: Mapping[str, Snapshot], openings: S
              and day.date not in small and not any(before.source_date < opened <= day.source_date for opened in capital)]
     for text, days in ((SMALL_BASE, small), (BELOW_NOTHING, [day.date for _, day in pairs if day.change < -1]), (LARGE_FLOW, large)):
         if days:
-            found.append((days[0], text.format(days='、'.join(days[:3]) + (f' 等 {len(days)} 天' if len(days) > 3 else ''))))
+            named = msg('、').join(days[:3])
+            found.append((days[0], text.format(days=msg('{days} 等 {count} 天', days=named, count=len(days)) if len(days) > 3 else named)))
     return [note for _, note in sorted(found, key=lambda entry: entry[0])]
 
 
@@ -634,7 +636,7 @@ def _exposure(account: Optional[str], held: Sequence[AccountDay], rates: Mapping
         'largest': {'ticker': shown[largest[0]].ticker, 'name': shown[largest[0]].name,
                     'weight': ratio(sizes[largest[0]] / gross)} if weighed else None,
         'top3_weight': ratio(sum(sizes[key] for key in largest) / gross) if weighed else None,
-        'reason': '；'.join(filter(None, reasons)) or None,
+        'reason': msg('；').join(filter(None, reasons)) or None,
     }
 
 
@@ -671,7 +673,8 @@ class _Row:
     def why(self) -> Tuple[Optional[str], Optional[str]]:
         """``(estimated_reason, estimated_detail)``."""
         causes = sorted(self.reasons, key=lambda cause: CAUSES.index(cause) if cause in CAUSES else len(CAUSES))
-        return '；'.join(causes) or None, '；'.join(dict.fromkeys(detail for cause in causes for detail in self.reasons[cause])) or None
+        said = msg('；')
+        return said.join(causes) or None, said.join(dict.fromkeys(detail for cause in causes for detail in self.reasons[cause])) or None
 
 
 @dataclass
@@ -838,7 +841,7 @@ def contribution(rows: Rows, snapshots: Mapping[str, Snapshot], changes: Sequenc
         for day, text in ((first, START_ESTIMATED), (last, END_ESTIMATED)):
             holding = snapshots[day].accounts[name].positions.get(key_) if name in snapshots[day].accounts else None
             for kind in holding.estimates if holding is not None else ():
-                row.because(ENDS_ESTIMATED[kind], text.format(reason=holding.estimated_reason))
+                row.because(ENDS_ESTIMATED[kind], text.format(reason=portfolio_days.worded(holding.estimated_reason)))
         held = snapshots[now].accounts.get(name)
         reason, detail = row.why()
         listed.append((cents(row.pnl), {
@@ -942,7 +945,7 @@ def benchmark(rows: Rows, closes, *, ticker: str, name: str, key: str = 'all', s
         base = closes.on(sessions[0]) if sessions[0] <= closes.last_date else None
         if base is None:
             started = closes.frame.index[0].strftime('%Y-%m-%d')
-            reason = BENCHMARK_LATE.format(day=started) if started > sessions[0] else f'指数日线只到 {closes.last_date}，早于区间起点'
+            reason = BENCHMARK_LATE.format(day=started) if started > sessions[0] else msg('指数日线只到 {day}，早于区间起点', day=closes.last_date)
         else:
             for day, session in zip(inside, sessions):
                 if session > closes.last_date:

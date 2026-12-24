@@ -14,6 +14,7 @@ from typing import Optional, Dict, Any, List
 from urllib.parse import urlparse
 
 from core.agent_tools._envelope import UNTRUSTED_NOTE, fence, untrusted
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -365,7 +366,7 @@ class BacktestReflector:
         improvements = self._extract_improvements(analysis_text)
 
         return {
-            "title": "AI 解读",
+            "title": msg("AI 解读"),
             "analysis": analysis_text,
             "source": source,
             "lessons": lessons,
@@ -390,7 +391,7 @@ class BacktestReflector:
         except Exception as e:
             logger.error("[Reflector] reflect_sync 失败 (%s)", safe_error_summary(e))
             return {
-                "title": "AI 解读",
+                "title": msg("AI 解读"),
                 "analysis": self._generate_rule_based_analysis(result),
                 "source": "rules",
                 "lessons": [],
@@ -420,54 +421,55 @@ class BacktestReflector:
             return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) \
                 and value == value else None
 
-        name = (facts.get("strategy") or {}).get("name") or "回测"
-        lines = [f"## 策略分析: {name}\n", "*规则分析 (未使用 LLM)*\n"]
+        name = (facts.get("strategy") or {}).get("name") or msg("回测")
+        lines = [msg("## 策略分析: {name}\n", name=name), msg("*规则分析 (未使用 LLM)*\n")]
         if payload.get("headline_zh"):
             lines.append(payload["headline_zh"] + "\n")
 
         annual, sharpe = number("annualized_return"), number("sharpe_ratio")
-        missing = [(key, label) for key, label in (("annualized_return", "年化收益"), ("sharpe_ratio", "夏普比率"))
-                   if number(key) is None]
+        missing = [(key, label) for key, label in (("annualized_return", msg("年化收益")),
+                                                   ("sharpe_ratio", msg("夏普比率"))) if number(key) is None]
         if missing:
             # A statistic without a value is not rated as if it were 0.
-            reasons = "；".join(f"{label}没有数值" + (f"（{undefined[key]}）" if undefined.get(key) else "")
-                               for key, label in missing)
-            lines.append(f"**整体评级**: 不可用 —— {reasons}，不按收益和风险评级")
+            reasons = msg("；").join(
+                msg("{figure}没有数值（{why}）", figure=label, why=undefined[key]) if undefined.get(key)
+                else msg("{figure}没有数值", figure=label) for key, label in missing)
+            lines.append(msg("**整体评级**: 不可用 —— {reasons}，不按收益和风险评级", reasons=reasons))
         elif annual > 0.15 and sharpe > 1.0:
-            lines.append("**整体评级**: ⭐⭐⭐⭐ 优秀")
+            lines.append(msg("**整体评级**: ⭐⭐⭐⭐ 优秀"))
         elif annual > 0.08 and sharpe > 0.5:
-            lines.append("**整体评级**: ⭐⭐⭐ 良好")
+            lines.append(msg("**整体评级**: ⭐⭐⭐ 良好"))
         elif annual > 0:
-            lines.append("**整体评级**: ⭐⭐ 一般")
+            lines.append(msg("**整体评级**: ⭐⭐ 一般"))
         else:
-            lines.append("**整体评级**: ⭐ 较差")
+            lines.append(msg("**整体评级**: ⭐ 较差"))
 
         issues = []
         drawdown = number("max_drawdown")
         closed = int(number("closed_trades") or 0)
         win_rate = number("win_rate")
         if drawdown is not None and drawdown < -0.20:
-            issues.append(f"最大回撤 {drawdown:.1%}：用这个方法持有，要能承受这样的下跌")
+            issues.append(msg("最大回撤 {drawdown}：用这个方法持有，要能承受这样的下跌", drawdown=f"{drawdown:.1%}"))
         if closed and win_rate is not None and win_rate < 0.40:
-            issues.append(f"完整交易的胜率 {win_rate:.1%}，多数交易是亏的")
+            issues.append(msg("完整交易的胜率 {win_rate}，多数交易是亏的", win_rate=f"{win_rate:.1%}"))
         if closed < 10:
-            issues.append(f"只有 {closed} 笔完整交易，交易统计的偶然性很大")
+            issues.append(msg("只有 {closed} 笔完整交易，交易统计的偶然性很大", closed=closed))
         if closed > 200:
-            issues.append(f"完整交易 {closed} 笔，交易频繁，费用和滑点占收益的比重大")
+            issues.append(msg("完整交易 {closed} 笔，交易频繁，费用和滑点占收益的比重大", closed=closed))
         if sharpe is not None and sharpe < 0:
-            issues.append("夏普比率为负：扣除无风险收益后，承担的波动没有换来回报")
+            issues.append(msg("夏普比率为负：扣除无风险收益后，承担的波动没有换来回报"))
         same = facts.get("same_stock_return")
         total = number("total_return")
         if isinstance(same, (int, float)) and same == same and total is not None and total < same:
-            issues.append(f"总收益 {total:.1%} 低于同期一直持有的 {same:.1%}")
+            issues.append(msg("总收益 {total} 低于同期一直持有的 {same}", total=f"{total:.1%}", same=f"{same:.1%}"))
 
         if issues:
-            lines.append("\n**主要事实**:")
+            lines.append(msg("\n**主要事实**:"))
             for i in issues:
-                lines.append(f"- {i}")
-        lines.append("\n这些结论来自同一段历史，没有在别的时间段检验过；不要据此在同一段历史上调参。")
+                lines.append("- " + i)
+        lines.append(msg("\n这些结论来自同一段历史，没有在别的时间段检验过；不要据此在同一段历史上调参。"))
 
-        return "\n".join(lines)
+        return msg("\n").join(lines)
 
     def _extract_lessons(
         self, analysis: str, stats: dict
@@ -482,13 +484,13 @@ class BacktestReflector:
         drawdown, win_rate = number("max_drawdown"), number("win_rate")
         total, factor = number("total_return"), number("profit_factor")
         if drawdown is not None and drawdown < -0.20:
-            lessons.append(f"最大回撤达 {drawdown:.1%}，持有期间要能承受这样的下跌")
+            lessons.append(msg("最大回撤达 {drawdown}，持有期间要能承受这样的下跌", drawdown=f"{drawdown:.1%}"))
         if win_rate is not None and win_rate < 0.35 and (number("closed_trades") or 0) > 0:
-            lessons.append(f"完整交易的胜率只有 {win_rate:.1%}")
+            lessons.append(msg("完整交易的胜率只有 {win_rate}", win_rate=f"{win_rate:.1%}"))
         if total is not None and total < 0:
-            lessons.append(f"这段历史上总收益为负 ({total:.1%})")
+            lessons.append(msg("这段历史上总收益为负 ({total})", total=f"{total:.1%}"))
         if factor is not None and factor < 1.0:
-            lessons.append("利润因子小于 1：全部亏损多于全部盈利")
+            lessons.append(msg("利润因子小于 1：全部亏损多于全部盈利"))
 
         return lessons
 

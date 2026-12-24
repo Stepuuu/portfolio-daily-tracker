@@ -71,10 +71,11 @@ from core import proposals
 from core.market.calendar import SHANGHAI
 from core.market.instruments import InstrumentError, parse
 from core.memory.models import ExperienceLevel, RiskTolerance, TradingStyle, UserMemory, lesson_key
+from core.texts import msg
 
 KIND = 'lesson'
 EFFECT = 'memory_lesson'
-TYPES = {'failure': '失败教训', 'success': '成功经验', 'insight': '交易心得'}
+TYPES = {'failure': msg('失败教训'), 'success': msg('成功经验'), 'insight': msg('交易心得')}
 MAX_TEXT = 500
 FAILURE_WORDS = ('教训', '失败', '亏')
 SUCCESS_WORDS = ('成功', '赚')
@@ -152,11 +153,11 @@ def validate(payload: dict) -> dict:
 
 
 def describe(payload: dict) -> str:
-    about = f"（{payload['symbol']}）" if payload.get('symbol') else ''
-    text = f"记录一条{TYPES[payload['type']]}{about}：{payload['lesson']}"
-    if payload['description'] != payload['lesson']:
-        text += f"（事件：{payload['description']}）"
-    return text + f"。日期 {payload['date']}。确认后写入助手的记忆，以后的对话会参考它。"
+    description, lesson = payload['description'], payload['lesson']
+    return msg('记录一条{type}{about}：{lesson}{event}。日期 {date}。确认后写入助手的记忆，以后的对话会参考它。',
+               type=TYPES[payload['type']], lesson=lesson, date=payload['date'],
+               about=msg('（{symbol}）', symbol=payload['symbol']) if payload.get('symbol') else '',
+               event=msg('（事件：{description}）', description=description) if description != lesson else '')
 
 
 def _write(manager, payload: dict, proposal_id: str) -> dict:
@@ -166,7 +167,8 @@ def _write(manager, payload: dict, proposal_id: str) -> dict:
     return {'added': bool(added), 'source_id': proposal_id}
 
 
-NOT_RUNNING = '助手服务没有运行，暂时无法写入记忆。方案仍在待确认列表中，请稍后再确认。'
+NOT_RUNNING = msg('助手服务没有运行，暂时无法写入记忆。方案仍在待确认列表中，请稍后再确认。')
+# Only the assistant reads these (propose_lesson, the extraction), so they are Chinese for it.
 KNOWN = '这条经验教训已经记录过了。'
 CONFIRMED_BEFORE = '这条经验教训你之前已经确认过（之后可能在设置 › 交易偏好中删除了），助手不会再提出；需要时请在那里自己添加。'
 REJECTED_BEFORE = '这条经验教训你之前已经放弃过，助手不会再提出；需要时请在设置 › 交易偏好中自己添加，或在那里删除这次放弃。'
@@ -218,10 +220,14 @@ proposals.register_kind(KIND, validate, apply, describe, version='1')
 
 PROFILE_KIND = 'profile'
 PROFILE_EFFECT = 'memory_profile'
-_CHOICES = {'experience_level': ('经验等级', ExperienceLevel, UserMemory._translate_experience),
-            'trading_style': ('交易风格', TradingStyle, UserMemory._translate_style),
-            'risk_tolerance': ('风险偏好', RiskTolerance, UserMemory._translate_risk)}
+_CHOICES = {'experience_level': (msg('经验等级'), ExperienceLevel, UserMemory._translate_experience),
+            'trading_style': (msg('交易风格'), TradingStyle, UserMemory._translate_style),
+            'risk_tolerance': (msg('风险偏好'), RiskTolerance, UserMemory._translate_risk)}
 PROFILE_FIELDS = tuple(_CHOICES) + ('preferred_sector',)
+# The sectors of MemoryExtractor.SECTORS as a proposal names them (stored in Chinese; AI is the same in English).
+SECTOR_NAMES = {name: name for name in (
+    msg('科技'), msg('新能源'), msg('半导体'), msg('芯片'), msg('医药'), msg('消费'), msg('金融'), msg('银行'), msg('地产'), msg('汽车'),
+    msg('军工'), msg('农业'), msg('白酒'), msg('光伏'), msg('锂电'), msg('人工智能'), msg('机器人'), msg('传媒'), msg('游戏'))}
 
 
 def _sectors():
@@ -246,11 +252,9 @@ def validate_profile(payload: dict) -> dict:
 def describe_profile(payload: dict) -> str:
     field, value = payload['field'], payload['value']
     if field == 'preferred_sector':
-        change = f'把「{value}」加入助手记忆中你的偏好板块'
-    else:
-        label, choices, translate = _CHOICES[field]
-        change = f'把助手记忆中你的{label}改为「{translate(None, choices(value))}」'
-    return change + '。确认后写入助手的记忆，以后的对话会参考它。'
+        return msg('把「{value}」加入助手记忆中你的偏好板块。确认后写入助手的记忆，以后的对话会参考它。', value=SECTOR_NAMES.get(value, value))
+    label, choices, translate = _CHOICES[field]
+    return msg('把助手记忆中你的{label}改为「{value}」。确认后写入助手的记忆，以后的对话会参考它。', label=label, value=translate(None, choices(value)))
 
 
 def _current(manager, field: str, value: str) -> bool:

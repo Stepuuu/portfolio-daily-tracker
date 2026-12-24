@@ -9,6 +9,7 @@
 // Colours follow the product rule: a gain is up (red), a loss is down (green), and a drawdown is a loss.
 // Status (completed, failed, a caveat's level) is never gain/loss: neutral or warn (amber).
 import { decShift, decSub } from '../ledger/decimal.ts'
+import { FEE_NAMES, UNITS, worded } from './words.ts'
 import { percentChange } from '../market/decimal.ts'
 import {
   UNAVAILABLE, fmtAmount, fmtCost, fmtLong, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty, fmtRatio, longLine, toneOf, type Shown,
@@ -18,6 +19,7 @@ import type {
   Unfilled,
 } from './types.ts'
 import type { PriceData, PriceMarker } from './chart.ts'
+import { language, t, tc } from '../../lib/i18n.ts'
 
 export type Tone = 'up' | 'down' | 'flat'
 
@@ -52,7 +54,7 @@ export function ratioFigure(value: unknown): Shown {
   if (!finite(value)) return { text: UNAVAILABLE }
   const text = fmtNumber(value, { digits: 2 }) // exact-ok: the full value stays in `full`
   const full = fmtNumber(value, { exact: true, digits: 2 })
-  return full === text ? { text } : { text, full, label: `${text}，完整值 ${full}` }
+  return full === text ? { text } : { text, full, label: t('{text}，完整值 {full}', { text, full }) }
 }
 
 /** The service's number as plain decimal text (no exponent), for exact arithmetic on it; null when it is none. */
@@ -104,33 +106,33 @@ export interface MetricSpec {
 
 // The order of 更多指标. The service explains each one in metric_notes.
 export const METRICS: MetricSpec[] = [
-  { key: 'total_return', label: '总收益', kind: 'pct', tone: true },
-  { key: 'annualized_return', label: '年化收益', kind: 'pct', tone: true },
-  { key: 'benchmark_return', label: '一直持有的收益', kind: 'pct', tone: true },
-  { key: 'alpha', label: '比一直持有多赚', kind: 'pct', tone: true },
-  { key: 'max_drawdown', label: '最大回撤', kind: 'drawdown' },
-  { key: 'max_drawdown_duration', label: '最长回撤期', kind: 'bars' },
-  { key: 'volatility', label: '年化波动率', kind: 'pct_unsigned' },
-  { key: 'downside_deviation', label: '下行波动', kind: 'pct_unsigned' },
-  { key: 'var_95', label: '单日风险值（95%）', kind: 'pct', tone: true },
-  { key: 'sharpe_ratio', label: '夏普比率', kind: 'ratio' },
-  { key: 'sortino_ratio', label: '索提诺比率', kind: 'ratio' },
-  { key: 'calmar_ratio', label: '卡玛比率', kind: 'ratio' },
-  { key: 'win_rate', label: '胜率', kind: 'pct_unsigned' },
-  { key: 'payoff_ratio', label: '盈亏比', kind: 'ratio' },
-  { key: 'profit_factor', label: '利润因子', kind: 'ratio' },
-  { key: 'avg_profit', label: '平均每笔盈利', kind: 'money', tone: true },
-  { key: 'avg_loss', label: '平均每笔亏损', kind: 'money', tone: true },
-  { key: 'max_single_profit', label: '最大单笔盈利', kind: 'money', tone: true },
-  { key: 'max_single_loss', label: '最大单笔亏损', kind: 'money', tone: true },
-  { key: 'end_mark_pnl', label: '期末持仓的浮动盈亏', kind: 'money', tone: true },
-  { key: 'avg_holding_days', label: '平均持有', kind: 'days' },
-  { key: 'closed_trades', label: '完成的交易', kind: 'count' },
-  { key: 'total_trades', label: '交易笔数（含期末仍持有）', kind: 'count' },
-  { key: 'winning_trades', label: '盈利笔数', kind: 'count' },
-  { key: 'losing_trades', label: '亏损笔数', kind: 'count' },
-  { key: 'breakeven_trades', label: '持平笔数', kind: 'count' },
-  { key: 'final_value', label: '期末资产', kind: 'balance' },
+  { key: 'total_return', label: t('总收益'), kind: 'pct', tone: true },
+  { key: 'annualized_return', label: t('年化收益'), kind: 'pct', tone: true },
+  { key: 'benchmark_return', label: t('一直持有的收益'), kind: 'pct', tone: true },
+  { key: 'alpha', label: t('比一直持有多赚'), kind: 'pct', tone: true },
+  { key: 'max_drawdown', label: t('最大回撤'), kind: 'drawdown' },
+  { key: 'max_drawdown_duration', label: t('最长回撤期'), kind: 'bars' },
+  { key: 'volatility', label: t('年化波动率'), kind: 'pct_unsigned' },
+  { key: 'downside_deviation', label: t('下行波动'), kind: 'pct_unsigned' },
+  { key: 'var_95', label: t('单日风险值（95%）'), kind: 'pct', tone: true },
+  { key: 'sharpe_ratio', label: t('夏普比率'), kind: 'ratio' },
+  { key: 'sortino_ratio', label: t('索提诺比率'), kind: 'ratio' },
+  { key: 'calmar_ratio', label: t('卡玛比率'), kind: 'ratio' },
+  { key: 'win_rate', label: t('胜率'), kind: 'pct_unsigned' },
+  { key: 'payoff_ratio', label: tc('metric', '盈亏比'), kind: 'ratio' },
+  { key: 'profit_factor', label: t('利润因子'), kind: 'ratio' },
+  { key: 'avg_profit', label: t('平均每笔盈利'), kind: 'money', tone: true },
+  { key: 'avg_loss', label: t('平均每笔亏损'), kind: 'money', tone: true },
+  { key: 'max_single_profit', label: t('最大单笔盈利'), kind: 'money', tone: true },
+  { key: 'max_single_loss', label: t('最大单笔亏损'), kind: 'money', tone: true },
+  { key: 'end_mark_pnl', label: t('期末持仓的浮动盈亏'), kind: 'money', tone: true },
+  { key: 'avg_holding_days', label: t('平均持有'), kind: 'days' },
+  { key: 'closed_trades', label: t('完成的交易'), kind: 'count' },
+  { key: 'total_trades', label: t('交易笔数（含期末仍持有）'), kind: 'count' },
+  { key: 'winning_trades', label: t('盈利笔数'), kind: 'count' },
+  { key: 'losing_trades', label: t('亏损笔数'), kind: 'count' },
+  { key: 'breakeven_trades', label: t('持平笔数'), kind: 'count' },
+  { key: 'final_value', label: t('期末资产'), kind: 'balance' },
 ]
 
 export interface MetricView {
@@ -158,12 +160,12 @@ function metricValue(kind: MetricKind, value: number, currency: string): Shown {
       return ratioFigure(value)
     case 'days': {
       const shown = ratioFigure(value)
-      return longLine((pick) => `${pick(shown).replace(/\.0+$/, '')} 天`)
+      return longLine((pick) => t('{days} 天', { days: pick(shown).replace(/\.0+$/, '') }))
     }
     case 'bars':
-      return { text: `${fmtQty(value)} 个交易日` }
+      return { text: t('{days} 个交易日', { days: fmtQty(value) }) }
     case 'count':
-      return { text: `${fmtQty(value)} 笔` }
+      return { text: t('{trades} 笔', { trades: fmtQty(value) }) }
   }
 }
 
@@ -178,7 +180,7 @@ export function metricView(result: Pick<RunResult, 'metrics' | 'metric_notes' | 
     label: spec.label,
     value: ok ? metricValue(spec.kind, raw, currency) : null,
     tone: !ok ? 'flat' : spec.kind === 'drawdown' ? drawdownTone(raw) : spec.tone ? gainTone(raw) : 'flat',
-    reason: ok ? null : reasons[spec.key] ?? (raw === undefined ? '这次结果没有这个指标' : '这个指标没有定义'),
+    reason: ok ? null : reasons[spec.key] ?? (raw === undefined ? t('这次结果没有这个指标') : t('这个指标没有定义')),
     note: result.metric_notes?.[spec.key] ?? null,
   }
 }
@@ -220,30 +222,30 @@ export function keyFigures(result: Pick<RunResult, 'facts' | 'metrics'> & Partia
   const currency = facts.currency
   const figure = (key: string, label: string, value: unknown, show: (v: number) => Shown, tone: Tone, reason?: string | null): KeyFigure => ({
     key, label, value: finite(value) ? show(value) : null, tone: finite(value) ? tone : 'flat',
-    reason: finite(value) ? null : reason ?? reasons[key] ?? '没有这个数字',
+    reason: finite(value) ? null : reason ?? reasons[key] ?? t('没有这个数字'),
   })
   const same = sameStockReturn(result)
-  const sameReason = facts.same_stock_reason || result.benchmark?.same_stock?.reason || '服务没有给出原因'
+  const sameReason = facts.same_stock_reason || result.benchmark?.same_stock?.reason || t('服务没有给出原因')
   const gap = finite(facts.total_return) && same !== null ? ratioGap(facts.total_return, same) : null
-  const total = figure('total_return', '总收益', facts.total_return, (v) => pctFigure(v), gainTone(facts.total_return))
+  const total = figure('total_return', t('总收益'), facts.total_return, (v) => pctFigure(v), gainTone(facts.total_return))
   total.note = [
-    finite(facts.annualized_return) ? `年化 ${pctText(facts.annualized_return)}` : null,
-    finite(facts.final_value) ? `期末资产 ${moneyText(facts.final_value, currency)}` : null,
+    finite(facts.annualized_return) ? t('年化 {value}', { value: pctText(facts.annualized_return) }) : null,
+    finite(facts.final_value) ? t('期末资产 {value}', { value: moneyText(facts.final_value, currency) }) : null,
   ].filter(Boolean).join(' · ') || undefined
-  const drawdown = figure('max_drawdown', '最大回撤', facts.max_drawdown, (v) => pctFigure(v), drawdownTone(facts.max_drawdown))
+  const drawdown = figure('max_drawdown', t('最大回撤'), facts.max_drawdown, (v) => pctFigure(v), drawdownTone(facts.max_drawdown))
   if (facts.max_drawdown_peak && facts.max_drawdown_trough) drawdown.note = `${facts.max_drawdown_peak} → ${facts.max_drawdown_trough}`
-  const trades = figure('closed_trades', '完成交易', facts.closed_trades, (v) => ({ text: `${fmtQty(v)} 笔` }), 'flat')
-  if (finite(facts.closed_trades) && finite(facts.winning_trades)) trades.note = `盈利 ${fmtQty(facts.winning_trades)} 笔`
+  const trades = figure('closed_trades', t('完成交易'), facts.closed_trades, (v) => ({ text: t('{trades} 笔', { trades: fmtQty(v) }) }), 'flat')
+  if (finite(facts.closed_trades) && finite(facts.winning_trades)) trades.note = t('盈利 {trades} 笔', { trades: fmtQty(facts.winning_trades) })
   return [
     total,
-    { ...figure('same_stock_return', '一直持有', same, (v) => pctFigure(v), gainTone(same), sameReason), note: same === null ? undefined : '同一只，同样本金和费用' },
+    { ...figure('same_stock_return', t('一直持有'), same, (v) => pctFigure(v), gainTone(same), sameReason), note: same === null ? undefined : t('同一只，同样本金和费用') },
     {
-      key: 'gap', label: '差距', value: gap === null ? null : pointsFigure(gap), tone: gap === null ? 'flat' : toneOf(gap),
-      reason: gap === null ? '缺少可以比较的收益' : null, note: gap === null ? undefined : '百分点，总收益减去一直持有',
+      key: 'gap', label: t('差距'), value: gap === null ? null : pointsFigure(gap), tone: gap === null ? 'flat' : toneOf(gap),
+      reason: gap === null ? t('缺少可以比较的收益') : null, note: gap === null ? undefined : t('百分点，总收益减去一直持有'),
     },
     drawdown,
     trades,
-    { ...figure('fees_total', '费用', facts.fees_total, (v) => moneyFigure(v, currency), 'flat', '没有费用记录'), note: finite(facts.fees_total) ? '佣金、税费，不含滑点' : undefined },
+    { ...figure('fees_total', tc('total', '费用'), facts.fees_total, (v) => moneyFigure(v, currency), 'flat', t('没有费用记录')), note: finite(facts.fees_total) ? t('佣金、税费，不含滑点') : undefined },
   ]
 }
 
@@ -265,23 +267,23 @@ export function comparisons(result: Pick<RunResult, 'facts' | 'benchmark' | 'met
   const same = sameStockReturn(result)
   const index = finite(facts.index_return) ? facts.index_return : result.benchmark?.index?.total_return
   const reasons = (result.metrics?.undefined ?? {}) as Record<string, string>
-  const indexLabel = facts.index_name || result.benchmark?.index?.name || facts.index_ticker || '大盘指数'
+  const indexLabel = facts.index_name || result.benchmark?.index?.name || facts.index_ticker || t('大盘指数')
   return [
     {
-      key: 'strategy', label: facts.strategy?.name ? `这个方法（${facts.strategy.name}）` : '这个方法',
+      key: 'strategy', label: facts.strategy?.name ? t('这个方法（{name}）', { name: facts.strategy.name }) : t('这个方法'),
       value: finite(facts.total_return) ? pctFigure(facts.total_return) : null, tone: gainTone(facts.total_return),
-      reason: finite(facts.total_return) ? null : reasons.total_return ?? '没有算出收益',
+      reason: finite(facts.total_return) ? null : reasons.total_return ?? t('没有算出收益'),
     },
     {
-      key: 'same_stock', label: '一直持有（同一只股票）',
+      key: 'same_stock', label: t('一直持有（同一只股票）'),
       value: finite(same) ? pctFigure(same) : null, tone: gainTone(same),
-      reason: finite(same) ? null : facts.same_stock_reason || result.benchmark?.same_stock?.reason || '服务没有给出原因',
+      reason: finite(same) ? null : facts.same_stock_reason || result.benchmark?.same_stock?.reason || t('服务没有给出原因'),
     },
     {
       key: 'index', label: indexLabel,
       value: finite(index) ? pctFigure(index) : null, tone: gainTone(index),
       reason: finite(index) ? null
-        : facts.index_reason || (facts.index_ticker || result.benchmark?.index ? '服务没有给出原因' : '这次没有选择对比指数'),
+        : facts.index_reason || (facts.index_ticker || result.benchmark?.index ? t('服务没有给出原因') : t('这次没有选择对比指数')),
     },
   ]
 }
@@ -299,22 +301,22 @@ export const caveatTone = (caveat: Pick<Caveat, 'level'>): 'warn' | 'info' => (c
 
 // Plain words for what a rerun found (the service's own sentence is shown under it).
 export const RERUN_WORDS: Record<string, string> = {
-  data_changed: '行情数据和保存时不一样',
-  data_unverified: '无法核对行情数据是否和保存时一样',
-  strategy_changed: '策略和保存时不一样',
-  strategy_unverified: '无法核对策略是否和保存时一样',
-  settings_changed: '费用或交易规则和保存时不一样',
-  settings_unverified: '无法核对费用和交易规则是否和保存时一样',
-  runtime_changed: '运行环境的版本变了，数字可能有极小的差别',
-  engine_changed: '回测程序的版本变了',
-  legacy_fees_translated: '旧版记录的卖出佣金含印花税，按旧含义计算',
+  data_changed: t('行情数据和保存时不一样'),
+  data_unverified: t('无法核对行情数据是否和保存时一样'),
+  strategy_changed: t('策略和保存时不一样'),
+  strategy_unverified: t('无法核对策略是否和保存时一样'),
+  settings_changed: t('费用或交易规则和保存时不一样'),
+  settings_unverified: t('无法核对费用和交易规则是否和保存时一样'),
+  runtime_changed: t('运行环境的版本变了，数字可能有极小的差别'),
+  engine_changed: t('回测程序的版本变了'),
+  legacy_fees_translated: t('旧版记录的卖出佣金含印花税，按旧含义计算'),
 }
 
 /** true / false / null as 相同 / 不同 / 无法核对. */
 export function triState(value: boolean | null | undefined): { text: string; tone: 'neutral' | 'warn' } {
-  if (value === true) return { text: '相同', tone: 'neutral' }
-  if (value === false) return { text: '不同', tone: 'warn' }
-  return { text: '无法核对', tone: 'warn' }
+  if (value === true) return { text: t('相同'), tone: 'neutral' }
+  if (value === false) return { text: t('不同'), tone: 'warn' }
+  return { text: t('无法核对'), tone: 'warn' }
 }
 
 /** The rerun's caveats in plain words, with the service's sentence. */
@@ -328,7 +330,7 @@ export function rerunFindings(result: Pick<RunResult, 'caveats'>): { code: strin
 // Tables
 
 const EXIT_REASON: Record<string, string> = {
-  signal: '信号', stop: '止损', target: '止盈', trailing: '回落', max_hold: '到期', end_mark: '期末估值',
+  signal: t('信号'), stop: t('止损'), target: t('止盈'), trailing: t('回落'), max_hold: t('到期'), end_mark: t('期末估值'),
 }
 
 /**
@@ -344,26 +346,29 @@ export function splitRoundTrips<T extends Pick<RoundTrip, 'end_mark' | 'exit_rea
 }
 
 export function exitReason(trip: Pick<RoundTrip, 'exit_reason' | 'exit_reason_zh'>): string {
-  return trip.exit_reason_zh || (trip.exit_reason ? EXIT_REASON[trip.exit_reason] ?? trip.exit_reason : UNAVAILABLE)
+  return worded(trip.exit_reason_zh, EXIT_REASON[trip.exit_reason ?? '']) ?? (trip.exit_reason || UNAVAILABLE)
+}
+
+/** Why a fill was made: signal, stop, target … */
+export function fillReason(fill: Pick<Fill, 'reason' | 'reason_zh'>): string | null {
+  return language() === 'en' ? worded(fill.reason_zh, EXIT_REASON[fill.reason ?? '']) : fill.reason_zh ?? null
 }
 
 const UNFILLED_REASON: Record<string, string> = {
-  lot_unaffordable: '一手超过可用资金', insufficient_cash: '资金不足', limit_up: '涨停买不进', limit_down: '跌停卖不出',
-  suspended: '停牌或缺少当日行情', t_plus_one: 'T+1 当日不能卖出', volume_cap: '超过当日成交量的 10%',
-  limit_queue: '涨跌停排队只成交一部分', below_min_lot: '数量不足一手', no_position: '没有可卖持仓',
-  price_not_reached: '限价未触及', lot_rounding: '数量不是整手', end_of_data: '数据结束时仍未成交',
+  lot_unaffordable: t('一手超过可用资金'), insufficient_cash: t('资金不足'), limit_up: t('涨停买不进'), limit_down: t('跌停卖不出'),
+  suspended: t('停牌或缺少当日行情'), t_plus_one: t('T+1 当日不能卖出'), volume_cap: t('超过当日成交量的 10%'),
+  limit_queue: t('涨跌停排队只成交一部分'), below_min_lot: t('数量不足一手'), no_position: t('没有可卖持仓'),
+  price_not_reached: t('限价未触及'), lot_rounding: t('数量不是整手'), end_of_data: t('数据结束时仍未成交'),
 }
 
 const OUTCOME: Record<string, string> = {
-  not_submitted: '没有下单', expired: '过期作废', partial: '只成交一部分，其余取消', filled_late: '之后才成交',
-  open_at_end: '期末仍未成交', rejected: '被拒绝', cancelled: '已取消', blocked: '没能成交',
+  not_submitted: t('没有下单'), expired: t('过期作废'), partial: t('只成交一部分，其余取消'), filled_late: t('之后才成交'),
+  open_at_end: t('期末仍未成交'), rejected: t('被拒绝'), cancelled: t('已取消'), blocked: t('没能成交'),
 }
 
 /** Why an order did not fill: the service's words, else ours, else its code; never blank. */
 export function unfilledReason(entry: Pick<Unfilled, 'reason' | 'reason_zh'>): string {
-  if (entry.reason_zh) return entry.reason_zh
-  if (entry.reason) return UNFILLED_REASON[entry.reason] ?? entry.reason
-  return '服务没有给出原因'
+  return worded(entry.reason_zh, UNFILLED_REASON[entry.reason ?? '']) ?? (entry.reason || t('服务没有给出原因'))
 }
 
 export function unfilledOutcome(entry: Pick<Unfilled, 'outcome'>): string {
@@ -374,7 +379,7 @@ export function unfilledOutcome(entry: Pick<Unfilled, 'outcome'>): string {
 // The end mark: what is still held after the last bar is valued at the last close, not sold.
 
 const BLOCKED: Record<string, string> = {
-  suspended: '最后一天停牌或没有行情', limit_down: '最后一天一字跌停', t_plus_one: '最后一天买入，A 股 T+1 当天不能卖出',
+  suspended: t('最后一天停牌或没有行情'), limit_down: t('最后一天一字跌停'), t_plus_one: t('最后一天买入，A 股 T+1 当天不能卖出'),
 }
 
 /** The end mark of a result: facts.end_mark (and where earlier versions put it). */
@@ -389,15 +394,16 @@ export function endMarkOf(result: Partial<Pick<RunResult, 'end_mark' | 'assumpti
 type Blockable = Pick<EndMarkPosition, 'blocked' | 'blocked_quantity' | 'blocked_zh' | 'quantity'>
 
 /**
- * Why an end-marked position could not really have been sold: the service's sentence (blocked_zh) as
- * it is, else ours; null when nothing blocked it.
+ * Why an end-marked position could not really have been sold: the service's sentence (blocked_zh), or
+ * ours; null when nothing blocked it.
  */
 export function blockedText(position: Blockable | null | undefined): string | null {
   if (!position?.blocked) return null
-  if (position.blocked_zh) return position.blocked_zh
+  const reason = BLOCKED[position.blocked]
+  if (position.blocked_zh && !(reason && language() === 'en')) return position.blocked_zh
   const part = finite(position.blocked_quantity) && finite(position.quantity) && position.blocked_quantity > 0
-    && position.blocked_quantity < position.quantity ? `（其中 ${fmtQty(position.blocked_quantity)} 股）` : ''
-  return `实际卖不出：${BLOCKED[position.blocked] ?? position.blocked}${part}`
+    && position.blocked_quantity < position.quantity ? t('（其中 {shares} 股）', { shares: fmtQty(position.blocked_quantity) }) : ''
+  return t('实际卖不出：{reason}{part}', { reason: reason ?? position.blocked, part })
 }
 
 /** The end-mark position of `symbol` (or the only one). */
@@ -413,7 +419,7 @@ export function rowBlocked(row: Blockable & { symbol?: string | null }, endMark:
 
 /** A fill as listed: an end mark is 期末估值, a valuation, never shown as an ordinary sale. */
 export function fillKind(fill: Pick<Fill, 'direction' | 'reason' | 'symbol' | 'end_mark' | 'blocked' | 'blocked_quantity' | 'blocked_zh' | 'quantity'>, endMark: EndMark | null): { text: string; mark: boolean; blocked: string | null } {
-  if (fill.end_mark || fill.reason === 'end_mark') return { text: '期末估值（没有卖出）', mark: true, blocked: rowBlocked(fill, endMark) }
+  if (fill.end_mark || fill.reason === 'end_mark') return { text: t('期末估值（没有卖出）'), mark: true, blocked: rowBlocked(fill, endMark) }
   return { text: directionText(fill.direction), mark: false, blocked: null }
 }
 
@@ -434,20 +440,18 @@ export function plainReading(text: string | null | undefined): string {
     .trim()
 }
 
-export const directionText = (direction: string | null | undefined) => (direction === 'buy' ? '买入' : direction === 'sell' ? '卖出' : direction ?? UNAVAILABLE)
+export const directionText = (direction: string | null | undefined) => (direction === 'buy' ? t('买入') : direction === 'sell' ? t('卖出') : direction ?? UNAVAILABLE)
 
-const FEE_NAMES: Record<string, string> = {
-  commission: '佣金', stamp_duty: '印花税', transfer_fee: '过户费', trading_fee: '交易费', sfc_levy: '证监会征费',
-  afrc_levy: '会财局征费', sec_fee: 'SEC 费',
-}
+/** With a capital letter, where a line begins with a word written small. */
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** A fill's fees as charged, by name: "佣金 ¥5.00 · 印花税 ¥8.40". */
 export function feeFigure(fill: Pick<Fill, 'fees' | 'commission'>, currency: string): Shown {
   const parts = Object.entries(fill.fees ?? {}).filter(([, value]) => finite(value))
   if (!parts.length) {
-    return finite(fill.commission) ? longLine((pick) => `佣金 ${pick(recordedMoney(fill.commission, currency))}`) : { text: UNAVAILABLE }
+    return finite(fill.commission) ? longLine((pick) => capital(`${FEE_NAMES.commission} ${pick(recordedMoney(fill.commission, currency))}`)) : { text: UNAVAILABLE }
   }
-  return longLine((pick) => parts.map(([name, value]) => `${FEE_NAMES[name] ?? name} ${pick(recordedMoney(value, currency))}`).join(' · '))
+  return longLine((pick) => capital(parts.map(([name, value]) => `${FEE_NAMES[name] ?? name} ${pick(recordedMoney(value, currency))}`).join(' · ')))
 }
 
 export function feeParts(fill: Pick<Fill, 'fees' | 'commission'>, currency: string): string {
@@ -476,36 +480,37 @@ export function priceText(value: unknown, facts: Pick<Facts, 'currency' | 'kind'
 // -------------------------------------------------------------------------------------------------
 // The price chart and the monthly table
 
-const MARKER_TITLE: Record<PriceMarker['kind'], string> = { buy: '买入', sell: '卖出', end_mark: '期末估值（没有卖出）', unfilled: '没有成交' }
+const MARKER_TITLE: Record<PriceMarker['kind'], string> = { buy: t('买入'), sell: t('卖出'), end_mark: t('期末估值（没有卖出）'), unfilled: t('没有成交') }
 
 /** What a marker says on hover or focus: date and kind, then price, quantity and why. */
 export function markerLines(marker: PriceMarker, facts: Pick<Facts, 'currency' | 'kind'>, endMark: EndMark | null): { title: string; lines: string[] } {
   if (marker.kind === 'unfilled') {
     const entry = marker.unfilled ?? {}
-    const signal = typeof entry.signal_date === 'string' && entry.signal_date !== marker.date ? `信号日 ${entry.signal_date}` : null
+    const signal = typeof entry.signal_date === 'string' && entry.signal_date !== marker.date ? t('信号日 {date}', { date: entry.signal_date }) : null
     return {
-      title: `${marker.date} · ${directionText(entry.direction)}没有成交`,
+      title: t('{date} · {side}没有成交', { date: marker.date, side: directionText(entry.direction) }),
       lines: [
-        typeof entry.quantity === 'number' ? `${fmtQty(entry.quantity)} 股` : null,
-        `原因：${unfilledReason(entry)}`,
-        entry.outcome ? `结果：${unfilledOutcome(entry)}` : null,
+        typeof entry.quantity === 'number' ? t('{quantity} 股', { quantity: fmtQty(entry.quantity) }) : null,
+        t('原因：{reason}', { reason: unfilledReason(entry) }),
+        entry.outcome ? t('结果：{outcome}', { outcome: unfilledOutcome(entry) }) : null,
         signal,
-        `画在当天收盘价 ${priceText(marker.value, facts)}`,
+        t('画在当天收盘价 {price}', { price: priceText(marker.value, facts) }),
       ].filter((line): line is string => Boolean(line)),
     }
   }
   const fill = marker.fill!
+  const price = priceText(fill.price, facts)
   const lines = [
-    `${marker.kind === 'end_mark' ? '按最后收盘价' : '成交价'} ${priceText(fill.price, facts)}`,
-    `${fmtQty(fill.quantity)} 股`,
+    marker.kind === 'end_mark' ? t('按最后收盘价 {price}', { price }) : t('成交价 {price}', { price }),
+    t('{quantity} 股', { quantity: fmtQty(fill.quantity) }),
   ]
   if (marker.kind === 'end_mark') {
-    lines.push('数据结束时仍持有，只是估值，没有真的卖出')
+    lines.push(t('数据结束时仍持有，只是估值，没有真的卖出'))
     const blocked = rowBlocked(fill, endMark)
     if (blocked) lines.push(blocked)
   } else if (marker.kind === 'sell') {
-    if (fill.reason_zh || fill.reason) lines.push(`原因：${fill.reason_zh ?? fill.reason}`)
-    if (finite(fill.pnl)) lines.push(`盈亏 ${moneyText(fill.pnl, facts.currency, { signed: true })}`)
+    if (fill.reason_zh || fill.reason) lines.push(t('原因：{reason}', { reason: fillReason(fill) ?? fill.reason }))
+    if (finite(fill.pnl)) lines.push(t('盈亏 {amount}', { amount: moneyText(fill.pnl, facts.currency, { signed: true }) }))
   }
   return { title: `${marker.date} · ${MARKER_TITLE[marker.kind]}`, lines }
 }
@@ -523,12 +528,14 @@ export function priceSummary(data: PriceData, facts: Pick<Facts, 'currency' | 'k
   const first = closes.find(finite)
   const last = [...closes].reverse().find(finite)
   const n = markerCounts(data)
-  const parts = [`买入 ${n.buy} 次`, `卖出 ${n.sell} 次`]
-  if (n.endMark) parts.push(`期末估值 ${n.endMark} 次（没有卖出）`)
-  if (n.unfilled) parts.push(`没有完全成交的委托 ${n.unfilled} 个`)
-  if (n.undrawn) parts.push(`${n.undrawn} 个日期不在价格数据里，没有画出`)
-  return `价格走势：${facts.ticker} ${data.dates[0] ?? ''} 至 ${data.dates[count - 1] ?? ''} 的收盘价（${adjustText(facts.adjust)}，和成交价同一口径），`
-    + `从 ${priceText(first, facts)} 到 ${priceText(last, facts)}；${parts.join('，')}。左右方向键逐个查看买卖点。`
+  const parts = [t('买入 {count} 次', { count: n.buy }), t('卖出 {count} 次', { count: n.sell })]
+  if (n.endMark) parts.push(t('期末估值 {count} 次（没有卖出）', { count: n.endMark }))
+  if (n.unfilled) parts.push(t('没有完全成交的委托 {count} 个', { count: n.unfilled }))
+  if (n.undrawn) parts.push(t('{count} 个日期不在价格数据里，没有画出', { count: n.undrawn }))
+  return t('价格走势：{ticker} {first} 至 {last} 的收盘价（{adjust}，和成交价同一口径），从 {from} 到 {to}；{marks}。左右方向键逐个查看买卖点。', {
+    ticker: facts.ticker, first: data.dates[0] ?? '', last: data.dates[count - 1] ?? '', adjust: adjustInline(facts.adjust),
+    from: priceText(first, facts), to: priceText(last, facts), marks: parts.join(t('，')),
+  })
 }
 
 export interface MonthlyRow {
@@ -599,28 +606,36 @@ export function heatmapYears(result: Partial<Pick<RunResult, 'monthly_returns' |
 // -------------------------------------------------------------------------------------------------
 // Assumptions and data
 
-const ADJUST: Record<string, string> = { qfq: '前复权', hfq: '后复权', '': '不复权', none: '不复权' }
+const ADJUST: Record<string, string> = { qfq: t('前复权'), hfq: t('后复权'), '': t('不复权'), none: t('不复权') }
 
+const ADJUST_INLINE: Record<string, string> = {
+  qfq: tc('inline', '前复权'), hfq: tc('inline', '后复权'), '': tc('inline', '不复权'), none: tc('inline', '不复权'),
+}
+
+/** The adjustment as a label, or where a line begins with it. */
 export const adjustText = (adjust: string | null | undefined) => ADJUST[adjust ?? 'qfq'] ?? String(adjust)
+
+/** The same within a sentence. */
+export const adjustInline = (adjust: string | null | undefined) => ADJUST_INLINE[adjust ?? 'qfq'] ?? String(adjust)
 
 /** A run's adjustment as a fact: 不可用 when the result does not say (a record saved by an older version). */
 export const adjustFact = (adjust: string | null | undefined) => (adjust === null || adjust === undefined ? UNAVAILABLE : adjustText(adjust))
 
 export function sourceText(source: string | null | undefined): string {
   if (!source) return UNAVAILABLE
-  if (source.startsWith('demo')) return '演示数据（程序生成，不是真实行情）'
-  if (source === 'import') return 'CSV 导入'
-  if (source === 'unknown') return '来源未记录（旧缓存）'
+  if (source.startsWith('demo')) return t('演示数据（程序生成，不是真实行情）')
+  if (source === 'import') return t('CSV 导入')
+  if (source === 'unknown') return t('来源未记录（旧缓存）')
   return source
 }
 
 export function lotText(lot: Facts['lot']): string {
   if (!lot || !finite(lot.minimum)) return UNAVAILABLE
-  const override = finite(lot.override) ? '（你设置的）' : ''
-  if (lot.assumed) return `每手按 ${lot.minimum} 股（按市场假设，请核对）${override}`
-  if (lot.minimum === 1 && lot.step === 1) return `按 1 股交易${override}`
-  if (lot.step === 1) return `最少 ${lot.minimum} 股，之后 1 股递增${override}`
-  return `每手 ${lot.minimum} 股${override}`
+  const override = finite(lot.override) ? t('（你设置的）') : ''
+  if (lot.assumed) return t('每手按 {minimum} 股（按市场假设，请核对）{override}', { minimum: lot.minimum, override })
+  if (lot.minimum === 1 && lot.step === 1) return t('按 1 股交易{override}', { override })
+  if (lot.step === 1) return t('最少 {minimum} 股，之后 1 股递增{override}', { minimum: lot.minimum, override })
+  return t('每手 {minimum} 股{override}', { minimum: lot.minimum, override })
 }
 
 /** A fee or slippage rate as it was set: "0.025%", every digit. */
@@ -630,34 +645,35 @@ export const rateText = (value: unknown): string => (finite(value) ? fmtPct(valu
 export function commissionText(facts: Pick<Facts, 'commission' | 'currency'>): string {
   const c = facts.commission
   if (!c) return UNAVAILABLE
-  const unit = { CNY: '元', HKD: '港元', USD: '美元' }[facts.currency] ?? facts.currency
+  const unit = UNITS[facts.currency] ?? facts.currency
   const rate = (value: number | null | undefined) => (finite(value) ? rateText(value) : null)
   const fallback = rate(c.default_rate)
   const minimum = finite(c.min) ? c.min : c.default_min
   // Every figure taken from the market's defaults: say it once; otherwise mark the defaulted ones.
   const allDefault = !finite(c.buy) && !finite(c.sell) && !finite(c.min)
-  const mark = allDefault ? '' : '（默认）'
+  const mark = allDefault ? '' : t('（默认）')
   const buy = rate(c.buy) ?? (fallback ? `${fallback}${mark}` : UNAVAILABLE)
   const sell = rate(c.sell) ?? (fallback ? `${fallback}${mark}` : UNAVAILABLE)
   const minText = finite(minimum) ? `${fmtNumber(minimum, { exact: true, digits: 0 })} ${unit}${finite(c.min) ? '' : mark}` : UNAVAILABLE
-  const source = !c.defaulted ? '' : allDefault ? '（都是市场默认，不是你券商的费率）' : '；标“默认”的是市场默认，不是你券商的费率'
+  const source = !c.defaulted ? '' : allDefault ? t('（都是市场默认，不是你券商的费率）') : t('；标“默认”的是市场默认，不是你券商的费率')
   const included = (c.sell_rate_includes ?? []).length
-    ? `；卖出佣金率已含${(c.sell_rate_includes ?? []).map((name) => FEE_NAMES[name] ?? name).join('、')}` : ''
-  return `买入 ${buy}，卖出 ${sell}，每笔最低 ${minText}${source}${included}`
+    ? t('；卖出佣金率已含{list}', { list: (c.sell_rate_includes ?? []).map((name) => FEE_NAMES[name] ?? name).join(t('、')) }) : ''
+  return t('买入 {buy}，卖出 {sell}，每笔最低 {minimum}{source}{included}', { buy, sell, minimum: minText, source, included })
 }
 
 function days(list: string[] | undefined): string {
   const items = list ?? []
-  return items.slice(0, 5).join('、') + (items.length > 5 ? ` 等 ${items.length} 天` : '')
+  const shown = items.slice(0, 5).join(t('、'))
+  return items.length > 5 ? t('{list} 等 {count} 天', { list: shown, count: items.length }) : shown
 }
 
 /** What is wrong with one coverage's bars, in words (empty when nothing is). */
 export function coverageProblems(item: Coverage): string[] {
   const out: string[] = []
-  if (item.splice_seams?.length) out.push(`在 ${days(item.splice_seams)} 从一次下载换到另一次，两段的复权基准可能不同`)
-  if (item.unverified?.length) out.push(`${days(item.unverified)} 的 K 线来自更早的下载，没有和这次下载核对`)
-  if (item.dropped_provisional?.length) out.push(`去掉了收盘前存下的临时 K 线 ${days(item.dropped_provisional)}，没能重新下载`)
-  if (item.ends_early) out.push(`数据到 ${item.last ?? UNAVAILABLE}，比最近收盘日 ${item.last_session ?? UNAVAILABLE} 早`)
+  if (item.splice_seams?.length) out.push(t('在 {days} 从一次下载换到另一次，两段的复权基准可能不同', { days: days(item.splice_seams) }))
+  if (item.unverified?.length) out.push(t('{days} 的 K 线来自更早的下载，没有和这次下载核对', { days: days(item.unverified) }))
+  if (item.dropped_provisional?.length) out.push(t('去掉了收盘前存下的临时 K 线 {days}，没能重新下载', { days: days(item.dropped_provisional) }))
+  if (item.ends_early) out.push(t('数据到 {last}，比最近收盘日 {close} 早', { last: item.last ?? UNAVAILABLE, close: item.last_session ?? UNAVAILABLE }))
   return out
 }
 
@@ -683,13 +699,13 @@ export function coverageRows(result: Pick<RunResult, 'manifest' | 'facts'>): Cov
   return (result.manifest?.coverage ?? []).map((item: Coverage, index) => ({
     ticker: item.ticker,
     problems: coverageProblems(item),
-    notes: item.provisional_last_bar ? ['今天还没收盘，今天的 K 线不在数据里，数据到上一个交易日'] : [],
-    role: item.ticker === result.facts.ticker || index === 0 ? '交易标的（含预热）' : '对比指数',
+    notes: item.provisional_last_bar ? [t('今天还没收盘，今天的 K 线不在数据里，数据到上一个交易日')] : [],
+    role: item.ticker === result.facts.ticker || index === 0 ? t('交易标的（含预热）') : t('对比指数'),
     adjust: adjustText(item.adjust),
     source: sourceText(item.source),
-    range: item.first && item.last ? `${item.first} 至 ${item.last}` : UNAVAILABLE,
-    rows: finite(item.rows) ? `${fmtQty(item.rows)} 根` : UNAVAILABLE,
-    complete: item.offline ? '离线：只用了本地已有部分' : item.complete === true ? '完整' : item.complete === false ? '不完整' : UNAVAILABLE,
+    range: item.first && item.last ? t('{first} 至 {last}', { first: item.first, last: item.last }) : UNAVAILABLE,
+    rows: finite(item.rows) ? t('{bars} 根', { bars: fmtQty(item.rows) }) : UNAVAILABLE,
+    complete: item.offline ? t('离线：只用了本地已有部分') : item.complete === true ? t('完整') : item.complete === false ? t('不完整') : UNAVAILABLE,
     completeTone: item.offline || item.complete === false || coverageProblems(item).length ? 'warn' : 'neutral',
     fetchedAt: item.fetched_at ? item.fetched_at.replace('T', ' ') : UNAVAILABLE,
     sha: item.sha256 ?? null,
@@ -706,7 +722,7 @@ export interface Step {
   detail: string | null
 }
 
-const DEFAULT_STAGES = [{ id: 'prepare_data', label: '准备数据' }, { id: 'simulate', label: '模拟交易' }, { id: 'stats', label: '统计' }]
+const DEFAULT_STAGES = [{ id: 'prepare_data', label: t('准备数据') }, { id: 'simulate', label: t('模拟交易') }, { id: 'stats', label: t('统计') }]
 
 /** The run's stages with where it is: 准备数据（本地缓存 / 正在下载）→ 模拟交易 45% → 统计. */
 export function progressSteps(snapshot: Pick<RunSnapshot, 'status' | 'stage' | 'stage_detail' | 'progress' | 'stages'>): Step[] {
@@ -728,11 +744,11 @@ export function progressSteps(snapshot: Pick<RunSnapshot, 'status' | 'stage' | '
 /** A run's status as a chip: never red or green (a status is not a gain or a loss). */
 export function statusChip(status: RunStatus | string): { text: string; tone: 'neutral' | 'accent' | 'warn' } {
   switch (status) {
-    case 'queued': return { text: '排队中', tone: 'neutral' }
-    case 'running': return { text: '进行中', tone: 'accent' }
-    case 'completed': return { text: '已完成', tone: 'neutral' }
-    case 'failed': return { text: '失败', tone: 'warn' }
-    case 'cancelled': return { text: '已取消', tone: 'warn' }
+    case 'queued': return { text: t('排队中'), tone: 'neutral' }
+    case 'running': return { text: t('进行中'), tone: 'accent' }
+    case 'completed': return { text: t('已完成'), tone: 'neutral' }
+    case 'failed': return { text: t('失败'), tone: 'warn' }
+    case 'cancelled': return { text: t('已取消'), tone: 'warn' }
     default: return { text: String(status), tone: 'neutral' }
   }
 }
@@ -768,7 +784,7 @@ export interface CacheProvenance {
 }
 
 const completeness = (value: boolean | null | undefined): CacheProvenance['complete'] =>
-  value === true ? { text: '完整', tone: 'neutral' } : value === false ? { text: '不完整', tone: 'warn' } : { text: UNAVAILABLE, tone: 'neutral' }
+  value === true ? { text: t('完整'), tone: 'neutral' } : value === false ? { text: t('不完整'), tone: 'warn' } : { text: UNAVAILABLE, tone: 'neutral' }
 
 /** A time as the service wrote it, without the ISO "T". */
 const servedTime = (value: string | null | undefined) => (value ? value.replace('T', ' ') : UNAVAILABLE)
@@ -785,10 +801,10 @@ export function cacheProvenance(detail: CacheDetail | null | undefined): CachePr
         adjust: item.adjust,
         tone: complete.tone,
         text: [
-          `${adjustText(item.adjust)} ${item.first ?? UNAVAILABLE} 至 ${item.last ?? UNAVAILABLE}`,
-          typeof item.rows === 'number' ? `${fmtQty(item.rows)} 根` : `K 线数${UNAVAILABLE}`,
-          complete.text === UNAVAILABLE ? `完整性${UNAVAILABLE}` : complete.text,
-          item.fetched_at ? `下载于 ${servedTime(item.fetched_at)}` : `下载时间${UNAVAILABLE}`,
+          `${adjustText(item.adjust)} ${t('{first} 至 {last}', { first: item.first ?? UNAVAILABLE, last: item.last ?? UNAVAILABLE })}`,
+          typeof item.rows === 'number' ? t('{bars} 根', { bars: fmtQty(item.rows) }) : t('K 线数不可用'),
+          complete.text === UNAVAILABLE ? t('完整性不可用') : complete.text,
+          item.fetched_at ? t('下载于 {time}', { time: servedTime(item.fetched_at) }) : t('下载时间不可用'),
         ].join(' · '),
       }
     }),
@@ -808,15 +824,15 @@ export interface DownloadReport {
 export function downloadReport(answer: DownloadAnswer): DownloadReport {
   const entries = answer.adjustments
   if (!entries?.length) {
-    return { tone: 'neutral', lines: [{ text: `保存 ${fmtQty(answer.rows_saved)} 根 K 线（没有逐项的复权方式）`, tone: 'neutral' }] }
+    return { tone: 'neutral', lines: [{ text: t('保存 {bars} 根 K 线（没有逐项的复权方式）', { bars: fmtQty(answer.rows_saved) }), tone: 'neutral' }] }
   }
   const lines = entries.map((entry): DownloadReport['lines'][number] => {
-    const label = entry.label || adjustText(entry.adjust)
+    const label = worded(entry.label, adjustText(entry.adjust))
     const last = entry.last ?? UNAVAILABLE
-    if (!entry.ok) return { text: `${label} 没有更新：${entry.error ?? UNAVAILABLE}；缓存仍到 ${last}`, tone: 'warn' }
-    if (entry.up_to_date === true) return { text: `${label} 到 ${last}（最新）`, tone: 'neutral' }
-    if (entry.up_to_date === false) return { text: `${label} 到 ${last}，比最近收盘日 ${entry.last_session ?? UNAVAILABLE} 早`, tone: 'warn' }
-    return { text: `${label} 到 ${last}（是否最新：${UNAVAILABLE}）`, tone: 'neutral' }
+    if (!entry.ok) return { text: t('{label} 没有更新：{error}；缓存仍到 {last}', { label, error: entry.error ?? UNAVAILABLE, last }), tone: 'warn' }
+    if (entry.up_to_date === true) return { text: t('{label} 到 {last}（最新）', { label, last }), tone: 'neutral' }
+    if (entry.up_to_date === false) return { text: t('{label} 到 {last}，比最近收盘日 {close} 早', { label, last, close: entry.last_session ?? UNAVAILABLE }), tone: 'warn' }
+    return { text: t('{label} 到 {last}（是否最新：不可用）', { label, last }), tone: 'neutral' }
   })
   return { tone: lines.some((line) => line.tone === 'warn') ? 'warn' : 'neutral', lines }
 }
@@ -852,8 +868,8 @@ export function historyView(row: HistoryRow): HistoryView {
     instrument: row.ticker || row.symbol || UNAVAILABLE,
     strategy: row.strategy_name || row.preset || UNAVAILABLE,
     // The bars the run used; the requested range only for a record without them.
-    period: row.first_date && row.last_date ? `${row.first_date} 至 ${row.last_date}`
-      : row.start_date && row.end_date ? `${row.start_date} 至 ${row.end_date}` : UNAVAILABLE,
+    period: row.first_date && row.last_date ? t('{first} 至 {last}', { first: row.first_date, last: row.last_date })
+      : row.start_date && row.end_date ? t('{first} 至 {last}', { first: row.start_date, last: row.end_date }) : UNAVAILABLE,
     result: finite(row.total_return) ? pctText(row.total_return) : null,
     resultTone: gainTone(row.total_return),
     date: row.run_date ? row.run_date.slice(0, 16).replace('T', ' ') : UNAVAILABLE,
@@ -864,7 +880,7 @@ export function historyView(row: HistoryRow): HistoryView {
   }
 }
 
-export const LEGACY_RERUN = '这条记录是旧版本保存的，缺少复现所需的设置（运行清单），无法重跑'
+export const LEGACY_RERUN = t('这条记录是旧版本保存的，缺少复现所需的设置（运行清单），无法重跑')
 
 export interface LegacyView {
   savedBy: string
@@ -888,7 +904,7 @@ export function legacyView(result: { legacy?: LegacyInfo | null }): LegacyView |
     missing: parts.map((part) => part.key),
     unavailable: (key) => {
       const part = parts.find((item) => item.key === key)
-      return part ? `${UNAVAILABLE}：旧版本没有保存${part.label}` : null
+      return part ? t('不可用：旧版本没有保存{part}', { part: part.label }) : null
     },
   }
 }

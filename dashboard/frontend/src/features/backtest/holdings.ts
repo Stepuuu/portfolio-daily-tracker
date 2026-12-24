@@ -6,6 +6,7 @@ import type { TodayPayload } from '../today/types.ts'
 import { compareHref } from './compare.ts'
 import { backtestHref } from './model.ts'
 import { MAX_TICKERS, sweepForm, sweepHref } from './sweep.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface Holding {
   ticker: string
@@ -86,25 +87,27 @@ export function questionsFor(holding: Pick<HoldingChoice, 'ticker' | 'price' | '
   const several = all.slice(0, MAX_TICKERS)
   const out: Question[] = [
     {
-      id: 'methods', title: '几种方法哪个更适合它？', text: '一直持有、均线趋势、超跌反弹、突破，同一段时间、同样本金和费用，放在一起比。',
+      id: 'methods', title: t('几种方法哪个更适合它？'), text: t('一直持有、均线趋势、超跌反弹、突破，同一段时间、同样本金和费用，放在一起比。'),
       href: compareHref({ tickers: [ticker], period: '3y', capital }),
     },
     {
-      id: 'timing', title: '均线择时比一直拿着强吗？', text: '站上 20 日均线买入，跌破卖出，近 3 年；和一直拿着比。',
+      id: 'timing', title: t('均线择时比一直拿着强吗？'), text: t('站上 20 日均线买入，跌破卖出，近 3 年；和一直拿着比。'),
       href: backtestHref({ ticker, preset: 'ma_trend', from: 'holding', period: '3y', capital }),
     },
     {
-      id: 'stop', title: '这只设止损有用吗？', text: '3 年前买入，亏 8% 就卖，不设止盈，卖出后不再买回；和一直拿着比。',
+      id: 'stop', title: t('这只设止损有用吗？'), text: t('3 年前买入，亏 8% 就卖，不设止盈，卖出后不再买回；和一直拿着比。'),
       href: backtestHref({ ticker, preset: 'stop_target', stop_pct: 8, target_pct: 0, trailing_pct: 0, from: 'holding', period: '3y', capital }),
     },
     {
-      id: 'period', title: '哪个均线天数更稳？', text: '用近 5 年的前 70% 挑天数，后 30% 只用来检验挑得对不对。',
+      id: 'period', title: t('哪个均线天数更稳？'), text: t('用近 5 年的前 70% 挑天数，后 30% 只用来检验挑得对不对。'),
       href: sweepHref(sweepForm('ma_trend', { tickers: ticker, capital })),
     },
   ]
   if (several.length > 1) {
     out.push({
-      id: 'portfolio', title: '几种方法用在我的持仓上？', text: `${several.length === all.length ? '全部' : '市值最大的'} ${several.length} 只，每只各跑四种方法，看哪些格子跑赢一直持有。`,
+      id: 'portfolio', title: t('几种方法用在我的持仓上？'), text: several.length === all.length
+        ? t('全部 {count} 只，每只各跑四种方法，看哪些格子跑赢一直持有。', { count: several.length })
+        : t('市值最大的 {count} 只，每只各跑四种方法，看哪些格子跑赢一直持有。', { count: several.length }),
       href: compareHref({ tickers: several.map((item) => item.ticker), period: '3y', capital: capitalFor(several) }),
     })
   }

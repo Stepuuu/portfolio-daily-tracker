@@ -8,6 +8,7 @@ import { Button, Dialog, EmptyState, IconButton, QueryState, cx, focusRing, nume
 import { useAppMode } from '@/components/shell/useAppMode'
 import { conversationDay, conversationImage, conversationTime, fileSize, resumedMessages, type ConversationTurn } from '@/lib/conversationHistory'
 import { busyHint } from '@/lib/conversationOps'
+import { t } from '@/lib/i18n'
 import { chatService, getApiErrorMessage } from '@/services/chat'
 import { useAppStore } from '@/store'
 import SafeMarkdown from './SafeMarkdown'
@@ -21,7 +22,7 @@ interface ConversationHistoryProps {
 
 export default function ConversationHistory({ isOpen, onClose }: ConversationHistoryProps) {
   return (
-    <Dialog open={isOpen} onClose={onClose} title="对话历史" size="lg" className="h-[80vh] max-w-6xl">
+    <Dialog open={isOpen} onClose={onClose} title={t('对话历史')} size="lg" className="h-[80vh] max-w-6xl">
       <History onClose={onClose} />
     </Dialog>
   )
@@ -48,10 +49,10 @@ function History({ onClose }: { onClose: () => void }) {
     <div className="flex h-full min-h-0">
       <nav
         ref={list}
-        aria-label="有记录的日期"
+        aria-label={t('有记录的日期')}
         className={cx('w-full shrink-0 overflow-y-auto p-1 md:w-72 md:border-r md:border-line md:pr-4', date && 'max-md:hidden')}
       >
-        <QueryState query={days} what="历史对话" isEmpty={days.data?.length === 0} empty={<EmptyState icon={MessageSquare} title="还没有历史对话" />}>
+        <QueryState query={days} what={t('历史对话')} isEmpty={days.data?.length === 0} empty={<EmptyState icon={MessageSquare} title={t('还没有历史对话')} />}>
           <ul className="flex flex-col gap-1">
             {days.data?.map((day) => (
               <li key={day.date}>
@@ -82,7 +83,7 @@ function History({ onClose }: { onClose: () => void }) {
           <>
             <div className="flex shrink-0 items-center gap-2 border-b border-line pb-3">
               <span className="-ml-2 md:hidden">
-                <IconButton ref={back} icon={ArrowLeft} label="返回日期列表" tipSide="bottom" tipAlign="start" onClick={() => setDate(null)} />
+                <IconButton ref={back} icon={ArrowLeft} label={t('返回日期列表')} tipSide="bottom" tipAlign="start" onClick={() => setDate(null)} />
               </span>
               <h3 className={cx('min-w-0 flex-1 text-body font-medium text-fg', numeric)}>{conversationDay(date)}</h3>
               <Resume date={date} onDone={onClose} />
@@ -90,7 +91,7 @@ function History({ onClose }: { onClose: () => void }) {
             <Day key={date} date={date} />
           </>
         ) : days.data?.length ? (
-          <EmptyState icon={MessageSquare} title="选择一天查看对话" className="h-full" />
+          <EmptyState icon={MessageSquare} title={t('选择一天查看对话')} className="h-full" />
         ) : null}
       </div>
     </div>
@@ -121,7 +122,7 @@ function Resume({ date, onDone }: { date: string; onDone: () => void }) {
     } catch (error) {
       console.error('Failed to resume conversation:', error)
       // A toast, not a line in the dialog: it may have been closed meanwhile.
-      if (finish(token)) toast.warn(`没能继续这天的对话：${getApiErrorMessage(error)}`)
+      if (finish(token)) toast.warn(t('没能继续这天的对话：{reason}', { reason: getApiErrorMessage(error) }))
     }
   }
   return (
@@ -131,10 +132,10 @@ function Resume({ date, onDone }: { date: string; onDone: () => void }) {
       loading={loading}
       disabledReason={readOnlyReason ?? (loading ? undefined : busyHint(op) ?? undefined)}
       tipAlign="end"
-      title={readOnlyReason || op.active ? undefined : '把这天的对话载入助手，接着聊'}
+      title={readOnlyReason || op.active ? undefined : t('把这天的对话载入助手，接着聊')}
       onClick={() => void resume()}
     >
-      继续此对话
+      {t('继续此对话')}
     </Button>
   )
 }
@@ -146,8 +147,8 @@ function Day({ date }: { date: string }) {
   const turns = query.data?.turns
   return (
     // Focusable: in the demo nothing in it is, and the keyboard must be able to scroll it.
-    <div role="region" aria-label={`${conversationDay(date)}的对话`} tabIndex={0} className={cx('min-h-0 flex-1 overflow-y-auto rounded-sm px-1 py-4', focusRing)}>
-      <QueryState query={query} what="这天的对话" isEmpty={turns?.length === 0} empty={<EmptyState icon={MessageSquare} title="这天没有对话内容" />}>
+    <div role="region" aria-label={t('{day}的对话', { day: conversationDay(date) })} tabIndex={0} className={cx('min-h-0 flex-1 overflow-y-auto rounded-sm px-1 py-4', focusRing)}>
+      <QueryState query={query} what={t('这天的对话')} isEmpty={turns?.length === 0} empty={<EmptyState icon={MessageSquare} title={t('这天没有对话内容')} />}>
         <ol className="flex flex-col gap-4">
           {turns?.map((turn, index) => <Turn key={index} turn={turn} />)}
         </ol>
@@ -171,14 +172,14 @@ function Turn({ turn }: { turn: ConversationTurn }) {
             <div className={cx('mt-2 grid gap-2', images.length > 1 && 'grid-cols-2')}>
               {images.map((path, index) => (
                 <a key={path} href={conversationImage(path)} target="_blank" rel="noopener noreferrer" className={cx('rounded-lg', focusRing, 'focus-visible:outline-accent-fg')}>
-                  <img src={conversationImage(path)} alt={`图片 ${index + 1}`} className="max-h-40 max-w-full rounded-lg object-contain transition-opacity hover:opacity-80" />
+                  <img src={conversationImage(path)} alt={t('图片 {number}', { number: index + 1 })} className="max-h-40 max-w-full rounded-lg object-contain transition-opacity hover:opacity-80" />
                 </a>
               ))}
             </div>
           ) : turn.images_count ? (
             <p className="mt-2 flex items-center gap-1 text-caption">
               <ImageIcon size={12} aria-hidden />
-              {turn.images_count} 张图片（早期对话未保存缩略图）
+              {t('{count} 张图片（早期对话未保存缩略图）', { count: turn.images_count })}
             </p>
           ) : null}
         </div>

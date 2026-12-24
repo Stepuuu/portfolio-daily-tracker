@@ -5,6 +5,7 @@ from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 
 import pandas as pd
@@ -17,6 +18,7 @@ from core import portfolio_days
 from core.market import closes, names
 from core.market.runtime import set_market_runtime
 from core.portfolio_days import RecordsUnreadable
+from core.texts import ORIGINALS
 from tests.fakes import book, build_ledger, opening, position, trade
 from tests.test_portfolio_days import group, held, row, write_history, write_snapshot
 
@@ -60,11 +62,12 @@ def ask(tmp_path, monkeypatch):
     client = TestClient(main.app, base_url='http://127.0.0.1')
     set_market_runtime(None)                      # the demo's clock, not what an earlier test installed
 
-    def get(directory, route, status=200, **query):
+    def get(directory, route, status=200, language=None, **query):
         monkeypatch.setenv('PORTFOLIO_DIR', str(directory))
         if route == 'benchmark':
             query.setdefault('ticker', 'IDX:000300')
-        response = client.get(f'/api/tracker/{route}', params={name.rstrip('_'): value for name, value in query.items()})
+        response = client.get(f'/api/tracker/{route}', params={name.rstrip('_'): value for name, value in query.items()},
+                              headers={'X-Tracker-Language': language} if language else {})
         assert response.status_code == status, response.text[:500]
         return response.json()
     yield get
@@ -351,3 +354,36 @@ def test_an_index_that_does_not_answer_is_a_reason_and_not_an_error(ask, demos, 
     payload = ask(demos / 'small', 'benchmark', ticker='IDX:HSI')
     assert payload['points'] == [] and payload['excess'] is None and payload['reason'] == '示例：连接超时'
     assert payload['currency'] == 'HKD' and asked[0][0] == 'IDX:HSI' and asked[0][1] < asked[0][2]
+
+
+# -- the same in English -----------------------------------------------------------------------------
+
+CHINESE = re.compile('[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]')
+
+
+def translated(chinese, english, where=''):
+    """The (field, Chinese, English) of every text that differs. Figures, days and names are the same in both answers."""
+    if isinstance(chinese, dict):
+        assert set(english) - set(chinese) <= {f'{key}_original' for key in ORIGINALS}, where
+        for key in ORIGINALS & set(chinese):
+            if isinstance(chinese[key], str) and chinese[key] != english[key]:
+                assert english[f'{key}_original'] == chinese[key], where
+        return [entry for key in chinese for entry in translated(chinese[key], english[key], f'{where}.{key}')]
+    if isinstance(chinese, list):
+        assert len(chinese) == len(english), where
+        return [entry for index, item in enumerate(chinese) for entry in translated(item, english[index], f'{where}[]')]
+    return [] if chinese == english else [(where, chinese, english)]
+
+
+@pytest.mark.parametrize('route', ROUTES)
+def test_an_english_answer_differs_in_the_reasons_only(ask, demos, route):
+    found = []
+    for query in ({}, {'range': '1m'}, {'range': 'all'}, {'from_': '2020-01-01', 'to': '2020-01-31'}):
+        found += translated(ask(demos / 'large', route, **query), ask(demos / 'large', route, language='en', **query))
+    assert found or route == 'benchmark'
+    assert [entry for entry in found if CHINESE.search(entry[2])] == []
+
+
+def test_an_account_nobody_recorded_is_refused_in_english_too(ask, demos):
+    detail = ask(demos / 'small', 'performance', status=404, language='en', account='Nobody')['detail']
+    assert 'Nobody' in detail and not CHINESE.search(detail)

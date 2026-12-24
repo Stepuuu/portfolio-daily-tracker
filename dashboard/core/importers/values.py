@@ -33,6 +33,7 @@ import math
 import re
 import unicodedata
 from typing import Iterable, Optional
+from core.texts import msg
 
 EMPTY = {'', '-', '--', '---', '—', '——', '－', 'null', 'none', 'nan', 'n/a', '/', '无'}
 _FORMULA_TEXT = re.compile(r'^=\s*"(.*)"$', re.S)
@@ -133,18 +134,18 @@ def _separators(text_value: str, comma: str, shown: str, grouping_point: bool = 
     """``text_value`` with its grouping removed and a decimal comma made a point, by the file's convention."""
     if comma == 'decimal':
         if not grouping_point and '.' in text_value and ',' not in text_value and text_value.count('.') == 1:
-            raise UnsettledPoint(f'“{shown}”只有一个点，而这个文件用逗号作小数点：无法确定点是千位分隔还是小数点')
+            raise UnsettledPoint(msg('“{shown}”只有一个点，而这个文件用逗号作小数点：无法确定点是千位分隔还是小数点', shown=shown))
         if '.' in text_value or ',' in text_value:
             if not _GROUPED_DOTS.fullmatch(text_value) or text_value.count(',') > 1:
-                raise ValueError(f'“{shown}”与这个文件的数字格式（逗号是小数点）不符，无法确定数值')
+                raise ValueError(msg('“{shown}”与这个文件的数字格式（逗号是小数点）不符，无法确定数值', shown=shown))
             return text_value.replace('.', '').replace(',', '.')
         return text_value
     if ',' not in text_value:
         return text_value
     if comma == 'ambiguous':
-        raise ValueError(f'“{shown}”里的逗号无法确定是千位分隔符还是小数点（这个文件两种写法都有，或用分号分隔）')
+        raise ValueError(msg('“{shown}”里的逗号无法确定是千位分隔符还是小数点（这个文件两种写法都有，或用分号分隔）', shown=shown))
     if not _GROUPED.fullmatch(text_value):
-        raise ValueError(f'“{shown}”里的逗号不在千位分隔的位置，可能是小数点，无法确定数值')
+        raise ValueError(msg('“{shown}”里的逗号不在千位分隔的位置，可能是小数点，无法确定数值', shown=shown))
     return text_value.replace(',', '')
 
 
@@ -199,7 +200,7 @@ def decimal(cell, comma: str = 'thousands', grouping_point: bool = False) -> Opt
         return None
     text = unicodedata.normalize('NFKC', text)
     if re.search(r'\d\s+[\d.,]|[.,]\s+\d', text):
-        raise ValueError(f'“{clean(cell)}”的数字中间有空格，无法确定是千位分隔还是两个数字')
+        raise ValueError(msg('“{cell}”的数字中间有空格，无法确定是千位分隔还是两个数字', cell=clean(cell)))
     for token in (' ', '元', '¥', '￥', 'HK$', 'US$', '$', '股', '张', '份'):
         text = text.replace(token, '')
     negative = False
@@ -208,19 +209,19 @@ def decimal(cell, comma: str = 'thousands', grouping_point: bool = False) -> Opt
     if '万' not in text and '亿' not in text and '%' not in text and not _SCIENTIFIC.match(text.replace(',', '')):
         text = _separators(text, comma if comma in COMMA_CONVENTIONS else 'ambiguous', clean(cell), grouping_point)
     if '万' in text or '亿' in text or '%' in text:
-        raise ValueError(f'“{clean(cell)}”是缩写或百分比，不是精确金额')
+        raise ValueError(msg('“{cell}”是缩写或百分比，不是精确金额', cell=clean(cell)))
     if _SCIENTIFIC.match(text):
-        raise ValueError(f'“{clean(cell)}”是科学计数法，可能已被四舍五入，不是精确数字')
+        raise ValueError(msg('“{cell}”是科学计数法，可能已被四舍五入，不是精确数字', cell=clean(cell)))
     if not _NUMBER.match(text) or len(text) > 64:
-        raise ValueError(f'“{clean(cell)}”不是数字')
+        raise ValueError(msg('“{cell}”不是数字', cell=clean(cell)))
     try:
         number = Decimal(text)
     except InvalidOperation:
-        raise ValueError(f'“{clean(cell)}”不是数字') from None
+        raise ValueError(msg('“{cell}”不是数字', cell=clean(cell))) from None
     if not number.is_finite() or abs(number) > MAX_ABS:
-        raise ValueError(f'“{clean(cell)}”超出可处理的范围')
+        raise ValueError(msg('“{cell}”超出可处理的范围', cell=clean(cell)))
     if _places(number) > MAX_PLACES:
-        raise ValueError(f'“{clean(cell)}”的小数位数超过 {MAX_PLACES} 位')
+        raise ValueError(msg('“{cell}”的小数位数超过 {max_places} 位', cell=clean(cell), max_places=MAX_PLACES))
     return -number if negative else number
 
 
@@ -229,7 +230,7 @@ def bounded(cell, field: str, comma: str = 'thousands') -> Optional[Decimal]:
     number = decimal(cell, comma)
     limit = LIMITS.get(field)
     if number is not None and limit is not None and abs(number) > limit:
-        raise ValueError(f'“{clean(cell)}”超出可处理的范围（最大 {text(limit)}）')
+        raise ValueError(msg('“{cell}”超出可处理的范围（最大 {limit}）', cell=clean(cell), limit=text(limit)))
     return number
 
 
@@ -270,7 +271,7 @@ def parse_date(cell) -> Optional[str]:
                 return date(year, month, day).isoformat()
             except ValueError:
                 break
-    raise ValueError(f'“{clean(cell)}”不是有效日期')
+    raise ValueError(msg('“{cell}”不是有效日期', cell=clean(cell)))
 
 
 _TIME = re.compile(r'(\d{1,2}):(\d{2})(?::(\d{2}))?')
@@ -288,12 +289,12 @@ def parse_time(cell) -> Optional[str]:
     else:
         match = _TIME.search(text)
         if not match:
-            raise ValueError(f'“{clean(cell)}”不是有效时间')
+            raise ValueError(msg('“{cell}”不是有效时间', cell=clean(cell)))
         hour, minute, second = int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
     try:
         return time(hour, minute, second).isoformat()
     except ValueError:
-        raise ValueError(f'“{clean(cell)}”不是有效时间') from None
+        raise ValueError(msg('“{cell}”不是有效时间', cell=clean(cell))) from None
 
 
 def cell_text(value) -> str:
@@ -326,7 +327,7 @@ def text(number: Optional[Decimal]) -> Optional[str]:
 def money(number: Optional[Decimal]) -> str:
     """Display form for messages: thousands separators, at least two decimals."""
     if number is None:
-        return '无'
+        return msg('无')
     exponent = number.as_tuple().exponent
     digits = max(2, -exponent if isinstance(exponent, int) and exponent < 0 else 0)
     return f'{number:,.{digits}f}'

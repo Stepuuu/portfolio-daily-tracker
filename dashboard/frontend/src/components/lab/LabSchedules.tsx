@@ -5,6 +5,7 @@ import { labService, type LabRequest, type LabSchedule } from "@/services/lab";
 import { getApiErrorMessage } from "@/services/api";
 import { Checkbox } from "@/components/ui";
 import { buttonClass, Failure, Field, Input, Panel } from "./LabUi";
+import { t, tc } from '@/lib/i18n';
 
 export default function Schedules({
   draft,
@@ -29,7 +30,7 @@ export default function Schedules({
     try {
       await labService.saveSchedule(schedule);
       await client.invalidateQueries({ queryKey: ["lab-schedules"] });
-      setNotice(schedule.enabled ? "自动研究安排已启用" : "自动研究安排已暂停");
+      setNotice(schedule.enabled ? t('自动研究安排已启用') : t('自动研究安排已暂停'));
     } catch (e) {
       setError(getApiErrorMessage(e));
     } finally {
@@ -38,8 +39,8 @@ export default function Schedules({
   }
   return (
     <Panel
-      title="自动研究安排"
-      detail="按当前研究配置定期运行，可以固定数据版本，或在每次运行前更新缓存与市场数据。"
+      title={t('自动研究安排')}
+      detail={t('按当前研究配置定期运行，可以固定数据版本，或在每次运行前更新缓存与市场数据。')}
     >
       <div className="space-y-4">
         {error && <Failure message={error} />}
@@ -62,10 +63,12 @@ export default function Schedules({
             <div className="min-w-0">
               <h3 className="text-body break-words">{s.name}</h3>
               <p className="mt-1 text-caption text-fg-3">
-                {s.enabled ? "已启用" : "已暂停"} · 每{" "}
-                {s.interval_seconds / 3600} 小时 · 已触发 {s.completed || 0} /{" "}
-                {s.max_runs} 次（不代表成功数） ·{" "}
-                {s.request.refresh_data ? "随运行更新" : "固定版本"}
+                {[
+                  s.enabled ? t('已启用') : t('已暂停'),
+                  t('每 {hours} 小时', { hours: s.interval_seconds / 3600 }),
+                  t('已触发 {count} / {most} 次（不代表成功数）', { count: s.completed || 0, most: s.max_runs }),
+                  s.request.refresh_data ? t('随运行更新') : t('固定版本'),
+                ].join(" · ")}
               </p>
             </div>
             <button
@@ -76,10 +79,10 @@ export default function Schedules({
               onClick={() => void save({ ...s, enabled: !s.enabled })}
             >
               {s.enabled
-                ? "暂停"
+                ? t('暂停')
                 : (s.completed || 0) >= s.max_runs
-                  ? "已达到次数上限"
-                  : "启用"}
+                  ? t('已达到次数上限')
+                  : tc('action', '启用')}
             </button>
           </div>
         ))}
@@ -101,16 +104,16 @@ export default function Schedules({
             });
           }}
         >
-          <Field label="安排名称">
+          <Field label={t('安排名称')}>
             <Input
               required
               maxLength={80}
               name="name"
-              placeholder="每周检查动量研究"
+              placeholder={t('每周检查动量研究')}
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="运行间隔（小时）">
+            <Field label={t('运行间隔（小时）')}>
               <Input
                 name="hours"
                 type="number"
@@ -120,7 +123,7 @@ export default function Schedules({
                 required
               />
             </Field>
-            <Field label="最多运行次数">
+            <Field label={t('最多运行次数')}>
               <Input
                 name="runs"
                 type="number"
@@ -136,11 +139,11 @@ export default function Schedules({
             className="flex"
             name="refresh_data"
             disabled={!canRefresh}
-            label="每次运行前更新数据"
+            label={t('每次运行前更新数据')}
             description={
               canRefresh
-                ? "沿用股票、起始日期与复权口径，更新到运行当天并保存新版本。缓存本身可能仍未更新。未勾选时使用固定版本。"
-                : "仅有来源信息的缓存或市场数据支持刷新。CSV 与合成数据需导入新版本后新建安排。"
+                ? t('沿用股票、起始日期与复权口径，更新到运行当天并保存新版本。缓存本身可能仍未更新。未勾选时使用固定版本。')
+                : t('仅有来源信息的缓存或市场数据支持刷新。CSV 与合成数据需导入新版本后新建安排。')
             }
           />
           <button
@@ -152,7 +155,7 @@ export default function Schedules({
             }
           >
             {busy && <Loader2 size={14} className="animate-spin" />}
-            按当前配置创建并启用
+            {t('按当前配置创建并启用')}
           </button>
         </form>
       </div>

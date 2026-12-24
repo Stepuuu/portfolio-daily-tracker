@@ -2,6 +2,7 @@ import { Fragment } from 'react'
 import { Skeleton, StatStrip, cx, numeric, wrapText, type StatProps } from '@/components/ui'
 import { StockLink } from '@/components/stock'
 import { fmtAmount, fmtRatio, toneOf } from '@/lib/format'
+import { t } from '@/lib/i18n'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { fmtWan } from '@/lib/trackerFormat'
 import { absolute, headline, type Late } from '@/features/performance/sources'
@@ -24,7 +25,7 @@ export function Headline({ data, period, late, loading, busy }: HeadlineProps) {
   if (loading) {
     return (
       <div role="status" className="flex h-6 items-center max-sm:h-12">
-        <span className="sr-only">正在找出盈亏来源</span><Skeleton w="60%" h={14} />
+        <span className="sr-only">{t('正在找出盈亏来源')}</span><Skeleton w="60%" h={14} />
       </div>
     )
   }
@@ -58,16 +59,17 @@ export interface BenchmarkState {
 export const benchName = (bench: Bench) => BENCHES.find((item) => item.value === bench)?.label ?? bench
 
 /** Said wherever the index is compared with. */
-export const INDEX_NOTE = '大盘为价格指数，不含股息，按本币计'
+export const INDEX_NOTE = t('大盘为价格指数，不含股息，按本币计')
 
 function excessStat({ bench, data, loading, failure }: BenchmarkState): StatProps {
   const name = benchName(bench)
-  const label = `超额（对${name}）`
-  if (loading) return { label, value: '…', note: `正在读取${name}` }
-  if (failure !== null || !data || data.excess === null) return { label, value: null, note: failure ?? data?.reason ?? `没有${name}的数据` }
+  const label = t('超额（对{name}）', { name })
+  if (loading) return { label, value: '…', note: t('正在读取{what}', { what: name }) }
+  if (failure !== null || !data || data.excess === null) return { label, value: null, note: failure ?? data?.reason ?? t('没有{name}的数据', { name }) }
+  const own = `${name} ${ratioText(data.return)}`
+  const cut = () => t('{index}（指数只到 {day}，按同一天比）', { index: own, day: data.points[data.points.length - 1]?.session })
   return {
-    label, value: pointsText(data.excess), sub: '个百分点', tone: 'auto',
-    note: `${name} ${ratioText(data.return)}${data.complete ? '' : `（指数只到 ${data.points[data.points.length - 1]?.session}，按同一天比）`} · ${INDEX_NOTE}`,
+    label, value: pointsText(data.excess), sub: t('个百分点'), tone: 'auto', note: `${data.complete ? own : cut()} · ${INDEX_NOTE}`,
   }
 }
 
@@ -77,33 +79,37 @@ export function Figures({ data, benchmark, busy }: { data: PerformancePayload; b
   const until = data.points[data.points.length - 1]?.date ?? '—'
   const atPeak = now.days_since_peak === 0
   const late = startsLate(range) !== null && (range.key !== 'all' || data.account !== null)
-  const who = `${data.account ? ` · ${data.account}` : ''}${late ? '，从这一天起才有记录' : ''}`
+  const span = { from: range.base_date ?? '—', until, account: data.account ? ` · ${data.account}` : '' }
   const items: StatProps[] = [
     {
-      label: '收益金额', size: 'display', tone: 'auto',
+      label: t('收益金额'), size: 'display', tone: 'auto',
       value: summary.pnl.value === null ? null : fmtAmount(summary.pnl.value, 'CNY', { signed: true }),
-      note: summary.pnl.reason ?? `${range.base_date ?? '—'} 收盘至 ${until}${who}`,
+      note: summary.pnl.reason ?? (late ? t('{from} 收盘至 {until}{account}，从这一天起才有记录', span) : t('{from} 收盘至 {until}{account}', span)),
     },
     {
-      label: '收益率（时间加权）', tone: 'auto', value: summary.twr.value === null ? null : fmtRatio(summary.twr.value, { signed: true }),
-      note: summary.twr.reason ?? '去掉入金、出金的影响',
+      label: t('收益率（时间加权）'), tone: 'auto', value: summary.twr.value === null ? null : fmtRatio(summary.twr.value, { signed: true }),
+      note: summary.twr.reason ?? t('去掉入金、出金的影响'),
     },
     ...(benchmark.bench === 'none' ? [] : [excessStat(benchmark)]),
     {
-      label: '当前回撤', tone: 'auto', value: now.value === null ? null : fmtRatio(now.value),
-      note: now.reason ?? (atPeak ? '就在历史最高点' : `距历史最高点 ${now.peak_date}，${now.days_since_peak} 天`),
+      label: t('当前回撤'), tone: 'auto', value: now.value === null ? null : fmtRatio(now.value),
+      note: now.reason ?? (atPeak ? t('就在历史最高点') : t('距历史最高点 {date}，{days} 天', { date: now.peak_date, days: now.days_since_peak })),
     },
     {
-      label: '区间最大回撤', tone: 'auto', value: summary.max_drawdown.value === null ? null : fmtRatio(summary.max_drawdown.value),
+      label: t('区间最大回撤'), tone: 'auto', value: summary.max_drawdown.value === null ? null : fmtRatio(summary.max_drawdown.value),
       note: summary.max_drawdown.reason
         ?? (drawdown.peak_date && drawdown.trough_date
-          ? `${drawdown.peak_date} → ${drawdown.trough_date}${drawdown.recovered_date ? '，已收复' : ''}`
-          : '这段时间没有回撤'),
+          ? drawdown.recovered_date
+            ? t('{peak} → {trough}，已收复', { peak: drawdown.peak_date, trough: drawdown.trough_date })
+            : `${drawdown.peak_date} → ${drawdown.trough_date}`
+          : t('这段时间没有回撤')),
     },
   ]
   return (
     <div aria-busy={busy || undefined} className={cx('min-w-0 transition-opacity duration-[120ms]', busy && 'opacity-60')}>
-      <StatStrip ariaLabel={`${rangeWords(range.key === 'custom' ? (range.from ?? '').slice(0, 7) : range.key)}的收益与回撤`} items={items} />
+      <StatStrip
+        ariaLabel={t('{period}的收益与回撤', { period: rangeWords(range.key === 'custom' ? (range.from ?? '').slice(0, 7) : range.key) })} items={items}
+      />
     </div>
   )
 }

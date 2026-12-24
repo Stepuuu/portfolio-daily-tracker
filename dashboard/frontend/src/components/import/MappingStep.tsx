@@ -5,7 +5,8 @@
 import { useRef, type ReactNode } from 'react'
 import { ArrowRight, Trash2 } from 'lucide-react'
 import { Button, Field, InlineAlert, Panel, SegmentedControl, Select, cx } from '@/components/ui'
-import { MAPPING_SOURCE_LABEL, STATEMENT_LABELS, mappingProblems, needsSheetChoice } from '@/features/import/flow'
+import { t, tc } from '@/lib/i18n'
+import { MAPPING_SOURCE_LABEL, STATEMENT_LABELS, mappingProblems, needsSheetChoice, sheetLabel } from '@/features/import/flow'
 import type { ImportPatch, ImportRow, ImportSession, Statement } from '@/features/import/types'
 import { AccountIdentity } from './AccountIdentity'
 import { BlockerList, FailureAlert } from './Notices'
@@ -14,9 +15,9 @@ import { ConflictChoice, MappingEditor } from './MappingEditor'
 import type { FlowFailure } from './useImport'
 
 const SHORT_CODES = [
-  { value: '', label: '自动' },
-  { value: 'HKG', label: '港股' },
-  { value: 'A', label: 'A 股' },
+  { value: '', label: t('自动') },
+  { value: 'HKG', label: tc('代码', '港股') },
+  { value: 'A', label: tc('代码', 'A 股') },
 ]
 
 function Section({ title, description, children, warn = false }: { title: string; description?: ReactNode; children: ReactNode; warn?: boolean }) {
@@ -59,7 +60,7 @@ export function MappingStep({
 
   return (
     <Panel
-      title="核对列"
+      title={t('核对列')}
       description={MAPPING_SOURCE_LABEL[session.mapping_source ?? ''] ?? undefined}
     >
       <div className="flex flex-col gap-4">
@@ -67,17 +68,17 @@ export function MappingStep({
         {failure && <FailureAlert failure={failure} onReload={onReload} />}
 
         {problems.length > 0 ? (
-          <InlineAlert tone="warn" title={`继续之前需要处理 ${problems.length} 项`}>
+          <InlineAlert tone="warn" title={t('继续之前需要处理 {count} 项', { count: problems.length })}>
             <ul className="flex list-disc flex-col gap-0.5 pl-4 text-table">
               {problems.map((problem) => <li key={problem.key} className="break-words">{problem.text}</li>)}
             </ul>
           </InlineAlert>
         ) : (
-          <BlockerList blockers={session.blockers} title="生成入账预览前还需要处理" />
+          <BlockerList blockers={session.blockers} title={t('生成入账预览前还需要处理')} />
         )}
 
         {conflicts.length > 0 && (
-          <Section title="列冲突" warn={conflicts.some((conflict) => !conflict.resolved)} description="两列都可以作为同一项而且数值不同：选定一列，下次同样的表头会自动套用。">
+          <Section title={t('列冲突')} warn={conflicts.some((conflict) => !conflict.resolved)} description={t('两列都可以作为同一项而且数值不同：选定一列，下次同样的表头会自动套用。')}>
             <div className="grid gap-3 lg:grid-cols-2">
               {conflicts.map((conflict) => (
                 <ConflictChoice
@@ -95,29 +96,31 @@ export function MappingStep({
         )}
 
         {sheetOptions.length > 1 && (
-          <Section title="工作表" warn={needsSheetChoice(session.format)} description="工作簿里有多个含数据的表。">
+          <Section title={t('工作表')} warn={needsSheetChoice(session.format)} description={t('工作簿里有多个含数据的表。')}>
             <div className="flex flex-wrap items-end gap-2">
-              <Field label="导入的工作表" className="w-72 max-w-full">
+              <Field label={t('导入的工作表')} className="w-72 max-w-full">
                 <Select
                   value={session.format.sheet ?? ''}
                   disabled={blocked}
                   onChange={(event) => onPatch({ sheet: event.target.value })}
                   options={sheetOptions.map((option) => ({
                     value: option.name,
-                    label: `${option.name}（${option.data_rows} 行${option.hidden ? '，隐藏' : ''}）`,
+                    label: option.hidden
+                      ? t('{sheet}（{count} 行，隐藏）', { sheet: sheetLabel(session.format, option.name), count: option.data_rows })
+                      : t('{sheet}（{count} 行）', { sheet: sheetLabel(session.format, option.name), count: option.data_rows }),
                   }))}
                 />
               </Field>
               {needsSheetChoice(session.format) && session.format.sheet && (
                 <Button loading={busy} disabledReason={disabledReason} onClick={() => onPatch({ sheet: session.format.sheet! })}>
-                  就用“{session.format.sheet}”
+                  {t('就用“{sheet}”', { sheet: sheetLabel(session.format, session.format.sheet) })}
                 </Button>
               )}
             </div>
           </Section>
         )}
 
-        <Section title="列对应" description="每一列对应到账本的哪一项；改过的会为这个账户和表头记住。">
+        <Section title={t('列对应')} description={t('每一列对应到账本的哪一项；改过的会为这个账户和表头记住。')}>
           <MappingEditor
             session={session}
             sample={sample}
@@ -130,7 +133,7 @@ export function MappingStep({
         </Section>
 
         {session.accounts && (
-          <Section title="账户识别" warn={problems.some((problem) => problem.kind === 'account')} description={`文件里的资金账号 / 股东代码，哪些属于账户“${session.account}”。`}>
+          <Section title={t('账户识别')} warn={problems.some((problem) => problem.kind === 'account')} description={t('文件里的资金账号 / 股东代码，哪些属于账户“{account}”。', { account: session.account })}>
             <AccountIdentity
               account={session.account}
               accounts={session.accounts}
@@ -142,9 +145,9 @@ export function MappingStep({
           </Section>
         )}
 
-        <Section title="代码与文件类型">
+        <Section title={t('代码与文件类型')}>
           <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-            <Field label="5 位及以下的数字代码" hint="如 00700：按港股还是 A 股读">
+            <Field label={t('5 位及以下的数字代码')} hint={t('如 00700：按港股还是 A 股读')}>
               <SegmentedControl
                 size="sm"
                 options={SHORT_CODES.map((option) => ({ ...option, disabled: blocked }))}
@@ -152,7 +155,7 @@ export function MappingStep({
                 onChange={(value) => onPatch({ short_code_market: value || null })}
               />
             </Field>
-            <Field label="文件类型" hint="切换会重新识别列对应，并清除对行的修改" className="w-80 max-w-full">
+            <Field label={t('文件类型')} hint={t('切换会重新识别列对应，并清除对行的修改')} className="w-80 max-w-full">
               <Select
                 value={session.statement}
                 disabled={blocked}
@@ -164,7 +167,7 @@ export function MappingStep({
         </Section>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-          <Button variant="ghost" icon={Trash2} disabled={busy} disabledReason={disabledReason} onClick={onDiscard}>放弃这次导入</Button>
+          <Button variant="ghost" icon={Trash2} disabled={busy} disabledReason={disabledReason} onClick={onDiscard}>{t('放弃这次导入')}</Button>
           <Button
             ref={continueRef}
             variant="primary"
@@ -173,7 +176,7 @@ export function MappingStep({
             title={problems[0]?.text}
             onClick={onContinue}
           >
-            继续：预览与去重
+            {t('继续：预览与去重')}
           </Button>
         </div>
         {problems.length > 0 && <p className="-mt-2 text-right text-table text-fg-3">{problems[0].text}</p>}

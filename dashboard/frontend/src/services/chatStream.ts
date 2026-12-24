@@ -11,7 +11,7 @@
 // How the bytes are interpreted is entirely up to sseParser.ts.
 
 import { createSseChunkParser } from './sseParser.ts'
-import { t } from '../lib/i18n.ts'
+import { languageHeaders, t } from '../lib/i18n.ts'
 
 /** Longest silence tolerated before the reply is given up on. */
 export const CHAT_STREAM_INACTIVITY_TIMEOUT_MS = 120000
@@ -99,7 +99,7 @@ export async function readChatStream(
       stop,
       doFetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...languageHeaders() },
         body: JSON.stringify(body),
         signal: controller.signal,
       }),

@@ -1,4 +1,5 @@
 // The AI reading (AI 解读) of a run is written in the background after POST /runs/{id}/reflect: the run's
+import { t } from '../../lib/i18n.ts'
 // GET /api/backtest/runs/{id}?include_result=false snapshot carries {reflection: {status, result, message}}.
 // pollReflection asks every 2 s until it is completed, failed or none, a bounded number of times, and
 // stops at once when cancelled (the page was left, or a newer run is shown).
@@ -43,7 +44,7 @@ export async function pollReflection(
     } catch {
       if (options.isCancelled?.()) return cancelled(attempt)
       // A failed request (network, a restart) counts as an attempt and is retried.
-      options.onUpdate?.({ status: 'pending', result: null, message: '查询失败，正在重试', attempts: attempt })
+      options.onUpdate?.({ status: 'pending', result: null, message: t('查询失败，正在重试'), attempts: attempt })
       continue
     }
     if (options.isCancelled?.()) return cancelled(attempt)
@@ -58,7 +59,7 @@ export async function pollReflection(
     if (status !== 'pending') {
       // Nothing is being written for this run (the server restarted, or never started one).
       const state: ReflectionState = {
-        status: 'failed', result: null, message: '服务器上没有正在生成的解读（可能已重启），可以再生成一次', attempts: attempt,
+        status: 'failed', result: null, message: t('服务器上没有正在生成的解读（可能已重启），可以再生成一次'), attempts: attempt,
       }
       options.onUpdate?.(state)
       return state
@@ -68,7 +69,7 @@ export async function pollReflection(
   return {
     status: 'timeout', result: null, attempts: maxAttempts,
     // exact-ok: seconds of waiting, not a figure
-    message: `等了约 ${Math.round((interval * maxAttempts) / 1000)} 秒解读还没有生成；稍后在历史记录里打开这次回测可以看到`,
+    message: t('等了约 {seconds} 秒解读还没有生成；稍后在历史记录里打开这次回测可以看到', { seconds: Math.round((interval * maxAttempts) / 1000) }),
   }
 }
 

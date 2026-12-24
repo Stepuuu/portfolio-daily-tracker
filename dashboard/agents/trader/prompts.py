@@ -36,9 +36,21 @@ TRADER_AGENT_SYSTEM_PROMPT = """你是「蛋总」，一位纪律优先的交易
 {skills_section}
 """
 
+# Added when the page that asks is in English. The rules above stay as they are, in Chinese.
+ENGLISH_ANSWERS = """
+## 回答语言
+用户的界面是英文：
+- 用英文回答。用户用别的语言提问时，用他的语言。propose_* 方案里写给用户看的文字（名称、理由、备注）也用同一种语言。
+- 状态用固定的英文词：不可用 unavailable，估算 estimated，已过期 stale，延迟 delayed，昨收 previous close，待确认 pending，账本 ledger。
+- 数字照上下文和工具结果写，带单位，例如 CNY 1,850.00、12.5%、300 shares；“万”“亿”改写成 K、M、B 时数值必须相等。
+- 股票名称按数据里的原文写，不自己翻译。提到自己时用 “the assistant”，不用中文名字。
+"""
+
 import os
 import glob
 from pathlib import Path
+
+from core.texts import current
 
 # The skills section goes into every system prompt, so it is bounded: at most SKILLS_MAX_CHARS characters
 # with its heading and the note that says what was left out (agents/trader/history.py counts it in MAX_CHARS).
@@ -145,10 +157,11 @@ def build_system_prompt(context: str = "") -> str:
     """
     skills_section = load_skills_context()
     
-    return TRADER_AGENT_SYSTEM_PROMPT.format(
+    prompt = TRADER_AGENT_SYSTEM_PROMPT.format(
         context=context or "（暂无持仓和市场数据）",
         skills_section=skills_section
     )
+    return prompt + ENGLISH_ANSWERS if current.get() == "en" else prompt
 
 
 # 预定义的常见场景提示

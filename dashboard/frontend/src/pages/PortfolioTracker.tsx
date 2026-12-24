@@ -4,6 +4,7 @@ import {
 } from '@/components/ui'
 import { getApiErrorMessage } from '@/services/api'
 import { toneOf } from '@/lib/format'
+import { t } from '@/lib/i18n'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { fmtSignedWan } from '@/lib/trackerFormat'
 import { dailyRecords, ratioText } from '@/features/performance/series'
@@ -52,7 +53,7 @@ export default function PortfolioTracker() {
     bench,
     data: index.isPlaceholderData && !busy ? undefined : index.data,
     loading: bench !== 'none' && (index.isPending || (index.isPlaceholderData && !busy)),
-    failure: index.isError ? getApiErrorMessage(index.error) : index.data && !index.data.points.length ? index.data.reason ?? '数据源没有给出指数' : null,
+    failure: index.isError ? getApiErrorMessage(index.error) : index.data && !index.data.points.length ? index.data.reason ?? t('数据源没有给出指数') : null,
   }
   // While the next period is on its way the sentence still tells about the one before, by its name.
   const period = periodWords(range, busy ? undefined : data?.range)
@@ -83,13 +84,13 @@ export default function PortfolioTracker() {
     if (!data!.points.length && data!.first_date) {
       return (
         <EmptyState
-          title={data!.summary.pnl.reason ?? '这段时间没有每日记录'} description={`记录从 ${data!.first_date} 开始。`}
-          action={<Button size="sm" onClick={() => change({ range: 'all' })}>看全部记录</Button>}
+          title={data!.summary.pnl.reason ?? t('这段时间没有每日记录')} description={t('记录从 {date} 开始。', { date: data!.first_date })}
+          action={<Button size="sm" onClick={() => change({ range: 'all' })}>{t('看全部记录')}</Button>}
         />
       )
     }
     if (!data!.points.length) {
-      return <EmptyState title="还没有每日记录" description="每天收盘后会保存一次总资产和持仓。有两天的记录，这里就能算出收益率。" />
+      return <EmptyState title={t('还没有每日记录')} description={t('每天收盘后会保存一次总资产和持仓。有两天的记录，这里就能算出收益率。')} />
     }
     return (
       <>
@@ -99,10 +100,10 @@ export default function PortfolioTracker() {
         />
         <Figures data={data!} benchmark={benchmark} busy={busy} />
         {phone && (
-          <nav aria-label="本页内容" className="-my-2 flex flex-wrap items-center gap-x-0.5 text-table">
-            <span aria-hidden className="mr-1 text-fg-3">跳到</span>
+          <nav aria-label={t('本页内容')} className="-my-2 flex flex-wrap items-center gap-x-0.5 text-table">
+            <span aria-hidden className="mr-1 text-fg-3">{t('跳到')}</span>
             {PARTS.map((part) => (
-              <Button key={part.id} size="sm" variant="ghost" aria-label={`看${part.name}`} onClick={() => show(part.id)}>{part.label}</Button>
+              <Button key={part.id} size="sm" variant="ghost" aria-label={t('看{name}', { name: part.name })} onClick={() => show(part.id)}>{part.label}</Button>
             ))}
           </nav>
         )}
@@ -117,7 +118,7 @@ export default function PortfolioTracker() {
         <Part id={RISK_ID}>
           <Risk
             data={data!} onDay={openDay}
-            fold={fold(RISK_ID, data!.summary.volatility.value === null ? undefined : `年化波动 ${ratioText(data!.summary.volatility.value, false)}`)}
+            fold={fold(RISK_ID, data!.summary.volatility.value === null ? undefined : t('年化波动 {ratio}', { ratio: ratioText(data!.summary.volatility.value, false) }))}
           />
         </Part>
         {day && (
@@ -127,7 +128,7 @@ export default function PortfolioTracker() {
           />
         )}
         <Part id={RECORDS_ID}>
-          <Records data={data!} date={day ?? ''} onDay={openDay} fold={fold(RECORDS_ID, `${dailyRecords(data!).length} 天`)} />
+          <Records data={data!} date={day ?? ''} onDay={openDay} fold={fold(RECORDS_ID, t('{count} 天', { count: dailyRecords(data!).length }))} />
         </Part>
       </>
     )
@@ -136,16 +137,18 @@ export default function PortfolioTracker() {
   return (
     <Page>
       {/* The header shows the name as plain text; this is the heading of the page. */}
-      <h1 className="sr-only">收益与回撤</h1>
+      <h1 className="sr-only">{t('收益与回撤')}</h1>
       <RenamedNote />
       <Toolbar view={view} accounts={data?.accounts ?? accounts} onChange={change} />
       <p role="status" className="sr-only">
-        {data && !busy && `${period}：收益 ${fmtSignedWan(data.summary.pnl.value).text}，收益率 ${ratioText(data.summary.twr.value)}`}
+        {data && !busy && t('{period}：收益 {amount}，收益率 {ratio}', {
+          period, amount: fmtSignedWan(data.summary.pnl.value).text, ratio: ratioText(data.summary.twr.value),
+        })}
       </p>
       {busy && performance.fetchStatus === 'paused' && (
-        <InlineAlert tone="warn" title="网络已断开">下面还是之前选的内容，网络恢复后会自动换成新的。</InlineAlert>
+        <InlineAlert tone="warn" title={t('网络已断开')}>{t('下面还是之前选的内容，网络恢复后会自动换成新的。')}</InlineAlert>
       )}
-      <QueryState query={steady(performance)} what="收益与回撤" skeleton={<Loading />}>
+      <QueryState query={steady(performance)} what={t('收益与回撤')} skeleton={<Loading />}>
         {content}
       </QueryState>
     </Page>
@@ -160,7 +163,7 @@ function Loading() {
       <div className="grid h-[98px] grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-surface p-4 sm:grid-cols-5 max-sm:h-[210px]">
         {Array.from({ length: 5 }, (_, item) => <Skeleton key={item} w="60%" h={14} />)}
       </div>
-      <ChartFrame title="收益率走势" state="loading" hasUnder readoutFigures={5} />
+      <ChartFrame title={t('收益率走势')} state="loading" hasUnder readoutFigures={5} />
     </div>
   )
 }

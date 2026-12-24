@@ -13,6 +13,7 @@ from core.models import (
     AgentContext,
     Portfolio
 )
+from core.texts import msg, spoken
 from core.tools import ToolExecutor
 from . import history
 from .prompts import build_system_prompt
@@ -85,32 +86,32 @@ class TraderAgent:
                             emitted_text = True
                         response_text += chunk
                         if len(response_text) > 100000:
-                            raise RuntimeError("模型回复超过本轮长度限制")
+                            raise RuntimeError(msg('模型回复超过本轮长度限制'))
                         yield chunk
                     else:
-                        raise RuntimeError("模型流返回了无法识别的数据")
+                        raise RuntimeError(msg('模型流返回了无法识别的数据'))
             else:
                 response = await self.llm.chat(messages, tools=tools)
                 response_text = response.content or ""
                 tool_calls = response.tool_calls or []
                 stop_reason = response.stop_reason or response.finish_reason
             if stop_reason in {"length", "max_tokens"}:
-                raise RuntimeError("模型达到输出长度限制，本轮回复尚未完成")
+                raise RuntimeError(msg('模型达到输出长度限制，本轮回复尚未完成'))
             if response_text:
                 transcript.append(response_text)
             if not tool_calls:
                 if not response_text.strip():
-                    raise RuntimeError("模型返回空回复，本轮未完成")
+                    raise RuntimeError(msg('模型返回空回复，本轮未完成'))
                 if stop_reason in {"tool_use", "tool_calls"}:
-                    raise RuntimeError("模型请求工具，但没有提供完整的工具调用")
+                    raise RuntimeError(msg('模型请求工具，但没有提供完整的工具调用'))
                 terminal = response_text
                 break
             if not self.tool_executor:
-                raise RuntimeError("当前对话未配置可执行工具")
+                raise RuntimeError(msg('当前对话未配置可执行工具'))
             if not isinstance(tool_calls, list):
-                raise RuntimeError("工具调用必须是列表")
+                raise RuntimeError(msg('工具调用必须是列表'))
             if iteration + 1 >= self.max_tool_iterations or total_calls + len(tool_calls) > self.max_tool_calls:
-                terminal = "已达到本轮研究工具调用上限，尚未完成全部核查；请缩小问题范围后继续。"
+                terminal = spoken(msg('已达到本轮研究工具调用上限，尚未完成全部核查；请缩小问题范围后继续。'))
                 if stream:
                     yield ("\n\n" if transcript else "") + terminal
                 transcript.append(terminal)
@@ -121,7 +122,7 @@ class TraderAgent:
                 if (not isinstance(call, dict) or not isinstance(call.get("id"), str) or not call["id"]
                         or call["id"] in call_ids or not isinstance(call.get("name"), str)
                         or not isinstance(call.get("input", {}), dict)):
-                    raise RuntimeError("模型返回了不完整或重复的工具调用")
+                    raise RuntimeError(msg('模型返回了不完整或重复的工具调用'))
                 call_ids.add(call["id"])
                 assistant_content.append({"type": "tool_use", "id": call["id"], "name": call["name"], "input": call.get("input", {})})
             messages.append({"role": "assistant", "content": assistant_content})
@@ -148,7 +149,7 @@ class TraderAgent:
                                 "is_error": isinstance(result, dict) and bool(result.get("error"))})
             messages.append({"role": "user", "content": results})
         else:
-            terminal = "已达到本轮研究工具调用上限，尚未完成全部核查。"
+            terminal = spoken(msg('已达到本轮研究工具调用上限，尚未完成全部核查。'))
             transcript.append(terminal)
             if stream:
                 yield terminal

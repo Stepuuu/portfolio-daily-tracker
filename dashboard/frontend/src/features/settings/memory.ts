@@ -1,6 +1,7 @@
 // 设置 › 交易偏好 without React: the assistant's memory as `GET /api/memory` sends it (core/memory/models.py),
 // the closed choices of the profile, and what a save has to send. The choices mirror the backend's enums
 // and `MemoryExtractor.SECTORS`; tests/test_settings_memory_choices.py keeps them equal. Pure TypeScript.
+import { t, zh } from '../../lib/i18n.ts'
 
 export interface MemoryProfile {
   name?: string
@@ -35,33 +36,36 @@ export interface Choice {
 
 // Labels as the backend writes them into the assistant's context (UserMemory._translate_*).
 export const EXPERIENCE_CHOICES: Choice[] = [
-  { value: 'beginner', label: '新手（<1年）' },
-  { value: 'intermediate', label: '中级（1-5年）' },
-  { value: 'expert', label: '专家（>5年）' },
+  { value: 'beginner', label: t('新手（<1年）') },
+  { value: 'intermediate', label: t('中级（1-5年）') },
+  { value: 'expert', label: t('专家（>5年）') },
 ]
 
 export const STYLE_CHOICES: Choice[] = [
-  { value: 'day', label: '日内交易' },
-  { value: 'swing', label: '波段交易' },
-  { value: 'position', label: '中线持股' },
-  { value: 'value', label: '价值投资' },
+  { value: 'day', label: t('日内交易') },
+  { value: 'swing', label: t('波段交易') },
+  { value: 'position', label: t('中线持股') },
+  { value: 'value', label: t('价值投资') },
 ]
 
 export const RISK_CHOICES: Choice[] = [
-  { value: 'conservative', label: '保守（追求稳定）' },
-  { value: 'moderate', label: '稳健（平衡收益与风险）' },
-  { value: 'aggressive', label: '激进（追求高收益）' },
+  { value: 'conservative', label: t('保守（追求稳定）') },
+  { value: 'moderate', label: t('稳健（平衡收益与风险）') },
+  { value: 'aggressive', label: t('激进（追求高收益）') },
 ]
 
 /** The sectors the assistant recognises (MemoryExtractor.SECTORS), in its order. */
 export const SECTORS: string[] = [
-  '科技', '新能源', '半导体', '芯片', '医药', '消费', '金融',
-  '银行', '地产', '汽车', '军工', '农业', '白酒', '光伏',
-  '锂电', 'AI', '人工智能', '机器人', '传媒', '游戏',
+  zh('科技'), zh('新能源'), zh('半导体'), zh('芯片'), zh('医药'), zh('消费'), zh('金融'),
+  zh('银行'), zh('地产'), zh('汽车'), zh('军工'), zh('农业'), zh('白酒'), zh('光伏'),
+  zh('锂电'), 'AI', zh('人工智能'), zh('机器人'), zh('传媒'), zh('游戏'),
 ]
 
+/** A sector as shown: a listed one in the language of the page (stored in Chinese), any other as it was written. */
+export const sectorName = (sector: string): string => (SECTORS.includes(sector) ? t(sector) : sector)
+
 export const LESSON_TYPE_LABEL: Record<string, string> = {
-  failure: '失败教训', success: '成功经验', insight: '交易心得', win: '成功经验', loss: '失败教训', mistake: '失败教训',
+  failure: t('失败教训'), success: t('成功经验'), insight: t('交易心得'), win: t('成功经验'), loss: t('失败教训'), mistake: t('失败教训'),
 }
 
 /** The proposal kinds this section decides (core/lessons.py). */
@@ -128,7 +132,7 @@ export function lessonText(lesson: MemoryLesson): { text: string; event: string 
 }
 
 export function choiceLabel(choices: Choice[], value: string | undefined): string {
-  return choices.find((choice) => choice.value === value)?.label ?? (value || '未设置')
+  return choices.find((choice) => choice.value === value)?.label ?? (value || t('未设置'))
 }
 
 export const NOTES_MAX = 500
@@ -137,8 +141,8 @@ export const ITEM_MAX = 200
 /** Why a typed lesson or trigger cannot be added, or null. */
 export function itemProblem(text: string, existing: string[]): string | null {
   const value = text.trim()
-  if (!value) return '请先填写内容'
-  if (value.length > ITEM_MAX) return `最多 ${ITEM_MAX} 个字`
-  if (existing.some((item) => item.trim() === value)) return '已经记录过了'
+  if (!value) return t('请先填写内容')
+  if (value.length > ITEM_MAX) return t('最多 {max} 个字', { max: ITEM_MAX })
+  if (existing.some((item) => item.trim() === value)) return t('已经记录过了')
   return null
 }

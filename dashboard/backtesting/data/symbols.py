@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Tuple
 
 from core.market.instruments import INDICES, InstrumentError, parse as parse_instrument
+from core.texts import msg
 
 STOCK, ETF, INDEX = "stock", "etf", "index"
 
@@ -42,7 +43,7 @@ PROVIDER_A_INDEX = "akshare.index_zh_a_hist"
 PROVIDER_HK = "akshare.stock_hk_hist"
 PROVIDER_YAHOO = "yfinance"
 
-_EXAMPLES = "SHA:600519、600519、0700.HK、HKG:00700、AAPL、NASDAQ:AAPL、ETF:510300 或 IDX:000300"
+_EXAMPLES = msg("SHA:600519、600519、0700.HK、HKG:00700、AAPL、NASDAQ:AAPL、ETF:510300 或 IDX:000300")
 
 # Prefix spellings accepted for each canonical exchange.
 _PREFIXES = {
@@ -98,16 +99,17 @@ def resolve(text) -> Symbol:
     if isinstance(text, Symbol):
         return text
     if not isinstance(text, str):
-        raise SymbolError(f"代码必须是文本, 例如 {_EXAMPLES}")
+        raise SymbolError(msg("代码必须是文本, 例如 {examples}", examples=_EXAMPLES))
     raw = text.strip().upper().replace("：", ":")
     if not raw:
-        raise SymbolError(f"代码不能为空; 请写成 {_EXAMPLES}")
+        raise SymbolError(msg("代码不能为空; 请写成 {examples}", examples=_EXAMPLES))
 
     if ":" in raw:
         prefix, code = (part.strip() for part in raw.split(":", 1))
         exchange = _PREFIXES.get(prefix)
         if exchange is None:
-            raise SymbolError(f"不支持的交易所前缀 {prefix}: (输入 {text!r}); 请写成 {_EXAMPLES}")
+            raise SymbolError(msg("不支持的交易所前缀 {prefix}: (输入 {text}); 请写成 {examples}", prefix=prefix, text=f"{text!r}",
+                                  examples=_EXAMPLES))
         if exchange == "IDX":
             return _index(code, text)
         if exchange == "ETF":
@@ -121,7 +123,8 @@ def resolve(text) -> Symbol:
     if raw.startswith("^"):
         if raw in _YAHOO_INDICES:
             return _index(_YAHOO_INDICES[raw], text)
-        raise SymbolError(f"未收录的指数 {text!r}; 支持: " + "、".join(f"IDX:{c}" for c in INDICES))
+        raise SymbolError(msg("未收录的指数 {text}; 支持: {codes}", text=f"{text!r}",
+                              codes=msg("、").join(f"IDX:{c}" for c in INDICES)))
     match = re.fullmatch(r"(\d{6})\.(SH|SS|SZ)", raw)
     if match:
         return _cn(match.group(1), "SHE" if match.group(2) == "SZ" else "SHA", text)
@@ -138,10 +141,10 @@ def resolve(text) -> Symbol:
     if re.fullmatch(r"\d{4,5}", raw):
         return _hk(raw, text)
     if re.fullmatch(r"[A-Z][A-Z0-9]*\.[A-Z]{2,}", raw):
-        raise SymbolError(f"暂不支持该市场的代码 {text!r}; 目前支持 A 股、港股、美股: {_EXAMPLES}")
+        raise SymbolError(msg("暂不支持该市场的代码 {text}; 目前支持 A 股、港股、美股: {examples}", text=f"{text!r}", examples=_EXAMPLES))
     if _US_CODE.fullmatch(raw):
         return _us(raw, text)
-    raise SymbolError(f"无法识别的代码格式 {text!r}; 请写成 {_EXAMPLES}")
+    raise SymbolError(msg("无法识别的代码格式 {text}; 请写成 {examples}", text=f"{text!r}", examples=_EXAMPLES))
 
 
 def _cn_range(code: str):
@@ -154,34 +157,36 @@ def _cn_range(code: str):
 def _cn_reject(code: str, exchange, text) -> None:
     """Raise the most helpful error for a 6-digit code outside the supported ranges."""
     if (exchange in (None, "SHE") and code.startswith("399")) or (exchange == "SHA" and code.startswith("000")):
-        raise SymbolError(f"{text!r} 是指数代码 (该交易所此代码段只有指数); 指数请写 IDX:{code}"
-                          + ("" if exchange is None or code.startswith("399") else f", 深市股票请写 SHE:{code}"))
+        raise SymbolError(msg("{text} 是指数代码 (该交易所此代码段只有指数); 指数请写 IDX:{code}", text=f"{text!r}", code=code)
+                          + ("" if exchange is None or code.startswith("399") else msg(", 深市股票请写 SHE:{code}",
+                                                                                       code=code)))
     if code.startswith(("4", "8", "92")):
-        raise SymbolError(f"暂不支持北交所代码 {text!r}")
+        raise SymbolError(msg("暂不支持北交所代码 {text}", text=f"{text!r}"))
     if code.startswith(("900", "200")):
-        raise SymbolError(f"暂不支持 B 股代码 {text!r}")
+        raise SymbolError(msg("暂不支持 B 股代码 {text}", text=f"{text!r}"))
     if code.startswith(("16", "18", "50", "52")):
-        raise SymbolError(f"暂不支持 LOF 或封闭式基金 {text!r}; 场内 ETF 请写 ETF:代码")
-    raise SymbolError(f"无法识别的 A 股代码 {text!r}; 请写成 {_EXAMPLES}")
+        raise SymbolError(msg("暂不支持 LOF 或封闭式基金 {text}; 场内 ETF 请写 ETF:代码", text=f"{text!r}"))
+    raise SymbolError(msg("无法识别的 A 股代码 {text}; 请写成 {examples}", text=f"{text!r}", examples=_EXAMPLES))
 
 
 def _cn(code: str, exchange, text) -> Symbol:
     if not re.fullmatch(r"\d{6}", code):
-        raise SymbolError(f"A 股代码应为 6 位数字: {text!r}")
+        raise SymbolError(msg("A 股代码应为 6 位数字: {text}", text=f"{text!r}"))
     found = _cn_range(code)
     if found is None or (exchange == "SHA" and code.startswith("000")):
         _cn_reject(code, exchange, text)
     actual, kind = found
     if exchange is not None and exchange != actual:
-        names = {"SHA": "上交所", "SHE": "深交所"}
-        raise SymbolError(f"{code} 是{names[actual]}代码, 不能写在 {exchange}: 下; 请写 {actual}:{code}")
+        names = {"SHA": msg("上交所"), "SHE": msg("深交所")}
+        raise SymbolError(msg("{code} 是{market}代码, 不能写在 {exchange}: 下; 请写 {actual}:{code}", code=code,
+                              market=names[actual], exchange=exchange, actual=actual))
     return _cn_symbol(actual, code, kind)
 
 
 def _cn_etf(code: str, text) -> Symbol:
     found = _cn_range(code) if re.fullmatch(r"\d{6}", code) else None
     if found is None or found[1] != ETF:
-        raise SymbolError(f"{text!r} 不是支持的场内 ETF 代码 (沪市 51/56/58 开头, 深市 159 开头)")
+        raise SymbolError(msg("{text} 不是支持的场内 ETF 代码 (沪市 51/56/58 开头, 深市 159 开头)", text=f"{text!r}"))
     return _cn_symbol(found[0], code, ETF)
 
 
@@ -201,7 +206,8 @@ def _index(code: str, text) -> Symbol:
     try:
         instrument = parse_instrument(f"IDX:{code}")
     except InstrumentError:
-        raise SymbolError(f"未收录的指数代码 {text!r}; 支持: " + "、".join(f"IDX:{c}" for c in INDICES)) from None
+        raise SymbolError(msg("未收录的指数代码 {text}; 支持: {codes}", text=f"{text!r}",
+                              codes=msg("、").join(f"IDX:{c}" for c in INDICES))) from None
     if instrument.market == "CN":
         provider, provider_symbol, legacy = PROVIDER_A_INDEX, instrument.code, []
     else:
@@ -213,7 +219,7 @@ def _index(code: str, text) -> Symbol:
 
 def _hk(code: str, text) -> Symbol:
     if not re.fullmatch(r"\d{1,5}", code) or int(code) == 0:
-        raise SymbolError(f"港股代码应为 1-5 位数字 (如 HKG:00700): {text!r}")
+        raise SymbolError(msg("港股代码应为 1-5 位数字 (如 HKG:00700): {text}", text=f"{text!r}"))
     number = int(code)
     five, four, plain = f"{number:05d}", f"{number:04d}", str(number)
     ticker = f"HKG:{five}"
@@ -226,7 +232,7 @@ def _hk(code: str, text) -> Symbol:
 def _us(code: str, text) -> Symbol:
     code = code.strip().replace("-", ".")
     if not _US_CODE.fullmatch(code):
-        raise SymbolError(f"无法识别的美股代码 {text!r}; 例如 AAPL、NASDAQ:AAPL、BRK.B")
+        raise SymbolError(msg("无法识别的美股代码 {text}; 例如 AAPL、NASDAQ:AAPL、BRK.B", text=f"{text!r}"))
     parse_instrument(f"NASDAQ:{code}")
     ticker = f"US:{code}"
     yahoo = code.replace(".", "-")

@@ -19,11 +19,16 @@ import { bareMoney, drawdownTone, gainTone, gapFigure, moneyText, pctFigure, poi
 import { ProgressBar } from './ProgressBar'
 import type { CompareEntry } from './compareStore'
 import type { Holdings } from './hooks'
+import { language, t, tc } from '@/lib/i18n'
 
 const TONE: Record<MethodId, LineTone> = { buy_and_hold: 'basis', ma_trend: 'own', rsi_rebound: 'cat2', breakout: 'cat3' }
 /** The third colour is dotted by the kit; the holding line is the dashed one. */
 const signedAxis = (value: number) => axisRatio(value, { signed: true })
-const PERIOD_NAME = { '1y': '近 1 年', '3y': '近 3 年', '5y': '近 5 年' } as const
+/** The English names of the rows are longer: on a phone they take two lines and a little more room. */
+const WORDY = language() === 'en'
+/** Three methods side by side on a phone; “Rebound after a fall” needs more than a third for one line. */
+const THREE = WORDY ? 'grid-cols-[1fr_1.35fr_0.75fr]' : 'grid-cols-3'
+const PERIOD_NAME = { '1y': tc('period', '近 1 年'), '3y': tc('period', '近 3 年'), '5y': tc('period', '近 5 年') } as const
 
 function Figure({ value, tone = 'flat' }: { value: Shown; tone?: Tone }) {
   return <LongValue value={value} className={cx(numeric, value.text === UNAVAILABLE ? 'text-fg-3' : tone === 'flat' ? 'text-fg' : pnlTextClass(tone))} />
@@ -32,9 +37,9 @@ function Figure({ value, tone = 'flat' }: { value: Shown; tone?: Tone }) {
 /** Failed, stopped or still on its way: what stands where a figure would. */
 function Pending({ cell }: { cell: MethodCell }) {
   if (cell.status === 'waiting' || cell.status === 'running') {
-    return <span className="text-fg-3" title={cell.note ?? undefined}>{cell.status === 'running' ? '回测中…' : '排队中'}</span>
+    return <span className="text-fg-3" title={cell.note ?? undefined}>{cell.status === 'running' ? t('回测中…') : t('排队中')}</span>
   }
-  return <span className={cell.status === 'failed' ? 'text-warn' : 'text-fg-3'} title={cell.note ?? undefined}>{cell.status === 'failed' ? '没跑成' : '已停止'}</span>
+  return <span className={cell.status === 'failed' ? 'text-warn' : 'text-fg-3'} title={cell.note ?? undefined}>{cell.status === 'failed' ? t('没跑成') : t('已停止')}</span>
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -43,23 +48,23 @@ function Pending({ cell }: { cell: MethodCell }) {
 interface Line { key: string; label: string; note?: string; show: (figures: MethodFigures) => { value: Shown; tone?: Tone } }
 
 const LINES: Line[] = [
-  { key: 'total', label: '总收益', show: (item) => ({ value: pctFigure(item.total), tone: gainTone(item.total) }) },
-  { key: 'annual', label: '年化收益', show: (item) => ({ value: pctFigure(item.annual), tone: gainTone(item.annual) }) },
-  { key: 'drawdown', label: '最大回撤', show: (item) => ({ value: pctFigure(item.drawdown), tone: drawdownTone(item.drawdown) }) },
-  { key: 'sharpe', label: '夏普比率', show: (item) => ({ value: ratioFigure(item.sharpe) }) },
-  { key: 'closed', label: '完成交易', show: (item) => ({ value: { text: item.closed === null ? UNAVAILABLE : `${item.closed} 笔` } }) },
+  { key: 'total', label: t('总收益'), show: (item) => ({ value: pctFigure(item.total), tone: gainTone(item.total) }) },
+  { key: 'annual', label: t('年化收益'), show: (item) => ({ value: pctFigure(item.annual), tone: gainTone(item.annual) }) },
+  { key: 'drawdown', label: t('最大回撤'), show: (item) => ({ value: pctFigure(item.drawdown), tone: drawdownTone(item.drawdown) }) },
+  { key: 'sharpe', label: t('夏普比率'), show: (item) => ({ value: ratioFigure(item.sharpe) }) },
+  { key: 'closed', label: t('完成交易'), show: (item) => ({ value: { text: item.closed === null ? UNAVAILABLE : t('{trades} 笔', { trades: item.closed }) } }) },
   // The currency stands in the row's name: on a phone four amounts share one line.
-  { key: 'fees', label: '费用', show: (item) => ({ value: bareMoney(item.fees) }) },
+  { key: 'fees', label: tc('total', '费用'), show: (item) => ({ value: bareMoney(item.fees) }) },
 ]
 
 
 function Entry({ line, cell }: { line: Line; cell: MethodCell }) {
   if (!cell.figures) return line.key === 'total' ? <Pending cell={cell} /> : <span className="text-fg-3">—</span>
-  if (cell.idle && line.key !== 'closed' && line.key !== 'fees') return <span className="text-fg-3">{line.key === 'total' ? '没有交易' : '—'}</span>
+  if (cell.idle && line.key !== 'closed' && line.key !== 'fees') return <span className="text-fg-3">{line.key === 'total' ? t('没有交易') : '—'}</span>
   const { value, tone } = line.show(cell.figures)
   return (
     <span className="inline-flex items-center justify-end gap-1">
-      {line.key === 'closed' && cell.few && !cell.idle && <AlertTriangle size={12} aria-label="交易太少" className="shrink-0 text-warn" />}
+      {line.key === 'closed' && cell.few && !cell.idle && <AlertTriangle size={12} aria-label={t('交易太少')} className="shrink-0 text-warn" />}
       <Figure value={value} tone={tone} />
     </span>
   )
@@ -70,15 +75,15 @@ function MethodTable({ row, spec }: { row: CompareRow; spec: CompareSpec }) {
   const currency = cells.find((cell) => cell.figures)?.figures?.currency
   const gapOf = (cell: MethodCell) => (cell.method === HOLD ? null : pointsFigure(cell.gap))
   const open = (cell: MethodCell) => (cell.figures
-    ? <Link to={cellHref(row.ticker, cell, spec)} aria-label={`打开${METHOD_NAMES[cell.method]}的完整回测`} className={cx('rounded-sm text-accent hover:underline', focusRing)}>完整回测</Link> : null)
+    ? <Link to={cellHref(row.ticker, cell, spec)} aria-label={t('打开{method}的完整回测', { method: METHOD_NAMES[cell.method] })} className={cx('rounded-sm text-accent hover:underline', focusRing)}>{t('完整回测')}</Link> : null)
   return (
-    <Panel padding="none" title="逐项比较">
+    <Panel padding="none" title={t('逐项比较')}>
       {/* One column per method; on a phone the names stand in two lines and every figure still fits. */}
       <table className="w-full table-fixed text-table max-sm:text-caption">
-        <caption className="sr-only">四种方法的各项数字</caption>
+        <caption className="sr-only">{t('四种方法的各项数字')}</caption>
         <thead>
           <tr className="text-caption text-fg-3">
-            <th scope="col" className="w-[19%] px-4 py-2 text-left font-medium max-sm:pl-3 max-sm:pr-0"><span className="sr-only">项目</span></th>
+            <th scope="col" className={cx('px-4 py-2 text-left font-medium max-sm:pl-3 max-sm:pr-0', WORDY ? 'w-[22%]' : 'w-[19%]')}><span className="sr-only">{t('项目')}</span></th>
             {cells.map((cell) => (
               <th key={cell.method} scope="col" className="px-2 py-2 text-right font-medium text-fg-2 last:pr-4 max-sm:px-1 max-sm:last:pr-3">{METHOD_NAMES[cell.method]}</th>
             ))}
@@ -88,14 +93,14 @@ function MethodTable({ row, spec }: { row: CompareRow; spec: CompareSpec }) {
           {LINES.map((line) => (
             <Fragment key={line.key}>
               <tr className="border-t border-line">
-                <th scope="row" className="h-9 whitespace-nowrap px-4 text-left font-normal text-fg-2 max-sm:pl-3 max-sm:pr-0">
+                <th scope="row" className={cx('h-9 px-4 text-left font-normal text-fg-2 max-sm:pl-3 max-sm:pr-0', WORDY ? 'sm:whitespace-nowrap max-sm:py-1' : 'whitespace-nowrap')}>
                   {line.label}{line.key === 'fees' && currency ? ` ${currencySymbol(currency)}` : ''}
                 </th>
                 {cells.map((cell) => <td key={cell.method} className="px-2 text-right last:pr-4 max-sm:px-1 max-sm:last:pr-3"><Entry line={line} cell={cell} /></td>)}
               </tr>
               {line.key === 'total' && (
                 <tr className="border-t border-line">
-                  <th scope="row" className="h-9 whitespace-nowrap px-4 text-left font-normal text-fg-2 max-sm:pl-3 max-sm:pr-0">和持有比<span className="block text-caption text-fg-3">百分点</span></th>
+                  <th scope="row" className={cx('h-9 px-4 text-left font-normal text-fg-2 max-sm:pl-3 max-sm:pr-0', WORDY ? 'sm:whitespace-nowrap max-sm:py-1' : 'whitespace-nowrap')}>{t('和持有比')}<span className="block text-caption text-fg-3">{t('百分点')}</span></th>
                   {cells.map((cell) => {
                     const gap = gapOf(cell)
                     return (
@@ -109,7 +114,7 @@ function MethodTable({ row, spec }: { row: CompareRow; spec: CompareSpec }) {
             </Fragment>
           ))}
           <tr className="border-t border-line">
-            <th scope="row" className="h-10 px-4 text-left font-normal text-fg-2 max-sm:pl-3 max-sm:pr-0"><span className="sr-only">明细</span></th>
+            <th scope="row" className="h-10 px-4 text-left font-normal text-fg-2 max-sm:pl-3 max-sm:pr-0"><span className="sr-only">{t('明细')}</span></th>
             {cells.map((cell) => <td key={cell.method} className="px-2 text-right last:pr-4 max-sm:px-1 max-sm:last:pr-3">{open(cell)}</td>)}
           </tr>
         </tbody>
@@ -142,11 +147,11 @@ function OneStock({ row, spec }: { row: CompareRow; spec: CompareSpec }) {
   return (
     <>
       {row.mismatch.length > 0 && (
-        <InlineAlert tone="warn" title="这几次回测用的日期或数据不一样，不排高低">
-          <ul className={numeric}>{row.mismatch.map((text) => <li key={text}>{text}。</li>)}</ul>
+        <InlineAlert tone="warn" title={t('这几次回测用的日期或数据不一样，不排高低')}>
+          <ul className={numeric}>{row.mismatch.map((text) => <li key={text}>{t('{text}。', { text })}</li>)}</ul>
         </InlineAlert>
       )}
-      {row.problem && row.settled && <InlineAlert tone="warn" title="没有可以比较的结果">{row.problem}</InlineAlert>}
+      {row.problem && row.settled && <InlineAlert tone="warn" title={t('没有可以比较的结果')}>{row.problem}</InlineAlert>}
       {reading && !row.problem && !row.mismatch.length && (
         <div data-compare-reading="" className="flex flex-col gap-1">
           <p className="text-title font-normal leading-7 text-fg">{reading[0]}</p>
@@ -154,18 +159,18 @@ function OneStock({ row, spec }: { row: CompareRow; spec: CompareSpec }) {
         </div>
       )}
       {(drawn.length > 0 || waiting) && (
-        <section aria-label="四种方法的净值走势" data-chart="compare" className="min-w-0">
+        <section aria-label={t('四种方法的净值走势')} data-chart="compare" className="min-w-0">
           <ChartFrame
-            title="净值走势"
+            title={t('净值走势')}
             state={drawn.length ? 'ready' : 'loading'}
             busy={waiting && drawn.length > 0}
             readoutFigures={4}
             legend={cells.filter((cell) => cell.figures && !cell.idle).map((cell) => ({
               id: cell.method, label: METHOD_NAMES[cell.method], value: pctFigure(cell.figures!.total).text, tone: TONE[cell.method], dash: cell.method === HOLD || undefined,
             }))}
-            caption="相对本金的涨跌，已扣佣金、税费和滑点。"
+            caption={t('相对本金的涨跌，已扣佣金、税费和滑点。')}
           >
-            <TimeSeries label="四种方法的净值走势，相对本金的涨跌" dates={dates} lines={lines} baseline={{ value: 0, label: '本金' }} formatAxis={signedAxis} />
+            <TimeSeries label={t('四种方法的净值走势，相对本金的涨跌')} dates={dates} lines={lines} baseline={{ value: 0, label: t('本金') }} formatAxis={signedAxis} />
           </ChartFrame>
         </section>
       )}
@@ -179,17 +184,18 @@ function OneStock({ row, spec }: { row: CompareRow; spec: CompareSpec }) {
 
 function GapCell({ row, cell, spec, named = false }: { row: CompareRow; cell: MethodCell; spec: CompareSpec; named?: boolean }) {
   const name = row.name ?? row.ticker
+  const method = METHOD_NAMES[cell.method]
   let body: ReactNode
-  if (cell.figures && cell.idle) body = <span className="text-fg-3">没有交易</span>
+  if (cell.figures && cell.idle) body = <span className="text-fg-3">{t('没有交易')}</span>
   else if (cell.figures && cell.gap !== null) {
     const gap = pointsFigure(cell.gap)
     body = (
       <>
         <span className={cx('text-body font-medium', pnlTextClass(toneOf(cell.gap)))}>{gap.text}</span>{' '}
-        <span className={cx('text-caption', cell.few ? 'text-warn' : 'text-fg-3')}>{cell.figures.closed ?? 0} 笔</span>
+        <span className={cx('text-caption', cell.few ? 'text-warn' : 'text-fg-3')}>{t('{trades} 笔', { trades: cell.figures.closed ?? 0 })}</span>
       </>
     )
-  } else if (cell.figures) body = <span className="text-fg-3">不比较</span>
+  } else if (cell.figures) body = <span className="text-fg-3">{tc('compare', '不比较')}</span>
   else body = <Pending cell={cell} />
   const content = (
     <>
@@ -202,9 +208,11 @@ function GapCell({ row, cell, spec, named = false }: { row: CompareRow; cell: Me
   return (
     <Link
       to={cellHref(row.ticker, cell, spec)}
-      title={`${pctFigure(cell.figures.total).text}，打开完整回测`}
+      title={t('{total}，打开完整回测', { total: pctFigure(cell.figures.total).text })}
       // What the cell shows comes first and in its own words, so it can be asked for by voice.
-      aria-label={`${name}：${METHOD_NAMES[cell.method]} ${cell.idle ? '没有交易' : cell.gap === null ? '不比较' : `${pointsFigure(cell.gap).text} ${cell.figures.closed ?? 0} 笔，和一直持有相差的百分点和交易笔数`}。打开完整回测`}
+      aria-label={cell.idle ? t('{name}：{method} 没有交易。打开完整回测', { name, method })
+        : cell.gap === null ? t('{name}：{method} 不比较。打开完整回测', { name, method })
+          : t('{name}：{method} {gap} {trades} 笔，和一直持有相差的百分点和交易笔数。打开完整回测', { name, method, gap: pointsFigure(cell.gap).text, trades: cell.figures.closed ?? 0 })}
       className={cx(box, 'hover:bg-surface-2', focusRing)}
     >
       {content}
@@ -220,32 +228,32 @@ function StockName({ row, desk }: { row: CompareRow; desk: boolean }) {
 }
 
 const RowNote = ({ row }: { row: CompareRow }) => (row.settled && (row.problem || row.mismatch.length) ? (
-  <p className="pb-2 text-caption text-warn">{row.problem ?? `数据不一致，不比较：${row.mismatch.join('；')}`}</p>
+  <p className="pb-2 text-caption text-warn">{row.problem ?? t('数据不一致，不比较：{list}', { list: row.mismatch.join(t('；')) })}</p>
 ) : null)
 
 function Grid({ rows, spec, desk }: { rows: CompareRow[]; spec: CompareSpec; desk: boolean }) {
   const settled = rows.every((row) => row.settled)
   const tally = methodTally(rows)
   const held = (row: CompareRow) => (row.hold.figures && !row.hold.idle
-    ? <Figure value={pctFigure(row.hold.figures.total)} tone={gainTone(row.hold.figures.total)} /> : row.hold.figures ? <span className="text-fg-3">买不进</span> : <Pending cell={row.hold} />)
+    ? <Figure value={pctFigure(row.hold.figures.total)} tone={gainTone(row.hold.figures.total)} /> : row.hold.figures ? <span className="text-fg-3">{t('买不进')}</span> : <Pending cell={row.hold} />)
   return (
     <Panel
       padding="none"
-      title="和一直持有相差多少"
-      description="总收益减去同一只股票一直持有的收益（百分点）。点一格看完整回测。"
+      title={t('和一直持有相差多少')}
+      description={t('总收益减去同一只股票一直持有的收益（百分点）。点一格看完整回测。')}
       actions={(
         <MethodNote align="end">
-          <p>每一格是一次单独的回测：同样的起止日期、每只同样的本金、同样的佣金、税费和滑点，方法都用默认参数。</p>
-          <p>“笔”是买入后又卖出的完整交易；少于 {FEW_TRADES} 笔用橙色标出，几笔交易的结果多半是运气。</p>
+          <p>{t('每一格是一次单独的回测：同样的起止日期、每只同样的本金、同样的佣金、税费和滑点，方法都用默认参数。')}</p>
+          <p>{t('“笔”是买入后又卖出的完整交易；少于 {few} 笔用橙色标出，几笔交易的结果多半是运气。', { few: FEW_TRADES })}</p>
         </MethodNote>
       )}
     >
       <table className="w-full table-fixed text-table max-md:hidden">
-        <caption className="sr-only">各只股票用三种方法和一直持有的差距</caption>
+        <caption className="sr-only">{t('各只股票用三种方法和一直持有的差距')}</caption>
         <thead>
           <tr className="border-t border-line text-caption text-fg-3">
-            <th scope="col" className="w-[34%] px-4 py-2 text-left font-medium">标的</th>
-            <th scope="col" className="px-2 py-2 text-right font-medium">一直持有</th>
+            <th scope="col" className="w-[34%] px-4 py-2 text-left font-medium">{t('标的')}</th>
+            <th scope="col" className="px-2 py-2 text-right font-medium">{t('一直持有')}</th>
             {TIMING_METHODS.map((method) => <th key={method} scope="col" className="px-4 py-2 text-right font-medium text-fg-2">{METHOD_NAMES[method]}</th>)}
           </tr>
         </thead>
@@ -261,28 +269,28 @@ function Grid({ rows, spec, desk }: { rows: CompareRow[]; spec: CompareSpec; des
         {settled && (
           <tfoot>
             <tr className="border-t border-line bg-surface-2">
-              <th scope="row" colSpan={2} className="h-10 px-4 text-left font-medium text-fg">跑赢一直持有的有几只</th>
+              <th scope="row" colSpan={2} className="h-10 px-4 text-left font-medium text-fg">{t('跑赢一直持有的有几只')}</th>
               {tally.map((item) => <td key={item.method} className={cx('px-4 text-right font-medium text-fg', numeric)}>{item.compared ? `${item.ahead} / ${item.compared}` : '—'}</td>)}
             </tr>
           </tfoot>
         )}
       </table>
       {/* A phone: a block per stock, the methods named in each. */}
-      <ul aria-label="各只股票和一直持有的差距" className="divide-y divide-line border-t border-line md:hidden">
+      <ul aria-label={t('各只股票和一直持有的差距')} className="divide-y divide-line border-t border-line md:hidden">
         {rows.map((row) => (
           <li key={row.ticker} data-compare-row={row.ticker} className="px-4 py-2">
             <div className="flex min-w-0 items-start justify-between gap-3">
               <div className="min-w-0"><StockName row={row} desk={desk} /></div>
-              <div className={cx('shrink-0 py-1.5 text-right text-table', numeric)}><span className="mr-2 text-caption text-fg-3">一直持有</span>{held(row)}</div>
+              <div className={cx('shrink-0 py-1.5 text-right text-table', numeric)}><span className="mr-2 text-caption text-fg-3">{t('一直持有')}</span>{held(row)}</div>
             </div>
-            <div className="-mx-2 grid grid-cols-3 gap-1">{row.cells.map((cell) => <GapCell key={cell.method} row={row} cell={cell} spec={spec} named />)}</div>
+            <div className={cx('-mx-2 grid gap-1', THREE)}>{row.cells.map((cell) => <GapCell key={cell.method} row={row} cell={cell} spec={spec} named />)}</div>
             <RowNote row={row} />
           </li>
         ))}
         {settled && (
           <li className="bg-surface-2 px-4 py-2">
-            <p className="text-table font-medium text-fg">跑赢一直持有的有几只</p>
-            <dl className="-mx-2 grid grid-cols-3 gap-1">
+            <p className="text-table font-medium text-fg">{t('跑赢一直持有的有几只')}</p>
+            <dl className={cx('-mx-2 grid gap-1', THREE)}>
               {tally.map((item) => (
                 <div key={item.method} className="px-2">
                   <dt className="text-caption text-fg-3">{METHOD_NAMES[item.method]}</dt>
@@ -301,10 +309,10 @@ function gridReading(rows: CompareRow[]): string {
   const tally = methodTally(rows)
   const compared = tally.reduce((sum, item) => sum + item.compared, 0)
   const ahead = tally.reduce((sum, item) => sum + item.ahead, 0)
-  if (!compared) return '没有可以和一直持有比较的结果。'
+  if (!compared) return t('没有可以和一直持有比较的结果。')
   const few = rows.flatMap((row) => row.cells).filter((cell) => cell.gap !== null && cell.few).length
-  return `${rows.length} 只股票、三种方法，能和一直持有比较的有 ${compared} 格，其中 ${ahead} 格跑赢。`
-    + (few ? `有 ${few} 格完成的交易不到 ${FEW_TRADES} 笔（橙色），结果多半是运气。` : '')
+  const said = t('{stocks} 只股票、三种方法，能和一直持有比较的有 {compared} 格，其中 {ahead} 格跑赢。', { stocks: rows.length, compared, ahead })
+  return few ? t('{said}有 {cells} 格完成的交易不到 {few} 笔（橙色），结果多半是运气。', { said, cells: few, few: FEW_TRADES }) : said
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -325,11 +333,11 @@ export function CompareView({ spec, entry, onStart, onStop, holdings, desk }: Co
       <Panel>
         <EmptyState
           icon={ArrowLeftRight}
-          title={count ? `${count === 1 ? holdings.names.get(spec.tickers[0]) ?? spec.tickers[0] : `${count} 只股票`} · ${PERIOD_NAME[spec.period]}` : '同一段历史，几种方法放在一起比'}
+          title={count ? `${count === 1 ? holdings.names.get(spec.tickers[0]) ?? spec.tickers[0] : t('{count} 只股票', { count })} · ${PERIOD_NAME[spec.period]}` : t('同一段历史，几种方法放在一起比')}
           description={count
-            ? '同样的日期、本金和费用，各跑一遍一直持有、均线趋势、超跌反弹、突破。链接里记的是这份设定，每次打开都要点一下才运行。'
-            : '在表单里填入持仓，或加几个代码。'}
-          action={count ? <Button onClick={onStart}>开始比较</Button> : undefined}
+            ? t('同样的日期、本金和费用，各跑一遍一直持有、均线趋势、超跌反弹、突破。链接里记的是这份设定，每次打开都要点一下才运行。')
+            : t('在表单里填入持仓，或加几个代码。')}
+          action={count ? <Button onClick={onStart}>{t('开始比较')}</Button> : undefined}
         />
       </Panel>
     )
@@ -345,40 +353,40 @@ export function CompareView({ spec, entry, onStart, onStop, holdings, desk }: Co
   const failed = rows.flatMap((row) => [row.hold, ...row.cells]).filter((cell) => cell.status === 'failed').length
   const busy = Object.values(entry.cells).some((cell) => cell.status === 'waiting' && cell.note)
   return (
-    <article aria-label="比较结果" className="flex min-w-0 flex-col gap-6">
+    <article aria-label={t('比较结果')} className="flex min-w-0 flex-col gap-6">
       <header className="flex min-w-0 flex-col gap-2">
         <div>
           <h2 className="text-title text-fg">
-            {one ? <>{one.name && one.name !== one.ticker ? `${one.name} ` : ''}<span className={cx('font-normal text-fg-2', numeric)}>{one.ticker}</span></> : `${rows.length} 只股票`} · 四种方法
+            {one ? <>{one.name && one.name !== one.ticker ? `${one.name} ` : ''}<span className={cx('font-normal text-fg-2', numeric)}>{one.ticker}</span></> : t('{count} 只股票', { count: rows.length })} · {t('四种方法')}
           </h2>
           <p className={cx('text-table text-fg-3', numeric)}>
             {[
-              span ? `${span.first} 至 ${span.last}（${PERIOD_NAME[spec.period]}）` : PERIOD_NAME[spec.period],
-              one && figures?.capital ? `本金 ${moneyText(figures.capital, figures.currency)}` : `每只本金 ${spec.capital || '100,000'}（各自的货币）`,
-              '参数都是默认值', demo ? '演示数据，不是真实行情' : null,
+              span ? t('{first} 至 {last}（{span}）', { first: span.first, last: span.last, span: PERIOD_NAME[spec.period] }) : PERIOD_NAME[spec.period],
+              one && figures?.capital ? t('本金 {amount}', { amount: moneyText(figures.capital, figures.currency) }) : t('每只本金 {capital}（各自的货币）', { capital: spec.capital || '100,000' }),
+              t('参数都是默认值'), demo ? t('演示数据，不是真实行情') : null,
             ].filter(Boolean).join(' · ')}
           </p>
         </div>
         {!one && !running && <p className="text-title font-normal leading-7 text-fg" data-compare-reading="">{gridReading(rows)}</p>}
       </header>
       {running && (
-        <div role="status" aria-label="比较进度" className="flex flex-col gap-2">
+        <div role="status" aria-label={t('比较进度')} className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3 text-body text-fg">
-            <p className={numeric}>已完成 {progress.done} / {progress.total} 次回测{busy ? '，服务正忙，正在排队' : ''}</p>
-            <Button size="sm" onClick={onStop}>停止</Button>
+            <p className={numeric}>{busy ? t('已完成 {done} / {total} 次回测，服务正忙，正在排队', progress) : t('已完成 {done} / {total} 次回测', progress)}</p>
+            <Button size="sm" onClick={onStop}>{t('停止')}</Button>
           </div>
-          <ProgressBar label="已完成的回测" value={progress.done} max={progress.total} />
+          <ProgressBar label={t('已完成的回测')} value={progress.done} max={progress.total} />
         </div>
       )}
-      {entry.status === 'stopped' && <InlineAlert action={<Button size="sm" onClick={onStart}>重新比较</Button>}>已停止，只有一部分结果。</InlineAlert>}
+      {entry.status === 'stopped' && <InlineAlert action={<Button size="sm" onClick={onStart}>{t('重新比较')}</Button>}>{t('已停止，只有一部分结果。')}</InlineAlert>}
       {failed > 0 && !running && (
-        <InlineAlert tone="warn" title={`有 ${failed} 次回测没有跑成`} action={<Button size="sm" onClick={onStart}>再比较一次</Button>}>
-          {[...new Set(rows.flatMap((row) => [row.hold, ...row.cells]).filter((cell) => cell.status === 'failed').map((cell) => cell.note))].join('；')}
+        <InlineAlert tone="warn" title={t('有 {failed} 次回测没有跑成', { failed })} action={<Button size="sm" onClick={onStart}>{t('再比较一次')}</Button>}>
+          {[...new Set(rows.flatMap((row) => [row.hold, ...row.cells]).filter((cell) => cell.status === 'failed').map((cell) => cell.note))].join(t('；'))}
         </InlineAlert>
       )}
       {one ? <OneStock row={one} spec={spec} /> : <Grid rows={rows} spec={spec} desk={desk} />}
       {!one && holdings.refused.length > 0 && (
-        <p className="text-table text-fg-3">没有放进来的持仓：{holdings.refused.map((item) => `${item.name}（${item.refused}）`).join('；')}</p>
+        <p className="text-table text-fg-3">{t('没有放进来的持仓：{list}', { list: holdings.refused.map((item) => t('{name}（{value}）', { name: item.name, value: item.refused })).join(t('；')) })}</p>
       )}
       <p className="flex items-start gap-2 text-table text-fg-2" data-compare-notice="">
         <AlertTriangle size={14} aria-hidden className="mt-[3px] shrink-0 text-warn" />

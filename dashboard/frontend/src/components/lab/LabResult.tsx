@@ -9,7 +9,9 @@ import {
   maeNote,
 } from "@/features/lab/conclusion";
 import { experimentText } from "@/features/lab/names";
+import { ownText, shownQuestion } from "@/features/lab/texts";
 import { Panel, buttonClass } from "./LabUi";
+import { language, t } from '@/lib/i18n';
 
 export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -37,32 +39,32 @@ export function metric(
   return record(record(run.result?.metrics)[phase])[key];
 }
 
-const MARKETS: Record<string, string> = { CN: "A 股", HK: "港股", US: "美股" };
+const MARKETS: Record<string, string> = { CN: t('A 股'), HK: t('港股'), US: t('美股') };
 const methodNotes: Array<[string, string]> = [
   [
     "Research only:",
-    "模拟采用可分割的多头仓位，未模拟整手、涨跌停排队、融资和券商成交。",
+    t('模拟采用可分割的多头仓位，未模拟整手、涨跌停排队、融资和券商成交。'),
   ],
   [
     "Close-based labels",
-    "收盘价标签用于预测；仓位在下一开盘价调整，标签收益不同于实际执行收益。",
+    t('收盘价标签用于预测；仓位在下一开盘价调整，标签收益不同于实际执行收益。'),
   ],
   [
     "Overlapping forward labels",
-    "相邻预测标签可能重叠，误差只作描述，不能直接当作统计显著性。",
+    t('相邻预测标签可能重叠，误差只作描述，不能直接当作统计显著性。'),
   ],
   [
     "The final test interval",
-    "测试集只有在不用于选择新方案时，才保持独立评价的意义。",
+    t('测试集只有在不用于选择新方案时，才保持独立评价的意义。'),
   ],
-  ["Final positions", "期末按收盘价估值，未假设强制卖出及其退出费用。"],
+  ["Final positions", t('期末按收盘价估值，未假设强制卖出及其退出费用。')],
   [
     "Historical adjustments",
-    "复权修订和当前股票池可能带来偏差；本次输入版本已保留。",
+    t('复权修订和当前股票池可能带来偏差；本次输入版本已保留。'),
   ],
   [
     "Aggregate is an equal-weight",
-    "多股票曲线为共同测试日期的等权比较，未完整模拟跨股票调仓成本。",
+    t('多股票曲线为共同测试日期的等权比较，未完整模拟跨股票调仓成本。'),
   ],
 ];
 function warningLabel(warning: string): string {
@@ -71,19 +73,23 @@ function warningLabel(warning: string): string {
   const mixed = /^Mixed markets: ([A-Z, ]+)\./.exec(warning);
   if (mixed) {
     const names = mixed[1].split(", ").map((code) => MARKETS[code] ?? code);
-    return `数据里混有 ${names.join("、")}：交易日、费用和币种不同，合并曲线只用它们都有交易的日子。`;
+    return t('数据里混有 {list}：交易日、费用和币种不同，合并曲线只用它们都有交易的日子。', { list: names.join(t('、')) });
   }
-  return warning
-    .replace("missing OHLCV ratio", "行情字段缺失比例")
-    .replace("zero-volume ratio", "零成交量比例")
-    .replace("large calendar gap:", "最大数据日期间隔：")
-    .replace(/ days$/, " 天");
+  return ownText(warning)
+    .replace("missing OHLCV ratio", t('行情字段缺失比例'))
+    .replace("zero-volume ratio", t('零成交量比例'))
+    .replace("large calendar gap:", t('最大数据日期间隔：'))
+    .replace(/ days$/, t(' 天'));
 }
 const dataWarning = (warning: string) =>
   !methodNotes.some(([prefix]) => warning.startsWith(prefix)) &&
+  // zh-ok: the warnings as they are stored
   /^Mixed markets|synthetic|missing|zero-volume|calendar gap|合成|缺失|数据异常/i.test(
     warning,
   );
+
+/** Words that also stand inside a sentence, on their own. */
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A model's error for a Stat: four places, or null for 不可用. */
 const shown = (value: unknown) =>
@@ -142,21 +148,21 @@ export function ResultComparison({ runs }: { runs: LabRun[] }) {
   );
   return (
     <Panel
-      title="实验比较"
+      title={t('实验比较')}
       detail={
         comparable
-          ? "相同数据版本、预测目标和时间划分。使用验证集比较方案，最终测试仅用于评价。"
-          : "这些实验的数据、预测目标、预测期或时间划分不同，结果不宜直接排名。"
+          ? t('相同数据版本、预测目标和时间划分。使用验证集比较方案，最终测试仅用于评价。')
+          : t('这些实验的数据、预测目标、预测期或时间划分不同，结果不宜直接排名。')
       }
     >
-      <ScrollBox label="实验比较，可左右滚动">
+      <ScrollBox label={t('实验比较，可左右滚动')}>
         <table className="w-full whitespace-nowrap text-left text-table">
           <thead className="text-caption text-fg-3">
             <tr>
-              <th className="pb-3 pr-5">研究</th>
-              <th className="pb-3 pr-5">验证 MAE</th>
-              <th className="pb-3 pr-5">测试 MAE</th>
-              <th className="pb-3">测试相对基线改善</th>
+              <th className="pb-3 pr-5">{t('研究')}</th>
+              <th className="pb-3 pr-5">{t('验证 MAE')}</th>
+              <th className="pb-3 pr-5">{t('测试 MAE')}</th>
+              <th className="pb-3">{t('测试相对基线改善')}</th>
             </tr>
           </thead>
           <tbody>
@@ -164,9 +170,9 @@ export function ResultComparison({ runs }: { runs: LabRun[] }) {
               <tr key={run.id} className="border-t border-line">
                 <td
                   className="max-w-64 truncate py-3 pr-5"
-                  title={run.request.objective}
+                  title={shownQuestion(run.request.objective)}
                 >
-                  {run.request.objective}
+                  {shownQuestion(run.request.objective)}
                 </td>
                 <td className="pr-5 tabular-nums">
                   {number(metric(run, "validation"))}
@@ -222,8 +228,8 @@ export default function LabResult({ run }: { run: LabRun }) {
   return (
     <div className="space-y-4">
       <Panel
-        title="最终评估"
-        detail="参数选定并冻结后才查看测试集。一次好结果，需要跨时间和市场继续验证。"
+        title={t('最终评估')}
+        detail={t('参数选定并冻结后才查看测试集。一次好结果，需要跨时间和市场继续验证。')}
         action={
           <a
             href={`/api/lab/runs/${encodeURIComponent(run.id)}/export`}
@@ -231,7 +237,7 @@ export default function LabResult({ run }: { run: LabRun }) {
             className={buttonClass}
           >
             <Download size={14} />
-            导出完整研究
+            {t('导出完整研究')}
           </a>
         }
       >
@@ -240,30 +246,30 @@ export default function LabResult({ run }: { run: LabRun }) {
             {conclusion.text}
           </p>
           <StatStrip
-            ariaLabel="误差"
+            ariaLabel={t('误差')}
             items={[
               {
-                label: "测试误差 MAE",
+                label: t('测试误差 MAE'),
                 value: shown(test.model_mae),
-                note: "没见过的数据",
+                note: t('没见过的数据'),
               },
               {
-                label: "基线测试误差",
+                label: t('基线测试误差'),
                 value: shown(test.baseline_mae),
-                note: baselineName(target, finite(config.lookback)),
+                note: sentence(baselineName(target, finite(config.lookback))),
               },
               {
-                label: "相对基线改善",
+                label: t('相对基线改善'),
                 value:
                   finite(test.improvement_pct) === null
                     ? null
                     : `${number(test.improvement_pct, 2)}%`,
-                note: "负值表示不及基线",
+                note: t('负值表示不及基线'),
               },
               {
-                label: "验证误差 MAE",
+                label: t('验证误差 MAE'),
                 value: shown(validation.model_mae),
-                note: "用来选方案",
+                note: t('用来选方案'),
               },
             ]}
           />
@@ -275,58 +281,60 @@ export default function LabResult({ run }: { run: LabRun }) {
             </InlineAlert>
           )}
           <p className="text-table text-fg-3">
-            {maeNote(target, finite(test.model_mae))}验证样本{" "}
-            {finite(validation.samples) ?? UNAVAILABLE} 个，测试样本{" "}
-            {finite(test.samples) ?? UNAVAILABLE} 个。
+            {t('{note}验证样本 {validation} 个，测试样本 {test} 个。', {
+              note: maeNote(target, finite(test.model_mae)),
+              validation: finite(validation.samples) ?? UNAVAILABLE,
+              test: finite(test.samples) ?? UNAVAILABLE,
+            })}
           </p>
         </div>
       </Panel>
       {curve && (
         <ChartFrame
-          title="测试期净值与基准"
+          title={t('测试期净值与基准')}
           legend={[
             {
               id: "strategy",
-              label: "策略（含成本）",
+              label: t('策略（含成本）'),
               value: curve.strategy.text.at(-1) ?? undefined,
               tone: "own",
             },
             {
               id: "benchmark",
-              label: "基准（一直持有）",
+              label: t('基准（一直持有）'),
               value: curve.benchmark.text.at(-1) ?? undefined,
               tone: "benchmark",
             },
           ]}
-          caption="粗略模拟：不含整手、T+1、涨跌停和印花税。两条线都从 1 开始。"
+          caption={t('粗略模拟：不含整手、T+1、涨跌停和印花税。两条线都从 1 开始。')}
           readoutFigures={2}
         >
           <TimeSeries
-            label="测试期策略与基准净值曲线"
+            label={t('测试期策略与基准净值曲线')}
             dates={curve.dates}
             lines={[
               {
                 id: "strategy",
-                label: "策略（含成本）",
+                label: t('策略（含成本）'),
                 tone: "own",
                 values: curve.strategy.values,
                 display: curve.strategy.text,
               },
               {
                 id: "benchmark",
-                label: "基准（一直持有）",
+                label: t('基准（一直持有）'),
                 tone: "benchmark",
                 values: curve.benchmark.values,
                 display: curve.benchmark.text,
               },
             ]}
-            baseline={{ value: 1, label: "起点" }}
+            baseline={{ value: 1, label: t('起点') }}
             formatAxis={axisNumber}
           />
         </ChartFrame>
       )}
       <Panel
-        title="理解这次研究"
+        title={t('理解这次研究')}
         action={<BookOpen size={18} className="text-fg-3" aria-hidden />}
       >
         <div className="space-y-3 text-body leading-7 text-fg-2">
@@ -337,7 +345,7 @@ export default function LabResult({ run }: { run: LabRun }) {
             <div key={i} className="border-l-2 border-accent/30 pl-3">
               <p className="break-words">{String(entry.observation || "")}</p>
               <p className="break-all tabular-nums text-caption text-fg-3">
-                证据实验：{String(entry.experiment_id || "")}
+                {t('证据实验：{id}', { id: String(entry.experiment_id || "") })}
               </p>
             </div>
           ))}
@@ -347,25 +355,24 @@ export default function LabResult({ run }: { run: LabRun }) {
             </p>
           ))}
           {lessons.map((lesson, i) => (
-            <p key={i}>{lesson}</p>
+            <p key={i}>{ownText(lesson)}</p>
           ))}
           {!lessons.length && !reviewText && (
             <p>
-              MAE
-              衡量预测与真实值之间的平均绝对差距。请把模型与简单基线放在同一数据和时间区间内比较，并关注测试集上改善是否仍然成立。
+              {t('MAE 衡量预测与真实值之间的平均绝对差距。请把模型与简单基线放在同一数据和时间区间内比较，并关注测试集上改善是否仍然成立。')}
             </p>
           )}
           <p className="text-caption text-fg-3">
-            预测准确度与交易收益是两个问题。换手、费用、持仓约束和行情质量都会改变实际效果。
+            {t('预测准确度与交易收益是两个问题。换手、费用、持仓约束和行情质量都会改变实际效果。')}
           </p>
         </div>
       </Panel>
       {assumptions.length > 0 && (
         <details className="rounded-lg border border-line bg-surface p-4 sm:p-5">
           <summary className="cursor-pointer text-body font-medium text-fg">
-            方法假设与限制 · {assumptions.length} 项
+            {t('方法假设与限制 · {count} 项', { count: assumptions.length })}
             <span className="mt-2 block text-caption font-normal leading-6 text-fg-3">
-              查看成交假设、标签依赖和样本偏差，理解模拟结果的适用范围。
+              {t('查看成交假设、标签依赖和样本偏差，理解模拟结果的适用范围。')}
             </span>
           </summary>
           <div className="mt-4 space-y-4 border-t border-line pt-4">
@@ -374,7 +381,8 @@ export default function LabResult({ run }: { run: LabRun }) {
                 <p className="text-caption leading-6 text-fg-2">
                   {warningLabel(warning)}
                 </p>
-                {warningLabel(warning) !== warning && (
+                {/* In English the note and the original say the same. */}
+                {language() === "zh" && warningLabel(warning) !== warning && (
                   <p className="mt-1 text-caption leading-5 text-fg-3">
                     {warning}
                   </p>
@@ -386,17 +394,17 @@ export default function LabResult({ run }: { run: LabRun }) {
       )}
       {experiments.length > 0 && (
         <Panel
-          title="候选实验"
-          detail="自动研究通过验证集反馈改进方案，测试结果不会反馈到本轮调参。"
+          title={t('候选实验')}
+          detail={t('自动研究通过验证集反馈改进方案，测试结果不会反馈到本轮调参。')}
         >
-          <ScrollBox label="候选实验，可左右滚动">
+          <ScrollBox label={t('候选实验，可左右滚动')}>
             <table className="w-full whitespace-nowrap text-left text-table">
               <thead className="text-caption text-fg-3">
                 <tr>
-                  <th className="pb-3 pr-4">实验</th>
-                  <th className="pb-3 pr-4">设定</th>
-                  <th className="pb-3 pr-4">验证 MAE</th>
-                  <th className="pb-3">状态</th>
+                  <th className="pb-3 pr-4">{t('实验')}</th>
+                  <th className="pb-3 pr-4">{t('设定')}</th>
+                  <th className="pb-3 pr-4">{t('验证 MAE')}</th>
+                  <th className="pb-3">{t('状态')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -412,7 +420,7 @@ export default function LabResult({ run }: { run: LabRun }) {
                         {i + 1}
                         {e.id === result.selected_experiment && (
                           <span className="ml-2 text-caption text-accent">
-                            已选定
+                            {t('已选定')}
                           </span>
                         )}
                       </td>
@@ -427,8 +435,8 @@ export default function LabResult({ run }: { run: LabRun }) {
                         className="text-caption text-fg-3"
                       >
                         {e.status === "completed"
-                          ? "完成"
-                          : String(e.error || "失败")}
+                          ? t('完成')
+                          : String(e.error || t('失败'))}
                       </td>
                     </tr>
                   );
@@ -439,12 +447,12 @@ export default function LabResult({ run }: { run: LabRun }) {
         </Panel>
       )}
       <Panel
-        title="数据与方法"
-        detail="保留本次输入和方法记录，便于复查与复现。"
+        title={t('数据与方法')}
+        detail={t('保留本次输入和方法记录，便于复查与复现。')}
       >
         <dl className="grid gap-3 text-caption sm:grid-cols-2">
           <div>
-            <dt className="text-fg-3">数据来源</dt>
+            <dt className="text-fg-3">{t('数据来源')}</dt>
             <dd className="mt-1 break-words text-fg-2">
               {String(
                 manifest.data_source || record(result.dataset).source || UNAVAILABLE,
@@ -452,13 +460,13 @@ export default function LabResult({ run }: { run: LabRun }) {
             </dd>
           </div>
           <div>
-            <dt className="text-fg-3">算法版本</dt>
+            <dt className="text-fg-3">{t('算法版本')}</dt>
             <dd className="mt-1 break-words tabular-nums">
               {String(manifest.algorithm_version || UNAVAILABLE)}
             </dd>
           </div>
           <div className="sm:col-span-2">
-            <dt className="text-fg-3">数据指纹</dt>
+            <dt className="text-fg-3">{t('数据指纹')}</dt>
             <dd className="mt-1 break-all tabular-nums text-fg-3">
               {String(
                 manifest.input_hash || record(result.dataset).hash || UNAVAILABLE,
@@ -471,10 +479,10 @@ export default function LabResult({ run }: { run: LabRun }) {
           aria-expanded={showMethod}
           onClick={() => setShowMethod(!showMethod)}
         >
-          {showMethod ? "收起" : "查看"}方法配置
+          {showMethod ? t('收起方法配置') : t('查看方法配置')}
         </button>
         {showMethod && (
-          <ScrollBox label="方法配置，可滚动" className="mt-3 max-h-80 rounded-lg bg-bg p-3">
+          <ScrollBox label={t('方法配置，可滚动')} className="mt-3 max-h-80 rounded-lg bg-bg p-3">
             <pre className="w-fit text-caption leading-6 text-fg-3">
               {JSON.stringify(manifest.config || run.request.params, null, 2)}
             </pre>

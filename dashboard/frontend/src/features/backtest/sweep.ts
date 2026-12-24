@@ -5,6 +5,7 @@ import type { Shown } from '../../lib/format.ts'
 import { backtestHref, checkNumber, linkCode, paramKeys } from './model.ts'
 import { pctFigure, ratioFigure } from './result.ts'
 import type { Preset, PresetParam } from './types.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 export type SweepMetric = 'sharpe_ratio' | 'total_return' | 'calmar_ratio'
 export type SweepPeriod = '1y' | '3y' | '5y'
@@ -106,9 +107,9 @@ export interface SweepForm {
 }
 
 export const SWEEP_METRICS: { value: SweepMetric; label: string }[] = [
-  { value: 'sharpe_ratio', label: '夏普比率（收益 / 波动）' },
-  { value: 'total_return', label: '总收益' },
-  { value: 'calmar_ratio', label: '收益回撤比（年化 / 最大回撤）' },
+  { value: 'sharpe_ratio', label: t('夏普比率（收益 / 波动）') },
+  { value: 'total_return', label: t('总收益') },
+  { value: 'calmar_ratio', label: t('收益回撤比（年化 / 最大回撤）') },
 ]
 
 /** How much of the history picks the parameters; the rest only checks them. */
@@ -151,8 +152,8 @@ export function parseValues(text: string, param: Pick<PresetParam, 'label' | 'mi
     const range = /^(\d+(?:\.\d+)?)[-~～](\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(part)
     if (range) {
       const [from, to, step] = range.slice(1).map(Number) // exact-ok: typed input to the request's numbers
-      if (step <= 0 || to < from) return { error: `${param.label}：范围「${part}」不正确` }
-      if ((to - from) / step > MAX_COMBOS) return { error: `${param.label}：范围「${part}」的候选值太多` }
+      if (step <= 0 || to < from) return { error: t('{label}：范围「{part}」不正确', { label: param.label, part }) }
+      if ((to - from) / step > MAX_COMBOS) return { error: t('{label}：范围「{part}」的候选值太多', { label: param.label, part }) }
       // exact-ok: how many steps fit in the typed range
       const count = Math.floor((to - from) / step + 1e-9)
       // exact-ok: evenly spaced candidates, rounded to the typed precision
@@ -160,13 +161,13 @@ export function parseValues(text: string, param: Pick<PresetParam, 'label' | 'mi
     } else if (/^\d+(?:\.\d+)?$/.test(part)) {
       out.push(Number(part)) // exact-ok: typed input to the request's number
     } else {
-      return { error: `${param.label}：看不懂「${part}」，请写成 10, 20, 60 或 10-60/10` }
+      return { error: t('{label}：看不懂「{part}」，请写成 10, 20, 60 或 10-60/10', { label: param.label, part }) }
     }
   }
   const low = param.min ?? -Infinity
   const high = param.max ?? Infinity
   const outside = out.find((value) => value < low || value > high)
-  if (outside !== undefined) return { error: `${param.label}：${outside} 超出范围 ${param.min}–${param.max}` }
+  if (outside !== undefined) return { error: t('{label}：{outside} 超出范围 {min}–{max}', { label: param.label, outside, min: param.min, max: param.max }) }
   return { values: [...new Set(out)] }
 }
 
@@ -223,26 +224,33 @@ export function formFromSweep(result: SweepResult): SweepForm {
 export type SweepPartKey = 'train' | 'test'
 
 export const VERDICTS: Record<VerdictCode, { label: string; tone: 'accent' | 'warn' | 'neutral' }> = {
-  ahead: { label: '样本外跑赢持有', tone: 'accent' },
-  behind: { label: '样本外没跑赢持有', tone: 'warn' },
-  unstable: { label: '参数不稳定', tone: 'warn' },
-  few_trades: { label: '样本外交易太少', tone: 'warn' },
-  no_trades: { label: '样本外没有交易', tone: 'neutral' },
-  unknown: { label: '无法判断', tone: 'neutral' },
+  ahead: { label: t('样本外跑赢持有'), tone: 'accent' },
+  behind: { label: t('样本外没跑赢持有'), tone: 'warn' },
+  unstable: { label: t('参数不稳定'), tone: 'warn' },
+  few_trades: { label: t('样本外交易太少'), tone: 'warn' },
+  no_trades: { label: t('样本外没有交易'), tone: 'neutral' },
+  unknown: { label: t('无法判断'), tone: 'neutral' },
 }
 
-const METRIC_SHORT: Record<SweepMetric, string> = { sharpe_ratio: '夏普比率', total_return: '总收益', calmar_ratio: '收益回撤比' }
+const METRIC_SHORT: Record<SweepMetric, string> = { sharpe_ratio: t('夏普比率'), total_return: t('总收益'), calmar_ratio: t('收益回撤比') }
+/** The name of a metric as a label, or where a line begins with it. */
 export const metricShort = (metric: SweepMetric) => METRIC_SHORT[metric]
 
-/** "均线天数" for a parameter's label, without what is in brackets. */
-export const shortLabel = (key: string, labels: Record<string, string>) => (labels[key] ?? key).replace(/（.*）/, '')
+const METRIC_INLINE: Record<SweepMetric, string> = {
+  sharpe_ratio: tc('inline', '夏普比率'), total_return: tc('inline', '总收益'), calmar_ratio: tc('inline', '收益回撤比'),
+}
+/** The same within a sentence. */
+export const metricInline = (metric: SweepMetric) => METRIC_INLINE[metric]
+
+/** "均线天数" for a parameter's label, without what is in brackets (those of either language). */
+export const shortLabel = (key: string, labels: Record<string, string>) => (labels[key] ?? key).replace(/（.*）| \(.*\)/, '')
 
 /** No order was filled: the return of 0 is not a result. */
 export const isIdle = (figures: Pick<SweepFigures, 'fills'>) => !figures.fills
 
 /** A combination's figure in one part; 没有交易 when it never bought. */
 export function metricFigure(figures: SweepFigures, metric: SweepMetric): Shown {
-  if (isIdle(figures)) return { text: '没有交易' }
+  if (isIdle(figures)) return { text: t('没有交易') }
   return metric === 'total_return' ? pctFigure(figures.total_return) : ratioFigure(figures[metric])
 }
 
@@ -357,8 +365,8 @@ export interface SweepCheck {
 export function checkSweep(form: SweepForm, preset: Preset | undefined): SweepCheck {
   const errors: Record<string, string> = {}
   const tickers = parseTickers(form.tickers)
-  if (!tickers.length) errors.tickers = '请填写标的代码'
-  else if (tickers.length > MAX_TICKERS) errors.tickers = `一次最多 ${MAX_TICKERS} 个标的，现在有 ${tickers.length} 个`
+  if (!tickers.length) errors.tickers = t('请填写标的代码')
+  else if (tickers.length > MAX_TICKERS) errors.tickers = t('一次最多 {most} 个标的，现在有 {count} 个', { most: MAX_TICKERS, count: tickers.length })
   const grid: Record<string, number[]> = {}
   for (const param of preset?.params ?? []) {
     const text = form.values[param.key] ?? ''
@@ -368,13 +376,13 @@ export function checkSweep(form: SweepForm, preset: Preset | undefined): SweepCh
     else grid[param.key] = parsed.values
   }
   const capital = form.capital.trim()
-  const problem = checkNumber(capital, { label: '本金', min: 0, minExclusive: true, max: 1e12 })
+  const problem = checkNumber(capital, { label: t('本金'), min: 0, minExclusive: true, max: 1e12 })
   if (problem) errors.capital = problem
   const combos = Object.values(grid).reduce((total, values) => total * values.length, 1)
   const runs = combos * tickers.length * 2
-  if (combos > MAX_COMBOS) errors.form = `一共 ${combos} 组参数，最多 ${MAX_COMBOS} 组，请减少候选值`
-  else if (runs > MAX_RUNS) errors.form = `一共 ${runs} 次回测，最多 ${MAX_RUNS} 次，请减少标的或候选值`
-  if (!preset) errors.form = '请选择一个方法'
+  if (combos > MAX_COMBOS) errors.form = t('一共 {combos} 组参数，最多 {most} 组，请减少候选值', { combos, most: MAX_COMBOS })
+  else if (runs > MAX_RUNS) errors.form = t('一共 {runs} 次回测，最多 {most} 次，请减少标的或候选值', { runs, most: MAX_RUNS })
+  if (!preset) errors.form = t('请选择一个方法')
   const body: SweepBody | null = Object.keys(errors).length || !preset ? null : {
     tickers, preset: preset.id, grid, period: form.period, metric: form.metric,
     train_ratio: SWEEP_SPLITS.find((item) => item.value === form.trainPercent)!.ratio,
@@ -385,8 +393,8 @@ export function checkSweep(form: SweepForm, preset: Preset | undefined): SweepCh
 
 /** "均线天数 20" for each parameter, in the preset's order. */
 export function paramsText(params: SweepRow['params'], labels: Record<string, string>): string {
-  const parts = Object.entries(params).map(([key, value]) => `${shortLabel(key, labels)} ${value ?? '默认'}`)
-  return parts.length ? parts.join('，') : '无参数'
+  const parts = Object.entries(params).map(([key, value]) => `${shortLabel(key, labels)} ${value ?? tc('inline', '默认')}`)
+  return parts.length ? parts.join(t('，')) : t('无参数')
 }
 
 /** The quick-backtest link's parameters for a row, as text. */

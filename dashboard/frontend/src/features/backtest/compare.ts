@@ -6,20 +6,21 @@
 // The link holds what to run (see model.ts), never a run id: opening it asks for a click and runs again.
 import { decSign } from '../ledger/decimal.ts'
 import { backtestHref, checkNumber } from './model.ts'
-import { adjustText, pctText, ratioGap } from './result.ts'
+import { adjustInline, pctText, ratioGap } from './result.ts'
 import { MAX_TICKERS, linkTickers } from './sweep.ts'
 import type { ApiRefusal, RunBody, RunSnapshot } from './types.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 export const HOLD = 'buy_and_hold'
 /** In the order shown. All with their default parameters. */
 export const COMPARE_METHODS = [HOLD, 'ma_trend', 'rsi_rebound', 'breakout'] as const
 export type MethodId = (typeof COMPARE_METHODS)[number]
 export const TIMING_METHODS = COMPARE_METHODS.filter((id) => id !== HOLD) as Exclude<MethodId, typeof HOLD>[]
-export const METHOD_NAMES: Record<MethodId, string> = { buy_and_hold: '一直持有', ma_trend: '均线趋势', rsi_rebound: '超跌反弹', breakout: '突破' }
+export const METHOD_NAMES: Record<MethodId, string> = { buy_and_hold: t('一直持有'), ma_trend: t('均线趋势'), rsi_rebound: t('超跌反弹'), breakout: t('突破') }
 /** What "default parameters" means, in words. */
 export const METHOD_RULES: Record<MethodId, string> = {
-  buy_and_hold: '第一天买入，拿到最后', ma_trend: '站上 20 日均线买，跌破卖',
-  rsi_rebound: 'RSI 低于 30 买，高于 70、满 20 日或亏 8% 卖', breakout: '创 20 日新高买，跌破 10 日最低卖',
+  buy_and_hold: t('第一天买入，拿到最后'), ma_trend: t('站上 20 日均线买，跌破卖'),
+  rsi_rebound: t('RSI 低于 30 买，高于 70、满 20 日或亏 8% 卖'), breakout: t('创 20 日新高买，跌破 10 日最低卖'),
 }
 
 /**
@@ -62,9 +63,9 @@ export const specKey = (spec: CompareSpec) => compareHref(spec)
 
 export function checkCompare(spec: CompareSpec): { tickers?: string; capital?: string } {
   const errors: { tickers?: string; capital?: string } = {}
-  if (!spec.tickers.length) errors.tickers = '请先选一只股票'
-  else if (spec.tickers.length > MAX_TICKERS) errors.tickers = `一次最多比较 ${MAX_TICKERS} 只，现在有 ${spec.tickers.length} 只`
-  const problem = checkNumber(spec.capital, { label: '本金', min: 0, minExclusive: true, max: 1e12 })
+  if (!spec.tickers.length) errors.tickers = t('请先选一只股票')
+  else if (spec.tickers.length > MAX_TICKERS) errors.tickers = t('一次最多比较 {most} 只，现在有 {count} 只', { most: MAX_TICKERS, count: spec.tickers.length })
+  const problem = checkNumber(spec.capital, { label: t('本金'), min: 0, minExclusive: true, max: 1e12 })
   if (problem) errors.capital = problem
   return errors
 }
@@ -183,7 +184,7 @@ export async function runJobs(jobs: Job[], deps: QueueDeps, onChange: (key: stri
       } catch (error) {
         if (deps.refusal(error).status === 429) {
           tries = 0
-          set(job.key, 'waiting', '服务正忙，排队等空位')
+          set(job.key, 'waiting', t('服务正忙，排队等空位'))
         } else if (!unreachable(error) || tries >= NETWORK_TRIES) throw error
         await deps.wait(BUSY_WAIT)
       }
@@ -194,7 +195,7 @@ export async function runJobs(jobs: Job[], deps: QueueDeps, onChange: (key: stri
     for (let misses = 0; ;) {
       if (stopped()) {
         await deps.cancel(id).catch(() => undefined)
-        set(job.key, 'stopped', '已停止')
+        set(job.key, 'stopped', t('已停止'))
         return
       }
       let snapshot: RunSnapshot
@@ -202,7 +203,7 @@ export async function runJobs(jobs: Job[], deps: QueueDeps, onChange: (key: stri
         snapshot = await deps.read(id)
         misses = 0
       } catch (error) {
-        if (deps.refusal(error).status === 404) return set(job.key, 'failed', '服务重启过，这次回测没有跑完，请再比较一次')
+        if (deps.refusal(error).status === 404) return set(job.key, 'failed', t('服务重启过，这次回测没有跑完，请再比较一次'))
         misses += 1
         if (!unreachable(error) || misses >= NETWORK_TRIES) throw error
         await deps.wait(BUSY_WAIT)
@@ -210,10 +211,10 @@ export async function runJobs(jobs: Job[], deps: QueueDeps, onChange: (key: stri
       }
       if (snapshot.status === 'completed') {
         const figures = figuresOf(snapshot, job.withCurve)
-        return figures ? set(job.key, 'done', null, figures) : set(job.key, 'failed', '服务没有返回结果')
+        return figures ? set(job.key, 'done', null, figures) : set(job.key, 'failed', t('服务没有返回结果'))
       }
-      if (snapshot.status === 'failed') return set(job.key, 'failed', snapshot.error?.message ?? '服务没有给出原因')
-      if (snapshot.status === 'cancelled') return set(job.key, 'stopped', '已停止')
+      if (snapshot.status === 'failed') return set(job.key, 'failed', snapshot.error?.message ?? t('服务没有给出原因'))
+      if (snapshot.status === 'cancelled') return set(job.key, 'stopped', t('已停止'))
       await deps.wait(POLL)
     }
   }
@@ -221,13 +222,13 @@ export async function runJobs(jobs: Job[], deps: QueueDeps, onChange: (key: stri
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       if (stopped()) {
-        set(job.key, 'stopped', '已停止')
+        set(job.key, 'stopped', t('已停止'))
         continue
       }
       set(job.key, 'running')
       try {
         const id = await begin(job)
-        if (id === null) set(job.key, 'stopped', '已停止')
+        if (id === null) set(job.key, 'stopped', t('已停止'))
         else await finish(job, id)
       } catch (error) {
         set(job.key, 'failed', deps.refusal(error).message)
@@ -264,7 +265,7 @@ export interface CompareRow {
   problem: string | null
 }
 
-const named = (methods: MethodId[]) => methods.map((id) => METHOD_NAMES[id]).join('、')
+const named = (methods: MethodId[]) => methods.map((id) => METHOD_NAMES[id]).join(t('、'))
 
 /** What the runs of one instrument do not have in common, in words; empty when they can be compared. */
 export function mismatches(done: { method: MethodId; figures: MethodFigures }[]): string[] {
@@ -275,12 +276,12 @@ export function mismatches(done: { method: MethodId; figures: MethodFigures }[])
       const value = read(figures)
       groups.set(value, [...(groups.get(value) ?? []), method])
     }
-    if (groups.has(null)) out.push(`${named(groups.get(null)!)} 没有记录${what}，无法核对`)
-    else if (groups.size > 1) out.push(`${what}不同：${[...groups].map(([value, methods]) => `${named(methods)} ${show(value!)}`).join('；')}`)
+    if (groups.has(null)) out.push(t('{methods} 没有记录{what}，无法核对', { methods: named(groups.get(null)!), what }))
+    else if (groups.size > 1) out.push(t('{what}不同：{list}', { what, list: [...groups].map(([value, methods]) => `${named(methods)} ${show(value!)}`).join(t('；')) }))
   }
-  differ('起止日期', (item) => (item.first && item.last ? `${item.first} 至 ${item.last}` : null), (value) => value)
-  differ('复权方式', (item) => item.adjust, adjustText)
-  differ('行情数据', (item) => item.data, (value) => `指纹 ${value.slice(0, 8)}`)
+  differ(tc('inline', '起止日期'), (item) => (item.first && item.last ? t('{first} 至 {last}', { first: item.first, last: item.last }) : null), (value) => value)
+  differ(tc('inline', '复权方式'), (item) => item.adjust, adjustInline)
+  differ(tc('inline', '行情数据'), (item) => item.data, (value) => t('指纹 {value}', { value: value.slice(0, 8) }))
   return out
 }
 
@@ -292,8 +293,8 @@ export function compareRow(ticker: string, cells: Cells): CompareRow {
   const hold = states[0]
   const mismatch = mismatches(done)
   const idle = (figures: MethodFigures | null) => figures !== null && !figures.fills
-  const problem = hold.status === 'failed' ? `一直持有没有跑成：${hold.note}`
-    : idle(hold.figures) ? hold.figures!.holdReason ?? '一直持有没有买入，没有可以比较的基准' : null
+  const problem = hold.status === 'failed' ? t('一直持有没有跑成：{note}', { note: hold.note })
+    : idle(hold.figures) ? hold.figures!.holdReason ?? t('一直持有没有买入，没有可以比较的基准') : null
   const read = (state: (typeof states)[number]): MethodCell => ({
     ...state,
     idle: idle(state.figures),
@@ -323,21 +324,23 @@ const ahead = (cell: MethodCell) => decSign(cell.gap) === 1
  */
 export function compareReading(row: CompareRow): string[] {
   if (row.problem) return [row.problem]
-  if (row.mismatch.length) return ['几次回测用的日期或数据不一样，不能排出高低。']
+  if (row.mismatch.length) return [t('几次回测用的日期或数据不一样，不能排出高低。')]
   const compared = row.cells.filter((cell) => cell.gap !== null)
-  if (!compared.length) return ['没有可以和一直持有比较的结果。']
-  const hold = `一直持有（${pctText(row.hold.figures?.total)}）`
+  if (!compared.length) return [t('没有可以和一直持有比较的结果。')]
+  const held = pctText(row.hold.figures?.total)
+  const list = (cells: MethodCell[], show: (cell: MethodCell) => string) => cells.map((cell) => t('{name}（{value}）', { name: METHOD_NAMES[cell.method], value: show(cell) })).join(t('、'))
   const better = compared.filter(ahead)
   const out = [better.length
-    ? `这段时间里跑赢${hold}的有：${better.map((cell) => `${METHOD_NAMES[cell.method]}（${pctText(cell.figures?.total)}）`).join('、')}。`
-    : `这段时间里，${compared.length === TIMING_METHODS.length ? '三个方法都' : named(compared.map((cell) => cell.method))}没有跑赢${hold}。`]
+    ? t('这段时间里跑赢一直持有（{held}）的有：{list}。', { held, list: list(better, (cell) => pctText(cell.figures?.total)) })
+    : compared.length === TIMING_METHODS.length ? t('这段时间里，三个方法都没有跑赢一直持有（{held}）。', { held })
+      : t('这段时间里，{methods}没有跑赢一直持有（{held}）。', { methods: named(compared.map((cell) => cell.method)), held })]
   const few = compared.filter((cell) => cell.few)
-  if (few.length) out.push(`${few.map((cell) => `${METHOD_NAMES[cell.method]}只完成 ${cell.figures?.closed ?? 0} 笔交易`).join('，')}，结果多半是运气。`)
+  if (few.length) out.push(t('{list}，结果多半是运气。', { list: few.map((cell) => t('{name}只完成 {trades} 笔交易', { name: METHOD_NAMES[cell.method], trades: cell.figures?.closed ?? 0 })).join(t('，')) }))
   const depth = row.hold.figures?.drawdown
   const milder = compared.filter((cell) => decSign(ratioGap(cell.figures?.drawdown, depth)) === 1)
-  if (milder.length) out.push(`最大回撤比一直持有（${pctText(depth)}）浅的：${milder.map((cell) => `${METHOD_NAMES[cell.method]}（${pctText(cell.figures?.drawdown)}）`).join('、')}。`)
+  if (milder.length) out.push(t('最大回撤比一直持有（{held}）浅的：{list}。', { held: pctText(depth), list: list(milder, (cell) => pctText(cell.figures?.drawdown)) }))
   const idle = row.cells.filter((cell) => cell.idle)
-  if (idle.length) out.push(`${named(idle.map((cell) => cell.method))}一次都没有交易。`)
+  if (idle.length) out.push(t('{methods}一次都没有交易。', { methods: named(idle.map((cell) => cell.method)) }))
   return out
 }
 
@@ -363,7 +366,7 @@ export function compareSpan(rows: CompareRow[]): { first: string; last: string }
   return null
 }
 
-export const FIXED_NOTICE = '从几个方法里挑最好的，本身就是在同一段历史上挑选，不代表以后有效。'
+export const FIXED_NOTICE = t('从几个方法里挑最好的，本身就是在同一段历史上挑选，不代表以后有效。')
 
 /** A run's net value as its change against the capital, for the chart's readout. */
 export const changeOf = (value: number | null): string | null => (value === null ? null : ratioGap(value, 1))

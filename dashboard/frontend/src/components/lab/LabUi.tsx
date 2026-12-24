@@ -9,6 +9,7 @@ import {
   Panel as KitPanel,
   buttonClass as kitButton,
 } from "@/components/ui";
+import { t } from '@/lib/i18n';
 
 export { Input, Select, Textarea } from "@/components/ui";
 
@@ -69,7 +70,7 @@ export function Failure({
       action={
         retry && (
           <Button size="sm" icon={RefreshCw} onClick={retry}>
-            重试
+            {t('重试')}
           </Button>
         )
       }
@@ -79,7 +80,7 @@ export function Failure({
   );
 }
 
-export function Loading({ text = "正在读取…" }: { text?: string }) {
+export function Loading({ text = t('正在读取…') }: { text?: string }) {
   return (
     <p role="status" className="flex items-center gap-2 text-body text-fg-3">
       <Loader2
@@ -94,12 +95,12 @@ export function Loading({ text = "正在读取…" }: { text?: string }) {
 
 export function Status({ value }: { value: string }) {
   const labels: Record<string, string> = {
-    queued: "排队中",
-    running: "研究中",
-    completed: "已完成",
-    failed: "失败",
-    cancelled: "已取消",
-    cancelling: "取消中",
+    queued: t('排队中'),
+    running: t('研究中'),
+    completed: t('已完成'),
+    failed: t('失败'),
+    cancelled: t('已取消'),
+    cancelling: t('取消中'),
   };
   // A run's state is not a gain or a loss: neutral (the done mark tells completed apart), accent while it
   // runs, amber when it failed. Red and green mean up and down in this app.

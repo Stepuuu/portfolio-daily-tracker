@@ -7,6 +7,7 @@ import {
   Button, Checkbox, DateInput, Dialog, Field, InlineAlert, LongValue, MoneyInput, NumberInput, Select, cx, numeric, toast,
 } from '@/components/ui'
 import { longLine } from '@/lib/format'
+import { t } from '@/lib/i18n'
 import { TickerInput } from '@/components/inputs/TickerInput'
 import { kindLabel } from '@/features/ledger/kinds'
 import {
@@ -67,7 +68,7 @@ function RowEditor({ row, statement, columns = [], onClose, patch, busy, disable
   const save = () => {
     const result = rowEditPayload(row, values)
     if ('error' in result) setError(result.error)
-    else void send({ rows: [result.edit] }, `已保存第 ${row.row} 行的修改`)
+    else void send({ rows: [result.edit] }, t('已保存第 {row} 行的修改', { row: row.row }))
   }
   // A template row is the system's own CSV: its cells under their headers say exactly what the file holds.
   const cells = statement === 'template'
@@ -78,47 +79,49 @@ function RowEditor({ row, statement, columns = [], onClose, patch, busy, disable
     })
     : []
   const facts = cells.length ? { text: cells.join(' · ') } : longLine((pick) => [
-    line.date && `日期 ${line.date}`,
-    row.action && `业务 ${statement === 'template' ? kindLabel(row.action) : row.action}`,
+    line.date && t('日期 {date}', { date: line.date }),
+    row.action && t('业务 {action}', { action: statement === 'template' ? kindLabel(row.action) : row.action }),
     (row.name || row.code) && `${row.name} ${row.code}`.trim(),
-    line.quantity.text && `数量 ${pick(line.quantity)}`,
-    line.price.text && `价格 ${pick(line.price)}${line.priceNote ? `（${line.priceNote}）` : ''}`,
-    line.fee.text && `费用 ${pick(line.fee)}${line.feeNote ? `（${line.feeNote}）` : ''}`,
-    line.amount.text && `金额 ${pick(line.amount)}`,
+    line.quantity.text && t('数量 {quantity}', { quantity: pick(line.quantity) }),
+    line.price.text && (line.priceNote
+      ? t('价格 {price}（{note}）', { price: pick(line.price), note: line.priceNote }) : t('价格 {price}', { price: pick(line.price) })),
+    line.fee.text && (line.feeNote
+      ? t('费用 {fee}（{note}）', { fee: pick(line.fee), note: line.feeNote }) : t('费用 {fee}', { fee: pick(line.fee) })),
+    line.amount.text && t('金额 {amount}', { amount: pick(line.amount) }),
   ].filter(Boolean).join(' · '))
 
   const footer = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <Button variant="ghost" icon={SkipForward} disabled={busy} disabledReason={disabledReason}
-        onClick={() => void send({ rows: [skipEdit(row)] }, `第 ${row.row} 行已设为跳过`)}>
-        跳过这一行
+        onClick={() => void send({ rows: [skipEdit(row)] }, t('第 {row} 行已设为跳过', { row: row.row }))}>
+        {t('跳过这一行')}
       </Button>
       <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" onClick={onClose}>取消</Button>
+        <Button variant="ghost" onClick={onClose}>{t('取消')}</Button>
         {toMapping && (
           <Button icon={ArrowRight} onClick={() => {
             onClose()
             onGoToMapping()
-          }}>去核对列</Button>
+          }}>{t('去核对列')}</Button>
         )}
-        {fillable && <Button variant="primary" loading={busy} disabledReason={disabledReason} onClick={save}>保存修改</Button>}
+        {fillable && <Button variant="primary" loading={busy} disabledReason={disabledReason} onClick={save}>{t('保存修改')}</Button>}
       </div>
     </div>
   )
 
   return (
-    <Dialog open onClose={onClose} title={`处理第 ${row.row} 行`} size="md" closeOnBackdrop={false} askBeforeDiscard footer={footer}>
+    <Dialog open onClose={onClose} title={t('处理第 {row} 行', { row: row.row })} size="md" closeOnBackdrop={false} askBeforeDiscard footer={footer}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1 text-table">
-          <p className="text-fg-3">文件里的这一行</p>
-          <p className={cx('break-words text-fg', numeric)}>{facts.text ? <LongValue value={facts} /> : '（空行）'}</p>
+          <p className="text-fg-3">{t('文件里的这一行')}</p>
+          <p className={cx('break-words text-fg', numeric)}>{facts.text ? <LongValue value={facts} /> : t('（空行）')}</p>
         </div>
         {reasons.length > 0 && (
-          <InlineAlert tone="warn" title="为什么需要处理">
+          <InlineAlert tone="warn" title={t('为什么需要处理')}>
             <ul className="flex flex-col gap-0.5 text-table">{reasons.map((reason) => <li key={reason} className="break-words">{reason}</li>)}</ul>
           </InlineAlert>
         )}
-        {notes.length > 0 && <p className="text-table text-fg-3">{notes.join('；')}</p>}
+        {notes.length > 0 && <p className="text-table text-fg-3">{notes.join(t('；'))}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           {specs.map((spec) => (
             <EditField key={spec.need} spec={spec} row={row} statement={statement} values={values} update={update} />
@@ -139,10 +142,10 @@ function EditField({ spec, row, statement, values, update }: {
   switch (spec.control) {
     case 'kind': {
       const kinds = editKinds(statement)
-      if (!kinds.length) return <p className="text-table text-fg-2 sm:col-span-2">这种文件的行只能跳过：用下面的“跳过这一行”。</p>
+      if (!kinds.length) return <p className="text-table text-fg-2 sm:col-span-2">{t('这种文件的行只能跳过：用下面的“跳过这一行”。')}</p>
       return (
-        <Field label={spec.label} hint={row.category_label ? `文件里是“${row.category_label}”` : undefined}>
-          <Select value={text} placeholder="选择类型" onChange={(event) => update(spec.need, event.target.value)}
+        <Field label={spec.label} hint={row.category_label ? t('文件里是“{type}”', { type: row.category_label }) : undefined}>
+          <Select value={text} placeholder={t('选择类型')} onChange={(event) => update(spec.need, event.target.value)}
             options={kinds.map((kind) => ({ value: kind, label: kindLabel(kind) }))} />
         </Field>
       )
@@ -151,12 +154,12 @@ function EditField({ spec, row, statement, values, update }: {
       const choices = row.choices?.ticker ?? []
       return (
         <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-          <Field label={spec.label} hint={row.code ? `文件里的代码：${row.code}${row.name ? `（${row.name}）` : ''}` : spec.hint}>
+          <Field label={spec.label} hint={!row.code ? spec.hint : row.name ? t('文件里的代码：{code}（{name}）', { code: row.code, name: row.name }) : t('文件里的代码：{code}', { code: row.code })}>
             <TickerInput value={text} onChange={(value) => update(spec.need, value)} showName />
           </Field>
           {choices.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-table text-fg-3">
-              可能是：
+              {t('可能是：')}
               {choices.map((choice) => (
                 <Button key={choice} size="sm" variant={text === choice ? 'primary' : 'secondary'} onClick={() => update(spec.need, choice)}>{choice}</Button>
               ))}
@@ -168,7 +171,7 @@ function EditField({ spec, row, statement, values, update }: {
     case 'quantity':
       return (
         <Field label={spec.label} hint={spec.hint}>
-          <NumberInput value={text} onValueChange={(value) => update(spec.need, value)} suffix="股" />
+          <NumberInput value={text} onValueChange={(value) => update(spec.need, value)} suffix={t('股')} />
         </Field>
       )
     case 'price':
@@ -187,7 +190,7 @@ function EditField({ spec, row, statement, values, update }: {
     case 'currency':
       return (
         <Field label={spec.label}>
-          <Select value={text} placeholder="选择币种" onChange={(event) => update(spec.need, event.target.value)}
+          <Select value={text} placeholder={t('选择币种')} onChange={(event) => update(spec.need, event.target.value)}
             options={EDIT_CURRENCIES.map((unit) => ({ value: unit, label: unit }))} />
         </Field>
       )
@@ -206,14 +209,14 @@ function EditField({ spec, row, statement, values, update }: {
     case 'account':
       return (
         <p className="text-table text-fg-2 sm:col-span-2">
-          {spec.control === 'mapping' ? '这一行要先改正列对应。' : '这一行的资金账号或股东代码不在所选范围内。'}
-          在“核对列”里处理。
+          {spec.control === 'mapping'
+            ? t('这一行要先改正列对应。在“核对列”里处理。') : t('这一行的资金账号或股东代码不在所选范围内。在“核对列”里处理。')}
         </p>
       )
     default:
       return (
         <p className="text-table text-fg-2 sm:col-span-2">
-          还需要：{spec.label}。这个页面还不能填写这一项；请改正文件后重新导入，或把这一行设为跳过。
+          {t('还需要：{item}。这个页面还不能填写这一项；请改正文件后重新导入，或把这一行设为跳过。', { item: spec.label })}
         </p>
       )
   }

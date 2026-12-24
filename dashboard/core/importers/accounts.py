@@ -52,9 +52,10 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from core import desk_store
 from core.importers import ImportFailure, codes
 from core.importers.values import clean, is_empty
+from core.texts import msg
 
-LABELS = {'fund_account': '资金账号', 'shareholder:SH': '沪市股东代码', 'shareholder:SZ': '深市股东代码',
-          'shareholder:other': '股东代码'}
+LABELS = {'fund_account': msg('资金账号'), 'shareholder:SH': msg('沪市股东代码'), 'shareholder:SZ': msg('深市股东代码'),
+          'shareholder:other': msg('股东代码')}
 ORDER = list(LABELS)
 MAX_VALUES = 100
 
@@ -119,12 +120,12 @@ def refused(dimension: str, value: str, remembered: Dict[Tuple[str, str], str], 
     """Why the account's memory refuses one identity, or None."""
     state = remembered.get((dimension, value))
     if state == 'excluded':
-        return (f'{LABELS[dimension]} {value} 以前导入账户“{account}”时被排除了（不属于这个账户）。它不会入账；'
-                '如果它确实属于这个账户，请在“账户识别”里选择它。')
+        return msg('{label} {value} 以前导入账户“{account}”时被排除了（不属于这个账户）。它不会入账；如果它确实属于这个账户，请在“账户识别”里选择它。',
+                   label=LABELS[dimension], value=value, account=account)
     known = sorted(v for (d, v), s in remembered.items() if d == dimension and s == 'accepted')
     if known and state != 'accepted':
-        return (f'账户“{account}”以前导入的{LABELS[dimension]}是 {"、".join(known[:5])}，这一行是 {value}。'
-                '它不会入账；如果它也属于这个账户，请在“账户识别”里选择它。')
+        return msg('账户“{account}”以前导入的{label}是 {values}，这一行是 {value}。它不会入账；如果它也属于这个账户，请在“账户识别”里选择它。', account=account,
+                   label=LABELS[dimension], values=msg('、').join(known[:5]), value=value)
     return None
 
 
@@ -170,7 +171,7 @@ def choice(table, mapping: dict, requested) -> dict:
     """``account_filter`` from a PATCH: a list of values shown in ``Session.accounts``; ``""`` accepts rows
     without account values. Every other value must occur in the file."""
     if not isinstance(requested, list) or len(requested) > MAX_VALUES or not all(isinstance(v, str) for v in requested):
-        raise ImportFailure('账户识别的选择必须是文件里的账户值列表。')
+        raise ImportFailure(msg('账户识别的选择必须是文件里的账户值列表。'))
     present = table_identities(table, mapping)
     pairs, blank = set(), False
     for value in requested:
@@ -180,7 +181,7 @@ def choice(table, mapping: dict, requested) -> dict:
         wanted = codes.bare(value)[:64]
         matches = {(dimension, found) for dimension, found in present if found == wanted}
         if not matches:
-            raise ImportFailure(f'文件里没有账户“{value[:64]}”。请从“账户识别”列出的账户中选择。')
+            raise ImportFailure(msg('文件里没有账户“{value}”。请从“账户识别”列出的账户中选择。', value=value[:64]))
         pairs |= matches
     return {'pairs': sorted([list(p) for p in pairs]), 'blank': blank, 'source': 'chosen'}
 
@@ -232,8 +233,8 @@ def decide(rows, chosen: Optional[dict], account: str,
             elif not relevant and mixed:
                 without += 1
                 if not blank:
-                    _reject(row, f'文件里有多个账户（{_summary(counts, mixed)}），这一行没有资金账号或股东代码，无法判断属于哪一个。'
-                                 '它不会入账；如确属这个账户，请在“账户识别”里选择“没有账号的行”。')
+                    _reject(row, msg('文件里有多个账户（{summary}），这一行没有资金账号或股东代码，无法判断属于哪一个。它不会入账；如确属这个账户，请在“账户识别”里选择“没有账号的行”。',
+                                     summary=_summary(counts, mixed)))
         if not explicit and row.status != 'review':
             refusal = _remembered(row, remembered, account)
             if refusal:
@@ -255,9 +256,9 @@ def decide(rows, chosen: Optional[dict], account: str,
 
 def _other_account(found: Tuple[str, str], pairs: set, account: str) -> str:
     dimension, value = found
-    accepted = '、'.join(sorted(v for d, v in pairs if d == dimension)) or '（还没有选择）'
-    return (f'这一行属于{LABELS[dimension]} {value}，不是为账户“{account}”选择的{LABELS[dimension]} {accepted}。'
-            '它不会入账；如果它也属于这个账户，请在“账户识别”里选择它。')
+    accepted = msg('、').join(sorted(v for d, v in pairs if d == dimension)) or msg('（还没有选择）')
+    return msg('这一行属于{label} {value}，不是为账户“{account}”选择的{label} {accepted}。它不会入账；如果它也属于这个账户，请在“账户识别”里选择它。',
+               label=LABELS[dimension], value=value, account=account, accepted=accepted)
 
 
 def _check_chosen(row, pairs: set, constrained: set, blank: bool, account: str, mixed: bool) -> int:
@@ -270,33 +271,34 @@ def _check_chosen(row, pairs: set, constrained: set, blank: bool, account: str, 
         _reject(row, _other_account(outside[0], pairs, account))
         return 0
     if ids and not any((d, v) in pairs for d, v in ids):
-        names = '、'.join(f'{LABELS[d]} {v}' for d, v in ids)
-        chosen = '、'.join(f'{LABELS[d]} {v}' for d, v in sorted(pairs)) or '只有“没有账户信息的行”'
-        _reject(row, f'这一行的{names}没有被选为账户“{account}”的账户（已选择：{chosen}）。它不会入账；'
-                     '如果它也属于这个账户，请在“账户识别”里选择它。')
+        names = msg('、').join(msg('{label} {value}', label=LABELS[d], value=v) for d, v in ids)
+        chosen = msg('、').join(msg('{label} {value}', label=LABELS[d], value=v) for d, v in sorted(pairs)) or msg('只有“没有账户信息的行”')
+        _reject(row, msg('这一行的{names}没有被选为账户“{account}”的账户（已选择：{chosen}）。它不会入账；如果它也属于这个账户，请在“账户识别”里选择它。', names=names,
+                         account=account, chosen=chosen))
         return 0
     if ids:
         return 0
     if not blank:   # a choice names identities: a row that states none is not shown to be one of them
-        what = '资金账号' if 'fund_account' in dimensions else '股东代码' if dimensions else '资金账号或股东代码'
-        _reject(row, f'这一行没有{what}，无法确认它属于为账户“{account}”选择的账户。它不会入账；如确属这个账户，'
-                     '请在“账户识别”里选择“没有账号的行”。')
+        what = msg('资金账号') if 'fund_account' in dimensions else msg('股东代码') if dimensions else msg('资金账号或股东代码')
+        _reject(row, msg('这一行没有{what}，无法确认它属于为账户“{account}”选择的账户。它不会入账；如确属这个账户，请在“账户识别”里选择“没有账号的行”。', what=what,
+                         account=account))
     return 1
 
 
 def blocker(view: Optional[dict], account: str) -> Optional[str]:
     if not view or not view['mixed'] or view['source'] != 'dominant':
         return None
-    return (f'文件里有多个账户：{view["summary"]}。预览只导入行数最多的那一个，其余的行需处理。'
-            f'请确认哪些对应账户“{account}”（在“账户识别”里选择），确认后会记住。')
+    return msg('文件里有多个账户：{summary}。预览只导入行数最多的那一个，其余的行需处理。请确认哪些对应账户“{account}”（在“账户识别”里选择），确认后会记住。',
+               summary=view["summary"], account=account)
 
 
 def _summary(counts: Dict[str, Counter], dimensions: Iterable[str]) -> str:
     parts = []
     for dimension in sorted(dimensions, key=ORDER.index):
         values = sorted(counts[dimension].items(), key=lambda item: (-item[1], item[0]))
-        parts.append(LABELS[dimension] + ' ' + '、'.join(f'{v}（{n} 行）' for v, n in values[:5]))
-    return '；'.join(parts)
+        parts.append(msg('{label} {value}', label=LABELS[dimension],
+                         value=msg('、').join(msg('{value}（{count} 行）', value=v, count=n) for v, n in values[:5])))
+    return msg('；').join(parts)
 
 
 def _reject(row, message: str) -> None:

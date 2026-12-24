@@ -3,11 +3,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { register } from 'node:module';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { baselineName, labConclusion, maeNote, separateStretches } from '../src/features/lab/conclusion.ts';
 import { experimentText, templateName } from '../src/features/lab/names.ts';
+import { keptQuestion, ownText, questionFor, questionOf, shownQuestion } from '../src/features/lab/texts.ts';
+import { setLanguage } from '../src/lib/i18n.ts';
+import common from '../src/i18n/en/common.ts';
+import words from '../src/i18n/en/lab.ts';
 
 register('./renderHooks.mjs', import.meta.url);
 const { default: LabResult, netValues, resultTarget } = await import('../src/components/lab/LabResult.tsx');
@@ -108,4 +112,63 @@ test('an experiment\'s settings are words, not keys and bare numbers', () => {
   assert.equal(templateName('momentum', [{ id: 'momentum', name: '动量模板' }]), '动量模板', 'the list\'s own name first');
   assert.equal(templateName('my_template'), 'my_template');
   assert.equal(templateName(undefined), '不可用');
+});
+
+// --- in English --------------------------------------------------------------------------------
+const CHINESE = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+after(() => setLanguage('zh'));
+const inEnglish = (run) => {
+  setLanguage('en', { ...common, ...words });
+  try { return run(); } finally { setLanguage('zh'); }
+};
+
+test('every Chinese text the calculation and the worker keep with a result has its English', () => {
+  const dashboard = new URL('../../', import.meta.url);
+  const research = readFileSync(new URL('backtesting/research/__init__.py', dashboard), 'utf8');
+  const worker = readFileSync(new URL('core/lab_service.py', dashboard), 'utf8');
+  const kept = [
+    // The code of the calculation without its comments and docstrings: every Chinese text of it reaches the page.
+    ...[...research.replace(/"""[\s\S]*?"""/g, '').replace(/#.*$/gm, '').matchAll(/f?"([^"\n]*[\u4e00-\u9fff][^"\n]*)"/g)].map((match) => match[1]),
+    ...[...worker.matchAll(/setdefault\("warnings", \[\]\)\.(?:insert\(0, |append\()"([^"]+)"/g)].map((match) => match[1]),
+  ].map((text) => text.replace(/\{len\([^}]*\)\}/g, '5').replace(/\{[^}]*\}/g, '3'));
+  assert.ok(kept.length >= 12, `the texts were read from the code: ${kept.length}`);
+  for (const text of kept) {
+    assert.equal(ownText(text), text, 'unchanged in Chinese');
+    assert.doesNotMatch(inEnglish(() => ownText(text)), CHINESE, text);
+  }
+  assert.equal(inEnglish(() => ownText('一个人写的话')), '一个人写的话');
+  assert.equal(inEnglish(() => ownText('5 只股票里有 3 只的验证误差优于基线，各只表现不一致。')).match(/\d+/g).sort().join(), '3,5');
+});
+
+test('a question the form filled in follows the language and the method; a typed one stays', () => {
+  const chinese = questionOf('momentum');
+  assert.equal(shownQuestion(chinese), chinese);
+  assert.equal(keptQuestion(chinese), chinese);
+  inEnglish(() => {
+    const shown = questionOf('momentum');
+    assert.doesNotMatch(shown, CHINESE);
+    assert.equal(shownQuestion(chinese), shown);
+    assert.equal(keptQuestion(shown), chinese, 'the draft keeps the Chinese, so it opens in either language');
+    assert.equal(questionFor(shown, 'volatility'), questionOf('volatility'));
+    assert.equal(questionFor(chinese, 'volatility'), questionOf('volatility'));
+    for (const typed of ['A question of mine', '我自己的问题']) {
+      assert.equal(shownQuestion(typed), typed);
+      assert.equal(keptQuestion(typed), typed);
+      assert.equal(questionFor(typed, 'volatility'), typed);
+    }
+  });
+});
+
+test('the conclusion goes the same way in English, and says as much', () => {
+  const english = (part) => inEnglish(() => say(part).text);
+  assert.match(english({}), /6\.4% better than simply guessing the average/);
+  assert.match(english({ improvement: -3.34 }), /3\.3% worse than simply guessing the average/);
+  assert.match(english({ improvement: 0 }), /about as well as/);
+  for (const improvement of [null, NaN]) assert.doesNotMatch(english({ improvement }), /better|worse/);
+  for (const improvement of [6, 1.2, 0, -5, null]) for (const synthetic of [false, true]) for (const samples of [900, 60]) for (const validationImprovement of [3, -1]) {
+    const text = english({ improvement, synthetic, samples, validationImprovement });
+    assert.doesNotMatch(text, CHINESE);
+    assert.doesNotMatch(text, /  |[.,;:][A-Za-z]|undefined|null|NaN/, text);
+    assert.equal(/synthetic demo data/.test(text), synthetic, text);
+  }
 });

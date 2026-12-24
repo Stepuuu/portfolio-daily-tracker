@@ -6,6 +6,7 @@ import {
   type ParameterSchema,
 } from "@/services/lab";
 import { Field, Input, Select, Textarea } from "./LabUi";
+import { t } from '@/lib/i18n';
 
 function JsonParameter({
   name,
@@ -25,7 +26,7 @@ function JsonParameter({
   return (
     <Field
       label={schema.title || name}
-      help={schema.description || "使用 JSON 编辑这个参数。"}
+      help={schema.description || t('使用 JSON 编辑这个参数。')}
     >
       <Textarea
         className="tabular-nums"
@@ -47,7 +48,7 @@ function JsonParameter({
             e.target.setCustomValidity("");
             setError("");
           } catch {
-            const message = "请输入有效 JSON，数字必须为有限数。";
+            const message = t('请输入有效 JSON，数字必须为有限数。');
             e.target.setCustomValidity(message);
             setError(message);
           }
@@ -88,7 +89,7 @@ export default function LabParameters({
                   )
                 }
               >
-                <option value="">选择参数值</option>
+                <option value="">{t('选择参数值')}</option>
                 {definition.enum.map((option, i) => (
                   <option key={i} value={JSON.stringify(option)}>
                     {String(option)}
@@ -112,9 +113,9 @@ export default function LabParameters({
                   )
                 }
               >
-                <option value="">选择参数值</option>
-                <option value="true">是</option>
-                <option value="false">否</option>
+                <option value="">{t('选择参数值')}</option>
+                <option value="true">{t('是')}</option>
+                <option value="false">{t('否')}</option>
               </Select>
             </Field>
           );
