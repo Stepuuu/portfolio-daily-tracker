@@ -22,6 +22,13 @@ export default defineConfig(({ mode }) => {
       port: frontendPort,
       host: env.FRONTEND_HOST || '127.0.0.1',
       strictPort: true,
+      // As nginx.conf does for the built application: no other site may show it in a frame.
+      headers: {
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'same-origin',
+      },
       proxy: {
         '/api': {
           target: `http://${backendHost}:${backendPort}`,
