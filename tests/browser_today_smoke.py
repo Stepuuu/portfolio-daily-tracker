@@ -374,7 +374,10 @@ notify.publish('routine.close_snapshot', 'info', '收盘快照已生成', '2026-
         expect(inbox.get_by_text("标记已读失败", exact=False)).to_be_visible()
         expect(page.get_by_role("button", name="通知，2 条未读")).to_be_visible()
         page.unroute("**/api/notifications/*/read")
-        inbox.get_by_text("收盘快照已生成").click()
+        # The count changes before the server has answered: a page reloaded in between may lose the mark.
+        with page.expect_response("**/api/notifications/*/read") as saved:
+            inbox.get_by_text("收盘快照已生成").click()
+        assert saved.value.ok, saved.value.status
         expect(page.get_by_role("button", name="通知，1 条未读")).to_be_visible()
         page.keyboard.press("Escape")
         # Persisted, not only shown: after a reload the server still counts one unread.
@@ -484,6 +487,10 @@ proposals.propose('alert_rule', {'ticker': 'SHA:DEMO', 'kind': 'stop_loss', 'thr
         with page.expect_response(asks_again, timeout=10000):
             dock.get_by_role("button", name="发送").click()
         expect(dock.get_by_text("虚构的回答。")).to_be_visible()
+        # The extraction is asked for after the answer is shown, not in the same moment.
+        deadline = time.monotonic() + 10
+        while not extracting and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
         assert len(extracting) == 1, extracting
         with page.expect_response(asks_again, timeout=10000):
             extracting[0].fulfill(json={"response": "", "extracted_data": None})

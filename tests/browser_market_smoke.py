@@ -500,7 +500,10 @@ with ExitStack() as stack:
             search.fill("DEMOQ")
             expect(listbox).to_contain_text("DEMOQ 在哪个交易所？选择后会记住")
             shot(page, "search-exchange.png")
-            listbox.get_by_role("option").filter(has_text="NYSE").click()
+            # The page goes on at once and saves the choice behind it: a page left before the answer may lose it.
+            with page.expect_response("**/api/instruments/aliases") as saved:
+                listbox.get_by_role("option").filter(has_text="NYSE").click()
+            assert saved.value.ok, saved.value.status
             expect(page).to_have_url(f"{url}/stock?ticker=NYSE:DEMOQ")
             # Remembered by the backend, not only by this page: a new load forgets the page's copy.
             page.goto(url + "/market")
