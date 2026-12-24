@@ -18,6 +18,8 @@ export function assistantPrefillFor(ticker: string | null | undefined): string |
 
 interface ShellState {
   entry: EntryDraft | null
+  /** What 记一笔 starts from on the open page (a stock's page: that stock); null for an empty form. */
+  pageEntry: EntryDraft | null
   assistantOpen: boolean
   /** Text to put in the assistant's input when it opens; `prefillId` changes on every request. */
   assistantPrefill: string | null
@@ -25,7 +27,11 @@ interface ShellState {
   trayOpen: boolean
   moreOpen: boolean
   shortcutsOpen: boolean
+  /** What the open page shows, for the tab title and the header (`usePageTitle`); null for the route's label. */
+  pageTitle: string | null
+  /** Without a draft (the header, the bottom bar, N) the entry is about what the open page shows. */
   openEntry: (draft?: EntryDraft) => void
+  setPageEntry: (draft: EntryDraft | null) => void
   closeEntry: () => void
   openAssistant: (prefill?: string) => void
   closeAssistant: () => void
@@ -33,17 +39,21 @@ interface ShellState {
   setTrayOpen: (open: boolean) => void
   setMoreOpen: (open: boolean) => void
   setShortcutsOpen: (open: boolean) => void
+  setPageTitle: (title: string | null) => void
 }
 
 export const useShell = create<ShellState>((set) => ({
   entry: null,
+  pageEntry: null,
   assistantOpen: false,
   assistantPrefill: null,
   prefillId: 0,
   trayOpen: false,
   moreOpen: false,
   shortcutsOpen: false,
-  openEntry: (draft = {}) => set({ entry: draft, trayOpen: false, moreOpen: false }),
+  pageTitle: null,
+  openEntry: (draft) => set((state) => ({ entry: draft ?? state.pageEntry ?? {}, trayOpen: false, moreOpen: false })),
+  setPageEntry: (draft) => set({ pageEntry: draft }),
   closeEntry: () => set({ entry: null }),
   openAssistant: (prefill) =>
     set((state) => ({ assistantOpen: true, assistantPrefill: prefill ?? null, prefillId: state.prefillId + 1, moreOpen: false })),
@@ -52,4 +62,5 @@ export const useShell = create<ShellState>((set) => ({
   setTrayOpen: (open) => set({ trayOpen: open }),
   setMoreOpen: (open) => set({ moreOpen: open }),
   setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
+  setPageTitle: (title) => set({ pageTitle: title }),
 }))

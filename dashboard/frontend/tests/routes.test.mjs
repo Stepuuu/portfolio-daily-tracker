@@ -234,7 +234,7 @@ const GATED = {
     handlers: ['const handleSubmit', 'const handleNewConversation'],
     controls: ['type="submit"', 'onClick={handleNewConversation}', 'fileInputRef.current?.click()'],
   },
-  'components/ConversationHistory.tsx': { handlers: ['const handleResumeConversation'], controls: ['onClick={handleResumeConversation}'] },
+  'components/ConversationHistory.tsx': { handlers: ['const resume = async'], controls: ['onClick={() => void resume()}'] },
   'pages/settings/ModelSection.tsx': { handlers: ['async function save'], controls: ['type="submit" variant="primary"'] },
   'components/lab/LabConnections.tsx': { handlers: ['async function saveDraft'], controls: ['保存连接'] },
   'pages/settings/PreferencesSection.tsx': {

@@ -56,7 +56,6 @@ test('marking read updates the item and the unread count', () => {
   assert.ok(one.items[0].read_at);
   assert.equal(one.unread, 1);
   assert.equal(markRead(one, 3).unread, 1, 'reading twice changes nothing');
-  assert.equal(markRead(inbox, 3, 7).unread, 7, 'the server count wins when known');
   const all = markAllRead(inbox, 2);
   assert.deepEqual(all.items.map((entry) => Boolean(entry.read_at)), [false, true, true]);
   assert.equal(all.unread, 1);
@@ -72,7 +71,7 @@ test('badge count', () => {
 test('a mark-read the server refused is undone: the rows are unread again, so a click retries', () => {
   const inbox = firstPage({ items: [item(3), item(2), item(1, true)], unread: 2, last_seq: 3 });
   const at = '2026-11-17T03:00:00.000Z';
-  const marked = markRead(inbox, 3, undefined, at);
+  const marked = markRead(inbox, 3, at);
   assert.equal(marked.unread, 1);
   const undone = rollbackRead(marked, [3], at, marked);
   assert.equal(undone.items[0].read_at, null, 'unread again');
@@ -85,7 +84,7 @@ test('a mark-read the server refused is undone: the rows are unread again, so a 
   assert.equal(afterPoll.unread, 3);
   assert.equal(afterPoll.items.find((entry) => entry.seq === 3).read_at, null);
   // Read-all is undone the same way.
-  const all = markAllRead(inbox, 3, undefined, at);
+  const all = markAllRead(inbox, 3, at);
   const allUndone = rollbackRead(all, [3, 2, 1], at, all);
   assert.deepEqual(allUndone.items.map((entry) => Boolean(entry.read_at)), [false, false, true]);
   assert.equal(allUndone.unread, 2);
@@ -118,22 +117,22 @@ test('overlapping reads end as the server confirmed them: a mark-one failing aft
   const inbox = firstPage({ items: [item(2), item(1)], unread: 2, last_seq: 2 });
   const T1 = '2026-11-17T03:00:00.001Z';
   const T2 = '2026-11-17T03:00:00.002Z';
-  const one = markRead(inbox, 1, undefined, T1);            // click row 1
-  const all = markAllRead(one, 2, undefined, T2);           // then 全部已读
+  const one = markRead(inbox, 1, T1);            // click row 1
+  const all = markAllRead(one, 2, T2);           // then 全部已读
   // Mark-all succeeds first, then the single read fails: the server has both rows read.
-  const confirmed = confirmRead(all, { upTo: 2 }, 0);
+  const confirmed = confirmRead(all, { upTo: 2 }, { unread: 0 });
   const failedLater = rollbackRead(confirmed, [1], T1, one);
   assert.deepEqual(failedLater.items.map((entry) => Boolean(entry.read_at)), [true, true]);
   assert.equal(failedLater.unread, 0, 'the badge agrees with the rows');
   // The other order: the single read fails first (row 1 unread again), then mark-all is confirmed.
   const failedFirst = rollbackRead(all, [1], T1, one);
   assert.equal(failedFirst.items.find((entry) => entry.seq === 1).read_at, null);
-  const settled = confirmRead(failedFirst, { upTo: 2 }, 0);
+  const settled = confirmRead(failedFirst, { upTo: 2 }, { unread: 0 });
   assert.deepEqual(settled.items.map((entry) => Boolean(entry.read_at)), [true, true]);
   assert.equal(settled.unread, 0);
   // A confirmed single read is not undone by a read-all that failed after it.
-  const single = confirmRead(one, { seq: 1 }, 1);
-  const allOnTop = markAllRead(single, 2, undefined, T2);
+  const single = confirmRead(one, { seq: 1 }, { unread: 1 });
+  const allOnTop = markAllRead(single, 2, T2);
   const allFailed = rollbackRead(allOnTop, [2, 1], T2, allOnTop);
   assert.deepEqual(allFailed.items.map((entry) => [entry.seq, Boolean(entry.read_at)]), [[2, false], [1, true]]);
   assert.equal(allFailed.unread, 1);
@@ -167,4 +166,90 @@ test('rows loaded with 加载更早的通知 stay through later polls until the 
   // Releasing a list that was never extended changes nothing.
   const small = firstPage({ items: [item(3), item(2)], unread: 0, last_seq: 3 });
   assert.deepEqual(releaseOlder(small).items, small.items);
+});
+
+// -- what the bell shows ----------------------------------------------------------------------------------
+
+const { bellOf, confirmRead, releaseOlder } = inboxModule;
+const levels = (info, warning = 0, critical = 0) => ({ info, warning, critical });
+const of = (seq, level, read = false) => ({ ...item(seq, read), level });
+
+test('information is a dot, warnings and critical notices are a number', () => {
+  // Forty-eight briefs that are ready: nothing to count.
+  const briefs = Array.from({ length: FIRST_PAGE }, (_, i) => of(48 - i, 'info'));
+  const quiet = firstPage({ items: briefs, unread: 48, unread_by_level: levels(48), last_seq: 48 });
+  assert.deepEqual(bellOf(quiet), { count: null, dot: true, label: '通知，48 条未读' });
+  // A stop-loss alert among them is counted, also when it is not on the page that was loaded.
+  const stop = addNewer(quiet, { items: [of(49, 'critical')], unread: 49, unread_by_level: levels(48, 0, 1), last_seq: 49 }).inbox;
+  assert.deepEqual(bellOf(stop), { count: '1', dot: false, label: '通知，49 条未读，其中 1 条需要留意' });
+  const older = firstPage({ items: briefs, unread: 50, unread_by_level: levels(48, 1, 1), last_seq: 50 });
+  assert.equal(bellOf(older).count, '2');
+  assert.equal(bellOf(firstPage({ items: [], unread: 300, unread_by_level: levels(0, 300), last_seq: 1 })).count, '99+');
+  assert.deepEqual(bellOf(firstPage({ items: [], unread: 0, unread_by_level: levels(0), last_seq: 1 })), { count: null, dot: false, label: '通知' });
+  assert.deepEqual(bellOf(null), { count: null, dot: false, label: '通知' });
+});
+
+test('reading a row moves the count of its own level, and undoing it moves it back', () => {
+  const at = '2026-11-17T03:00:00.000Z';
+  const inbox = firstPage({ items: [of(3, 'critical'), of(2, 'info'), of(1, 'warning')], unread: 3, unread_by_level: levels(1, 1, 1), last_seq: 3 });
+  assert.equal(bellOf(markRead(inbox, 2)).count, '2', 'information was never in the number');
+  const stop = markRead(inbox, 3, at);
+  assert.deepEqual([stop.unread, stop.urgent], [2, 1]);
+  const undone = rollbackRead(stop, [3], at, stop);
+  assert.deepEqual([undone.unread, undone.urgent], [3, 2]);
+  const all = markAllRead(inbox, 3, at);
+  assert.deepEqual([all.unread, all.urgent], [0, 0]);
+  const kept = rollbackRead(all, [3, 2, 1], at, all);
+  assert.deepEqual([kept.unread, kept.urgent], [3, 2]);
+  // The server's own counts win as soon as they arrive.
+  const confirmed = confirmRead(stop, { seq: 3 }, { unread: 9, unread_by_level: levels(8, 1) });
+  assert.deepEqual([confirmed.unread, confirmed.urgent], [9, 1]);
+  assert.equal(releaseOlder(confirmed).urgent, 1);
+});
+
+test('a backend that does not count by level yet: the rows at hand are counted', () => {
+  const inbox = firstPage({ items: [of(3, 'critical'), of(2, 'info'), of(1, 'warning', true)], unread: 2, last_seq: 3 });
+  assert.deepEqual([inbox.unread, inbox.urgent], [2, 1]);
+});
+
+// -- where a notification leads ---------------------------------------------------------------------------
+
+const { inAppHref, notificationTarget } = await import('../src/features/notifications/target.ts');
+const PAGES = ['/', '/stock', '/alerts', '/review', '/plans', '/reports', '/reports/:id', '/settings/:section'];
+const to = (kind, data) => notificationTarget({ kind, data }, PAGES);
+
+test('an alert opens the stock it is about, a brief notice opens its day', () => {
+  assert.equal(to('alert', { ticker: 'SHA:600519', account: '示例账户', rule_id: 3, link: '/alerts' }), '/stock?ticker=SHA:600519');
+  assert.equal(to('alert', { ticker: 'NYSE:BRK.B', link: '/alerts' }), '/stock?ticker=NYSE:BRK.B');
+  assert.equal(to('routine.premarket', { href: '/review?date=2026-11-17', trading_date: '2026-11-17' }), '/review?date=2026-11-17');
+  assert.equal(to('routine.postmarket', { kind: 'postmarket', trading_date: '2026-11-17', run_id: 4 }), '/review?date=2026-11-17', 'a failed run names no address');
+  assert.equal(to('routine.postmarket', { trading_date: '2026-11-17&x=1' }), '/review');
+});
+
+test('an alert without a stock opens the alerts, and a notice about nothing opens nothing', () => {
+  assert.equal(to('alert.digest', { link: '/alerts' }), '/alerts');
+  assert.equal(to('alert.monitor', null), '/alerts');
+  assert.equal(to('alert', { ticker: 'not a ticker', link: '/alerts' }), '/alerts');
+  assert.equal(to('alert', { ticker: 'SHA:600519"><b>' }), '/alerts');
+  assert.equal(to('routine.close_snapshot', { kind: 'close_snapshot', trading_date: '2026-11-17' }), null);
+  assert.equal(to('something.new', { ticker: 'SHA:600519' }), null);
+  assert.equal(to('something.new', { href: '/reports/a-1#risk' }), '/reports/a-1#risk');
+});
+
+test('an address outside the app, or one no page exists for, is refused', () => {
+  const refused = [
+    'https://example.invalid/', 'http://example.invalid', '//example.invalid/alerts', '///example.invalid', '/\\example.invalid', '\\\\example.invalid',
+    'javascript:alert(1)', 'data:text/html,x', ' /alerts', '/ale rts', '/\t/example.invalid', '/\n/example.invalid', '/alerts\u0000', 'alerts', '', '?date=1',
+    '/nothing-here', '/api/notifications', '/reports/a/b', '/review/../../nothing-here', '/.//example.invalid', '/..//example.invalid', 7, null, undefined, {},
+  ];
+  for (const href of refused) {
+    assert.equal(inAppHref(href, PAGES), null, JSON.stringify(href));
+    assert.equal(to('something.new', { href }), null, JSON.stringify(href));
+    assert.equal(to('something.new', { link: href }), null, JSON.stringify(href));
+    // A refused address never hides the page the kind stands for.
+    assert.equal(to('alert', { href, link: href, ticker: 'SHA:600519' }), '/stock?ticker=SHA:600519');
+  }
+  assert.equal(inAppHref('/review/../alerts?x=1', PAGES), '/alerts?x=1', 'resolved first, then matched');
+  assert.equal(inAppHref('/?a=1', PAGES), '/?a=1');
+  assert.equal(to('something.new', { href: 'https://example.invalid/', link: '/plans?plan=2' }), '/plans?plan=2');
 });

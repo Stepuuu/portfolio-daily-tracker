@@ -1,6 +1,9 @@
 // The notification bell's list, kept in step with `GET /api/notifications` (backend/api/notifications.py):
 // the first page comes newest first; polling asks `after=<cursor>` and gets the newer ones oldest first;
 // older pages come with `before=<smallest seq shown>`. Pure functions, so the paging rules are tested.
+//
+// Two counts are kept: everything unread, and how much of it is a warning or critical (`urgent`). Only the
+// second is a number on the bell: a brief that is ready is worth a dot, a stop that was reached a count.
 
 export type NotificationLevel = 'info' | 'warning' | 'critical'
 
@@ -15,9 +18,15 @@ export interface Notification {
   read_at: string | null
 }
 
-export interface InboxPage {
-  items: Notification[]
+/** What every answer of the inbox says about the whole inbox. */
+export interface UnreadCounts {
   unread: number
+  /** Absent from a backend older than this page. */
+  unread_by_level?: Record<NotificationLevel, number>
+}
+
+export interface InboxPage extends UnreadCounts {
+  items: Notification[]
   last_seq: number
 }
 
@@ -28,6 +37,8 @@ export interface Inbox {
   cursor: number
   /** Unread in the whole inbox (from the server). */
   unread: number
+  /** How many of them are warnings or critical. */
+  urgent: number
   /** Whether older notifications may exist beyond the last item shown. */
   hasOlder: boolean
   /** Counts the server's unread counts received; an optimistic change leaves it alone. */
@@ -67,6 +78,17 @@ export function nextPollDelay(failures: number): number {
   return Math.min(POLL_MS * 2 ** Math.max(0, failures), MAX_POLL_MS)
 }
 
+/** A warning or critical: something that may need the person, not only their attention some time. */
+export function isUrgent(item: Pick<Notification, 'level'>): boolean {
+  return item.level === 'warning' || item.level === 'critical'
+}
+
+/** The two counts of an answer. Without the levels (an older backend) the urgent rows at hand are counted. */
+function counted(counts: UnreadCounts, items: Notification[]): Pick<Inbox, 'unread' | 'urgent'> {
+  const levels = counts.unread_by_level
+  return { unread: counts.unread, urgent: levels ? levels.warning + levels.critical : items.filter((item) => !item.read_at && isUrgent(item)).length }
+}
+
 function byNewest(items: Notification[]): Notification[] {
   const seen = new Map<number, Notification>()
   for (const item of items) seen.set(item.seq, item)
@@ -75,10 +97,11 @@ function byNewest(items: Notification[]): Notification[] {
 
 /** The inbox after the first page (no cursor, newest first). */
 export function firstPage(page: InboxPage, limit = FIRST_PAGE): Inbox {
+  const items = byNewest(page.items)
   return {
-    items: byNewest(page.items),
+    items,
     cursor: Math.max(page.last_seq, ...page.items.map((item) => item.seq), 0),
-    unread: page.unread,
+    ...counted(page, items),
     hasOlder: page.items.length >= limit,
     synced: 1,
     confirmed: { upTo: 0, seqs: [] },
@@ -104,7 +127,7 @@ export function addNewer(inbox: Inbox, page: InboxPage, limit = POLL_PAGE): { in
   const kept = items.slice(0, bound(items, inbox.keepFrom))
   return {
     inbox: {
-      ...inbox, items: kept, cursor: Math.max(inbox.cursor, last), unread: page.unread,
+      ...inbox, items: kept, cursor: Math.max(inbox.cursor, last), ...counted(page, kept),
       hasOlder: inbox.hasOlder || kept.length < items.length, synced: inbox.synced + 1,
     },
     more: page.items.length >= limit,
@@ -118,7 +141,7 @@ export function addNewer(inbox: Inbox, page: InboxPage, limit = POLL_PAGE): { in
 export function addOlder(inbox: Inbox, page: InboxPage, limit = FIRST_PAGE): Inbox {
   const items = byNewest([...inbox.items, ...page.items])
   return {
-    ...inbox, items, unread: page.unread, hasOlder: page.items.length >= limit, synced: inbox.synced + 1,
+    ...inbox, items, ...counted(page, items), hasOlder: page.items.length >= limit, synced: inbox.synced + 1,
     keepFrom: items.length ? items[items.length - 1].seq : inbox.keepFrom,
   }
 }
@@ -131,15 +154,15 @@ export function releaseOlder(inbox: Inbox): Inbox {
 }
 
 /**
- * A mark-read the server accepted, with its unread count: the rows it covers are read (also one that a
+ * A mark-read the server accepted, with its unread counts: the rows it covers are read (also one that a
  * failed read had made unread again), and stay read whatever fails later.
  */
-export function confirmRead(inbox: Inbox, operation: ReadOperation, unread: number, at = new Date().toISOString()): Inbox {
+export function confirmRead(inbox: Inbox, operation: ReadOperation, counts: UnreadCounts, at = new Date().toISOString()): Inbox {
   const items = inbox.items.map((item) => (covers(operation, item.seq) && !item.read_at ? { ...item, read_at: at } : item))
   const confirmed = 'seq' in operation
     ? { ...inbox.confirmed, seqs: [...inbox.confirmed.seqs.filter((seq) => seq !== operation.seq), operation.seq] }
     : { ...inbox.confirmed, upTo: Math.max(inbox.confirmed.upTo, operation.upTo) }
-  return { ...inbox, items, unread, synced: inbox.synced + 1, confirmed }
+  return { ...inbox, items, ...counted(counts, items), synced: inbox.synced + 1, confirmed }
 }
 
 /** The `before` cursor for the next older page; null when nothing is shown. */
@@ -147,26 +170,26 @@ export function oldestSeq(inbox: Inbox): number | null {
   return inbox.items.length ? inbox.items[inbox.items.length - 1].seq : null
 }
 
-/** One notification marked read locally (the server's unread count follows when known). */
-export function markRead(inbox: Inbox, seq: number, unread?: number, at = new Date().toISOString()): Inbox {
-  let changed = 0
-  const items = inbox.items.map((item) => {
-    if (item.seq !== seq || item.read_at) return item
-    changed += 1
-    return { ...item, read_at: at }
-  })
-  return { ...inbox, items, unread: unread ?? Math.max(0, inbox.unread - changed) }
+/** The unread rows `covered` marks, stamped `at`, and both counts down by them. */
+function mark(inbox: Inbox, covered: (item: Notification) => boolean, at: string): Inbox {
+  const marked = inbox.items.filter((item) => !item.read_at && covered(item))
+  if (!marked.length) return inbox
+  return {
+    ...inbox,
+    items: inbox.items.map((item) => (marked.includes(item) ? { ...item, read_at: at } : item)),
+    unread: Math.max(0, inbox.unread - marked.length),
+    urgent: Math.max(0, inbox.urgent - marked.filter(isUrgent).length),
+  }
+}
+
+/** One notification marked read locally (the server's counts follow). */
+export function markRead(inbox: Inbox, seq: number, at = new Date().toISOString()): Inbox {
+  return mark(inbox, (item) => item.seq === seq, at)
 }
 
 /** Everything up to `upTo` marked read (what the user has been shown). */
-export function markAllRead(inbox: Inbox, upTo: number, unread?: number, at = new Date().toISOString()): Inbox {
-  let changed = 0
-  const items = inbox.items.map((item) => {
-    if (item.seq > upTo || item.read_at) return item
-    changed += 1
-    return { ...item, read_at: at }
-  })
-  return { ...inbox, items, unread: unread ?? Math.max(0, inbox.unread - changed) }
+export function markAllRead(inbox: Inbox, upTo: number, at = new Date().toISOString()): Inbox {
+  return mark(inbox, (item) => item.seq <= upTo, at)
 }
 
 /** "99+" above 99, nothing at zero. */
@@ -175,19 +198,32 @@ export function badgeCount(unread: number): string | null {
   return unread > 99 ? '99+' : String(unread)
 }
 
+export interface Bell {
+  /** The number on the bell: unread warnings and critical notices. Null for none. */
+  count: string | null
+  /** Only information is unread: a dot, no number. */
+  dot: boolean
+  /** The button's name: everything that is unread, and how much of it may need the person. */
+  label: string
+}
+
+export function bellOf(inbox: Pick<Inbox, 'unread' | 'urgent'> | null): Bell {
+  if (!inbox || inbox.unread <= 0) return { count: null, dot: false, label: '通知' }
+  const count = badgeCount(inbox.urgent)
+  const urgent = count ? `，其中 ${count} 条需要留意` : ''
+  return { count, dot: !count, label: `通知，${badgeCount(inbox.unread)} 条未读${urgent}` }
+}
+
 /**
  * Undoes an optimistic `markRead` / `markAllRead` (stamped `at`) that the server refused: those rows are
- * unread again, so clicking one retries, and the count goes back up by them, unless a server count
+ * unread again, so clicking one retries, and the counts go back up by them, unless a server count
  * arrived since `marked` (it is the truth then: the server never marked them). A row another read has
  * confirmed in the meantime stays read: the server has it read.
  */
 export function rollbackRead(inbox: Inbox, seqs: number[], at: string, marked: Pick<Inbox, 'synced'>): Inbox {
   const wanted = new Set(seqs)
-  let restored = 0
-  const items = inbox.items.map((item) => {
-    if (!wanted.has(item.seq) || item.read_at !== at || confirmedRead(inbox, item.seq)) return item
-    restored += 1
-    return { ...item, read_at: null }
-  })
-  return { ...inbox, items, unread: inbox.synced === marked.synced ? inbox.unread + restored : inbox.unread }
+  const restored = inbox.items.filter((item) => wanted.has(item.seq) && item.read_at === at && !confirmedRead(inbox, item.seq))
+  const items = inbox.items.map((item) => (restored.includes(item) ? { ...item, read_at: null } : item))
+  if (inbox.synced !== marked.synced) return { ...inbox, items }
+  return { ...inbox, items, unread: inbox.unread + restored.length, urgent: inbox.urgent + restored.filter(isUrgent).length }
 }

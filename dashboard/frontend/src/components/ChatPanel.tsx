@@ -4,6 +4,9 @@ import SafeMarkdown from './SafeMarkdown'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAppStore } from '@/store'
 import { chatService, getApiErrorMessage, ChatStreamCancelledError } from '@/services/chat'
+import { PERFORMANCE_KEY } from '@/services/performance'
+import { PROPOSALS_KEY } from '@/services/proposals'
+import { TRADES_KEY } from '@/services/trades'
 import { busyHint } from '@/lib/conversationOps'
 import { buttonClass, cx, focusRing, numeric } from '@/components/ui'
 import { useAppMode } from '@/components/shell/useAppMode'
@@ -224,6 +227,7 @@ export default function ChatPanel() {
         // After the reply is shown: the backend extracts what the assistant may propose (lessons, profile
         // changes); they arrive as proposals in the 待确认 tray.
         void chatService.extractResponse(userMessage, streamedResponse)
+          .then(() => queryClient.invalidateQueries({ queryKey: PROPOSALS_KEY }))
           .catch((extractError) => {
             console.error('Extraction error:', extractError)
           })
@@ -250,6 +254,10 @@ export default function ChatPanel() {
       }
     } finally {
       void queryClient.invalidateQueries({ predicate: query => String(query.queryKey[0]).startsWith('ledger') })
+      void queryClient.invalidateQueries({ queryKey: PERFORMANCE_KEY })
+      void queryClient.invalidateQueries({ queryKey: TRADES_KEY })
+      // What the reply itself proposed (a rule, a plan): the tray shows it now, not at its next poll.
+      void queryClient.invalidateQueries({ queryKey: PROPOSALS_KEY })
       setCancelStream(null)
       setLoading(false)
       setCurrentResponse('')
@@ -465,7 +473,7 @@ export default function ChatPanel() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onPaste={handlePaste}
-            placeholder="输入消息...（可拖拽或 Ctrl+V 粘贴图片）"
+            placeholder="输入消息…"
             className={INPUT}
             disabled={isLoading || opBusy}
           />
