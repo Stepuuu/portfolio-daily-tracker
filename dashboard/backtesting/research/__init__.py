@@ -18,8 +18,11 @@ import numpy as np
 import pandas as pd
 
 from backtesting.data.quality import validate_daily_bars
+from backtesting.data.symbols import SymbolError, resolve
 
-ALGORITHM_VERSION = "stock-lab-1"
+# 2: the combined curve of several stocks is made from net values on their common days; 1 took each stock's
+# daily returns first, which lost the days one of them did not trade.
+ALGORITHM_VERSION = "stock-lab-2"
 _TEMPLATES = {
     "momentum": {"id": "momentum", "name": "动量延续", "target": "forward_return",
                  "description": "用过去的趋势、波动和成交量预测未来区间收益，检验趋势是否延续。",
@@ -322,9 +325,7 @@ def run_research(df: pd.DataFrame, config: ResearchConfig) -> dict[str, Any]:
         "Historical adjustments and a present-day stock selection can introduce revisions or survivorship bias; freeze the supplied dataset.",
     ]
     improvement = metrics["validation"]["improvement_pct"]
-    lessons = ["验证集误差优于基线；仍需检查不同时间窗口。" if improvement is not None and improvement > 0
-               else "验证集未优于简单基线；保留这一失败结果，先检查标签、特征和样本覆盖。",
-               "预测误差与策略表现分别评价；预测更准不保证扣费后的策略更好。"]
+    lessons = _lessons(improvement)
     result = {"schema_version": 1, "experiment_id": experiment_id, "symbol": config.symbol,
               "config": config_dict, "dataset": {"rows": len(frame), "start": snapshot[0]["date"], "end": snapshot[-1]["date"]},
               "quality": {"errors": quality.errors, "warnings": quality.warnings, "metrics": quality.metrics},
@@ -348,6 +349,46 @@ def run_research(df: pd.DataFrame, config: ResearchConfig) -> dict[str, Any]:
                            "environment": {"python": platform.python_version(), "numpy": np.__version__, "pandas": pd.__version__}},
               "warnings": warnings, "lessons": lessons, "dataset_snapshot": snapshot}
     return _json_safe(result)
+
+
+def _lessons(improvement: float | None, per_stock: list[float | None] | None = None) -> list[str]:
+    """What the validation figure says, once: several stocks share one verdict, with how many of them agree."""
+    lessons = ["验证集误差优于基线；仍需检查不同时间窗口。" if improvement is not None and improvement > 0
+               else "验证集未优于简单基线；保留这一失败结果，先检查标签、特征和样本覆盖。"]
+    better = [value is not None and value > 0 for value in per_stock or []]
+    if any(better) and not all(better):
+        lessons.append(f"{len(better)} 只股票里有 {sum(better)} 只的验证误差优于基线，各只表现不一致。")
+    return lessons + ["预测误差与策略表现分别评价；预测更准不保证扣费后的策略更好。"]
+
+
+def _markets(symbols) -> list[str]:
+    """The markets (CN, HK, US) of the codes that can be placed, in order."""
+    found = set()
+    for symbol in symbols:
+        try:
+            found.add(resolve(symbol).market)
+        except SymbolError:
+            continue
+    return sorted(found)
+
+
+def _combined(curves: dict[str, list[dict]]) -> list[dict]:
+    """The equal-weight curve of several stocks' net values, on the days all of them have.
+
+    The net values are joined first and the returns taken between the common days: what a stock did on a day
+    another one did not trade belongs to the next common day and is not lost. The first day counts from 1,
+    where every curve starts.
+    """
+    levels = {name: pd.concat({symbol: pd.DataFrame(rows).set_index("date")[name] for symbol, rows in curves.items()},
+                              axis=1, join="inner") for name in ("strategy", "benchmark")}
+    if levels["strategy"].empty:
+        raise ValueError("Stock test calendars have no common evaluation dates")
+    combined = {}
+    for name, joint in levels.items():
+        returns = joint / joint.shift(1).fillna(1.0) - 1
+        combined[name] = (1 + returns.mean(axis=1)).cumprod()
+    return [{"date": day, **{name: float(curve.loc[day]) for name, curve in combined.items()}}
+            for day in levels["strategy"].index]
 
 
 def run_experiment(frames: dict[str, pd.DataFrame], spec: dict) -> dict:
@@ -408,30 +449,22 @@ def run_experiment(frames: dict[str, pd.DataFrame], spec: dict) -> dict:
         aggregates[split] = {"samples": total, **values, "mae": values["model_mae"],
                              "improvement_pct": 100 * (1 - values["model_mae"] / values["baseline_mae"]) if values["baseline_mae"] > 1e-12 else None}
     aggregates["baseline"] = next(iter(results.values()))["metrics"]["baseline"]
-    curves = []
-    for symbol, result in results.items():
-        curve = pd.DataFrame(result["equity"]).set_index("date")[["strategy", "benchmark"]]
-        daily = curve.pct_change(fill_method=None)
-        daily.iloc[0] = curve.iloc[0] - 1
-        curves.append(daily.add_suffix("_" + symbol))
-    joint = pd.concat(curves, axis=1, join="inner")
-    if joint.empty:
-        raise ValueError("Stock test calendars have no common evaluation dates")
-    strategy_columns = [column for column in joint if column.startswith("strategy_")]
-    benchmark_columns = [column for column in joint if column.startswith("benchmark_")]
-    strategy = (1 + joint[strategy_columns].mean(axis=1)).cumprod()
-    benchmark = (1 + joint[benchmark_columns].mean(axis=1)).cumprod()
-    equity = [{"date": date, "strategy": float(strategy.loc[date]), "benchmark": float(benchmark.loc[date])} for date in joint.index]
+    equity = _combined({symbol: result["equity"] for symbol, result in results.items()})
     manifest = {"algorithm_version": ALGORITHM_VERSION, "symbols": sorted(results), "template": template,
                 "input_hash": _digest({symbol: result["manifest"]["input_hash"] for symbol, result in results.items()}),
                 "runs": {symbol: result["experiment_id"] for symbol, result in results.items()},
                 "config": next(iter(results.values()))["config"], "data_source": options.get("source", "provided"),
                 "requested_spec": spec,
-                "aggregation": "Equal-weight daily returns on common evaluation dates; cross-stock rebalancing cost is not modelled"}
+                "aggregation": "Net values joined on common evaluation dates, then equal-weight returns between them; cross-stock rebalancing cost is not modelled"}
     warnings = list(dict.fromkeys(warning for result in results.values() for warning in result["warnings"]))
     if len(results) > 1:
         warnings.append("Aggregate is an equal-weight research comparison on common test dates, not a fully costed multi-asset portfolio backtest.")
+    markets = _markets(results)
+    if len(markets) > 1:
+        warnings.insert(0, f"Mixed markets: {', '.join(markets)}. Trading days, costs and currencies differ; "
+                           "the combined curve uses only the days all of them traded.")
     return _json_safe({"schema_version": 1, "experiment_id": _digest(manifest), "template": template,
                        "metrics": aggregates, "equity": equity, "manifest": manifest,
-                       "warnings": warnings, "lessons": list(dict.fromkeys(lesson for result in results.values() for lesson in result["lessons"])),
+                       "warnings": warnings, "lessons": _lessons(aggregates["validation"]["improvement_pct"],
+                                                                 [result["metrics"]["validation"]["improvement_pct"] for result in results.values()]),
                        "results": results})

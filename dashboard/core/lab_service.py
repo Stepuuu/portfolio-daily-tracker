@@ -131,9 +131,10 @@ class LabService:
     async def market_data(self, request):
         req = MarketDatasetRequest.model_validate(request).model_dump(mode="json")
         if req["source"] == "cache":
-            database = Path(__file__).resolve().parents[1] / "data" / "backtesting.db"
+            # The backtest's own bar database, wherever this installation keeps it.
+            from backtesting.storage import bars_db_path
             records = await asyncio.to_thread(cached_records, req["symbols"], req["start"], req["end"],
-                                              "" if req["adjustment"] == "none" else req["adjustment"], database)
+                                              "" if req["adjustment"] == "none" else req["adjustment"], bars_db_path())
         else:
             output = await self._subprocess("core.lab_fetch", req, 120)
             if output.get("error"):

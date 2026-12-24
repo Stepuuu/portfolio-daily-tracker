@@ -30,6 +30,11 @@ def routers() -> List[RouterEntry]:
     from backend.api import today
     entries.append((today.router, "/api", ["今日"]))
 
+    # -- performance and the review of the owner's own trades ----------------
+    from backend.api import performance, trades
+    entries.append((performance.router, "/api/tracker", ["收益与回撤"]))
+    entries.append((trades.router, "/api/trades", ["交易复盘"]))
+
     # -- notifications and confirmations -----------------------------------
     from backend.api import notifications, proposals
     entries.append((notifications.router, "/api/notifications", ["通知"]))

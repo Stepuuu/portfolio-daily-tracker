@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from core.lab_data import demo_records, import_csv, validate_records
+from core.lab_data import cached_records, demo_records, import_csv, validate_records
 from core.lab_mcp import handle
 from core.lab_service import LabService
 from core.lab_store import Conflict, LabStore, LostLease
@@ -24,6 +24,48 @@ def test_raw_csv_quality_and_symbol_preservation():
         validate_records(records + records[:1])
     with pytest.raises(ValueError, match="递增"):
         validate_records(records[::-1])
+
+
+def store_bars(path, stored):
+    """A backtest bar database with ``{(key, adjust): days}`` of flat fictional prices."""
+    import pandas as pd
+    from backtesting.data.store import DataStore
+    store = DataStore(str(path))
+    for price, ((key, adjust), days) in enumerate(stored.items(), start=10):
+        index = pd.bdate_range("2024-01-02", periods=days, name="date")
+        store.save_daily(key, pd.DataFrame({"open": price, "high": price, "low": price, "close": price, "volume": 100}, index=index), adjust)
+    return path
+
+
+def test_cached_bars_are_found_under_the_key_the_backtest_writes(tmp_path):
+    database = store_bars(tmp_path / "bars.db", {("SHA:600519", "qfq"): 8, ("HKG:00700", "qfq"): 8, ("US:AAPL", "qfq"): 8, ("IDX:000300", ""): 8})
+    span = ("2024-01-01", "2024-12-31", "qfq", database)
+    for typed, ticker in [("600519", "SHA:600519"), ("600519.SH", "SHA:600519"), ("SHA:600519", "SHA:600519"), ("700.HK", "HKG:00700"),
+                          ("NASDAQ:AAPL", "US:AAPL"), ("IDX:000300", "IDX:000300")]:
+        records = cached_records([typed], *span)
+        assert len(records) == 8 and {row["symbol"] for row in records} == {ticker}, typed
+    with pytest.raises(ValueError, match="缺少 000858"):
+        cached_records(["600519", "000858"], *span)
+    with pytest.raises(ValueError, match="600519 和 SHA:600519 是同一只股票"):
+        cached_records(["600519", "SHA:600519"], *span)
+
+
+def test_cached_bars_of_an_older_key_are_used_whole_and_never_mixed(tmp_path):
+    database = store_bars(tmp_path / "bars.db", {("600519", "qfq"): 30, ("SHA:600519", "qfq"): 5, ("MY-OWN-NAME", "qfq"): 6})
+    records = cached_records(["SHA:600519"], "2024-01-01", "2024-12-31", "qfq", database)
+    assert len(records) == 30 and {row["close"] for row in records} == {10.0}
+    # A name the backtest cannot place is looked up as it stands.
+    assert {row["symbol"] for row in cached_records(["MY-OWN-NAME"], "2024-01-01", "2024-12-31", "qfq", database)} == {"MY-OWN-NAME"}
+
+
+def test_the_lab_reads_the_bar_database_the_backtest_uses(tmp_path, monkeypatch):
+    monkeypatch.delenv("TRACKER_DEMO_MODE", raising=False)
+    monkeypatch.setenv("TRACKER_BACKTEST_DIR", str(tmp_path / "bars"))
+    (tmp_path / "bars").mkdir()
+    store_bars(tmp_path / "bars" / "backtesting.db", {("SHA:600519", "qfq"): 8})
+    info = asyncio.run(LabService(tmp_path / "lab").market_data(
+        {"name": "缓存", "symbols": ["600519"], "start": "2024-01-01", "end": "2024-12-31", "adjustment": "qfq", "source": "cache"}))
+    assert info["symbols"] == ["SHA:600519"] and info["rows"] == 8
 
 
 def test_atomic_claim_idempotency_fencing_and_retry(tmp_path):

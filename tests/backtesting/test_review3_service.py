@@ -293,8 +293,8 @@ def test_a_preset_defect_is_a_server_error_with_a_traceback(svc, monkeypatch, ca
 # ------------------------------------------------------------------ #
 
 def test_a_missing_index_day_the_holiday_table_cannot_explain_is_a_gap(svc, frames):
-    # Only January 8's S&P 500 close; Tuesday January 9, 2024 is a mainland session. The table
-    # has no US 2024, so nothing says the US was closed: no forward fill, no 0%.
+    # Only January 8's S&P 500 close; Tuesday January 9, 2024 is a mainland session and the
+    # table lists no US closure that day: no forward fill, no 0%.
     frames["IDX:SPX"] = index_bars(["2024-01-05", "2024-01-08"], [4700.0, 4710.0])
 
     result = short_run(svc, start="2024-01-08", end="2024-01-09", benchmark="IDX:SPX").result

@@ -1,6 +1,7 @@
 """Explicit, immutable research datasets. No portfolio or account access."""
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 import sqlite3
@@ -92,18 +93,51 @@ def demo_records():
     return records
 
 
+def _listing(symbol):
+    """How the bar cache files a code as it was typed: ``(ticker, keys to look under, adjustable)``.
+
+    The cache writes one key per listing (``SHA:600519``) and still reads the spellings older versions wrote
+    (``600519``). A name the backtest cannot place is looked up as it stands.
+    """
+    from backtesting.data.symbols import SymbolError, resolve
+    try:
+        found = resolve(symbol)
+    except SymbolError:
+        return symbol, (symbol,), True
+    return found.ticker, found.store_keys, found.adjustable
+
+
+def _stored_key(db, keys, adjustment, start, end):
+    """The key with most of the range, the current spelling on a tie. Series are never mixed: two stored at
+    different times may be adjusted to different days."""
+    marks = ",".join("?" * len(keys))
+    held = dict(db.execute(f"SELECT symbol, COUNT(*) FROM daily_bars WHERE symbol IN ({marks}) AND adjust=?"
+                           " AND date>=? AND date<=? GROUP BY symbol", (*keys, adjustment, start, end)))
+    return max(keys, key=lambda key: held.get(key, 0)) if held else None
+
+
 def cached_records(symbols, start, end, adjustment, database):
-    """Open the existing bar cache read-only; never migrate or mutate it."""
+    """Open the existing bar cache read-only; never migrate or mutate it.
+
+    Codes are read in any spelling the backtest takes; the records carry the listing's own ticker.
+    """
     path = Path(database)
     if not path.is_file():
         raise ValueError("本地尚无行情缓存，请导入 CSV 或下载所选股票行情")
-    records = []
-    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+    records, typed = [], {}
+    with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         for symbol in symbols:
+            ticker, keys, adjustable = _listing(symbol)
+            if ticker in typed:
+                raise ValueError(f"{typed[ticker]} 和 {symbol} 是同一只股票，请只填一个")
+            typed[ticker] = symbol
+            # An index has no dividends or splits: it is stored once, unadjusted.
+            adjust = adjustment if adjustable else ""
+            key = _stored_key(db, keys, adjust, start, end)
             rows = db.execute("""SELECT date,open,high,low,close,volume FROM daily_bars
                 WHERE symbol=? AND adjust=? AND date>=? AND date<=? ORDER BY date LIMIT ?""",
-                (symbol, adjustment, start, end, MAX_ROWS + 1)).fetchall()
+                (key, adjust, start, end, MAX_ROWS + 1)).fetchall() if key else []
             if not rows:
                 raise ValueError(f"所选区间缺少 {symbol} 的本地数据")
-            records.extend({"symbol": symbol, **dict(zip(["date", *COLUMNS], row))} for row in rows)
+            records.extend({"symbol": ticker, **dict(zip(["date", *COLUMNS], row))} for row in rows)
     return validate_records(records)

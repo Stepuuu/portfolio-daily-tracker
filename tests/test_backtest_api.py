@@ -1527,3 +1527,31 @@ def test_polling_a_runs_reading_can_leave_out_the_result(client, env, monkeypatc
     full = client.get(f"/api/backtest/runs/{body['run_id']}").json()
     assert full["result"]["run_id"] == body["run_id"]
     wait_for_reflection(body["run_id"])
+
+
+def test_the_figures_of_a_run_are_the_results_own_without_its_tables(client, env, monkeypatch):
+    bars = make_bars()
+    cache_bars(env, "600000", bars)
+    use_buy_once_strategy(monkeypatch)
+    body = client.post("/api/backtest/run-sync", json=run_payload("600000", bars)).json()
+    url = f"/api/backtest/runs/{body['run_id']}"
+
+    full = client.get(url).json()["result"]
+    figures = client.get(url, params={"figures": "true"}).json()["result"]
+
+    for key in ("run_id", "facts", "headline_zh", "caveats", "metrics"):
+        assert figures[key] == full[key]
+    assert figures["equity"] == [{"date": row["date"], "net_value": row["net_value"]} for row in full["equity"]]
+    for key in ("coverage", "data_sha256", "data_hash_version", "demo"):
+        assert figures["manifest"][key] == full["manifest"][key]
+    assert not {"fills", "round_trips", "prices", "benchmark", "monthly_returns"} & set(figures)
+    assert client.get(url).json()["result"] == full                      # the kept result is not changed
+    light = client.get(url, params={"figures": "true", "include_result": "false"}).json()
+    assert light["result"] is None and light["status"] == "completed"
+
+
+def test_a_csv_over_the_limit_is_refused_before_it_is_read_as_one(client, monkeypatch):
+    monkeypatch.setattr(backtest, "MAX_CSV_BYTES", 1024 * 1024)
+    response = client.post("/api/backtest/data/import-csv", data={"symbol": "600000"},
+                           files={"file": ("bars.csv", b"0" * (1024 * 1024 + 1), "text/csv")})
+    assert response.status_code == 413 and "文件超过 1 MB" in response.json()["detail"]

@@ -17,8 +17,8 @@ PLAN_EXAMPLE = {
 def test_the_plan_example_sentence():
     text, missing = headline(PLAN_EXAMPLE)
 
-    assert text == ("2023-11-17 至 2026-11-16（3 年），这个方法收益 +18.2%（年化 5.7%）；同期一直持有 −6.4%，"
-                    "沪深300 +9.8%。最大回撤 −14.1%（2024-09-13→2025-01-10）。完成 9 笔交易，盈利 4 笔，费用合计 ¥1,234。")
+    assert text == ("2023-11-17 至 2026-11-16（3 年），这个方法收益 +18.2%（年化 5.7%）；同期一直持有 -6.4%，"
+                    "沪深300 +9.8%。最大回撤 -14.1%（2024-09-13→2025-01-10）。完成 9 笔交易，盈利 4 笔，费用合计 ¥1,234。")
     assert missing == []
 
 
@@ -27,14 +27,14 @@ def test_a_missing_index_is_left_out_and_its_reason_becomes_a_caveat():
 
     text, missing = headline(facts)
 
-    assert "；同期一直持有 −6.4%。" in text and "沪深300" not in text and "0.0%" not in text
+    assert "；同期一直持有 -6.4%。" in text and "沪深300" not in text and "0.0%" not in text
     assert missing == [{"code": "index_unavailable", "level": "info",
                         "text": "沪深300 行情无法获取（下载失败），没有和指数比较。"}]
 
 
 def test_no_index_chosen_leaves_it_out_without_a_caveat():
     text, missing = headline({**PLAN_EXAMPLE, "index_name": None, "index_return": None})
-    assert "；同期一直持有 −6.4%。" in text and missing == []
+    assert "；同期一直持有 -6.4%。" in text and missing == []
 
 
 def test_a_missing_buy_and_hold_comparison_is_explained():
@@ -48,7 +48,7 @@ def test_a_short_period_has_no_annualised_return_in_the_headline():
 
     text, missing = headline(facts)
 
-    assert text.startswith("2026-05-04 至 2026-11-16（约 6 个月），这个方法收益 −3.1%；同期")
+    assert text.startswith("2026-05-04 至 2026-11-16（约 6 个月），这个方法收益 -3.1%；同期")
     assert "年化" not in text
     assert [c["code"] for c in missing] == ["short_period"]
     assert "196 天" in missing[0]["text"]
@@ -60,7 +60,7 @@ def test_an_open_position_at_the_end_and_hong_kong_dollars():
 
     text, _ = headline(facts)
 
-    assert text.endswith("恒生指数 −2.0%。最大回撤 −14.1%（2024-09-13→2025-01-10）。"
+    assert text.endswith("恒生指数 -2.0%。最大回撤 -14.1%（2024-09-13→2025-01-10）。"
                          "没有完成的交易，期末仍持有 1 笔（按最后收盘价估值），费用合计 HK$12.35。")
 
 
@@ -70,7 +70,7 @@ def test_no_fills_and_no_drawdown():
 
     text, _ = headline(facts)
 
-    assert text == ("2023-11-17 至 2026-11-16（3 年），这个方法收益 0.0%（年化 0.0%）；同期一直持有 −6.4%，"
+    assert text == ("2023-11-17 至 2026-11-16（3 年），这个方法收益 0.0%（年化 0.0%）；同期一直持有 -6.4%，"
                     "沪深300 +9.8%。期间净值没有回撤。期间没有成交。")
 
 
@@ -80,7 +80,7 @@ def test_a_run_that_never_traded_a_day_says_so():
 
 
 @pytest.mark.parametrize("value,expected", [
-    (0.182, "+18.2%"), (-0.064, "−6.4%"), (0.0, "0.0%"), (-0.0004, "0.0%"), (1.5, "+150.0%"),
+    (0.182, "+18.2%"), (-0.064, "-6.4%"), (0.0, "0.0%"), (-0.0004, "0.0%"), (1.5, "+150.0%"),
 ])
 def test_signed_percentages(value, expected):
     assert pct(value) == expected

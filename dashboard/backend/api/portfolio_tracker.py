@@ -1,13 +1,15 @@
 """
 投资组合跟踪器 API — 读取 portfolio/ 目录的快照和持仓数据
 """
-import json, os, glob
+import asyncio, json, math, os, glob
 from pathlib import Path
 from typing import Optional, List
 from datetime import datetime
 import re
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
+
+from core.market.names import name_groups
 
 router = APIRouter()
 
@@ -56,6 +58,66 @@ def _change_pct(change, base):
     return round(change / base * 100, 2) if base > 0 else None
 
 
+FLOW_TOLERANCE = 1      # CNY: a stored flow further from the change of the contributed capital is wrong
+
+
+def _amount(value):
+    """A finite number, or None (the engine's empty field, a damaged one)."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def _history_rows(csv_path: str) -> List[dict]:
+    """The rows of history.csv, oldest first; the last one of a repeated date wins. The first eight columns are
+    required, so old 8-column and new 11-column rows both count; a row without a day or an amount is left out."""
+    rows = {}
+    with open(csv_path, "r") as f:
+        header = f.readline().strip().split(",")
+        for line in f:
+            vals = line.strip().split(",")
+            if len(vals) < 8:
+                continue
+            row = {}
+            for h, v in zip(header, vals):
+                try:
+                    row[h] = v if h == "date" else float(v)
+                except ValueError:
+                    row[h] = v
+                if isinstance(row[h], float) and not math.isfinite(row[h]):
+                    row[h] = ""      # nan or inf: as good as empty, and not valid JSON
+            if (_valid_date(str(row.get("date", ""))) and _amount(row.get("total_value")) is not None
+                    and _amount(row.get("total_cost")) is not None):
+                rows[row["date"]] = _unavailable_return(row)
+    return [rows[day] for day in sorted(rows)]
+
+
+def _with_flow(row: dict, previous: Optional[dict]) -> dict:
+    """The day's flow and flow-adjusted change, checked against the row before.
+
+    A day's flow is the change of the contributed capital. A stored ``capital_change`` more than ``FLOW_TOLERANCE``
+    away from it (some days carry one) is replaced, together with the market change that was computed from it, and the
+    row says so with ``flow_recomputed``; a row without one (the old eight columns) gets it without that mark. Nothing
+    is written to the file. Without a row before, or without the day's own change, the market change is unavailable.
+    """
+    stored = _amount(row.get("capital_change"))
+    if previous is None:
+        for key in ("capital_change", "market_daily_change", "market_daily_change_pct"):
+            row.setdefault(key, None)
+        return row
+    flow = row["total_cost"] - previous["total_cost"]
+    if stored is not None and abs(stored - flow) <= FLOW_TOLERANCE and _amount(row.get("market_daily_change")) is not None:
+        return row
+    row["capital_change"] = round(flow, 2)
+    if _amount(row.get("daily_change")) is None:
+        row["market_daily_change"] = row["market_daily_change_pct"] = None
+    else:
+        change = row["total_value"] - previous["total_value"] - flow
+        row["market_daily_change"] = round(change, 2)
+        row["market_daily_change_pct"] = _change_pct(change, previous["total_value"])
+    if stored is not None and abs(stored - flow) > FLOW_TOLERANCE:
+        row["flow_recomputed"] = True
+    return row
+
+
 def _read_json(path: str):
     """Read and parse a JSON file."""
     if not os.path.exists(path):
@@ -95,60 +157,19 @@ def _build_synthetic_snapshot(target_date: str) -> Optional[dict]:
     if not os.path.exists(csv_path):
         return None
 
-    # Parse CSV to find the target date row
-    rows = []
-    with open(csv_path, "r") as f:
-        header = f.readline().strip().split(",")
-        for line in f:
-            vals = line.strip().split(",")
-            if len(vals) >= 8:
-                row = {}
-                for h, v in zip(header, vals):
-                    try:
-                        row[h] = float(v) if h != "date" else v
-                    except ValueError:
-                        row[h] = v
-                rows.append(_unavailable_return(row))
-
-    rows = sorted({r["date"]: r for r in rows if _valid_date(str(r.get("date", "")))}.values(), key=lambda r: r["date"])
-
-    target_row = None
-    target_idx = -1
-    for i, r in enumerate(rows):
-        if r.get("date") == target_date:
-            target_row = r
-            target_idx = i
-            break
-    if target_row is None:
+    rows = _history_rows(csv_path)
+    target_idx = next((i for i, row in enumerate(rows) if row["date"] == target_date), None)
+    if target_idx is None:
         return None
+    target_row = _with_flow(rows[target_idx], rows[target_idx - 1] if target_idx > 0 else None)
 
-    # Compute capital_change / market_daily_change if not in CSV
-    if "capital_change" not in target_row or target_row.get("capital_change") == "":
-        prev_cost = rows[target_idx - 1]["total_cost"] if target_idx > 0 else target_row["total_cost"]
-        cap_change = target_row["total_cost"] - prev_cost
-        mkt_change = target_row["daily_change"] - cap_change
-        prev_val = rows[target_idx - 1]["total_value"] if target_idx > 0 else target_row["total_value"]
-        target_row["capital_change"] = round(cap_change, 2)
-        target_row["market_daily_change"] = round(mkt_change, 2)
-        target_row["market_daily_change_pct"] = _change_pct(mkt_change, prev_val)
-
-    # Compute month metrics from CSV rows
-    month_prefix = target_date[:7]  # "YYYY-MM"
-    month_rows = [r for r in rows if r["date"].startswith(month_prefix) and r["date"] <= target_date]
-    if month_rows:
-        first_month = month_rows[0]
-        first_month_idx = rows.index(first_month)
-        month_start_value = rows[first_month_idx - 1]["total_value"] if first_month_idx > 0 else first_month["total_value"]
-        month_start_cost = rows[first_month_idx - 1]["total_cost"] if first_month_idx > 0 else first_month["total_cost"]
-        month_change = target_row["total_value"] - month_start_value
-        month_capital = target_row["total_cost"] - month_start_cost
-        month_market_change = month_change - month_capital
-        month_return_pct = _change_pct(month_market_change, month_start_value)
-    else:
-        month_start_value = target_row["total_value"]
-        month_change = 0
-        month_market_change = 0
-        month_return_pct = 0
+    # The month's figures: from the last row before the month, or the first row of all when tracking began in it.
+    first_month_idx = next(i for i, row in enumerate(rows) if row["date"][:7] == target_date[:7])
+    month_start = rows[max(first_month_idx - 1, 0)]
+    month_start_value = month_start["total_value"]
+    month_change = target_row["total_value"] - month_start_value
+    month_market_change = month_change - (target_row["total_cost"] - month_start["total_cost"])
+    month_return_pct = _change_pct(month_market_change, month_start_value)
 
     prev_date = rows[target_idx - 1]["date"] if target_idx > 0 else None
     prev_value = rows[target_idx - 1]["total_value"] if target_idx > 0 else None
@@ -156,26 +177,27 @@ def _build_synthetic_snapshot(target_date: str) -> Optional[dict]:
     summary = {
         "total_value": target_row["total_value"],
         "total_cost": target_row["total_cost"],
-        "total_profit": target_row["total_profit"],
-        "total_return_pct": target_row["return_pct"],
+        "total_profit": target_row.get("total_profit"),
+        "total_return_pct": target_row.get("return_pct"),
         "prev_date": prev_date,
         "prev_total_value": prev_value,
-        "daily_change": target_row["daily_change"],
-        "daily_change_pct": target_row["daily_change_pct"],
-        "capital_change": target_row.get("capital_change", 0),
-        "market_daily_change": target_row.get("market_daily_change", target_row["daily_change"]),
-        "market_daily_change_pct": target_row.get("market_daily_change_pct", target_row["daily_change_pct"]),
-        "max_drawdown_pct": target_row.get("max_drawdown_pct", 0),
+        "daily_change": target_row.get("daily_change"),
+        "daily_change_pct": target_row.get("daily_change_pct"),
+        "capital_change": target_row["capital_change"],
+        "market_daily_change": target_row["market_daily_change"],
+        "market_daily_change_pct": target_row["market_daily_change_pct"],
+        "max_drawdown_pct": target_row.get("max_drawdown_pct"),
         "month_start_value": month_start_value,
         "month_change": month_change,
         "month_market_change": month_market_change,
         "month_return_pct": month_return_pct,
-        "sharpe_ratio": 0,
-        "volatility_annual": 0,
-        "win_rate": 0,
-        "avg_win_pct": 0,
-        "avg_loss_pct": 0,
-        "profit_loss_ratio": 0,
+        # Not computed here: unavailable, never 0. /api/tracker/performance has them.
+        "sharpe_ratio": None,
+        "volatility_annual": None,
+        "win_rate": None,
+        "avg_win_pct": None,
+        "avg_loss_pct": None,
+        "profit_loss_ratio": None,
         "trading_days": target_idx + 1,
     }
 
@@ -229,6 +251,7 @@ async def get_snapshot(date: Optional[str] = Query(None, description="日期 YYY
         data = _build_synthetic_snapshot(date)
     if not data:
         raise HTTPException(status_code=404, detail=f"快照不存在: {date}")
+    await asyncio.to_thread(name_groups, data.get("groups"))
     return data
 
 
@@ -253,82 +276,54 @@ async def get_holdings(date: Optional[str] = Query(None, description="日期 YYY
 
 
 @router.get("/history")
-async def get_history(limit: int = Query(365, ge=1, le=1000)):
+def get_history(limit: int = Query(365, ge=1, le=1000)):
     """获取历史时序数据（从 history.csv 读取）"""
     csv_path = os.path.join(PORTFOLIO_DIR, "history.csv")
     if not os.path.exists(csv_path):
         # Fall back to reading all snapshots
-        snap_dir = os.path.join(PORTFOLIO_DIR, "snapshots")
-        files = _dated_files(snap_dir)
         history = []
-        for f in files[-limit:]:
+        for f in _dated_files(os.path.join(PORTFOLIO_DIR, "snapshots")):
             data = _read_json(f)
-            if data and "summary" in data:
-                s = data["summary"]
-                history.append({
-                    "date": data["date"],
-                    "total_value": s.get("total_value", 0),
-                    "total_cost": s.get("total_cost", 0),
-                    "total_profit": s.get("total_profit", 0),
-                    "return_pct": s.get("total_return_pct", 0),
-                    "daily_change": s.get("daily_change", 0),
-                    "daily_change_pct": s.get("daily_change_pct", 0),
-                    "max_drawdown_pct": s.get("max_drawdown_pct", 0),
-                    "capital_change": s.get("capital_change", 0),
-                    "market_daily_change": s.get("market_daily_change", s.get("daily_change", 0)),
-                    "market_daily_change_pct": s.get("market_daily_change_pct", s.get("daily_change_pct", 0)),
-                    **_estimate_marks(s),
-                })
+            s = data.get("summary") if data else None
+            if not s or _amount(s.get("total_value")) is None or _amount(s.get("total_cost")) is None:
+                continue
+            row = {
+                "date": data["date"],
+                "total_value": s["total_value"],
+                "total_cost": s["total_cost"],
+                "total_profit": s.get("total_profit"),
+                "return_pct": s.get("total_return_pct"),
+                "daily_change": s.get("daily_change"),
+                "daily_change_pct": s.get("daily_change_pct"),
+                "max_drawdown_pct": s.get("max_drawdown_pct"),
+                "capital_change": s.get("capital_change"),
+                "market_daily_change": s.get("market_daily_change"),
+                "market_daily_change_pct": s.get("market_daily_change_pct"),
+                **_estimate_marks(s),
+            }
+            history.append(_with_flow(row, history[-1] if history else None))
+        history = history[-limit:]
         return {"history": history, "count": len(history)}
 
-    # Parse CSV
-    history = []
-    with open(csv_path, "r") as f:
-        header = f.readline().strip().split(",")
-        for line in f:
-            vals = line.strip().split(",")
-            if len(vals) >= 8:  # tolerate old 8-col and new 11-col rows
-                row = {}
-                for h, v in zip(header, vals):
-                    try:
-                        row[h] = float(v) if h != "date" else v
-                    except ValueError:
-                        row[h] = v
-                history.append(_unavailable_return(row))
+    history = _history_rows(csv_path)
+    by_day = {row["date"]: row for row in history}
 
-    history = sorted({r["date"]: r for r in history if _valid_date(str(r.get("date", "")))}.values(), key=lambda r: r["date"])
-
-    # Compute market_daily_change from CSV cost differences (reliable, no snapshot files needed)
-    # capital_change[i] = cost[i] - cost[i-1]; market_change[i] = daily_change[i] - capital_change[i]
-    for i, row in enumerate(history):
-        # If CSV already has these columns (new format), use them directly
-        if "market_daily_change" in row and row["market_daily_change"] != 0 or (
-            "capital_change" in row and row.get("capital_change", 0) != 0
-        ):
-            continue  # already set from CSV columns
-        prev_cost = history[i - 1]["total_cost"] if i > 0 else row["total_cost"]
-        cap_change = row["total_cost"] - prev_cost
-        mkt_change = row["daily_change"] - cap_change
-        prev_value = history[i - 1]["total_value"] if i > 0 else row["total_value"]
-        row["capital_change"] = round(cap_change, 2)
-        row["market_daily_change"] = round(mkt_change, 2)
-        row["market_daily_change_pct"] = _change_pct(mkt_change, prev_value)
-
-    # Override with snapshot data where available (higher fidelity for cash-flow capital detection)
-    snap_dir = os.path.join(PORTFOLIO_DIR, "snapshots")
-    for f in glob.glob(os.path.join(snap_dir, "*.json")):
+    # The snapshots' own figures where there are any, and whether they rest on an estimate
+    for f in _dated_files(os.path.join(PORTFOLIO_DIR, "snapshots")):
         s = _read_json(f)
-        if s and "summary" in s:
-            sm = s["summary"]
-            snap_date = s.get("date", "")
-            for row in history:
-                if row["date"] == snap_date:
-                    if "market_daily_change" in sm:
-                        row["market_daily_change"] = sm["market_daily_change"]
-                        row["market_daily_change_pct"] = sm.get("market_daily_change_pct", 0)
-                        row["capital_change"] = sm.get("capital_change", 0)
-                    row.update(_estimate_marks(sm))
-                    break
+        row = by_day.get(s.get("date", "")) if s and "summary" in s else None
+        if row is None:
+            continue
+        sm = s["summary"]
+        if "market_daily_change" in sm:
+            row["market_daily_change"] = sm["market_daily_change"]
+            row["market_daily_change_pct"] = sm.get("market_daily_change_pct")
+            row["capital_change"] = sm.get("capital_change")
+        row.update(_estimate_marks(sm))
+
+    # Both can carry a wrong flow: the change of the contributed capital decides.
+    for i, row in enumerate(history):
+        _with_flow(row, history[i - 1] if i > 0 else None)
 
     return {"history": history[-limit:], "count": len(history)}
 
@@ -432,6 +427,7 @@ async def get_group_detail(group_name: str, date: Optional[str] = Query(None)):
     if group_name not in groups:
         raise HTTPException(status_code=404, detail=f"组别不存在: {group_name}")
 
+    await asyncio.to_thread(name_groups, {group_name: groups[group_name]})
     return {
         "date": data["date"],
         "group_name": group_name,

@@ -19,7 +19,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCANNED = ('dashboard/core', 'dashboard/backend', 'dashboard/agents', 'dashboard/providers', 'engine/scripts')
+SCANNED = ('dashboard/core', 'dashboard/backend', 'dashboard/agents', 'dashboard/providers', 'dashboard/backtesting/data', 'engine/scripts')
 LOG_METHODS = {'debug', 'info', 'warning', 'warn', 'error', 'exception', 'critical', 'log'}
 LOG_FUNCTIONS = {'print', 'log_failure', 'log'}
 
@@ -31,10 +31,11 @@ APP_ERRORS = {
     'ImportFailure', 'IndexFetchError', 'InputUnavailable', 'InstrumentError', 'InvalidProposal', 'LedgerBusy',
     'LedgerDamaged', 'LedgerError', 'LedgerUnavailable', 'LegacyError', 'LegacyStale', 'LockUnavailable',
     'MarketUnavailable', 'MemoryWriteRefused', 'NotFound', 'PlanConflict', 'PlanError', 'PlanNotFound',
-    'ProfileError', 'ProposalError', 'QuoteRequestError', 'RuleConflict', 'RuleNotFound', 'RunRefused',
+    'ProfileError', 'ProposalError', 'QuoteRequestError', 'RecordsUnreadable', 'RuleConflict', 'RuleNotFound', 'RunRefused',
     'SetupError', 'StaleProposal', 'SymbolError', 'ToolArgumentError', 'ToolRequestError', 'WatchlistConflict',
     'WatchlistError',
     'WatchlistNotFound',
+    'BarsUnavailableError', '_RefreshFailed',
 }
 
 # (file, the line as written, stripped) -> why its exception text may stay.
@@ -63,6 +64,9 @@ ALLOWED = {
     ('dashboard/backend/api/chat.py', 'detail = str(error).strip() if type(error) is RuntimeError else ""'):
         'a plain RuntimeError is what the agent loop and the provider adapters raise, with the fixed texts of '
         'the agent and of providers/llm/error_utils; anything else is logged and answered with a fixed text',
+    ('dashboard/backtesting/data/repository.py', 'own = str(exc)'):
+        "kept only for DataQualityError (the check's own text) and where the whole text is one of the loader's own "
+        'sentences (_LOADER_TEXT); anything else is logged and replaced by log_failure',
     # -- validators whose ValueErrors are the application's text by contract --
     ('dashboard/core/proposals.py', 'raise ApplyFailed(str(exc) or "这项方案未能应用。", True) from None'):
         "a kind's apply refuses with a ValueError subclass carrying its own Chinese text (register_kind)",

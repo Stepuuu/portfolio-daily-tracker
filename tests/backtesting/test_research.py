@@ -8,7 +8,7 @@ import pytest
 
 from backtesting.research import (
     ResearchConfig, build_features, build_labels, register_template,
-    run_experiment, run_research, templates, _simulate,
+    run_experiment, run_research, templates, _combined, _simulate,
 )
 
 
@@ -136,6 +136,36 @@ def test_multi_symbol_summary_uses_common_dates():
     assert result["manifest"]["symbols"] == ["AAA", "BBB"]
 
 
+def test_a_day_one_stock_did_not_trade_is_not_lost_from_the_combined_curve():
+    rows = lambda values: [{"date": day, "strategy": value, "benchmark": value} for day, value in values]
+    combined = _combined({"AAA": rows([("2024-01-02", 1.0), ("2024-01-03", 1.1), ("2024-01-04", 1.21)]),
+                          "BBB": rows([("2024-01-02", 1.0), ("2024-01-04", 1.0)])})
+    assert [row["date"] for row in combined] == ["2024-01-02", "2024-01-04"]
+    # AAA gained 21% between the two common days, 10% of it on the day only it traded.
+    assert combined[-1]["strategy"] == pytest.approx(1.105)
+    assert combined[-1]["benchmark"] == pytest.approx(1.105)
+
+
+def test_equal_prices_with_different_gaps_combine_between_the_two_components():
+    full = bars()
+    gaps = {"AAA": [410, 411, 412, 455], "BBB": [405, 430, 431, 470, 471]}
+    frames = {symbol: full.drop(full.index[missing]) for symbol, missing in gaps.items()}
+    result = run_experiment(frames, {"template": "momentum"})
+    curves = {symbol: {row["date"]: row for row in item["equity"]} for symbol, item in result["results"].items()}
+    assert len(result["equity"]) > 60
+    for row in result["equity"]:
+        for name in ("strategy", "benchmark"):
+            parts = [curve[row["date"]][name] for curve in curves.values()]
+            assert min(parts) - 1e-9 <= row[name] <= max(parts) + 1e-9, (row["date"], name)
+
+
+def test_mixed_markets_are_said_first():
+    mixed = run_experiment({"600519": bars(), "AAPL": bars(), "HKG:00700": bars()}, {"template": "momentum"})
+    assert mixed["warnings"][0].startswith("Mixed markets: CN, HK, US.")
+    one = run_experiment({"600519": bars(), "SHE:000858": bars()}, {"template": "momentum"})
+    assert not any(warning.startswith("Mixed markets") for warning in one["warnings"])
+
+
 def test_metadata_extension_runs_through_real_pipeline():
     import backtesting.research as module
     try:
@@ -179,3 +209,15 @@ def test_flat_prices_produce_finite_results_and_no_fake_superiority():
     json.dumps(result, allow_nan=False)
     assert result["metrics"]["test"]["improvement_pct"] is None
     assert result["metrics"]["test"]["mae"] == 0
+
+
+def test_stocks_that_disagree_share_one_verdict_on_the_validation_set():
+    """One stock above the baseline and one below: the lessons state the combined figure and how many agree."""
+    from backtesting.research import _lessons
+
+    better, worse = "验证集误差优于基线", "验证集未优于简单基线"
+    text = "".join(_lessons(-1.5, [2.0, -4.0]))
+    assert worse in text and better not in text and "2 只股票里有 1 只" in text
+    text = "".join(_lessons(1.5, [2.0, 1.0]))
+    assert better in text and worse not in text and "只股票里" not in text
+    assert worse in _lessons(None)[0]
