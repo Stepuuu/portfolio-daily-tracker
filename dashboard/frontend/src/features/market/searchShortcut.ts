@@ -12,6 +12,11 @@ export interface ShortcutKey {
   target: EventTarget | { tagName?: string; isContentEditable?: boolean; type?: string } | null
 }
 
+/** The keys as this computer names them (`navigator.platform`): ⌘K on Apple's, Ctrl K elsewhere. */
+export function searchKeys(platform: string | undefined): string {
+  return /Mac|iPhone|iPad/.test(platform ?? '') ? '⌘K' : 'Ctrl K'
+}
+
 /** Input types that are clicked, not typed in. */
 const NOT_TYPED = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
 

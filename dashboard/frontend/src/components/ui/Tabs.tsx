@@ -72,9 +72,10 @@ export function SegmentedControl<T extends string>({
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cx(
               'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-[5px] transition-colors duration-[120ms]',
-              size === 'sm' ? 'h-6 px-2 text-table' : 'h-7 px-3 text-body coarse:h-9',
+              size === 'sm' ? 'h-6 px-2 text-table coarse:h-9 coarse:px-2.5' : 'h-7 px-3 text-body coarse:h-9',
               selected
-                ? 'bg-surface-3 font-medium text-fg shadow-[0_0_0_1px_rgb(var(--border)),0_1px_2px_rgb(0_0_0/0.06)]'
+                // The outline tells it apart from the track, at least 3:1 in both themes (tests/tokens.test.mjs).
+                ? 'bg-surface-3 font-medium text-fg ring-1 ring-inset ring-line-input'
                 : 'text-fg-2 hover:text-fg',
               'disabled:cursor-not-allowed disabled:opacity-50',
               focusRing,

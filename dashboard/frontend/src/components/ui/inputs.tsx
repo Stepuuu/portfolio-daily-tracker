@@ -17,7 +17,7 @@ const CONTROL = cx(
   'aria-[invalid=true]:border-warn aria-[invalid=true]:focus:border-warn aria-[invalid=true]:focus:ring-warn',
   'disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-fg-3 read-only:bg-surface-2',
 )
-const HEIGHT = { sm: 'h-7 text-table', md: 'h-8 text-body coarse:h-10' } as const
+const HEIGHT = { sm: 'h-7 text-table coarse:h-9', md: 'h-8 text-body coarse:h-10' } as const
 
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'prefix' | 'size'> {
   /** Text or icon inside the field, before the value (e.g. "¥"). */
@@ -249,7 +249,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   if (!label) return <span className={cx('inline-flex', className)}>{box}</span>
   return (
     <label className={cx('inline-flex min-w-0 items-start gap-2 text-body text-fg', disabled ? 'cursor-not-allowed text-fg-3' : 'cursor-pointer', className)}>
-      <span className="flex h-[22px] items-center">{box}</span>
+      <span className="flex h-[1.375rem] items-center">{box}</span>
       <span className="min-w-0">
         {label}
         {description && <span className="block text-table text-fg-3">{description}</span>}

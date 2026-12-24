@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  SHOWN_PLACES, UNAVAILABLE, currencySymbol, fmtCompact, fmtDate, fmtDateTime, fmtLong, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty,
-  fmtRelative, fmtTime, longLine, longLineOrNull, normalizeNumberInput, ratioPercent, parseNumberInput, priceDigits, stepNumberInput, toneOf,
+  SHOWN_PLACES, UNAVAILABLE, currencySymbol, fmtAmount, fmtClose, fmtCompact, fmtCost, fmtDate, fmtDateTime, fmtLong, fmtMoney, fmtNumber, fmtPct,
+  fmtPrice, fmtQty, fmtRate, fmtRatio, fmtRelative, fmtTime, longLine, longLineOrNull, normalizeNumberInput, ratioPercent, parseNumberInput, priceDigits, stepNumberInput, toneOf,
 } from '../src/lib/format.ts';
 
 const MISSING = [null, undefined, '', '   ', 'abc', '1,234', NaN, Infinity, -Infinity, '1e', '.', '-'];
@@ -191,6 +191,69 @@ test('a ratio in percent units, exactly, so its places are counted as shown', ()
   assert.equal(ratioPercent(1e-9), '0.0000001');
   assert.equal(ratioPercent(null), null);
   assert.equal(fmtLong(ratioPercent(0.123456789012), (v) => fmtPct(v, { signed: true, exact: true })).text, '≈+12.3456789%');
+});
+
+test('derived figures: a few places, no ≈, the full value kept', () => {
+  assert.deepEqual(fmtAmount('-266560.54304762', 'CNY', { signed: true }), {
+    text: '-¥266,560.54', full: '-¥266,560.54304762', label: '-¥266,560.54，完整值 -¥266,560.54304762',
+  });
+  assert.deepEqual(fmtAmount('1234.5', 'HKD'), { text: 'HK$1,234.50' }, 'nothing dropped: no full value');
+  assert.deepEqual(fmtAmount('1234.5000000000000', 'USD', { signed: true }), { text: '+$1,234.50' }, 'zeros lose nothing');
+  assert.equal(fmtAmount('0.005', 'CNY').text, '¥0.01', 'half away from zero');
+  assert.equal(fmtAmount('-0.005', 'CNY').text, '-¥0.01');
+  assert.equal(fmtAmount('12.5', 'JPY').text, 'JPY 12.50');
+  // An average cost: three places, four for ETFs, funds and costs under 1.
+  assert.deepEqual(fmtCost('51.47083333333333333333333333', 'CNY'), {
+    text: '¥51.471', full: '¥51.47083333333333333333333333', label: '¥51.471，完整值 ¥51.47083333333333333333333333',
+  });
+  assert.equal(fmtCost('380', 'HKD').text, 'HK$380.000');
+  assert.equal(fmtCost('1.18034999', 'CNY', 'etf').text, '¥1.1803');
+  assert.equal(fmtCost('2.5', 'CNY', 'fund').text, '¥2.5000');
+  assert.equal(fmtCost('0.8437', 'USD').text, '$0.8437');
+  assert.equal(fmtRate('0.918649').text, '0.9186');
+  assert.equal(fmtRate('7.1').text, '7.1000');
+  assert.equal(fmtRatio('0.1142').text, '11.42%');
+  assert.equal(fmtRatio('0.1142', { signed: true }).text, '+11.42%');
+  assert.deepEqual(fmtRatio('-0.20683333', { signed: true }), { text: '-20.68%', full: '-20.683333%', label: '-20.68%，完整值 -20.683333%' });
+  assert.equal(fmtRatio('0').text, '0.00%');
+  assert.equal(fmtRatio('1e-1').text, '10.00%');
+});
+
+test('a close that was stored as a binary number is rounded like every price, its digits kept for the full value', () => {
+  assert.deepEqual(fmtClose(360.6000061, 'HKD'), { text: 'HK$360.600', full: 'HK$360.6000061', label: 'HK$360.600，完整值 HK$360.6000061' });
+  assert.deepEqual([fmtClose('0.89300001', 'CNY').text, fmtClose('0.89300001', 'CNY').full], ['¥0.893', '¥0.89300001']);
+  assert.deepEqual([fmtClose('206.88999939', 'CNY').text, fmtClose('206.88999939', 'CNY').full], ['¥206.89', '¥206.88999939']);
+  assert.deepEqual(fmtClose('36.2', 'CNY'), { text: '¥36.20' }, 'nothing dropped: no full value');
+  assert.equal(fmtClose('1.2345', 'CNY', 'fund').text, '¥1.235', 'a fund has three places');
+  assert.equal(fmtClose(1.2309999, 'CNY', 'etf').text, '¥1.231');
+  assert.equal(fmtClose('0.7', 'CNY').text, '¥0.70', 'never fewer than its market has');
+  assert.equal(fmtClose('0.03425', 'HKD').text, 'HK$0.0343');
+  assert.equal(fmtClose(null, 'CNY').text, UNAVAILABLE);
+  for (const value of [360.6000061, 0.89300001, 206.88999939]) assert.doesNotMatch(fmtClose(value, 'CNY').text, /≈/);
+});
+
+test('derived figures: what is not zero never reads as zero', () => {
+  assert.deepEqual(fmtAmount('0.0032', 'CNY'), { text: '¥0.003', full: '¥0.0032', label: '¥0.003，完整值 ¥0.0032' });
+  assert.equal(fmtAmount('-0.0000041', 'CNY', { signed: true }).text, '-¥0.000004');
+  assert.equal(fmtCost('0.0032', 'CNY').text, '¥0.0032');
+  assert.equal(fmtCost('0.00000612', 'USD').text, '$0.000006');
+  assert.equal(fmtRatio('0.0000123').text, '0.001%');
+  assert.equal(fmtRate('0.00001').text, '0.00001');
+  // Dust under 0.00000001: the full value says so.
+  assert.deepEqual(fmtAmount('0.0000000000000000004', 'CNY'), {
+    text: '¥0.00', full: '¥0.0000000000000000004', label: '¥0.00，完整值 ¥0.0000000000000000004',
+  });
+  assert.deepEqual(fmtAmount('0', 'CNY', { signed: true }), { text: '¥0.00' });
+  assert.deepEqual(fmtAmount('-0.00', 'CNY'), { text: '¥0.00' });
+});
+
+test('derived figures: missing or unreadable is 不可用', () => {
+  for (const value of [null, undefined, '', 'n/a', NaN]) {
+    assert.deepEqual(fmtAmount(value, 'CNY'), { text: UNAVAILABLE });
+    assert.deepEqual(fmtCost(value, 'CNY'), { text: UNAVAILABLE });
+    assert.deepEqual(fmtRate(value), { text: UNAVAILABLE });
+    assert.deepEqual(fmtRatio(value), { text: UNAVAILABLE });
+  }
 });
 
 test('toneOf: sign of raw or formatted values; zero and unknown are flat', () => {

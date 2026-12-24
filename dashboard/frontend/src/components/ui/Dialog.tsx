@@ -1,7 +1,7 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useToastStore } from '@/lib/toast'
-import { IconButton } from './Button'
+import { Button, IconButton } from './Button'
 import { cx } from './cx'
 import { firstFocusable, useLatest } from './hooks'
 
@@ -19,6 +19,11 @@ export interface DialogProps {
   footer?: ReactNode
   /** Default true. Turn off for forms where a stray click would lose typing. */
   closeOnBackdrop?: boolean
+  /**
+   * For a form: once something was typed or chosen in it, Esc and the close button first ask 放弃已填内容？. A 取消
+   * button of the form's own does not ask.
+   */
+  askBeforeDiscard?: boolean
   className?: string
   children: ReactNode
 }
@@ -50,7 +55,7 @@ function unlockScroll() {
  * the dialog itself. On phones md/lg/sheet fill the screen.
  */
 export function Dialog({
-  open, onClose, title, description, size = 'md', footer, closeOnBackdrop = true, className, children,
+  open, onClose, title, description, size = 'md', footer, closeOnBackdrop = true, askBeforeDiscard = false, className, children,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -58,12 +63,31 @@ export function Dialog({
   const pressedOnBackdrop = useRef(false)
   const titleId = useId()
   const descriptionId = useId()
-  const close = useLatest(onClose)
+  const [asking, setAsking] = useState(false)
+  const typed = useRef(false)
+  const askedFrom = useRef<HTMLElement | null>(null)
+  const keep = useRef<HTMLButtonElement>(null)
+  const goOn = () => {
+    setAsking(false)
+    if (askedFrom.current?.isConnected) askedFrom.current.focus()
+  }
+  const close = useLatest(() => {
+    if (!askBeforeDiscard || !typed.current) return onClose()
+    // Esc on the question itself means the safe answer.
+    if (asking) return goOn()
+    askedFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setAsking(true)
+  })
+  useLayoutEffect(() => {
+    if (asking) keep.current?.focus()
+  }, [asking])
 
   // Layout effect: open and close before paint, so an empty dialog never flashes.
   useLayoutEffect(() => {
     const dialog = ref.current
     if (!dialog || !open) return
+    typed.current = false
+    setAsking(false)
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!dialog.open) dialog.showModal()
     lockScroll()
@@ -88,8 +112,14 @@ export function Dialog({
       tabIndex={-1}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
+      onKeyDown={(event) => {
+        // Here and not only in onCancel: a browser closes a dialog by itself on the second Esc in a row.
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        close.current()
+      }}
       onCancel={(event) => {
-        // Esc: let the owner decide (it sets open=false), so state and DOM stay in step.
+        // The back gesture: let the owner decide (it sets open=false), so state and DOM stay in step.
         event.preventDefault()
         close.current()
       }}
@@ -116,9 +146,25 @@ export function Dialog({
             </div>
             <IconButton icon={X} label="关闭" size="sm" tipSide="bottom" tipAlign="end" onClick={() => close.current()} className="-mr-2 -mt-1" />
           </header>
-          <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
+          <div
+            ref={bodyRef}
+            className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+            onInput={() => {
+              typed.current = true
+              if (asking) setAsking(false)
+            }}
+          >
+            {children}
+          </div>
+          {asking && (
+            <div role="alert" className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-6">
+              <span className="mr-auto text-body text-fg">放弃已填内容？</span>
+              <Button ref={keep} variant="secondary" onClick={goOn}>继续填写</Button>
+              <Button variant="warn-outline" onClick={onClose}>放弃</Button>
+            </div>
+          )}
           {footer && (
-            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-6">
+            <footer className={cx('flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-6', asking && 'hidden')}>
               {footer}
             </footer>
           )}

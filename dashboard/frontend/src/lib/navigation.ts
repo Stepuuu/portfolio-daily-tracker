@@ -12,13 +12,24 @@ export interface PageLike {
   label: string
   /** Modes that show the page; every mode when omitted. */
   modes?: Mode[]
+  /** Only when the backend has this optional part. */
+  feature?: string
+  /** Pages outside the navigation: the entry they are marked under (`lab`: in research-only mode). */
+  under?: { default: string; lab?: string }
 }
+
+/** unknown: the backend has not said yet. The page waits, and is neither listed nor sent elsewhere. */
+export type FeatureState = 'unknown' | 'present' | 'absent'
+/** What is known about each optional part, by its name. */
+export type Features = Record<string, FeatureState>
 
 export interface SectionLike<P extends PageLike = PageLike> {
   id: string
   label: string
   pages: P[]
   mobile: 'primary' | 'more'
+  /** Modes in which the section's link opens another page than its first. */
+  home?: Partial<Record<Mode, string>>
 }
 
 export interface Redirect {
@@ -82,10 +93,14 @@ export function allowedIn(item: { modes?: Mode[] }, mode: Mode): boolean {
   return !item.modes || item.modes.includes(mode)
 }
 
-/** Sections with only the pages the mode shows; sections left empty are dropped. */
-export function visibleSections<P extends PageLike, S extends SectionLike<P>>(sections: S[], mode: Mode): S[] {
+/**
+ * Sections with only the pages the mode shows; sections left empty are dropped. With `features`, also
+ * without the pages of an optional part that is not there or not known yet.
+ */
+export function visibleSections<P extends PageLike, S extends SectionLike<P>>(sections: S[], mode: Mode, features?: Features): S[] {
+  const shown = (page: P) => allowedIn(page, mode) && (!features || !page.feature || features[page.feature] === 'present')
   return sections
-    .map((section) => ({ ...section, pages: section.pages.filter((page) => allowedIn(page, mode)) }))
+    .map((section) => ({ ...section, pages: section.pages.filter(shown) }))
     .filter((section) => section.pages.length > 0)
 }
 
@@ -131,9 +146,54 @@ export function resolveRedirect(redirects: Redirect[], pathname: string, search 
   return `${target}${query}${hash || ownHash}`
 }
 
-/** The first page of the first section the mode shows: where `/` goes when 今日 is not available. */
-export function homePath<P extends PageLike, S extends SectionLike<P>>(sections: S[], mode: Mode): string {
-  return visibleSections(sections, mode)[0]?.pages[0]?.path ?? '/'
+/** Where a section's own link leads: its first page, or the one named for the mode. */
+export function sectionHome(section: SectionLike, mode: Mode): string {
+  const named = section.home?.[mode]
+  return section.pages.find((page) => page.path === named)?.path ?? section.pages[0]?.path ?? '/'
+}
+
+/** The first section's page: where a page the mode does not show, or one of a missing part, leads. */
+export function homePath(sections: SectionLike[], mode: Mode): string {
+  const first = visibleSections<PageLike, SectionLike>(sections, mode)[0]
+  return first ? sectionHome(first, mode) : '/'
+}
+
+/** The navigation's entry for a page: the page itself, or the one a page outside the navigation is under. */
+export function entryOf(page: PageLike, mode: Mode): string {
+  return (mode === 'lab' ? page.under?.lab : undefined) ?? page.under?.default ?? page.path
+}
+
+/** `/reports/:id` against `/reports/a-1`: each part equal, or a `:name` that takes any one part. */
+export function matchesPattern(pattern: string, pathname: string): boolean {
+  const parts = normalizePath(pathname).split('/')
+  const wanted = pattern.split('/')
+  return parts.length === wanted.length && wanted.every((part, index) => (part.startsWith(':') ? parts[index] !== '' : part === parts[index]))
+}
+
+export interface Place<P extends PageLike = PageLike, S extends SectionLike<P> = SectionLike<P>> {
+  section: S
+  /** The page that is open, whether or not the navigation lists it. */
+  page: P
+  /** The path of the navigation's entry it is marked under. */
+  entry: string
+}
+
+/** Where a URL is: its page, its section and the entry to mark. Null for an address without a page. */
+export function placeOf<P extends PageLike, S extends SectionLike<P>>(sections: S[], hidden: P[], pathname: string, mode: Mode): Place<P, S> | null {
+  const listed = findPage<P, S>(sections, pathname)
+  if (listed && listed.page.path === normalizePath(pathname)) return { ...listed, entry: listed.page.path }
+  const page = hidden.find((route) => route.under && matchesPattern(route.path, pathname))
+  if (page) {
+    const entry = entryOf(page, mode)
+    const section = sections.find((item) => item.pages.some((other) => other.path === entry))
+    return section ? { section, page, entry } : null
+  }
+  return listed ? { ...listed, entry: listed.page.path } : null
+}
+
+/** The pages listed under a section's link: all but one that only repeats the section's own name. */
+export function listedPages<P extends PageLike>(section: SectionLike<P>): P[] {
+  return section.pages.filter((page) => page.label !== section.label)
 }
 
 /** The bottom bar's own entries and the ones under 更多. With no primary section, all of them show. */
@@ -141,6 +201,19 @@ export function mobileSplit<S extends SectionLike>(sections: S[]): { primary: S[
   const primary = sections.filter((section) => section.mobile === 'primary')
   if (!primary.length) return { primary: sections, more: [] }
   return { primary, more: sections.filter((section) => section.mobile !== 'primary') }
+}
+
+/**
+ * What 更多 lists on a phone: the pages of the bottom bar's sections that their own entry does not open,
+ * then the other sections. Empty when the bottom bar shows every section (research-only mode).
+ */
+export function moreGroups<P extends PageLike, S extends SectionLike<P>>(sections: S[], mode: Mode): S[] {
+  const { primary, more } = mobileSplit<S>(sections)
+  if (!more.length) return []
+  const rest = primary
+    .map((section) => ({ ...section, pages: section.pages.filter((page) => page.path !== sectionHome(section, mode)) }))
+    .filter((section) => section.pages.length > 0)
+  return [...rest, ...more]
 }
 
 /** The browser tab title: "回测 · 研究", or just "今日" when page and section share a name. */

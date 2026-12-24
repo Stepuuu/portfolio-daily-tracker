@@ -6,8 +6,11 @@
 // - Decimal strings from the backend are formatted digit by digit (no binary rounding) and rounded
 //   half away from zero, like the ledger; with `exact` they keep every digit they have (backend figures
 //   on the desk pages). Formatting is for display only: never add up the results.
-// - A backend figure with more than 8 fraction digits (a derived price, an average cost) goes through
-//   `fmtLong`: shown rounded to 8 places with "≈", the full value kept for the title and screen readers.
+// - A recorded figure with more than 8 fraction digits goes through `fmtLong`: shown rounded to 8 places with
+//   "≈", the full value kept for the title and screen readers.
+// - A derived figure (profit, market value, average cost, percentage) goes through `fmtAmount`, `fmtCost`,
+//   `fmtRate` or `fmtRatio`, a close from a snapshot or a daily bar through `fmtClose`: a few places, no "≈", the
+//   full value one tap away in LongValue.
 // - Signs are explicit where asked (`signed`), zero has no sign, and "-0.001" rounded to 0.00 shows 0.00.
 import { pnlDirection, type PnlDirection } from './pnlColor.ts'
 
@@ -146,15 +149,19 @@ export function fmtMoney(value: NumericInput, currency: Currency | string, optio
 
 /**
  * Short form for large headline figures: "12.31万", "¥1.20亿" (with a currency). Below 10,000 the
- * value is shown in full. Use only for Stat size="lg" and put the exact value in its `exactTitle`.
+ * value is shown in full; `unit` keeps 万 for every size (one unit per column). Use only for Stat size="lg" and
+ * put the exact value in its `exactTitle`.
  */
-export function fmtCompact(value: NumericInput, currency?: Currency | string, options: { signed?: boolean } = {}): string {
+export function fmtCompact(value: NumericInput, currency?: Currency | string, options: { signed?: boolean; unit?: '万' } = {}): string {
   const decimal = parseDecimal(value)
   if (!decimal) return UNAVAILABLE
   const prefix = currency ? currencySymbol(currency) + (SYMBOLS[currency] ? '' : ' ') : ''
   let rounded = round(decimal, 2)
   let unit = ''
-  if (rounded.int.length >= 5) {
+  if (options.unit) {
+    rounded = round(shift(decimal, -4), 2)
+    unit = options.unit
+  } else if (rounded.int.length >= 5) {
     rounded = round(shift(decimal, -4), 2)
     unit = '万'
     if (rounded.int.length >= 5) {
@@ -213,7 +220,8 @@ export const SHOWN_PLACES = 8
 /**
  * A figure as the page shows it. `text` is what is printed. When the value has more than 8 fraction digits,
  * `text` is "≈" and the value rounded half up to 8 places, `full` is the value with every digit (the element's
- * title) and `label` its accessible name ("约 32.01666667，完整值 32.016666666666666666666666667").
+ * title) and `label` its accessible name ("约 32.01666667，完整值 32.016666666666666666666666667"). A derived figure
+ * (`fmtAmount` and the others) has fewer places and no "≈"; `full` is set the same way when digits were dropped.
  */
 export interface Shown {
   text: string
@@ -224,7 +232,7 @@ export interface Shown {
 const allDigits = (value: NumericInput) => fmtNumber(value, { digits: 0, exact: true })
 
 /**
- * The one place a backend figure may be rounded for display. A decimal with at most 8 fraction digits is
+ * The one rounding a recorded figure may get for display. A decimal with at most 8 fraction digits is
  * `format`ted with every digit, as before; one with more is rounded half up (away from zero) to 8 places,
  * digit by digit, marked "≈", and keeps its full value in `full` / `label`. The rounded value loses its
  * trailing zeros before `format` pads it to its own minimum (a cost basis 61764.99999999999999999999996
@@ -270,6 +278,98 @@ export function longLine(build: (pick: ShownPick) => string): Shown {
 /** `longLine` for a builder that may have nothing to show (null). */
 export function longLineOrNull(build: (pick: ShownPick) => string | null): Shown | null {
   return build(shownText) === null ? null : longLine((pick) => build(pick) ?? '')
+}
+
+// ---------------------------------------------------------------------------------------------
+// Derived figures: rounded for display
+//
+// A recorded value (event price, fee, quantity, amount, plan prices, import and booking previews) keeps every
+// digit, through `fmtLong`. A value worked out from others (a profit, a market value, an average cost, a
+// percentage) is shown with these few places and keeps its full value one tap away (LongValue). Rounding alone
+// is not an estimate, so there is no "≈": "≈" and 估算 are for conversions and estimates only.
+
+/**
+ * `value` rounded half away from zero to `places`, `print`ed. A value that is not zero never reads as zero: it
+ * gets the fewest places, up to 8, that show a digit ("0.0032" → "0.003"). `full` and `label` are set when
+ * digits were dropped. What is under 0.00000001 (dust from a division) reads as zero with its full value kept.
+ */
+function shorten(value: NumericInput, places: number, print: (decimal: Decimal) => string): Shown {
+  const decimal = parseDecimal(value)
+  if (!decimal) return { text: UNAVAILABLE }
+  let shown = places
+  if (!isZero(decimal) && isZero(round(decimal, places))) {
+    const first = decimal.frac.search(/[1-9]/) + 1
+    if (first <= SHOWN_PLACES) shown = first
+  }
+  const text = print(round(decimal, shown))
+  if (/^0*$/.test(decimal.frac.slice(shown))) return { text }
+  const full = print({ ...decimal, frac: decimal.frac.replace(/0+$/, '') })
+  return { text, full, label: `${text}，完整值 ${full}` }
+}
+
+const withSymbol = (decimal: Decimal, currency: Currency | string, signed: boolean) =>
+  `${signOf(decimal, signed)}${currencySymbol(currency)}${SYMBOLS[currency] ? '' : ' '}${body(decimal)}`
+
+/** A derived amount of money, two places: "¥1,234.57", "-HK$266,560.54". */
+export function fmtAmount(value: NumericInput, currency: Currency | string, options: { signed?: boolean } = {}): Shown {
+  return shorten(value, 2, (decimal) => withSymbol(decimal, currency, Boolean(options.signed)))
+}
+
+/** An average cost: three places, four for ETFs and funds and for costs under 1: "¥51.471", "HK$0.8437". */
+export function fmtCost(value: NumericInput, currency: Currency | string, kind: InstrumentKind = 'stock'): Shown {
+  const under1 = parseDecimal(value)?.int === '0'
+  return shorten(value, kind === 'etf' || kind === 'fund' || under1 ? 4 : 3, (decimal) => withSymbol(decimal, currency, false))
+}
+
+/**
+ * A price that is no record of the owner's: a snapshot's close, a daily bar's, the price an estimated trade takes from a
+ * snapshot. The places of its market, and up to four for one under 1 that has them: "¥206.89", "HK$360.600", "¥0.893".
+ * Such prices come from binary numbers ("360.6000061"): what stands after those places is kept in `full`.
+ */
+export function fmtClose(value: NumericInput, currency: Currency | string, kind: InstrumentKind = 'stock'): Shown {
+  const decimal = parseDecimal(value)
+  const fine = decimal?.int === '0' ? round(decimal, 4).frac.replace(/0+$/, '').length : 0
+  return shorten(value, Math.max(priceDigits(currency, kind), fine), (shown) => withSymbol(shown, currency, false))
+}
+
+/** An exchange rate, four places: "0.9186", "7.1032". */
+export function fmtRate(value: NumericInput): Shown {
+  return shorten(value, 4, (decimal) => signOf(decimal, false) + body(decimal))
+}
+
+/** A ratio from the backend as a percentage, two places: "0.1142" → "11.42%", signed "+11.42%". */
+export function fmtRatio(ratio: NumericInput, options: { signed?: boolean } = {}): Shown {
+  return shorten(ratioPercent(ratio), 2, (decimal) => `${signOf(decimal, Boolean(options.signed))}${body(decimal)}%`)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chart axes: round marks, as short as they can be. Never for a figure.
+
+const trimmed = (decimal: Decimal): Decimal => ({ ...decimal, frac: decimal.frac.replace(/0+$/, '') })
+
+/** "0", "5,000", "125万", "1.2亿". */
+export function axisAmount(mark: number): string {
+  const decimal = parseDecimal(mark)
+  if (!decimal) return ''
+  const [places, unit] = decimal.int.length >= 9 ? [-8, '亿'] as const : decimal.int.length >= 5 ? [-4, '万'] as const : [0, ''] as const
+  const short = trimmed(shift(decimal, places))
+  return `${signOf(short, false)}${body(short)}${unit}`
+}
+
+/** A ratio mark in percent: 0.05 → "5%", signed "+5%". */
+export function axisRatio(mark: number, options: { signed?: boolean } = {}): string {
+  const decimal = parseDecimal(ratioPercent(mark))
+  if (!decimal) return ''
+  const short = trimmed(decimal)
+  return `${signOf(short, Boolean(options.signed))}${body(short)}%`
+}
+
+/** A price, an index or a net value: "1.05", "3,200". */
+export function axisNumber(mark: number): string {
+  const decimal = parseDecimal(mark)
+  if (!decimal) return ''
+  const short = trimmed(decimal)
+  return signOf(short, false) + body(short)
 }
 
 // ---------------------------------------------------------------------------------------------

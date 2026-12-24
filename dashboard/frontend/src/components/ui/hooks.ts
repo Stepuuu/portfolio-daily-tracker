@@ -10,9 +10,9 @@ export function useTheme(): Theme {
 
 // Fallbacks for the first render outside a browser; the real values are read from tokens.css.
 const DARK_FALLBACK: Record<TokenName, string> = {
-  bg: '#0f1217', surface: '#161a21', 'surface-2': '#1d222b', 'surface-3': '#232933', border: '#272d37',
-  'border-input': '#687080', text: '#e6e8eb', 'text-2': '#a9b0bb', 'text-3': '#999fab', accent: '#7ea7f4',
-  'accent-fg': '#0f1217', up: '#f97066', down: '#3fbf7f', warn: '#e5a23a',
+  bg: '#0b0e13', surface: '#141820', 'surface-2': '#1a2029', 'surface-3': '#222831', border: '#29303c',
+  'border-input': '#6c7586', text: '#e6e8eb', 'text-2': '#a9b0bb', 'text-3': '#999fab', accent: '#86b4ea',
+  'accent-fg': '#0b0e13', up: '#f97066', down: '#3fbf7f', warn: '#e5a23a', 'chart-2': '#7d58d6', 'chart-3': '#19a9c4',
 }
 
 const tokenCache = new Map<Theme, Record<TokenName, string>>()

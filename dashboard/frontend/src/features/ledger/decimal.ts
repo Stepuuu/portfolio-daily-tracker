@@ -65,6 +65,18 @@ export function decMul(a: string | null | undefined, b: string | null | undefine
   return format({ units: x.units * y.units, scale: x.scale + y.scale })
 }
 
+/** a ÷ b, rounded half away from zero to `places` digits; null when either is not a decimal or b is zero. */
+export function decDiv(a: string | null | undefined, b: string | null | undefined, places: number): string | null {
+  const x = parse(a)
+  const y = parse(b)
+  if (!x || !y || y.units === 0n) return null
+  const top = x.units * 10n ** BigInt(y.scale + places)
+  const bottom = y.units * 10n ** BigInt(x.scale)
+  const size = (value: bigint) => (value < 0n ? -value : value)
+  const units = (2n * size(top) + size(bottom)) / (2n * size(bottom))
+  return format({ units: (top < 0n) !== (bottom < 0n) ? -units : units, scale: places })
+}
+
 /** −a. */
 export function decNeg(a: string | null | undefined): string | null {
   const x = parse(a)

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import {
   applyChosenExchanges, arrangeResults, codeMatches, codeOf, describeResult, enterAction, exactMatch, identityKey, identityOf,
   inferInstrument, inferredResults, instrumentLabel, isExchangeChoice, moveActive, normalizeQuery, optionKey, optionsOf, qualifiedInput,
-  sameTicker, typedChoice,
+  sameTicker, stockName, typedChoice,
 } from '../src/lib/instrument.ts';
 
 function result(ticker, overrides = {}) {
@@ -35,6 +35,13 @@ test('the prefix table: six-digit codes go to their exchange, never to an index'
     assert.equal(inferred.supported, true, code);
     assert.equal(inferred.currency, 'CNY', code);
   }
+});
+
+test('a stock is shown by its name, and by its bare code when no name is known', () => {
+  assert.equal(stockName('示例股份', 'SHA:609999'), '示例股份');
+  for (const none of [null, undefined, '', '  ', 'SHA:609999', '609999', 'sha:609999']) assert.equal(stockName(none, 'SHA:609999'), '609999', String(none));
+  assert.equal(stockName(null, 'NYSE:DEMO'), 'DEMO');
+  assert.equal(stockName('', 'DEMO'), 'DEMO');
 });
 
 test('codes the ledger cannot hold are unsupported with a reason', () => {

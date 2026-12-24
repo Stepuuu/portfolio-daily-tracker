@@ -45,6 +45,14 @@ const HEX: Record<PnlDirection, string> = {
   get flat() { return tokenHex('text-3', '#999fab') },
 }
 
+// Heatmap cells: the larger the move, the deeper the shade (steps in lib/chart.ts `heatStep`). The cell's own
+// text stays the primary text colour and carries the sign.
+const HEAT_CLASS: Record<PnlDirection, readonly string[]> = {
+  up: ['bg-surface-2', 'bg-up/10', 'bg-up/20', 'bg-up/30', 'bg-up/40'],
+  down: ['bg-surface-2', 'bg-down/10', 'bg-down/20', 'bg-down/30', 'bg-down/40'],
+  flat: ['bg-surface-2', 'bg-surface-2', 'bg-surface-2', 'bg-surface-2', 'bg-surface-2'],
+}
+
 /** Text colour. `tone` is the page background: 'dark' (default) or 'light' (the backtest page). */
 export function pnlTextClass(value: number | PnlDirection | null | undefined, tone: PnlTone = 'dark'): string {
   return TEXT_CLASS[tone][resolve(value)]
@@ -58,6 +66,11 @@ export function pnlPanelClass(value: number | PnlDirection | null | undefined): 
 /** Solid fill for progress bars. */
 export function pnlBarClass(value: number | PnlDirection | null | undefined): string {
   return BAR_CLASS[resolve(value)]
+}
+
+/** Fill of a heatmap cell; `step` 0 (nothing) to 4 (the largest moves). */
+export function pnlHeatClass(value: number | PnlDirection | null | undefined, step: 0 | 1 | 2 | 3 | 4): string {
+  return HEAT_CLASS[resolve(value)][step]
 }
 
 /** Hex colour for SVG and chart strokes. */

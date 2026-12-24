@@ -65,6 +65,17 @@ export function codeOf(ticker: string | null | undefined): string {
   return index >= 0 ? ticker.slice(index + 1) : ticker
 }
 
+/**
+ * The name a page shows for a stock: its own, or the bare code when none is known. Some records keep the ticker where a
+ * name belongs ("SHA:600519"); that is no name either.
+ */
+export function stockName(name: string | null | undefined, ticker: string): string {
+  const own = name?.trim() ?? ''
+  const code = codeOf(ticker) || ticker
+  const upper = own.toUpperCase()
+  return own && upper !== ticker.toUpperCase() && upper !== code.toUpperCase() ? own : code
+}
+
 export interface ResultDisplay {
   /** The name, else the code, else what was typed. */
   title: string
