@@ -82,7 +82,7 @@ The close snapshot uses the `proxy` setting in the portfolio's `config.json` for
 |---|---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | none | keys for the official addresses. A key set here wins over one saved by the wizard |
 | `TRACKER_AGENT_BREADTH` | off | `1`: tools for market breadth and sectors |
-| `TRACKER_AGENT_CLS_FLASH` | off | `1`: the 财联社 news flash tool |
+| `TRACKER_AGENT_CLS_FLASH` | off | `1`: the news flash tool of CLS, a Chinese financial news service |
 | `CLAUDE_SKILLS_DIR` | none | a directory of extra skill files for the assistant's instructions |
 
 ## Research and extensions

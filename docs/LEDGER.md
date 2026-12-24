@@ -9,19 +9,20 @@ including when your machine is already a container instance.
 
 1. Run `make setup`, then `make start`, and open `http://localhost:3000/setup`
    (on a fresh install the Today page sends you there once).
-2. In 账户与期初 (account and opening balance) choose how to start: 从零开始 (enter
-   native CNY/HKD/USD cash, 累计净投入 in CNY, fund value and each position's
-   quantity and cost), 导入券商文件 (a holdings statement; a 交割单 can follow once
-   the account has its opening balance, see [IMPORT.md](IMPORT.md)) or 迁移旧版持仓 (the v3.2 `holdings/<date>.json` or
+2. In **Accounts & opening** choose how to start: **Start from scratch** (enter
+   native CNY/HKD/USD cash, the contributed capital in CNY, the fund value and each
+   position's quantity and cost), **Import a broker file** (a holdings statement; a
+   settlement statement can follow once the account has its opening balance, see
+   [IMPORT.md](IMPORT.md)) or **Move earlier holdings** (the v3.2 `holdings/<date>.json` or
    `data/portfolio.json`; values the file does not establish are asked for).
-3. Review the before/after panel. Only **确认入账** (confirm) changes account balances.
-4. Record later changes with **记一笔** (press `N`): a buy, sell, dividend, cash
-   movement, transfer, currency exchange or split. To undo an entry, press 冲销 on
-   it in 流水. Review cash, share count, cost and the trade-plan check before
+3. Review the before/after panel. Only **Confirm and book** changes account balances.
+4. Record later changes with **Record an entry** (press `N`): a buy, sell, dividend, cash
+   movement, transfer, currency exchange or split. To undo an entry, press **Reverse** on
+   it in **Entries**. Review cash, share count, cost and the trade-plan check before
    confirming. An unconfirmed manual preview expires after 2 hours.
 5. Keep an investment thesis, invalidation conditions and next review date in
-   计划与复盘 › 笔记 (`/notes`). New entries preserve previous conclusions. Notes due
-   for review appear in the pre-market brief.
+   **Plans & review › Notes** (`/notes`). New entries preserve previous conclusions. Notes
+   due for review appear in the pre-market brief.
 
 `make tour` and `make demo` each offer a separate, read-only fictional portfolio with a
 confirmed ledger. They deliberately reject ledger writes. Stop the demo and use `make start`
@@ -39,10 +40,10 @@ account, date, ticker, currency, quantity, price and fee. For example:
 with a USD 2 fee.” These are fictional values; use your executed trade details.
 
 1. The AI calls `propose_ledger_events`. This saves a preview, not a transaction.
-2. The chat and the 待确认 (pending) tray in the header display pending ledger
-   proposals from the server, independently of the model's reply. **核对方案**
+2. The chat and the **Pending** tray in the header display pending ledger
+   proposals from the server, independently of the model's reply. **Review the proposal**
    opens the exact proposal on `/ledger?proposal=…`.
-3. Review native cash, quantities and costs before selecting **确认入账**.
+3. Review native cash, quantities and costs before selecting **Confirm and book**.
 4. The saved result retains the before/after comparison and receipt. Reloading
    its link shows the same result; another confirmation cannot book it twice.
    Expired proposals require a fresh preview, and discarded links show an error.
@@ -67,7 +68,7 @@ original currency; only its reported CNY value changes with FX. See
 
 | Event | Required values in addition to `kind`, `date`, `account` |
 |---|---|
-| `opening` | `cash_balances`, `contributed_cny`; optional `positions`, `fund_cny`. An API client that leaves out `contributed_cny` books 0; 记一笔, the setup wizard, the legacy preview and the assistant require it |
+| `opening` | `cash_balances`, `contributed_cny`; optional `positions`, `fund_cny`. An API client that leaves out `contributed_cny` books 0; **Record an entry**, the setup wizard, the legacy preview and the assistant require it |
 | `buy`, `sell` | `ticker`, `currency`, `quantity`, `price`; `fee` defaults to zero |
 | `deposit`, `withdrawal` | `currency`, `amount`; foreign currency requires `fx_rate` |
 | `dividend`, `fee` | `currency`, `amount` |
@@ -112,7 +113,7 @@ still recognised by its external id when only the spelling differs.
   goes below zero, or one below zero that falls further.
 - Events replay by date, then confirmation order within a day. One exception: when one
   proposal reverses an entry and books its replacement on the same day in the same
-  account (更正), the replacement takes the original's place in that day (`corrects` and
+  account (**Correct**), the replacement takes the original's place in that day (`corrects` and
   `place` on the event, written by the ledger only), so the trades after it keep
   their cost basis. If it is impossible there, for example because the larger purchase
   was paid for by a later deposit, it stands at the end of the day. Reversals preserve
@@ -124,14 +125,14 @@ still recognised by its external id when only the spelling differs.
   earlier date cannot be paid for alongside the mistaken buy it replaces), that
   account's later reversals are applied as well and it shows the corrected
   ledger for that date. The same happens when the dated view would count a mistaken
-  entry together with the one booked in its place, as after a 更正 made past midnight.
+  entry together with the one booked in its place, as after a correction made past midnight.
   Every other account keeps its dated view, and the state
   lists the corrected accounts in `as_of_corrected_accounts` (absent when there
   are none). Accounts share no cash; a transfer counts as a withdrawal from one
   account and a deposit to the other. Only a transfer that a later reversal
   removes ties its two accounts together, so that both or neither show it.
 - A back-dated entry is checked differently: booking replays every event that
-  still counts, so a reversal counts whatever its date. The 记一笔 form checks
+  still counts, so a reversal counts whatever its date. The **Record an entry** form checks
   holdings and cash with `GET /api/ledger/as-of`, which gives that same view
   (`replay_for_entry` in `dashboard/core/ledger.py`): after a sale is reversed,
   the corrected sale booked on the original date has the shares again.
@@ -140,15 +141,16 @@ still recognised by its external id when only the spelling differs.
   quotes; it is not a historical-price backfill service. Do not interpret rerunning
   an old date with latest quotes as a historical valuation.
 
-收益与回撤 (`/tracker`) shows time-weighted and money-weighted returns, worked out from the
+**Returns & drawdown** (`/tracker`) shows time-weighted and money-weighted returns, worked out from the
 daily snapshots. Separating market results from currency results for every holding remains
-planned. See [ACCOUNTING.md](ACCOUNTING.md#performance-收益与回撤).
+planned. See [ACCOUNTING.md](ACCOUNTING.md#performance-returns--drawdown).
 
 ## Broker file import
 
-`POST /api/imports/parse` reads a broker export (交割单, 资金对账单 or 持仓 from
-同花顺, 东方财富, 通达信 or a broker app: CSV, tab or space separated TXT, XLS, XLSX,
-or a web page saved as .xls; UTF-8 or GBK; at most 5 MB and 20,000 rows) and returns
+`POST /api/imports/parse` reads a broker export (a settlement, cash or holdings
+statement: 交割单, 资金对账单 or 持仓) from Tonghuashun, Eastmoney, Tongdaxin or a
+broker app (CSV, tab or space separated TXT, XLS, XLSX, or a web page saved as .xls;
+UTF-8 or GBK; at most 5 MB and 20,000 rows) and returns
 rows with a status. Nothing is booked until you review the preview and confirm it.
 The request and response shapes are documented in `dashboard/backend/api/imports.py`.
 
@@ -159,23 +161,24 @@ The request and response shapes are documented in `dashboard/backend/api/imports
 - Fees are the sum of the fee columns, checked against |发生金额| − 成交金额 when both
   exist, or derived from them. A fee that cannot be read or derived is never set
   to 0: the row needs review.
-- 逆回购 pairs become one `interest` event with the net amount. 港股通 trades
-  settled in CNY become an `fx` (CNY→HKD) plus the HKD trade. 送股 / 转增 become a
-  `split` with the exact ratio from the shares held at that date.
+- 逆回购 (reverse repo) pairs become one `interest` event with the net amount. 港股通
+  (Southbound Stock Connect) trades settled in CNY become an `fx` (CNY→HKD) plus the
+  HKD trade. 送股 / 转增 (bonus shares) become a `split` with the exact ratio from the
+  shares held at that date.
 - 新股, 配股, ETF / fund subscriptions, margin trades and unknown business types
-  need review; 撤单, 申购配号 and similar rows are skipped and listed; 北交所 and B
-  shares are unsupported.
+  need review; 撤单, 申购配号 and similar rows are skipped and listed; the Beijing
+  exchange and B shares are unsupported.
 - Imported events use `source = import:{account}` and a stable `external_id`, so
   importing the same file again adds nothing. A row whose id is already booked with
   different values is excluded and explained instead of failing the import. A row
   that matches an entry booked under another id (same account, date, security, kind
   and quantity, or the same cash amount; a 送股 that added the same shares) — entered
-  by hand, or imported from an overlapping export without 成交编号 — is marked 可能重复
-  and left unchecked.
+  by hand, or imported from an overlapping export without 成交编号 — is marked
+  **Possible duplicate** and left unchecked.
 - A row is bookable only when the file itself establishes the security, the
   direction, the quantity and its unit, the price, the currency of every amount, the
   fee, the account it belongs to, and that it is not booked yet. Anything missing,
-  contradictory or ambiguous makes the row 需处理 with the reason; nothing defaults
+  contradictory or ambiguous marks the row **Needs review** with the reason; nothing defaults
   to CNY, to the selected account, to a buy or to the first of two columns. Account
   identities (资金账号 / 股东代码) imported into a ledger account, and the ones you
   chose or excluded for it, are remembered: a later file with another or an excluded
@@ -186,8 +189,8 @@ The request and response shapes are documented in `dashboard/backend/api/imports
   (32.016666666666666666666666667), and the fee is what the 发生金额 leaves; balances
   after an import never carry a sub-cent tail.
 - If the file has 资金余额 / 股份余额 columns, the result is compared with them
-  (一致, or the difference and the rows that explain it).
-- A holdings statement opens a new account (you enter the date, cash and 累计净投入,
+  (**Match**, or the difference and the rows that explain it).
+- A holdings statement opens a new account (you enter the date, cash and contributed capital,
   which the file does not contain) or, for an existing account, shows a
   reconciliation table. It never proposes corrective trades.
 - Proposals hold at most 1,000 events; larger files are confirmed in batches, the
@@ -202,8 +205,9 @@ The request and response shapes are documented in `dashboard/backend/api/imports
 
 ## CSV template
 
-The project's own CSV template is imported on 账本 › 导入 like a broker file
-(statement 本系统模板); download it there with 下载模板 (`GET /api/ledger/template.csv`).
+The project's own CSV template is imported on **Ledger › Import** like a broker file
+(statement **Template of this app**); download it there with **Download the template**
+(`GET /api/ledger/template.csv`).
 It uses these column names:
 
 ```csv
@@ -214,7 +218,7 @@ example-001,2026-08-03,buy,Example,NASDAQ:EXAMPLE,USD,0.5,100,1,,,,,,,Fictional 
 Each row needs an `external_id` that is unique in the file, a `currency` (except
 a `split`), and a `fee` on a buy or sell. Empty optional columns may be omitted.
 Opening balances and reversals use their own preview flows. Rows are previewed,
-deduplicated and confirmed as described in [IMPORT.md](IMPORT.md#the-template-本系统模板);
+deduplicated and confirmed as described in [IMPORT.md](IMPORT.md#the-template);
 reimporting the same rows adds nothing, and a row whose id is booked with other
 values is excluded and explained instead of failing the import.
 
@@ -225,20 +229,20 @@ before confirmation, you must create a fresh preview. Retrying the same confirma
 returns its original receipt. SQLite commits events, revision and receipt together.
 A failed quote refresh or report is separate from booking; it never reapplies a trade.
 
-Use **备份** (on 流水, or 设置 › 备份与导出) to download a consistent SQLite backup
-containing events, pending proposals, receipts and research notes. **导出** exports
-transaction events as JSON for inspection, not a full restorable backup. Alerts,
-plans, the watchlist, briefs, import sessions and fee profiles live in
-`desk.sqlite3`, which 设置 › 备份与导出 downloads separately. The two downloads are
-two copies, each of its own moment: book nothing in between and download both one
-after the other.
+Use **Backup** (on **Entries**, or in **Settings › Backup & export**) to download a
+consistent SQLite backup containing events, pending proposals, receipts and research
+notes. **Export JSON** exports transaction events as JSON for inspection, not a full
+restorable backup. Alerts, plans, the watchlist, briefs, import sessions and fee profiles
+live in `desk.sqlite3`, which **Settings › Backup & export** downloads separately. The two
+downloads are two copies, each of its own moment: book nothing in between and download
+both one after the other.
 
 To restore:
 
 1. Close every open page of the app, then stop the backend and any scheduled
    writers. (Restored under an open page, new notifications can reuse numbers
    from before the restore and opening an old one marks new alerts as read; a
-   proposal confirmed after the backup shows 已确认 when confirmed again but does
+   proposal confirmed after the backup shows **Confirmed** when confirmed again but does
    not take effect, so make that change in settings directly.)
 2. Save the existing `ledger.sqlite3` (and `desk.sqlite3` when you restore it too)
    and any SQLite sidecars (`-wal`, `-shm`) elsewhere.
@@ -273,11 +277,11 @@ provide no confirmation or notification tool. External agents with shell/API acc
 are outside that boundary: configure them to prepare proposals and leave confirmation
 to a person. A person confirms in the web UI, or on the Feishu workbench card
 ([FEISHU_WORKBENCH.md](FEISHU_WORKBENCH.md#with-the-transaction-ledger--启用交易账本后)):
-the card shows the ledger's preview of its own proposal, and its 确认入账并更新日报 button
+the card shows the ledger's preview of its own proposal, and its 确认入账并更新日报 (confirm the entry and update the daily report) button
 is the person's confirmation of that exact proposal. Only users on the workbench's
 allowlist (`allowed_users`) can press it, on a card sent to them in the bot's private
 chat; a forwarded card or another chat is refused. Card proposals (source
-`feishu-card`) also appear in the web's 待确认 for 2 hours, marked 在飞书卡片上确认:
+`feishu-card`) also appear in the web's **Pending** list for 2 hours, marked "Confirm on the Feishu card":
 they can be discarded there but are confirmed only on the card, whose confirmation also
 completes its list and makes the day's report. The backend is
 a local single-user service without authentication; see [SECURITY.md](../SECURITY.md)

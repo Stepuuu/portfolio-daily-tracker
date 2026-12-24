@@ -4,12 +4,11 @@
 
 ### Added
 
-- **An English interface.** The frame of the app, Today, the market pages and every stock's page, alerts, plans, the
-  ledger and the setup wizard are in English, with what the backend says on them. The first visit follows the language
-  of the browser; a browser that has opened the app before stays in Chinese. The button in the header and
-  设置 › 关于与帮助 change it. The other pages are still in Chinese and say so
-  ([list](docs/LIMITATIONS.md#english-interface)). Your data, stored texts and Feishu messages do not change, and the
-  Chinese pages read as before.
+- **An English interface.** Every page is in English and Chinese, with what the backend says on it, and the assistant
+  answers in the language of the page. The first visit follows the language of the browser; a browser that has opened the
+  app before stays in Chinese. The button in the header and 设置 › 关于与帮助 (settings › about and help) change it. The
+  Chinese pages, your data, the daily report and Feishu messages do not change.
+  [What still appears in Chinese](docs/LIMITATIONS.md#english-interface).
 - `make tour-en` and `make demo-en`: the two demos with English names and notes.
 
 ## 4.1.0 — 2026-12-24

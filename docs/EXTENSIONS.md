@@ -175,7 +175,7 @@ says in `features` (the key is absent otherwise):
 
 | Feature | Shown when this route exists | Page |
 |---|---|---|
-| `research_reports` | `GET /api/research/reports` | 公司研报: a list of company reports and a reader |
+| `research_reports` | `GET /api/research/reports` | **Company reports**: a list of company reports and a reader |
 
 An extension that provides `research_reports` answers two routes, both read-only:
 

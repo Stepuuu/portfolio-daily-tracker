@@ -3,7 +3,7 @@
 Two valuations exist side by side. The **Today page** (`/api/today`) values the
 confirmed ledger at live quotes whenever you look; the **daily snapshot** (made at
 15:40 on A-share trading days, or by the engine scripts) is a saved valuation in
-`snapshots/` and `history.csv` that the 收益与回撤 page and the reports read. Both use
+`snapshots/` and `history.csv` that the **Returns & drawdown** page and the reports read. Both use
 the same rules for a position's value; the differences are below.
 
 ## Live valuation (Today)
@@ -13,19 +13,19 @@ Implemented in `dashboard/core/market/valuation.py` and `today.py`:
 - A position is worth quantity × price × currency rate; an account is its
   positions plus cash in every currency plus its CNY fund value. A zero cash
   balance needs no rate.
-- A missing price or rate makes that figure `null` (shown as 不可用) and every
+- A missing price or rate makes that figure `null` (shown as **Unavailable**) and every
   total that contains it `null` too, with the reason. A total is never the sum of
   only the known parts, and an unknown value is never 0. A price in another
   currency than the ledger books the holding in counts as missing (B shares).
 - A figure is **verified** when its quote is live, delayed, or a close in a
   market and year the holiday table covers, and its rate is verified. Otherwise
-  it keeps its number and is marked estimated (估算), with the reason. A close is
+  it keeps its number and is marked **Estimated**, with the reason. A close is
   verified only by a quote observed once that close is final
   (`SessionClock.close_settled` in `dashboard/core/market/calendar.py`): the
   mainland at 15:00, Hong Kong after its closing auction, New York 30 minutes
   after the bell (16:30 New York time, 13:30 on an early-close day), because its
   official closing price is published minutes after the close. Until then a New
-  York close is estimated with the reason 收盘价尚未最终确定. A weight computed
+  York close is estimated with the reason "close not final yet". A weight computed
   from an estimated total is estimated too.
 - Quantities and average costs are used with every digit the ledger holds. The
   page rounds calculated figures for display; the full value opens from the
@@ -36,10 +36,10 @@ Implemented in `dashboard/core/market/valuation.py` and `today.py`:
   dividends, standalone fees, currency moves on the previous value and fund
   revaluations. It is measured per instrument against the session its own quote
   belongs to (a US quote at 10:00 in Shanghai is yesterday's New York session).
-- **Unrealized profit** (持仓盈亏) is open positions against their weighted average
-  cost. **Cumulative profit** (总盈亏) is total assets minus 累计净投入 (the ledger's
-  contributed capital: opening capital plus deposits, less withdrawals, across
-  transfers).
+- **Unrealized profit** is open positions against their weighted average cost.
+  **Cumulative profit** (**Total profit** on the page) is total assets minus the
+  contributed capital of the ledger (opening capital plus deposits, less withdrawals,
+  across transfers).
 - Percentages: day profit ÷ (total − day profit); unrealized profit ÷ Σ quantity ×
   average cost × current rate; cumulative profit ÷ contributed capital. Each is
   `null` when a part is unknown or the denominator is not positive.
@@ -48,7 +48,7 @@ Implemented in `dashboard/core/market/valuation.py` and `today.py`:
 - Trade dates are exchange-local: a US trade executed at 01:00 Tuesday in
   Shanghai belongs to Monday in New York and must be dated Monday.
 
-## Performance (收益与回撤)
+## Performance (Returns & drawdown)
 
 `/tracker` shows `GET /api/tracker/performance`, `/contribution` and `/benchmark`.
 They are computed on every request by `dashboard/core/performance.py`, in decimals,
@@ -70,29 +70,29 @@ V is a day's net assets in CNY (borrowed cash is negative), C the contributed ca
   flow, because nobody can tell whether money moved. Both are named under
   `quality.notes`, and so is a day whose base was below 5% of the contributed capital
   or whose return is below −100%: such a percentage says nothing about the investments.
-- **Result** (收益金额): the change of V minus the flow; a range's is the sum of its days'.
+- **Result** (**Profit** on the page): the change of V minus the flow; a range's is the sum of its days'.
   **Daily return**: the result divided by the V of the row before. Money coming in counts as arriving at the end
   of its day, after the close. That is an approximation: a deposit invested the same
   morning earns on a base that does not contain it yet. Days on which more than 30% of
   the V of the row before came or went are therefore named under `quality.notes`.
-- **Time-weighted return** (时间加权): the product of (1 + daily return) − 1. Deposits and
+- **Time-weighted return**: the product of (1 + daily return) − 1. Deposits and
   withdrawals do not move it. A day that follows net assets of zero or less has no
   return, and nothing can be linked across it: the figures past it are unavailable,
   with that day named.
 - **Range**: the base is the last row before the first day asked for, or the first row
   of all. 1m, 3m, 6m and 1y count back from today in Shanghai to the same day of an
-  earlier month, as 交易复盘 does; ytd counts from the last row of the year before. Until
-  the new year's first row is saved, 今年 is empty and says so.
+  earlier month, as **Trade review** does; ytd counts from the last row of the year before. Until
+  the new year's first row is saved, **This year** is empty and says so.
 - **Weekend rows**: a snapshot made on Saturday, after New York's Friday close, stands
   on that Friday on the axis and in its month, and replaces Friday's own row. Its real
   day finds its snapshot and aligns the index.
 - **Maximum drawdown** of a range: the lowest point against the highest one since the
   range's base. **Current drawdown**: today against the highest point of the whole
   history, the same for every range.
-- **Relative to the contributed capital** (`simple_return`): (V − C) ÷ C, the 总盈亏% of
+- **Relative to the contributed capital** (`simple_return`): (V − C) ÷ C, the total profit in % of
   the Today page. Unavailable when C is not positive.
 - **Annualized**: (1 + time-weighted return) ^ (365.25 ÷ calendar days) − 1, from 90 days on.
-- **Money-weighted** (资金加权): the yearly rate at which the base value and every flow
+- **Money-weighted**: the yearly rate at which the base value and every flow
   would have grown to the final value (days ÷ 365), found by bisection, from 90 days
   on. Unavailable when no rate, or more than one, solves it.
 - **Volatility**: the sample standard deviation (n − 1) of the daily returns × √252, from
@@ -108,11 +108,11 @@ V is a day's net assets in CNY (borrowed cash is negative), C the contributed ca
   of them. A transfer is a flow of both accounts.
 
 **Exposure** is taken from the last snapshot in the range: gross = positions + fund;
-融资负债 = the sum of the negative currency balances in CNY, as a positive figure (cash
-in another currency does not reduce it); 杠杆 = gross ÷ net assets; weights are shares
-of gross. The total adds the accounts up, and a listing held in two accounts is one
-holding. Older snapshots recorded the net cash only: a loan in one currency can hide
-behind cash in another, so 融资负债 is unknown there, never zero, and a net cash below
+**Margin debt** = the sum of the negative currency balances in CNY, as a positive figure
+(cash in another currency does not reduce it); **Leverage** = gross ÷ net assets; weights
+are shares of gross. The total adds the accounts up, and a listing held in two accounts is
+one holding. Older snapshots recorded the net cash only: a loan in one currency can hide
+behind cash in another, so the margin debt is unknown there, never zero, and a net cash below
 zero is given as the least it can be.
 
 ### Where the result came from
@@ -127,21 +127,21 @@ Between two consecutive snapshots of an account, each listing's result is
   at zero.
 - **Before the ledger was opened** only the quantities are known. A change counts as a
   trade at that day's snapshot price, a complete sale at the price of the snapshot
-  before, without a fee, and the row is marked 估算. A split costs nothing; it is told from
+  before, without a fee, and the row is marked **Estimated**. A split costs nothing; it is told from
   a trade by the quantity, the cost and the price moving together, where the price may
   show the move one snapshot early or late. A one-day
   change of more than 3% of the fund is a purchase or a sale then, not a result.
 - **A snapshot priced from the session before or after** (made before the close was
   known, or late) moves a listing's result from one day to the next. Over a range it
   cancels out, so nothing is withheld for it.
-- **Why a row is 估算** is given in fixed sentences, the same for every listing with the
+- **Why a row is estimated** is given in fixed sentences, the same for every listing with the
   same cause (`estimated_reason`); the quote times and days are in `estimated_detail`.
 - **A trade entered late, or a correction**, counts from the first snapshot that shows it,
   however many days after its date that is. A snapshot is made from the ledger as far
   as it was booked then, so its cash and quantities together say which entries it has.
   Where only the quantities agree with the ledger, entries that cancel out (sold and
   bought back) cannot be placed on a day: a range that begins or ends where it matters
-  is marked 估算. A quantity that no entries explain is marked 待核对.
+  is marked **Estimated**. A quantity that no entries explain is marked "to be checked".
 - **Fund**: its change minus the ledger's purchases and sales.
 - **Cash and exchange rates** (`cash_fx`): the balances of the snapshot before × the change
   of the rate; the difference between the day's rate and the rate actually received
@@ -160,11 +160,11 @@ Between two consecutive snapshots of an account, each listing's result is
   of its own. The same goes for a range that begins on a day whose snapshot is missing,
   up to the next one.
 
-Rows + fund + other + uncovered = 收益金额, to the cent, by construction: the
+Rows + fund + other + uncovered = **Profit**, to the cent, by construction: the
 unexplained part is the test of the rest, not the sum.
 
 One day's result per holding is the same calculation from one snapshot to the next. It
-includes the exchange-rate move of the position and its dividend; 今日盈亏 on the Today
+includes the exchange-rate move of the position and its dividend; **Day profit** on the Today
 page contains neither.
 
 ### The index next to it
@@ -234,8 +234,8 @@ it does **not** infer an external deposit, withdrawal, or transfer.
 
 ## Valuation and returns
 
-These are the metrics the snapshots and the reports save. The 收益与回撤 page computes its
-own ([Performance](#performance-收益与回撤)).
+These are the metrics the snapshots and the reports save. The **Returns & drawdown** page
+computes its own ([Performance](#performance-returns--drawdown)).
 
 - Missing, non-positive, NaN or infinite active-position prices refuse valuation.
 - Missing required foreign exchange rates refuse valuation in the open edition;
@@ -249,10 +249,10 @@ own ([Performance](#performance-收益与回撤)).
   and shown as "—" in reports. The profit amount is still reported.
 - Daily market change is `value change - contributed-capital change`. Buying stock
   with existing cash is an internal exchange, not an external withdrawal.
-- The Markdown report's 日变动 row, its 日涨跌 trend column and the snapshot CLI
+- The Markdown report's 日变动 (daily change) row, its 日涨跌 (daily move) trend column and the snapshot CLI
   summary show this flow-adjusted market change (`market_daily_change`). An
   inferred deposit or withdrawal (`capital_change`) is listed on its own row
-  (当日入金 / 当日出金) and is never presented as a gain or loss. `daily_change`
+  (当日入金 / 当日出金, deposit / withdrawal of the day) and is never presented as a gain or loss. `daily_change`
   in snapshots and `history.csv` remains the raw change in total value, flows
   included; history rows without the flow-adjusted column fall back to it.
 - Daily returns use a beginning-value denominator and assume external flows occur
@@ -315,5 +315,5 @@ not persist an inherited holdings file.
 Since 4.0.0 the confirmed ledger is the only portfolio store. Once it exists, the
 v3.2 manual portfolio (`data/portfolio.json`) and the engine's holdings-writing
 commands refuse changes; both legacy files remain readable as migration sources
-for the setup wizard. The 收益与回撤 page (`/tracker`) reads the saved snapshots
+for the setup wizard. The **Returns & drawdown** page (`/tracker`) reads the saved snapshots
 and `history.csv`, so it shows a day only after that day's snapshot exists.

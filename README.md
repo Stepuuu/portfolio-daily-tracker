@@ -5,7 +5,7 @@
 ### Did your trading help, or would sitting still have done better?
 
 A self-hosted record and review of your own trades in mainland Chinese (A-share), Hong Kong and US stocks.<br>
-One person, one computer, no broker login, no orders. **The interface is in English and Chinese**; [some pages](docs/LIMITATIONS.md#english-interface) are in Chinese only so far, and the [full guide](docs/FULL_GUIDE.md) explains their labels.
+One person, one computer, no broker login, no orders. **The interface is in English and Chinese.**
 
 [![Checks](https://github.com/Stepuuu/portfolio-daily-tracker/actions/workflows/checks.yml/badge.svg)](https://github.com/Stepuuu/portfolio-daily-tracker/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -26,7 +26,7 @@ Several accounts, three markets, three currencies: did you make money this year?
 It is strict about three things:
 
 - **It compares you with not trading.** For every stock you see what your own buys and sales added or cost, against leaving the shares alone.
-- **It says when a number is shaky.** Every price shows its source and time. A value that rests on an unverified price is marked 估算 (estimated). One that cannot be computed shows 不可用 (unavailable), never 0.
+- **It says when a number is shaky.** Every price shows its source and time. A value that rests on an unverified price is marked **Estimated**. One that cannot be computed shows **Unavailable**, never 0.
 - **It books nothing until you confirm.** You first see cash, shares and cost before and after. Every entry can be reversed later.
 
 ## Try it in two commands
@@ -46,11 +46,11 @@ make setup     # about a minute, depending on your connection
 make tour-en   # ready in about ten seconds; make tour has Chinese names
 ```
 
-Open http://localhost:3000. The page is in the language of your browser; the button in the header (**中文** or **EN**) changes it, on a phone it is under More (更多). Three places to click first:
+Open http://localhost:3000. The page is in the language of your browser; the button in the header (**中文** or **EN**) changes it, on a phone it is under **More**. Three places to click first:
 
 1. any stock in the list of holdings on the first page;
-2. **Returns & drawdown** (收益与回撤), in the menu on the left;
-3. **Trade review** (交易复盘), further down in the same menu. This page and the one before are still in Chinese.
+2. **Returns & drawdown**, in the menu on the left;
+3. **Trade review**, further down in the same menu.
 
 In a narrow window the menu shows only icons: 2 is a tab behind the house, 3 a tab behind the flask.
 
@@ -64,13 +64,13 @@ Rather watch first? This takes 26 seconds:
 
 ### Did my own buying and selling help?
 
-**交易复盘** (trade review) sets your result beside the one you would have had by leaving the shares alone. In this picture the trades made the loss on stocks ¥214,186 smaller (estimates included), and each bar shows what one stock contributed. What cannot be compared fairly is left out, and the page says why.
+**Trade review** sets your result beside the one you would have had by leaving the shares alone. In this picture the trades made the loss on stocks ¥214,186 smaller (estimates included), and each bar shows what one stock contributed. What cannot be compared fairly is left out, and the page says why.
 
 ![Trade review: the effect of the owner's buying and selling, in total and for each stock](docs/images/trades.png)
 
 ### Did I make money this year, and did I beat the index?
 
-**收益与回撤** (returns and drawdown): the portfolio in this picture lost ¥151,193 this year and is still 7.72 percentage points ahead of its index, the CSI 300 of large mainland stocks. The return leaves out the effect of money you paid in or took out. The page also shows the deepest fall, each month, and the holdings that caused the result. It works from the closing values the app saves each day, so returns begin when you begin to use it.
+**Returns & drawdown**: the portfolio in this picture lost ¥151,193 this year and is still 7.72 percentage points ahead of its index, the CSI 300 of large mainland stocks. The return leaves out the effect of money you paid in or took out. The page also shows the deepest fall, each month, and the holdings that caused the result. It works from the closing values the app saves each day, so returns begin when you begin to use it.
 
 ![Returns and drawdown: the portfolio against an index, the drawdown, and the profit or loss of each holding](docs/images/performance.png)
 
@@ -93,21 +93,21 @@ Try three simple rules (moving average, rebound after a fall, breakout) on up to
 <img src="docs/images/compare.png" width="560" alt="Three rules on six invented stocks, in percentage points ahead of or behind holding each stock; 7 of 18 are ahead">
 
 <details>
-<summary><b>Everything in the app, page by page, with the Chinese menu labels</b></summary>
+<summary><b>Everything in the app, page by page</b></summary>
 
 | Page | What is there |
 |---|---|
-| 今日 Today | total assets, the day's profit, cash per currency, margin debt, weights, the largest movers, and what needs your attention |
-| 收益与回撤 Returns and drawdown | against the CSI 300, Hang Seng or S&P 500; monthly returns; results by holding, account or market |
-| 行情 Market | index cards, a watchlist of up to 200 securities, search by code or name with `Ctrl K` |
-| 提醒 Alerts | a stop, a target, a daily move or a position weight, checked while the backend runs ([picture](docs/images/alerts.png)) |
-| 账本 Ledger | record an entry, all entries, holdings and cost, import |
-| 计划与复盘 Plans and review | the daily brief, trade plans, notes with a review date |
-| 回测 Backtest | one rule on one stock in detail ([picture](docs/images/backtest-result.png)), several rules side by side, or a parameter search checked on data the search did not see |
-| 交易复盘 Trade review | your trades against leaving the shares alone |
-| 工作台 Research lab | repeatable experiments on daily bars, by hand or with an agent: [docs/RESEARCH.md](docs/RESEARCH.md) |
-| 公司研报 Company reports | only when an [extension](docs/EXTENSIONS.md#optional-pages) provides them |
-| 设置 Settings | accounts and fee rates, chat model, quotes, alerts and routines, backup and export, light or dark theme |
+| Today | total assets, the day's profit, cash per currency, margin debt, weights, the largest movers, and what needs your attention |
+| Returns & drawdown | against the CSI 300, Hang Seng or S&P 500; monthly returns; results by holding, account or market |
+| Market | index cards, a watchlist of up to 200 securities, search by code or name with `Ctrl K` |
+| Alerts | a stop, a target, a daily move or a position weight, checked while the backend runs ([picture](docs/images/alerts.png)) |
+| Ledger | record an entry, all entries, holdings and cost, import |
+| Plans & review | the daily brief, trade plans, notes with a review date |
+| Backtest | one rule on one stock in detail ([picture](docs/images/backtest-result.png)), several rules side by side, or a parameter search checked on data the search did not see |
+| Trade review | your trades against leaving the shares alone |
+| Research lab | repeatable experiments on daily bars, by hand or with an agent: [docs/RESEARCH.md](docs/RESEARCH.md) |
+| Company reports | only when an [extension](docs/EXTENSIONS.md#optional-pages) provides them |
+| Settings | accounts and fee rates, chat model, quotes, alerts and routines, backup and export, light or dark theme |
 
 The pages follow the light or dark theme of your system and [fit a phone](docs/images/today-mobile.png).
 
@@ -115,14 +115,14 @@ The pages follow the light or dark theme of your system and [fit a phone](docs/i
 
 ## Getting your trades in
 
-**Type one.** Press `N` for 记一笔 (record an entry). You then see what will change: 确认入账 (confirm) books it, 返回修改 (go back) does not. If the trade leaves your own plan, you get a warning. The app does not stop you, because the ledger records what really happened. The fee is estimated from your rates; for Hong Kong and US stocks enter those once in the settings.
+**Type one.** Press `N` for **Record an entry**. You then see what will change: **Confirm and book** books it, **Back to the form** does not. If the trade leaves your own plan, you get a warning. The app does not stop you, because the ledger records what really happened. The fee is estimated from your rates; for Hong Kong and US stocks enter those once in the settings.
 
 <img src="docs/images/entry-review.png" width="420" alt="Checking an entry before it is booked: cash, shares and cost before and after, and a warning from the trade plan">
 
 **Or import a file,** as CSV, TXT, XLS or XLSX. Rows it cannot read with certainty wait for you, a file imported twice adds nothing, and balances in the file are compared with your ledger.
 
-- *From a Chinese broker:* trade confirmations, cash statements and positions, with presets for Tonghuashun (同花顺), East Money (东方财富) and Tongdaxin (通达信). The presets were written from published column names, not from real files, so check the columns and correct them if needed.
-- *From any other broker:* copy your trades into the app's own CSV template, which has English column names. Press 下载模板 (download the template) on the import page. See [docs/IMPORT.md](docs/IMPORT.md).
+- *From a Chinese broker:* trade confirmations, cash statements and positions, with presets for Tonghuashun (同花顺), Eastmoney (东方财富) and Tongdaxin (通达信). The presets were written from published column names, not from real files, so check the columns and correct them if needed.
+- *From any other broker:* copy your trades into the app's own CSV template, which has English column names. Press **Download the template** on the import page. See [docs/IMPORT.md](docs/IMPORT.md).
 
 <details>
 <summary>See the preview of an invented broker file</summary>
@@ -137,7 +137,7 @@ The pages follow the light or dark theme of your system and [fit a phone](docs/i
 - **Give investment advice.** It reports numbers and the rules you set. It does not tell you what to buy.
 - **Promise real-time prices.** Quotes come from public endpoints (Eastmoney, Tencent, Yahoo) that can be late or stop. To fetch them the app sends these services the codes of what you hold or watch, never quantities or amounts. [A late price is never shown as live](docs/LIMITATIONS.md#what-the-label-of-a-price-means).
 - **Serve several users.** There is no login: anyone who can reach the port can read and change your records. Keep it on your own machine, and read [SECURITY.md](SECURITY.md) before you open it from a phone or another computer.
-- **Cover every market or currency.** Cash can be in CNY, HKD or USD, and totals are in CNY. The Beijing exchange and B shares are not supported. Hong Kong shares bought through a mainland broker (Southbound Stock Connect, 港股通) can be imported but not typed. The rest is in [Known limitations](docs/LIMITATIONS.md).
+- **Cover every market or currency.** Cash can be in CNY, HKD or USD, and totals are in CNY. The Beijing exchange and B shares are not supported. Hong Kong shares bought through a mainland broker (Southbound Stock Connect) can be imported but not typed. The rest is in [Known limitations](docs/LIMITATIONS.md).
 
 ## Use it with your own data
 
@@ -152,7 +152,7 @@ or, with Docker and without Python or Node:
 docker compose up -d
 ```
 
-Open http://localhost:3000. A setup wizard creates your account and its opening balance: 从零开始 (from scratch), 导入券商文件 (from a broker file) or 迁移旧版持仓 (from the files of version 3.2). You can skip any step and come back to it. No file needs editing.
+Open http://localhost:3000. A setup wizard creates your account and its opening balance: **Start from scratch**, **Import a broker file** or **Move earlier holdings** (from the files of version 3.2). You can skip any step and come back to it. No file needs editing.
 
 Leave the backend running, and a mainland trading day looks like this (Beijing time, UTC+8). Started later, the app catches up on that day; a day on which it did not run is not made up.
 
@@ -180,7 +180,7 @@ Everything above works without it. If you want one, connect DeepSeek, OpenAI, An
 
 ## Your data and backups
 
-Everything is in files on your computer. Under 设置 › 备份与导出 (settings, backup and export) press 下载账本备份 (the ledger) and right after it 下载桌面数据备份 (alerts, plans and the rest), and book nothing in between. They cover the first two files below; copy the others yourself if you want to keep them. [How to restore](docs/FULL_GUIDE.md#backup-and-restore) · [Upgrading from 4.0](CHANGELOG.md#upgrading-from-40) · [Upgrading from 3.2](docs/FULL_GUIDE.md#upgrading-from-v32)
+Everything is in files on your computer. Under **Settings › Backup & export** press **Download the ledger backup** and right after it **Download the desk data backup** (alerts, plans and the rest), and book nothing in between. They cover the first two files below; copy the others yourself if you want to keep them. [How to restore](docs/FULL_GUIDE.md#backup-and-restore) · [Upgrading from 4.0](CHANGELOG.md#upgrading-from-40) · [Upgrading from 3.2](docs/FULL_GUIDE.md#upgrading-from-v32)
 
 | Where | What |
 |---|---|

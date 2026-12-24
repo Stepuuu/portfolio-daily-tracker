@@ -17,8 +17,8 @@ teach the workflow; they are not market evidence. Existing account records are
 not required. `make demo` also allows synthetic manual experiments while keeping
 portfolio changes disabled. Demo research uses a separate database.
 
-The regular `make start` includes the workbench (研究 › 工作台) alongside the
-portfolio features; 研究 › 回测 (`/backtest`) is the separate single-security
+The regular `make start` includes the workbench (**Research › Research lab**) alongside the
+portfolio features; **Research › Backtest** (`/backtest`) is the separate single-security
 backtest, whose assumptions are in [LIMITATIONS.md](LIMITATIONS.md#backtest).
 Python 3.10+, Node.js 22.12+ and Bash 4.3+ are required. No additional database
 server, task broker, Docker daemon or machine learning service is required.
@@ -108,7 +108,7 @@ from being committed. Cancelling cannot undo tokens already spent remotely.
 ## Connect a model
 
 Connections live in the workbench's **Connections and schedules** tab and in
-设置 › 模型 (Settings › models, `/settings/models`). Model IDs are configurable; no model catalog is treated as permanent.
+**Settings › Model** (`/settings/models`). Model IDs are configurable; no model catalog is treated as permanent.
 
 | Connection | Authentication | What runs |
 |---|---|---|
@@ -148,7 +148,7 @@ one due occurrence is enqueued; missed intervals are not replayed in a burst.
 The displayed count is the number of triggers, not successful research results.
 
 When creating a schedule in the workbench, select **Refresh data before each run**
-(“每次运行前更新数据”; `refresh_data` in the API) to update the original symbols, start
+(`refresh_data` in the API) to update the original symbols, start
 date and adjustment through the current date into a new immutable version. The
 checkbox is off by default and is available only for cache/download datasets that
 retain their source selection. A cache may still be stale. For CSV/synthetic data

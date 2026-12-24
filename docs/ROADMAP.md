@@ -9,8 +9,8 @@ response is never the only record of a change. Status is that of 4.1.0; the
 
 **In 4.1.0**
 
-- **Did it work?** 收益与回撤 with time-weighted returns, drawdown, an index and the sources of
-  the result; 交易复盘, which compares your trades with leaving the shares alone.
+- **Did it work?** **Returns & drawdown** with time-weighted returns, drawdown, an index and the sources of
+  the result; **Trade review**, which compares your trades with leaving the shares alone.
 - **A page for every stock**, with your trades on its candles.
 - **Correcting an entry** in one step, booked together with its reversal.
 - **Backtest:** four methods side by side, and a parameter search that checks its choice on
@@ -27,9 +27,9 @@ response is never the only record of a change. Status is that of 4.1.0; the
   wizard (`/setup`) creates the first account and opening balance from scratch,
   from a broker file or from the v3.2 files; the manual portfolio is read-only once
   a ledger exists.
-- **Less typing.** 记一笔 with code and name search, the price from the current
+- **Less typing.** **Record an entry** with code and name search, the price from the current
   quote, fee estimates from per-account fee profiles and a review step; a broker
-  file importer for 交割单, 资金对账单 and 持仓 files with column mapping, row
+  file importer for settlement, cash and holdings statements with column mapping, row
   statuses, account identities, deduplication, reconciliation and batches.
 - **Trustworthy valuation.** Quotes keyed by exchange-qualified tickers with their
   source, exchange time and status; estimated and unavailable values marked, never
@@ -58,11 +58,11 @@ response is never the only record of a change. Status is that of 4.1.0; the
 
 | Item | What it means |
 |---|---|
-| Corporate actions | Propose A-share cash dividends and 送转 from public data as ledger previews (A-share stocks only; Hong Kong and US withholding stays manual) |
+| Corporate actions | Propose A-share cash dividends and bonus shares from public data as ledger previews (A-share stocks only; Hong Kong and US withholding stays manual) |
 | Screenshot to draft | Turn a broker screenshot into an editable row table that you correct before any preview is made; costs are never inferred from profit or current price, and the flow is off without a vision model |
-| Assistant dock | Redesign the chat dock: inline proposal cards and a "生成入账草稿" path into 记一笔 |
-| 收益与回撤 | Work out the history from daily valuations of the ledger instead of the saved snapshots |
-| Backtest round 2 | Setup statistics as studies and assistant tools, and portfolio and 定投 backtests |
+| Assistant dock | Redesign the chat dock: inline proposal cards and a "make a draft entry" path into **Record an entry** |
+| Returns & drawdown | Work out the history from daily valuations of the ledger instead of the saved snapshots |
+| Backtest round 2 | Setup statistics as studies and assistant tools, and portfolio and dollar-cost averaging backtests |
 | Cleanup | Remove `POST /api/settings/cash` and the `/api/portfolio` holdings endpoints |
 
 ## Later
@@ -71,11 +71,11 @@ response is never the only record of a change. Status is that of 4.1.0; the
   apart from unrealized; historical price selection so a
   backdated correction can regenerate old valuations.
 - **Accounting depth.** Lot-level / FIFO accounting and tax reports; per-fund units
-  instead of one CNY fund value; 北交所 and B shares in the ledger.
+  instead of one CNY fund value; the Beijing exchange and B shares in the ledger.
 - **Research to decisions.** Thesis versions, sources, catalysts and the next
   review date on the stock page; reports that cite source
   URLs and retrieval dates; rolling and walk-forward evaluation in the research lab.
-- **Reach.** The remaining pages in English, a red/green preference, a shareable report with
+- **Reach.** The daily report and the Feishu cards in English, a red/green preference, a shareable report with
   privacy controls.
 - **Deployment.** Authenticated multi-user or remote deployment needs a separate
   design; until then the app is a single-user local service (see

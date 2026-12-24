@@ -35,7 +35,7 @@ site (`X-Frame-Options`, `frame-ancestors 'none'`), so its buttons cannot be
 clicked through an overlay.
 
 **Every change to your money is confirmed by you.** The ledger changes only when
-a preview is confirmed (确认入账); confirmation is idempotent and checks the
+a preview is confirmed (**Confirm and book**); confirmation is idempotent and checks the
 ledger revision the preview was made against. Alert rules, trade plans,
 watchlist additions, lessons and profile changes proposed by the assistant or a
 routine are stored as proposals and applied only when you confirm them in the
@@ -179,6 +179,6 @@ and [GitHub's sensitive-data removal guide](https://docs.github.com/en/authentic
 Report it privately through GitHub's security advisory form for this repository
 (Security › Report a vulnerability) if it is available. Otherwise open an issue
 that asks for a private reporting channel, without exploit details, keys or
-account data. Please include the version (设置 › 关于与帮助, or `GET /api/app/status`)
+account data. Please include the version (**Settings › About & help**, or `GET /api/app/status`)
 and whether the issue needs network access to the port or only a crafted file,
 page or message. Never publish real portfolios or credentials in a report.

@@ -237,7 +237,7 @@ portfolio_snapshot.py  ──→  snapshots/YYYY-MM-DD.json
 ## Web app and push
 
 - The web app's backend runs this pipeline at 15:40 on A-share trading days and shows the result in
-  收益与回撤 (`/tracker`). See [Alerts and routines](../docs/ALERTS_AND_ROUTINES.md#daily-routines).
+  **Returns & drawdown** (`/tracker`). See [Alerts and routines](../docs/ALERTS_AND_ROUTINES.md#daily-routines).
 - `portfolio_daily_update.py` sends the report to the Feishu chat named by `feishu_chat_id` in
   `portfolio/config.json`, through OpenClaw. Without that setting the report is only saved.
 

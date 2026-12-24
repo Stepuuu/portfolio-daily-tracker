@@ -30,7 +30,7 @@ Frontend layers: `pages/` (one per route) → `components/` (by area; `ui/` is t
 ## How data flows
 
 ```
-记一笔 / broker file / assistant / Feishu card
+Record an entry / broker file / assistant / Feishu card
         │  propose (nothing changes yet)
         ▼
    proposal ── you confirm ──▶ ledger.sqlite3 ── replay ──▶ holdings, cash, cost
@@ -39,14 +39,14 @@ Frontend layers: `pages/` (one per route) → `components/` (by area; `ui/` is t
                                                                 │
         15:40 close snapshot (engine/scripts, a child process) ─┴──▶ snapshots/, history.csv, reports/
                                                                           │
-                                       ledger trades + index closes ──────┴──▶ 收益与回撤, 交易复盘
+                                       ledger trades + index closes ──────┴──▶ Returns & drawdown, Trade review
 ```
 
 ## Rules that hold everywhere
 
 - Only a confirmed proposal changes the ledger. The assistant and extensions propose.
 - Money and quantities are decimal strings, never floats.
-- An unknown figure is `null` with a reason, shown as 不可用. It is never 0.
+- An unknown figure is `null` with a reason, shown as **Unavailable**. It is never 0.
 - Stored text is Chinese in both languages. Only an answer to a page that asks for English (`X-Tracker-Language: en`) is
   translated, as the last step.
 - A read never writes: no file created, no schema changed (`tests/test_reads_never_write.py`).
