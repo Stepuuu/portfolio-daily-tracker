@@ -29,11 +29,15 @@ export const refreshToday = feed.refresh
 /** Browser time (ms) when the Today snapshot shown arrived; null for none. Its age is measured from it. */
 export const todayReceivedAt = feed.receivedAt
 
+/** While every quote source hangs the answer takes over 20 s, and then still has the holdings: wait for it. */
+const TODAY_TIMEOUT_MS = 30_000
+
 /** The Today payload. `refresh` skips the backend's short quote cache (the 刷新 button only). */
 export async function fetchToday(options: { refresh?: boolean; signal?: AbortSignal } = {}): Promise<TodayPayload> {
   const response = await api.get<TodayPayload>('/today', {
     params: options.refresh ? { refresh: 1 } : undefined,
     signal: options.signal,
+    timeout: TODAY_TIMEOUT_MS,
   })
   return response.data
 }

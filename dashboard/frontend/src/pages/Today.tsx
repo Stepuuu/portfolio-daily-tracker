@@ -1,18 +1,24 @@
-// 今日 (/): the confirmed ledger's holdings at live prices, with honest data-quality labels; what is
-// waiting for confirmation; today's alerts and due items. Data: GET /api/today (contract in
+// 今日 (/): the first screen says what the portfolio is worth, what moved and what needs action; then the
+// confirmed ledger's holdings at live prices, with honest data-quality labels, today's result and the net
+// assets taken apart, and today's due items and alerts. Data: GET /api/today (contract in
 // core/market/today.py), polled by the shell every 5 s in session and every 60 s otherwise.
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { BookOpen, FileUp, RefreshCw } from 'lucide-react'
-import { Button, EmptyState, InlineAlert, Panel, buttonClass, cx } from '@/components/ui'
+import { Button, EmptyState, InlineAlert, Page, Panel, buttonClass, cx } from '@/components/ui'
+import { identityKey } from '@/lib/instrument'
+import { allocation, dayParts } from '@/features/today/parts'
 import { snapshotDate } from '@/features/today/session'
 import { getApiErrorMessage } from '@/services/api'
 import { useRefreshToday, useTodayFeed } from '@/components/shell/useTodayFeed'
+import { Allocation, DayContribution } from '@/components/today/Breakdown'
+import { Hero } from '@/components/today/Hero'
+import { useHistory } from '@/components/today/HistoryCurve'
 import { HoldingsTable } from '@/components/today/HoldingsTable'
 import { PendingProposals } from '@/components/today/PendingProposals'
 import { SessionBar } from '@/components/today/SessionBar'
 import { TodayAgenda, useAgenda } from '@/components/today/TodayAgenda'
 import { TodayAlerts, useAlertsFeed } from '@/components/today/TodayAlerts'
-import { TotalsBar, TotalsSkeleton } from '@/components/today/TotalsBar'
 import { PlanHost } from '@/components/plans/PlanHost'
 import { renderRowExtra } from '@/components/today/rowExtras'
 import { SetupHint } from '@/components/setup/SetupHint'
@@ -49,16 +55,23 @@ export default function Today() {
   const date = snapshotDate(data)
   const agenda = useAgenda(date)
   const alerts = useAlertsFeed()
+  const history = useHistory(date, true)
   const empty = data !== undefined && data.accounts.length === 0
   // A read that could not see one consistent ledger version says so; it is not an empty portfolio.
   const unreadable = empty && data.ledger_revision === null
+  const day = useMemo(() => dayParts(data), [data])
+  const shares = useMemo(() => allocation(data), [data])
+  const firedToday = alerts.list(date).fired
+  const fired = new Set(firedToday.map((event) => identityKey(event.ticker) ?? event.ticker))
+  // An empty portfolio only lists what is really due or fired.
+  const due = agenda.due.length > 0 || agenda.unavailable !== null || agenda.plans.length > 0 || agenda.plansUnavailable !== null
+  const agendaShown = !empty || due
   const alertsShown = alerts.shown(date, empty)
-  const panels = Number(agenda.due.length > 0 || agenda.unavailable !== null || agenda.plans.length > 0 || agenda.plansUnavailable !== null) + Number(alertsShown)
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-6 text-body text-fg">
+    <Page className="text-body text-fg">
       <h1 className="sr-only">今日</h1>
-      <div className="flex items-start justify-between gap-x-6">
+      <div className="-mb-2 flex items-start justify-between gap-x-6">
         <SessionBar data={data} />
         <Button size="sm" icon={RefreshCw} loading={refreshing} onClick={() => void refresh()} title="立即重新取价（跳过行情缓存）">
           刷新
@@ -75,9 +88,10 @@ export default function Today() {
         </InlineAlert>
       )}
 
-      {!empty && (data ? <TotalsBar data={data} /> : !today.isError && <TotalsSkeleton />)}
+      {!empty && (data || !today.isError) && <Hero data={data} today={date} day={day} agenda={agenda} alerts={alerts} history={history} />}
 
-      <PendingProposals />
+      {/* Without the hero (nothing held yet, or nothing read) what waits for confirmation still shows. */}
+      {(empty || (!data && today.isError)) && <PendingProposals />}
 
       {data?.notices.map((notice) => (
         <InlineAlert key={notice.kind} tone="info">{notice.message}</InlineAlert>
@@ -93,16 +107,25 @@ export default function Today() {
           <Empty notice={data.notice} />
         </>
       ) : (
-        (data || !today.isError) && <HoldingsTable data={data} renderRowExtra={renderRowExtra} />
+        // On the very first visit the height of what stands above is a guess: the holdings come with their figures.
+        (data || (!today.isError && !history.first)) && <HoldingsTable data={data} renderRowExtra={renderRowExtra} fired={fired} />
       )}
 
-      {panels > 0 && (
-        <div className={cx('grid gap-6', panels > 1 && 'lg:grid-cols-2')}>
-          <TodayAgenda today={date} />
-          <TodayAlerts today={date} quiet={empty} />
+      {data && !empty && (
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          <DayContribution day={day} data={data} />
+          <Allocation shares={shares} total={data.totals.total_cny} />
+        </div>
+      )}
+
+      {/* Not before the holdings, which would push them down by the length of the list. */}
+      {(data || today.isError) && (agendaShown || alertsShown) && (
+        <div className={cx('grid items-start gap-6', agendaShown && alertsShown && 'xl:grid-cols-2')}>
+          {agendaShown && <TodayAgenda agenda={agenda} />}
+          <TodayAlerts feed={alerts} today={date} quiet={empty} />
         </div>
       )}
       <PlanHost />
-    </div>
+    </Page>
   )
 }

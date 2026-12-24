@@ -1,6 +1,8 @@
 // How the headline totals are presented. The backend computes every figure; this only decides the
 // qualifiers: amber "估算" (with the list of non-verified inputs) on each known figure of estimated totals,
 // "不可用（N 项缺价）" for a null figure, 不可用 for a known figure's missing percentage.
+import { UNAVAILABLE, fmtNumber, type Shown } from '../../lib/format.ts'
+import { decCmp } from '../ledger/decimal.ts'
 import { estimateStatusLabel } from './quoteStatus.ts'
 import type { EstimatedEntry, TodayPayload, TodayTotals, UnavailableEntry } from './types.ts'
 
@@ -93,6 +95,14 @@ const CURRENCY_ORDER = ['CNY', 'HKD', 'USD']
 /** "0", "0.00", "-0.0": a decimal string that is exactly zero (read as text, not as a float). */
 export function isZeroAmount(value: string | null | undefined): boolean {
   return typeof value === 'string' && /^[+-]?0*\.?0*$/.test(value.trim()) && /0/.test(value)
+}
+
+/** "1.23 倍" from the backend's `leverage` ("1.2274", kept in `full`); null when it is not known. */
+export function leverageText(leverage: string | null | undefined): Shown | null {
+  const short = fmtNumber(leverage)
+  if (short === UNAVAILABLE) return null
+  const full = `${leverage} 倍`
+  return decCmp(short, leverage) === 0 ? { text: `${short} 倍` } : { text: `${short} 倍`, full, label: full }
 }
 
 /** Cash balances per currency, CNY first; zero balances of foreign currencies are left out. */
