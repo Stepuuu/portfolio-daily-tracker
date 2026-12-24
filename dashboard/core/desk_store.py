@@ -179,6 +179,15 @@ def _raw_connection(target: Path) -> sqlite3.Connection:
     return db
 
 
+def _create_private(target: Path) -> None:
+    """Create an empty file with mode 0600. One that exists is not even opened: closing a descriptor of it would drop
+    the locks SQLite holds on it in another thread of this process."""
+    try:
+        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+    except FileExistsError:
+        pass
+
+
 def _initialise(target: Path) -> None:
     """Create the file (0600, WAL, ``schema_versions``) once per process and file."""
     key = str(target)
@@ -191,7 +200,7 @@ def _initialise(target: Path) -> None:
     with _initialise_lock:
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Create the file ourselves so it is never world-readable, not even briefly.
-        os.close(os.open(target, os.O_CREAT | os.O_RDWR, 0o600))
+        _create_private(target)
         os.chmod(target, 0o600)
         deadline = time.monotonic() + BUSY_TIMEOUT_MS / 1000
         while True:
@@ -317,7 +326,7 @@ def side_database(filename: str, create: bool = True) -> Iterator[Optional[sqlit
             yield None
             return
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.close(os.open(target, os.O_CREAT | os.O_RDWR, 0o600))
+        _create_private(target)
     _secure(target)
     db = _raw_connection(target)
     try:

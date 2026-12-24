@@ -137,7 +137,8 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 from core import desk_store, fees, proposals
 from core.alerts import rules
 from core.alerts.engine import KIND_LABELS, POSITION_WEIGHT_MAX, STOP_LOSS, TARGET_PRICE
-from core.ledger import MARKETS, Ledger, LedgerError, instrument, portfolio_directory, read_confirmed, replay, valid_date
+from core.ledger import (MARKETS, Ledger, LedgerError, day_order, instrument, portfolio_directory, read_confirmed, replay,
+                         valid_date)
 from core.market.calendar import SHANGHAI, ZONES
 from core.market.instruments import CN as CN_MARKET, EXCHANGES, InstrumentError, parse as parse_instrument
 from core.market.quotes import MAX_PRICE, UNAVAILABLE as UNAVAILABLE_RATE
@@ -1193,7 +1194,7 @@ def _timeline(history: Sequence[Mapping], events: Sequence[Mapping]) -> List[dic
 
     ``history`` (with ``_sequence``) comes first and the proposal's
     ``events`` follow it in their order, as ``Ledger.propose`` sequences
-    them; everything is then sorted by date and sequence. A reversal anywhere
+    them; everything is then sorted by ``ledger.day_order``. A reversal anywhere
     (in the history or in the proposal) removes its target, and reversals
     themselves change nothing, exactly as in ``replay``: a reversed event is
     a mistake that never happened, whatever the reversal's own date.
@@ -1204,7 +1205,7 @@ def _timeline(history: Sequence[Mapping], events: Sequence[Mapping]) -> List[dic
     cancelled = {event.get('target_id') for event in combined if event.get('kind') == 'reverse'}
     ordered = sorted((event for event in combined
                       if event.get('kind') != 'reverse' and event.get('id') not in cancelled),
-                     key=lambda event: (event['date'], event.get('_sequence') or 0))
+                     key=day_order)
     return ordered
 
 

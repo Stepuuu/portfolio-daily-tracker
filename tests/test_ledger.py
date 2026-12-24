@@ -1,11 +1,17 @@
 """Accounting invariants, import identity and transaction safety, using fictional balances."""
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal, localcontext
 import json
+import os
+from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from core.ledger import Ledger, LedgerError, Conflict, csv_events, opening_events, amount
+from core.ledger import (Ledger, LedgerError, Conflict, csv_events, opening_events, amount, read_confirmed, read_only_connection,
+                         replay)
 from backend.api import ledger as ledger_api
 
 DAY = '2026-08-03'
@@ -419,3 +425,255 @@ def test_pathological_precision_and_normalized_duplicate(ledger):
     row = event('deposit', currency='CNY', amount='1', external_id='test')
     book(ledger, [row])
     assert ledger.propose([{**row, 'amount': '1.00'}])['duplicates'] == 1
+
+
+def test_the_sales_collected_by_a_replay_sum_to_the_realised_result(ledger):
+    """Partial sales, a split, a sale put right, a purchase booked late: every sale that counts is there once, with the
+    average cost it was measured against, and together they are the account's own figure to the last digit."""
+    def trade(kind, day, quantity, price, fee='5', ticker='SHA:T60001', currency='CNY'):
+        return event(kind, date=day, ticker=ticker, currency=currency, quantity=quantity, price=price, fee=fee)
+    book(ledger, [event('opening', cash_balances={'CNY': '100000', 'USD': '1000'}, contributed_cny='100000',
+                        positions=[{'ticker': 'SHA:T60001', 'quantity': '300', 'cost_price': '9.87'}])])
+    book(ledger, [trade('buy', '2026-11-03', '700', '10.13', '5.01'), trade('sell', '2026-11-04', '130', '11.07'),
+                  trade('buy', '2026-11-05', '70', '10.91'), trade('sell', '2026-11-06', '333', '9.99')])
+    wrong = ledger.history()[-1]
+    book(ledger, [event('split', ticker='SHA:T60001', ratio='1.3', date='2026-11-09'), trade('sell', '2026-11-10', '101', '8.01')])
+    book(ledger, [trade('buy', '2026-11-03', '3', '100', '1', 'NASDAQ:TESTCO', 'USD'),
+                  trade('sell', '2026-11-04', '2', '110', '1', 'NASDAQ:TESTCO', 'USD')])
+    book(ledger, [{'kind': 'reverse', 'date': '2026-11-12', 'target_id': wrong['id']}])
+    book(ledger, [trade('buy', '2026-11-02', '11', '10.5')])                # booked last, dated before the others
+    events = ledger.history()
+    collected = []
+    assert replay(events, sales=collected) == replay(events)
+    account = ledger.state()['accounts']['Example']
+    assert wrong['id'] not in [sale['event_id'] for sale in collected] and len(collected) == 3
+    with localcontext() as context:
+        context.prec = 100
+        for unit in ('CNY', 'USD'):
+            assert sum(sale['realized'] for sale in collected if sale['currency'] == unit) == Decimal(account['realized'][unit])
+    dollar, = [sale for sale in collected if sale['currency'] == 'USD']
+    assert dollar['cost_price'].quantize(Decimal('0.0001')) == Decimal('100.3333') and dollar['quantity'] == 2
+
+
+# ── 更正 made after midnight: the day before holds the wrong entry, its replacement and no reversal yet ──
+
+
+@pytest.mark.parametrize('right', [
+    {'kind': 'buy', **BUY, 'price': '9'}, {'kind': 'buy', **BUY, 'quantity': '200'},
+    {'kind': 'buy', **BUY, 'ticker': 'SHA:600001'}, {'kind': 'sell', **BUY, 'quantity': '100'}])
+def test_a_correction_made_after_midnight_counts_once_on_the_day_before(ledger, right):
+    """One proposal past midnight: the reversal, dated the new day, and the corrected entry on the original's day."""
+    book(ledger, [event('opening', account='Held', date='2026-08-01', positions=[
+        {'ticker': 'SHA:600000', 'quantity': '100', 'cost_price': '7'}])])
+    account = {'account': 'Held', 'allow_margin': True}
+    book(ledger, [event(**{'kind': 'buy', **BUY, **account, 'date': '2026-08-05'})])
+    book(ledger, [{'kind': 'reverse', 'date': '2026-08-06', 'target_id': ledger.history()[-1]['id']},
+                  event(**{**right, **account, 'date': '2026-08-05'})])
+    now = ledger.state()
+    # The evening's snapshot and report are made for Aug 5: they must hold what the corrected ledger holds.
+    then = ledger.state('2026-08-05')
+    assert then['accounts'] == now['accounts']
+    assert then['as_of_corrected_accounts'] == ['Held']
+    assert 'as_of_corrected_accounts' not in ledger.state('2026-08-06')
+
+
+def test_a_plain_reversal_the_day_after_still_leaves_the_day_before_as_it_was(ledger):
+    reversed_deposit(ledger, 'B')
+    # Something else is booked later: it is no replacement of the deposit, whose dated view stays.
+    book(ledger, [event('deposit', account='B', date='2026-08-11', currency='CNY', amount='7')])
+    book(ledger, [event('fee', account='B', date='2026-08-04', currency='CNY', amount='3')])
+    assert cash(ledger.state('2026-08-05'), 'B') == 1000 + 20 - 3
+    assert 'as_of_corrected_accounts' not in ledger.state('2026-08-05')
+
+
+# ── A correction stands where the entry it replaces stood ──
+
+def a_day_of_trades(ledger, *trades, cash='100000', held=None):
+    """Account Day opens on Aug 1 and makes ``(kind, quantity, price)`` on Aug 5, in this order; the events' ids."""
+    book(ledger, [event('opening', account='Day', date='2026-08-01', cash_balances={'CNY': cash}, positions=[
+        {'ticker': 'SHA:600000', 'quantity': str(held[0]), 'cost_price': str(held[1])}] if held else [])])
+    for kind, quantity, price in trades:
+        book(ledger, [on_the_day(kind, quantity, price)])
+    return [entry['id'] for entry in ledger.history()[-len(trades):]]
+
+
+def on_the_day(kind, quantity, price):
+    return event(kind, account='Day', date='2026-08-05', ticker='SHA:600000', currency='CNY', quantity=str(quantity), price=str(price))
+
+
+def correct(ledger, target, right, day='2026-08-09'):
+    book(ledger, [{'kind': 'reverse', 'date': day, 'target_id': target}, right])
+    return ledger.history()[-1]
+
+
+def position_of(ledger, as_of=None):
+    account = ledger.state(as_of)['accounts']['Day']
+    held = account['positions'].get('SHA:600000') or {}
+    return account['realized'].get('CNY'), held.get('quantity'), held.get('cost_price')
+
+
+def test_a_corrected_purchase_is_still_made_before_the_sale_that_followed_it(ledger):
+    first, _sale = a_day_of_trades(ledger, ('buy', 100, 10), ('sell', 100, 12), held=(100, 8))
+    assert position_of(ledger) == ('300', '100', '9')                      # 100 * (12 - 9)
+    entry = correct(ledger, first, on_the_day('buy', 100, '10.1'))
+    # A cent more per share on the average cost, five yuan less realised. At the end of the day it would have been
+    # 100 * (12 - 8) = 400 and the purchase alone in the position.
+    assert position_of(ledger) == ('295', '100', '9.05') == position_of(ledger, '2026-08-05')
+    assert entry['corrects'] == first and entry['date'] == '2026-08-05'
+    # The correction can be corrected, and still stands there.
+    correct(ledger, entry['id'], on_the_day('buy', 100, 11))
+    assert position_of(ledger) == ('250', '100', '9.5')
+    assert read_confirmed(ledger.path.parent, timeout=5).state() == ledger.state()
+
+
+def test_shares_sold_the_same_day_do_not_stand_in_the_way_of_a_correction(ledger):
+    first, _sale, _again = a_day_of_trades(ledger, ('buy', 100, 10), ('sell', 100, 12), ('buy', 100, 11))
+    correct(ledger, first, on_the_day('buy', 100, '10.5'))
+    assert position_of(ledger) == ('150', '100', '11')
+
+
+def test_a_correction_that_is_impossible_at_its_old_place_stands_at_the_end_of_the_day(ledger):
+    first, = a_day_of_trades(ledger, ('buy', 100, 10), cash='1000')
+    book(ledger, [event('deposit', account='Day', date='2026-08-05', currency='CNY', amount='500')])
+    entry = correct(ledger, first, on_the_day('buy', 100, 14))             # paid for only by the deposit after it
+    assert 'corrects' not in entry and position_of(ledger)[1:] == ('100', '14')
+
+
+def test_only_a_replacement_takes_an_entrys_place(ledger):
+    first, sale = a_day_of_trades(ledger, ('buy', 100, 10), ('sell', 100, 12), held=(100, 8))
+    def booked(*entries, target=first):
+        preview = ledger.propose([{'kind': 'reverse', 'date': '2026-08-09', 'target_id': target}, *entries])
+        return [entry.get('corrects') for entry in preview['events'][1:]]
+    right = on_the_day('buy', 100, 11)
+    assert booked(right) == [first]
+    assert booked({**right, 'date': '2026-08-06'}) == [None]                # another day
+    assert booked({**right, 'external_id': 'x'}) == [None]
+    assert booked(event('fee', account='Day', date='2026-08-05', currency='CNY', amount='3')) == [None]
+    assert booked({**right, 'ticker': 'SHA:600001'}) == [first]             # the wrong stock put right
+    assert booked(event('fee', account='Day', date='2026-08-05', currency='CNY', amount='3'), right) == [None, first]
+    assert booked(on_the_day('sell', 90, 12), target=sale) == [sale]
+    with pytest.raises(LedgerError, match='Unknown event fields'):         # it is the ledger that says so, nobody else
+        ledger.propose([{**right, 'corrects': first}])
+    with pytest.raises(LedgerError, match='Unknown event fields'):
+        ledger.propose([{**right, 'place': 1}])
+
+
+# ── Warnings about borrowed cash ──
+
+def test_a_preview_warns_only_about_the_borrowing_it_makes_larger(ledger):
+    book(ledger, [event('opening', account='Margin', cash_balances={'USD': '-154003.91', 'CNY': '100'}),
+                  event('opening', account='Plain', cash_balances={'CNY': '1000'})])
+
+    def warnings(*events):
+        return ledger.propose(list(events))['warnings']
+    # Another account's old debt is no news.
+    assert warnings(event('deposit', account='Plain', currency='CNY', amount='5')) == []
+    assert warnings(event('fee', account='Plain', currency='CNY', amount='5')) == []
+    # Paid back in part: still negative, but less so.
+    assert warnings(event('deposit', account='Margin', currency='USD', amount='4', fx_rate='7')) == []
+    assert warnings(event('fee', account='Margin', currency='USD', amount='3615')) == [
+        '融资增加：Margin 的 USD 融资负债从 $154,003.91 增加到 $157,618.91']
+    assert warnings(event('fee', account='Margin', currency='USD', amount='0.001')) == [
+        '融资增加：Margin 的 USD 融资负债从 $154,003.91 增加到 $154,003.911']
+    assert warnings(event('fee', account='Margin', currency='CNY', amount='151')) == ['Margin CNY: negative cash -51']
+
+
+# ── Two programs booking at once ──
+
+BOOKER = '''
+import sys, threading, time
+from core.ledger import Conflict, Ledger, read_confirmed, read_only_connection
+path, tag, readers, until = sys.argv[1], sys.argv[2], int(sys.argv[3]), time.time() + float(sys.argv[4])
+from pathlib import Path
+path, booked = Path(path), 0
+def read():
+    while time.time() < until:
+        try:
+            read_confirmed(path.parent, timeout=5)
+            with read_only_connection(path, timeout=5) as db:
+                db.execute('SELECT COUNT(*) FROM events').fetchone()
+        except Exception:
+            pass
+        time.sleep(.001)
+for _ in range(readers):
+    threading.Thread(target=read, daemon=True).start()
+while time.time() < until:
+    try:
+        ledger = Ledger(path)
+        made = ledger.propose([{'kind': 'deposit', 'date': '2026-08-05', 'account': 'Example', 'currency': 'CNY',
+                                'amount': '1', 'source': tag}])
+        ledger.confirm(made['id'])
+        booked += 1
+    except Conflict:
+        pass                       # the other program was first
+    except Exception as exc:       # a lock wait past its time is no loss; a damaged file is found by the check below
+        if 'locked' not in str(exc):
+            print(repr(exc)); break
+    time.sleep(.01)
+print(booked)
+'''
+
+
+def test_reading_the_header_never_drops_a_lock_this_process_holds(tmp_path, ledger):
+    """Closing a descriptor of the ledger drops every POSIX lock of the process on it (fcntl(2)): a second program could
+    then write while a booking of this one is under way."""
+    opening(ledger)
+    asks = ("import sqlite3, sys\ndb = sqlite3.connect(sys.argv[1], timeout=0)\n"
+            "try:\n    db.execute('BEGIN IMMEDIATE')\nexcept sqlite3.OperationalError as exc:\n    print(exc)\nelse:\n    print('got it')\n")
+    def another_program():
+        return subprocess.run([sys.executable, '-c', asks, str(ledger.path)], capture_output=True, text=True, timeout=60).stdout.strip()
+    with ledger.writing():
+        assert another_program() == 'database is locked'
+        for _ in range(3):
+            assert read_confirmed(tmp_path, timeout=5).revision == 1
+            with read_only_connection(ledger.path, timeout=5) as db:
+                assert db.execute('SELECT COUNT(*) FROM events').fetchone()[0] == 1
+        assert another_program() == 'database is locked'
+    assert another_program() == 'got it'
+
+
+def test_the_header_of_a_restored_ledger_is_the_new_files(tmp_path, ledger):
+    from core import ledger as module
+    opening(ledger)
+    assert module._wal_header(ledger.path) is False
+    copy = tmp_path / 'copy.sqlite3'
+    copy.write_bytes(ledger.backup())
+    db = sqlite3.connect(copy)
+    db.execute('PRAGMA journal_mode=WAL')
+    db.close()
+    old = (ledger.path.stat().st_dev, ledger.path.stat().st_ino)
+    os.replace(copy, ledger.path)
+    assert module._wal_header(ledger.path) is True
+    assert old not in module._headers                  # the replaced file is let go
+    for number in range(module._MAX_HEADERS + 5):
+        other = tmp_path / f'{number}.sqlite3'
+        other.write_bytes(b'x' * 40)
+        assert module._wal_header(other) is False
+    assert len(module._headers) == module._MAX_HEADERS
+
+
+def test_a_ledger_is_read_where_the_system_has_no_pread(tmp_path, ledger, monkeypatch):
+    """Native Windows. No descriptor is kept there: it would stop a restore from replacing the file."""
+    from core import ledger as module
+    opening(ledger)
+    monkeypatch.delattr(os, 'pread')
+    monkeypatch.setattr(module, '_headers', {})
+    assert read_confirmed(tmp_path, timeout=5).revision == 1
+    with sqlite3.connect(ledger.path) as db:
+        db.execute('PRAGMA journal_mode=WAL')
+    assert module._wal_header(ledger.path) is True and module._headers == {}
+
+
+def test_two_programs_booking_beside_readers_lose_nothing(tmp_path, ledger):
+    """The web backend (books and reads) and the Feishu card service (books) on one ledger."""
+    book(ledger, [event('opening', date='2026-08-01', cash_balances={'CNY': '0'})])
+    environment = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'dashboard'), 'PYTHONDONTWRITEBYTECODE': '1'}
+    programs = [subprocess.Popen([sys.executable, '-c', BOOKER, str(ledger.path), tag, readers, '4'], env=environment,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for tag, readers in (('web', '3'), ('card', '0'))]
+    said = [program.communicate(timeout=90) for program in programs]
+    booked = [int(out) if out.strip().isdigit() else out + err for out, err in said]
+    with sqlite3.connect(ledger.path) as db:
+        assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', booked
+    history = ledger.history()
+    assert [sum(entry.get('source') == tag for entry in history) for tag in ('web', 'card')] == booked
+    assert all(booked)

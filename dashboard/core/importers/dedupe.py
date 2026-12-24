@@ -24,6 +24,9 @@
   follow from that price). Any other difference is 与已入账记录不同.
 * Same id, different content → 与已入账记录不同: excluded, with the differing
   fields. This replaces the whole-import ``Conflict`` of the strict CSV template.
+  The id stays taken after the booked event was reversed; the message then says so,
+  and names the entry that stands in its place (``_standing``) instead of asking for
+  a reversal that has already happened.
 * A row that matches an event this file cannot have produced (another source, or
   an earlier import of an overlapping export whose rows had other ids, e.g. without
   成交编号): same account, date, kind, ticker and quantity (whatever the price), or the
@@ -51,7 +54,7 @@ import hashlib
 import re
 from typing import Dict, Iterable, List, Optional
 
-from core.ledger import LedgerError, encode, replay
+from core.ledger import LedgerError, day_order, encode, replay
 from core.importers.values import money, text
 from core.market.search import identity_key
 
@@ -84,6 +87,8 @@ def listing_names(existing: Iterable[dict]) -> Dict[str, str]:
         if event.get('ticker') and event.get('name'):
             names[event['ticker']] = event['name']
     return names
+
+
 _IGNORED = {'name', 'note', '_sequence'}
 FIELD_LABELS = {'kind': '类型', 'date': '日期', 'ticker': '代码', 'currency': '币种', 'quantity': '数量',
                 'price': '价格', 'fee': '费用', 'amount': '金额', 'received_amount': '到账金额', 'to_currency': '目标币种',
@@ -217,9 +222,10 @@ def compare(rows, existing: Iterable[dict], source: str) -> None:
             else:
                 renamed = True
         if problems:
-            row.existing = {k: v for k, v in (next(o for o in found if o) or {}).items() if k != '_sequence'}
-            row.set('changed', '与已入账的同一编号记录不同：' + '；'.join(problems) +
-                    '。这一行不会导入；如需更正，请先冲销原记录。')
+            booked = [old for old in found if old]
+            row.existing = {k: v for k, v in booked[0].items() if k != '_sequence'}
+            row.set('changed', '与已入账的同一编号记录不同：' + '；'.join(problems) + '。这一行不会导入；' +
+                    _what_next(row.events, booked, existing, reversed_ids))
         else:
             row.set('imported', '已经导入过' + ('（名称或备注不同，已忽略）' if renamed else ''))
             if earlier:
@@ -229,11 +235,43 @@ def compare(rows, existing: Iterable[dict], source: str) -> None:
                 row.messages.append('注意：这条记录已入账，但后来被冲销了')
 
 
+CORRECTS = '更正自'                 # the correction form's mark: 〔更正自 2026-11-16 买入 · 记录 3f2a9c01〕 (correction.ts)
+
+
+def _standing(events: List[dict], old: dict, existing: List[dict], reversed_ids: set) -> Optional[dict]:
+    """The entry that counts now instead of the reversed ``old``: the one that says it corrects it (``corrects``, or the
+    form's mark in the note), else one of the same day and terms as the row's event of that kind."""
+    counted = [e for e in existing if e['kind'] != 'reverse' and e['id'] not in reversed_ids and e.get('account') == old.get('account')]
+    mark = f"记录 {old['id'][:8]}"
+    marked = next((e for e in counted if e.get('corrects') == old['id'] or CORRECTS in str(e.get('note') or '') and mark in e['note']), None)
+    return marked or next((e for event in events for e in counted
+                           if (e['date'], e['kind']) == (event['date'], event['kind']) and _equal(event, e)), None)
+
+
+def _equal(event: dict, other: dict) -> bool:
+    return _matches(event, other) and _same_terms(event, other)
+
+
+def _what_next(events: List[dict], booked: List[dict], existing: List[dict], reversed_ids: set) -> str:
+    """The end of the message of a row that differs from what is ``booked`` under its id."""
+    if any(old['id'] not in reversed_ids for old in booked):
+        return '如需更正，请先冲销原记录。'
+    standing = next(filter(None, (_standing(events, old, existing, reversed_ids) for old in booked)), None)
+    if standing is None:
+        return '原记录已冲销，账本里没有替代它的记录：需要的话请手工记一笔。'
+    figures = [f"{standing['quantity']} @ {standing.get('price')}"] if standing.get('quantity') else \
+        [f"{standing.get('currency') or ''} {standing['amount']}".strip()] if standing.get('amount') else []
+    named = ' '.join(filter(None, [standing['date'], standing.get('ticker'), *figures]))
+    if any(_equal(event, standing) for event in events if event['kind'] == standing['kind'] and event['date'] == standing['date']):
+        return f'原记录已冲销，现有一笔相同的更正记录（{named}），不用再记。'
+    return f'原记录已冲销，现有一笔更正记录（{named}），它与这一行仍有不同，请核对。'
+
+
 def _held_before(existing: List[dict], target: dict) -> Optional[Decimal]:
     """Shares of ``target``'s ticker its account held just before the ledger applied ``target`` (None: unknown)."""
-    key = (target['date'], target.get('_sequence', 0))
+    key = day_order(target)
     try:
-        state = replay([e for e in existing if (e['date'], e.get('_sequence', 0)) < key])
+        state = replay([e for e in existing if day_order(e) < key])
     except LedgerError:
         return None
     position = state['accounts'].get(target.get('account'), {}).get('positions', {}).get(target.get('ticker'))
@@ -262,7 +300,8 @@ def _compare_split(row, old: dict, existing: List[dict], reversed_ids: set) -> N
                 if old.get(key) != value and not (key == 'ticker' and same)]
     if added != row.split_added:
         problems.append(f'到账数量 已入账 {_show(added) if added is not None else "无法确定"} / 文件 {_show(row.split_added)}')
-    row.set('changed', '与已入账的同一编号记录不同：' + '；'.join(problems) + '。这一行不会导入；如需更正，请先冲销原记录。')
+    row.set('changed', '与已入账的同一编号记录不同：' + '；'.join(problems) + '。这一行不会导入；' +
+            _what_next([], [old], existing, reversed_ids))
 
 
 def _matches(new: dict, old: dict) -> bool:

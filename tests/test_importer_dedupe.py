@@ -71,6 +71,32 @@ def test_changed_content_is_excluded_with_an_explanation_not_a_conflict(ledger):
     assert [e['external_id'] for e in result['proposal']['events']] == ['t:2026-11-13:000001:0012500']
 
 
+def test_a_row_whose_booked_entry_was_reversed_is_not_told_to_reverse_it(ledger):
+    numbered = [*HEADER, '成交编号']
+    created, _view, _rows = run(csv(numbered, [*FILL, '0012500']), 'first.csv')
+    ledger.confirm(session.propose(created['id'])['proposal']['id'])
+    original = next(event for event in ledger.history() if event['kind'] == 'buy')
+    corrected = [*FILL[:6], '1690.00', '169000.00', '43.68', '-169043.68', '0012500']         # the broker's corrected statement
+
+    def told():
+        _again, _view, rows = run(csv(numbered, corrected), 'again.csv')
+        assert rows[2]['status'] == 'changed' and not rows[2]['can_include'] and '1,690.00' in rows[2]['messages'][0]
+        return rows[2]['messages'][0]
+    assert told().endswith('如需更正，请先冲销原记录。')
+    undo = {'kind': 'reverse', 'date': '2026-11-20', 'target_id': original['id']}
+    entry = {**{key: original[key] for key in ('kind', 'date', 'account', 'ticker', 'currency', 'quantity', 'fee')}, 'price': '1690'}
+    mark = f"〔更正自 {original['date']} 买入 · 记录 {original['id'][:8]}〕"
+    book(ledger, [undo])
+    assert told().endswith('原记录已冲销，账本里没有替代它的记录：需要的话请手工记一笔。')
+    book(ledger, [{**entry, 'price': '1691', 'note': mark}])
+    assert '现有一笔更正记录' in told() and '100 @ 1691' in told() and told().endswith('仍有不同，请核对。')
+    book(ledger, [{'kind': 'reverse', 'date': '2026-11-20',
+                   'target_id': next(event['id'] for event in ledger.history() if event.get('price') == '1691')}])
+    book(ledger, [entry])                                                          # typed in by hand, without the mark
+    assert told().endswith('原记录已冲销，现有一笔相同的更正记录（2026-11-03 SHA:600519 100 @ 1690），不用再记。')
+    assert ledger.state()['accounts'][ACCOUNT]['positions']['SHA:600519']['quantity'] == '100'
+
+
 def test_name_or_note_differences_still_count_as_imported(ledger):
     created, _v, _rows = run(csv(HEADER, FILL), 'a.csv')
     ledger.confirm(session.propose(created['id'])['proposal']['id'])
