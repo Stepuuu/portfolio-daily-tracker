@@ -21,6 +21,7 @@ import uuid
 from core.lab_data import cached_records, demo_records, import_csv, metadata
 from core.lab_models import Connection, ExperimentParams, MarketDatasetRequest, RunRequest
 from core.lab_store import LabStore, LostLease, encode
+from core.waiting import set_within
 
 logger = logging.getLogger(__name__)
 
@@ -264,8 +265,7 @@ class LabService:
                     self.store.release(self.owner)
                 self.last_error = safe_message(exc)
             self._wake.clear()
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._wake.wait(), 1)
+            await set_within(self._wake, 1)
 
     async def _execute(self, run):
         identifier, req = run["id"], run["request"]

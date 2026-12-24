@@ -100,6 +100,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from core import desk_store, notify, provider_errors
 from core.market.calendar import SHANGHAI, SessionClock, load_holidays
+from core.waiting import set_within
 
 logger = logging.getLogger(__name__)
 
@@ -515,8 +516,7 @@ class Scheduler:
         if self._sleep is not None:
             await self._sleep(self.interval)
         elif self._wake is not None:
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._wake.wait(), self.interval)
+            await set_within(self._wake, self.interval)
         else:
             await asyncio.sleep(self.interval)
 

@@ -62,6 +62,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core import desk_store
 from core.ledger import portfolio_directory
+from core.waiting import set_within
 
 logger = logging.getLogger(__name__)
 
@@ -274,8 +275,7 @@ class Watcher:
             if self._wake is None:
                 await asyncio.sleep(self.interval)
             else:
-                with suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self._wake.wait(), self.interval)
+                await set_within(self._wake, self.interval)
 
     async def poll(self) -> List[Tuple[str, str, str]]:
         """Look once and start the calls that are due; ``[(listener, trading_date, report_sha)]`` started."""
