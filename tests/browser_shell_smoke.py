@@ -288,7 +288,9 @@ with ExitStack() as stack:
             header = page.evaluate(HEADER_FIT)
             assert header["overflow"] <= 0 and not header["problems"], (width, header)
             shot(f"header-{width}")
-        page.unroute("**/api/today*")
+        # The page asks again by itself: an answer being rewritten at this moment is finished first.
+        page.unroute_all(behavior="wait")
+        page.route("**/api/app/status", app_status)
         results["header_fits"] = "passed"
 
         # -- back from a stock: the same place on the page it was opened from; a link starts at the top ---------

@@ -302,7 +302,8 @@ with ExitStack() as stack:
         line.click()
         expect(table.get_by_text("融资负债 USD", exact=True)).to_be_visible()
         expect(table.get_by_text("现金 USD", exact=True)).to_have_count(0)
-        page.unroute("**/api/today*")
+        # The page asks again by itself: an answer being rewritten at this moment is finished first.
+        page.unroute_all(behavior="wait")
         page.reload()
         expect(table.get_by_text("示例宽基", exact=True)).to_be_visible(timeout=30000)
         results["borrowed"] = "passed"
@@ -526,7 +527,7 @@ proposals.propose('alert_rule', {'ticker': 'SHA:DEMO', 'kind': 'stop_loss', 'thr
         expect(day_figure.get_by_role("button", name="估算")).to_be_visible()
         expect(day_figure.get_by_text("不可用", exact=True)).to_be_visible()
         expect(figures.filter(has_text="总盈亏").first.get_by_role("button", name="估算")).to_be_visible()
-        page.unroute("**/api/today*")
+        page.unroute_all(behavior="wait")
 
         # -- stale and missing quotes: chips, 不可用, never 0.00 ---------------------------------
         write_quotes(portfolio, quotes(
@@ -604,7 +605,7 @@ proposals.propose('alert_rule', {'ticker': 'SHA:DEMO', 'kind': 'stop_loss', 'thr
         page.set_viewport_size({"width": 390, "height": 844})
         expect(page.get_by_role("list", name="持仓").get_by_text("午间价 11:30", exact=True)).to_be_visible()
         page.set_viewport_size({"width": 1440, "height": 900})
-        page.unroute("**/api/today*")
+        page.unroute_all(behavior="wait")
         results["midday"] = "passed"
 
         # -- a position sold out today stays listed with its day profit -------------------------
