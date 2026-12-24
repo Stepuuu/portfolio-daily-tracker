@@ -1,5 +1,6 @@
 """CnNewsProvider and BreadthProvider against a fake ``akshare`` module. No network."""
 import asyncio
+from datetime import datetime, timezone
 import sys
 import time
 import types
@@ -49,7 +50,7 @@ def test_news_happy_path_is_sorted_labelled_and_cached(monkeypatch):
     assert [i['title'] for i in first['items']] == ['最新消息', '较早消息']
     assert first['total'] == 3 and first['cached'] is False
     assert first['data_date'] == '2026-11-16' and 'stock_news_em' in first['source']
-    assert first['fetched_at'][:4] == '2026'
+    assert abs((datetime.now(timezone.utc) - datetime.fromisoformat(first['fetched_at'])).total_seconds()) < 60
     assert calls == ['600519']
     second = run(provider.stock_news('600519', 3))
     assert second['cached'] is True and len(second['items']) == 3 and calls == ['600519'], 'served from cache'
@@ -115,31 +116,38 @@ def test_exceptions_and_junk_results_never_escape_and_are_not_cached(monkeypatch
     assert 'error' not in run(provider.stock_news('600519')), 'a failure must not be remembered'
 
 
-def test_announcements_ask_for_a_bounded_date_window(monkeypatch):
+@pytest.mark.parametrize('version', ['since 1.20', 'before 1.20'])
+def test_announcements_ask_for_a_bounded_date_window(monkeypatch, version):
     seen = {}
     frame = pd.DataFrame({'代码': ['600519'] * 2, '名称': ['甲'] * 2, '公告标题': ['公告一', '公告二'],
                           '公告类型': ['其他', '年报'], '公告日期': ['2026-10-31', '2026-11-03'], '网址': ['u', 'v']})
 
-    def notice(security, symbol, begin_date, end_date):
-        seen.update(security=security, symbol=symbol, begin=begin_date, end=end_date)
+    def notice(symbol='300237', indicator='全部', start_date=None, end_date=None):
+        seen.update(security=symbol, kind=indicator, begin=start_date, end=end_date)
         return frame
 
-    install(monkeypatch, stock_individual_notice_report=notice)
+    def notice_before(security, symbol, begin_date, end_date):
+        seen.update(security=security, kind=symbol, begin=begin_date, end=end_date)
+        return frame
+
+    install(monkeypatch, stock_individual_notice_report=notice if version == 'since 1.20' else notice_before)
     out = run(CnNewsProvider().announcements('600519', 5))
-    assert seen['security'] == '600519' and len(seen['begin']) == 8 and seen['begin'] < seen['end']
+    assert seen['security'] == '600519' and seen['kind'] == '全部'
+    assert len(seen['begin']) == 8 and seen['begin'] < seen['end']
     assert [i['title'] for i in out['items']] == ['公告二', '公告一'] and out['data_date'] == '2026-11-03'
     assert out['items'][0]['kind'] == '年报'
 
 
-def test_flash_is_off_by_default_and_never_calls_akshare(monkeypatch):
+@pytest.mark.parametrize('name', ['stock_news_global_cls', 'stock_info_global_cls'])
+def test_flash_is_off_by_default_and_never_calls_akshare(monkeypatch, name):
     called = []
-    install(monkeypatch, stock_info_global_cls=lambda symbol: called.append(1))
+    install(monkeypatch, **{name: lambda symbol: called.append(1)})
     monkeypatch.delenv('TRACKER_AGENT_CLS_FLASH', raising=False)
     out = run(CnNewsProvider().market_flash())
     assert set(out) == {'error', 'source'} and 'TRACKER_AGENT_CLS_FLASH' in out['error'] and called == []
     monkeypatch.setenv('TRACKER_AGENT_CLS_FLASH', '1')
     frame = pd.DataFrame({'标题': ['快讯'], '内容': ['正文'], '发布日期': ['2026-11-17'], '发布时间': ['09:31:00']})
-    install(monkeypatch, stock_info_global_cls=lambda symbol: frame)
+    install(monkeypatch, **{name: lambda symbol: frame})
     out = run(CnNewsProvider().market_flash())
     assert out['items'][0]['published'] == '2026-11-17 09:31:00' and out['data_date'] == '2026-11-17'
 

@@ -148,14 +148,14 @@ def test_a_download_made_a_day_after_the_session_is_trusted(store):
 
 
 def test_an_old_window_ending_on_a_holiday_the_table_does_not_list_is_complete(store):
-    # 2025-01-01 is a holiday the shipped table (A shares: 2026) does not list: by weekday it
+    # 2020-01-01 is a holiday the shipped table (from 2021) does not list: by weekday it
     # is a session, but the download was made long after it, so no bar is late.
     clock = Clock("2026-11-18T10:00:00")
-    history = bars("2024-01-02", "2024-12-31")
+    history = bars("2019-01-02", "2019-12-31")
     provider = LaggingProvider(history, clock)
     repo = BarRepository(store=store, loader=provider, now=clock)
-    repo.load("SHA:600519", "2024-06-03", "2025-01-01")
-    _, coverage = repo.load("SHA:600519", "2024-06-03", "2025-01-01")
+    repo.load("SHA:600519", "2019-06-03", "2020-01-01")
+    _, coverage = repo.load("SHA:600519", "2019-06-03", "2020-01-01")
     assert len(provider.calls) == 1
     assert coverage.ends_early is False and coverage.complete is True
 

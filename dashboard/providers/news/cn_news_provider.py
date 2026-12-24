@@ -2,9 +2,11 @@
 
 * ``stock_news_em``                   个股新闻 (东方财富)
 * ``stock_individual_notice_report``  个股公告 (东方财富)
-* ``stock_info_global_cls``           财联社电报; OFF unless ``TRACKER_AGENT_CLS_FLASH=1``
+* ``stock_news_global_cls``           财联社电报; OFF unless ``TRACKER_AGENT_CLS_FLASH=1``
 
-akshare scrapes websites and renames columns without notice, so every call:
+akshare scrapes websites and renames columns without notice, and 1.20 renamed functions and their
+arguments too (``FLASH_FUNCTIONS``, ``notice_arguments`` know both spellings;
+``tests/test_akshare_contract.py`` checks them against the installed version), so every call:
 imports akshare lazily, looks the function up with ``getattr(ak, name, None)``,
 runs in its own daemon thread with an 8 s timeout (a call that outlives it is counted as
 stuck and, past a small limit, new calls fail fast as "busy"; see ``core.isolated_call``), checks columns by alias and never
@@ -76,7 +78,10 @@ class _Failure(dict):
 
 SRC_NEWS = 'akshare.stock_news_em（东方财富个股新闻）'
 SRC_NOTICE = 'akshare.stock_individual_notice_report（东方财富个股公告）'
-SRC_FLASH = 'akshare.stock_info_global_cls（财联社电报）'
+SRC_FLASH = 'akshare.stock_news_global_cls（财联社电报）'
+
+# The same function under its present name and the one before akshare 1.20; the first one installed is called.
+FLASH_FUNCTIONS = ('stock_news_global_cls', 'stock_info_global_cls')
 
 # canonical field -> column names seen so far, newest spelling first
 NEWS_COLUMNS = {
@@ -118,6 +123,18 @@ def map_columns(columns: Sequence[Any], wanted: Mapping[str, Sequence[str]]) -> 
     """canonical field -> the frame's column name (None when absent)."""
     names = [str(c).strip() for c in columns]
     return {field: next((alias for alias in aliases if alias in names), None) for field, aliases in wanted.items()}
+
+
+def notice_arguments(function: Callable, code: str, begin: str, end: str) -> Dict[str, str]:
+    """The keyword arguments of ``stock_individual_notice_report``: akshare 1.20 calls the security ``symbol`` and the
+    kind of notice ``indicator``; before that they were ``security`` and ``symbol``, and the first day ``begin_date``."""
+    try:
+        old = 'security' in inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        old = False
+    if old:
+        return {'security': code, 'symbol': '全部', 'begin_date': begin, 'end_date': end}
+    return {'symbol': code, 'indicator': '全部', 'start_date': begin, 'end_date': end}
 
 
 class AkshareBase:
@@ -167,15 +184,22 @@ class AkshareBase:
         """Timed-out calls of ``function`` whose thread has not returned yet."""
         return self._pool(function).stuck
 
-    async def _call(self, function: str, source: str, timeout: Optional[float] = None, **kwargs):
-        """The frame, or an ``{error, source}`` dict. Never raises."""
+    async def _call(self, function: str, source: str, timeout: Optional[float] = None,
+                    arguments: Optional[Callable[[Callable], Dict[str, Any]]] = None,
+                    renamed_from: Sequence[str] = (), **kwargs):
+        """The frame, or an ``{error, source}`` dict. Never raises.
+
+        ``renamed_from``: older names of ``function``, for an akshare that still has them. ``arguments``: builds the
+        keyword arguments from the function found, where their names depend on the version."""
         try:
             ak = importlib.import_module('akshare')
         except Exception:
             return _Failure(error=ERR_IMPORT, source=source)
-        func = getattr(ak, function, None)
-        if not callable(func):
+        func = next((found for found in (getattr(ak, name, None) for name in (function, *renamed_from)) if callable(found)), None)
+        if func is None:
             return _Failure(error=f'当前 akshare 版本没有 {function}', source=source)
+        if arguments is not None:
+            kwargs = {**arguments(func), **kwargs}
         limit = timeout or self.timeout
         if _accepts_timeout(func) and 'timeout' not in kwargs:
             kwargs = {**kwargs, 'timeout': limit}      # let the library give up its own request too
@@ -272,8 +296,8 @@ class CnNewsProvider(AkshareBase):
     async def _fetch_notices(self, code: str, days: int) -> Dict[str, Any]:
         end = self._now().date()
         begin = end - timedelta(days=days)
-        frame = await self._call('stock_individual_notice_report', SRC_NOTICE, security=code, symbol='全部',
-                                 begin_date=begin.strftime('%Y%m%d'), end_date=end.strftime('%Y%m%d'))
+        frame = await self._call('stock_individual_notice_report', SRC_NOTICE, arguments=lambda function: notice_arguments(
+            function, code, begin.strftime('%Y%m%d'), end.strftime('%Y%m%d')))
         if isinstance(frame, _Failure):
             return frame
         rows = self._frame_rows(frame, NOTICE_COLUMNS, ('title',), SRC_NOTICE)
@@ -284,7 +308,7 @@ class CnNewsProvider(AkshareBase):
         return self._envelope(SRC_NOTICE, items, [self._day(i['published']) for i in items if self._day(i['published'])])
 
     async def _fetch_flash(self) -> Dict[str, Any]:
-        frame = await self._call('stock_info_global_cls', SRC_FLASH, symbol='全部')
+        frame = await self._call(FLASH_FUNCTIONS[0], SRC_FLASH, renamed_from=FLASH_FUNCTIONS[1:], symbol='全部')
         if isinstance(frame, _Failure):
             return frame
         rows = self._frame_rows(frame, FLASH_COLUMNS, ('title',), SRC_FLASH)

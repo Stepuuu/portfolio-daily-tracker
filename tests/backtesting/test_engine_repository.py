@@ -76,7 +76,7 @@ def test_a_partial_cache_runs_offline_only_when_allowed_and_says_so(monkeypatch)
         monkeypatch.setattr(engine._loader, "get_daily", Loader(error=ConnectionError("offline")))
         return engine
 
-    with pytest.raises(MarketDataUnavailableError, match="ConnectionError"):
+    with pytest.raises(MarketDataUnavailableError, match="数据源连接失败"):
         engine_with_fragment().add_data("SHA:600000", "2024-01-01", "2024-12-31", warmup=0)
 
     engine = engine_with_fragment()

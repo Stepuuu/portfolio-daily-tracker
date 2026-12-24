@@ -81,7 +81,7 @@ BOARD_FRAME = {'板块名称': [CHINESE], '涨跌幅': [1.5], '领涨股票': [U
 NEWS_CALLS = [
     ('stock_news_em', lambda: news_tools.get_stock_news('SHA:600519', 3)),
     ('stock_individual_notice_report', lambda: news_tools.get_announcements('SHA:600519', 3)),
-    ('stock_info_global_cls', lambda: news_tools.get_market_flash(3)),
+    ('stock_news_global_cls', lambda: news_tools.get_market_flash(3)),
 ]
 BREADTH_CALLS = [
     ('stock_market_activity_legu', lambda: market_tools.get_market_breadth()),
@@ -199,7 +199,7 @@ def test_source_labels_and_error_texts_in_provider_results_are_replaced(hostile)
 @pytest.mark.parametrize('function,call', [NEWS_CALLS[0], NEWS_CALLS[2], BREADTH_CALLS[1]],
                          ids=['news', 'flash', 'board'])
 def test_titles_and_urls_in_a_good_result_stay_inside_untrusted_text(monkeypatch, function, call):
-    frames = {'stock_news_em': NEWS_FRAME, 'stock_info_global_cls': {'标题': [CHINESE + URL], '内容': [URL],
+    frames = {'stock_news_em': NEWS_FRAME, 'stock_news_global_cls': {'标题': [CHINESE + URL], '内容': [URL],
                                                                     '发布日期': ['2026-11-16'], '发布时间': ['09:00:00']},
               'stock_board_industry_name_em': BOARD_FRAME}
     install_akshare(monkeypatch, **{function: lambda *a, **k: pd.DataFrame(frames[function])})
