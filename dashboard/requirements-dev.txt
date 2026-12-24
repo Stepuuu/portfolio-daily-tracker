@@ -1,0 +1,5 @@
+# For the tests and the browser smokes, on top of what the application runs on.
+-r requirements.lock
+pytest>=8.0,<10
+pytest-xdist>=3.6,<4
+playwright>=1.44,<2

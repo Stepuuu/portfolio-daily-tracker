@@ -10,7 +10,7 @@
 #   make docker    — Start with Docker Compose
 #   make clean     — Remove __pycache__, node_modules, etc.
 
-.PHONY: setup start stop snapshot docker clean help backend frontend cli test demo lab
+.PHONY: setup setup-dev lock start stop snapshot docker docker-down clean help backend frontend cli test demo lab
 
 help:
 	@echo ""
@@ -25,6 +25,7 @@ help:
 	@echo "  make snapshot   Generate today's portfolio snapshot"
 	@echo "  make lab        Open the stock research workbench without account services"
 	@echo "  make demo       Explore fictional data, without API keys"
+	@echo "  make setup-dev  What the tests need, on top of make setup"
 	@echo "  make test       Run offline regression tests"
 	@echo "  make docker     Start with Docker Compose"
 	@echo "  make clean      Remove caches and temp files"
@@ -34,8 +35,7 @@ help:
 setup:
 	@echo "Setting up Portfolio Daily Tracker..."
 	@# Python deps
-	python3 -m pip install -r dashboard/requirements.txt
-	python3 -m pip install requests
+	python3 -m pip install -r dashboard/requirements.lock
 	@# Frontend deps
 	cd dashboard/frontend && npm ci
 	@# Copy config templates (don't overwrite existing)
@@ -54,8 +54,16 @@ setup:
 	@echo "  Fictional data first: make demo"
 
 # ── Development ──
+setup-dev:
+	python3 -m pip install -r dashboard/requirements-dev.txt
+
+# After a change of dashboard/requirements.txt, or to take newer versions of everything: needs uv.
+lock:
+	uv pip compile --universal --python-version 3.10 --upgrade --no-emit-index-url --custom-compile-command "make lock" \
+		dashboard/requirements.txt -o dashboard/requirements.lock
+
 test:
-	python3 -m pytest -q
+	python3 -m pytest -q -n auto --maxprocesses 16
 
 demo:
 	@python3 engine/scripts/create_demo.py --output .demo/portfolio --ledger --refresh
