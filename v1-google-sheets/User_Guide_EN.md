@@ -251,7 +251,7 @@ You can configure the script to run automatically every day:
 ## Need Help?
 
 If you encounter issues while using this tool:
-1. 📖 Check [GitHub Issues](../../issues) for similar problems
+1. 📖 Check [GitHub Issues](https://github.com/Stepuuu/portfolio-daily-tracker/issues) for similar problems
 2. 🐛 Submit a new Issue describing your problem
 3. 💬 Contributions and suggestions are welcome!
 

@@ -1,17 +1,11 @@
 ---
 name: portfolio-daily-tracker
-description: Track and report multi-group stock portfolios with daily snapshots, live Yahoo Finance prices, P&L analytics, and push notifications (Feishu/Telegram). Supports A-shares, HK, US markets. Use when asked about holdings, buy/sell/rebalance positions, generate daily portfolio reports, check drawdown or returns, update fund/cash balances, or run the full snapshot-report-push pipeline.
+description: Track and report multi-group stock portfolios with daily snapshots, prices from public sources, P&L analytics, and an optional daily report to Feishu. Supports A-shares, HK, US markets. Use when asked about holdings, buy/sell/rebalance positions, generate daily portfolio reports, check drawdown or returns, update fund/cash balances, or run the full snapshot-report-push pipeline.
 version: 1.3.0
 setup: scripts/setup.sh
 env:
   OPENAI_API_KEY:
     description: OpenAI API key for AI chat features
-    required: false
-  FEISHU_WEBHOOK:
-    description: Feishu/Lark webhook URL for push notifications
-    required: false
-  TELEGRAM_BOT_TOKEN:
-    description: Telegram bot token for push notifications
     required: false
   PORTFOLIO_DIR:
     description: Override default portfolio data directory path
@@ -37,7 +31,7 @@ Use Python 3.10+ and the engine scripts installed by `scripts/setup.sh`.
    confirm. Never call the confirmation API or legacy holdings-writing scripts on
    their behalf as part of proposal generation.
 6. After confirmation, snapshots can be regenerated independently. Report delivery
-   requires an explicit user-configured destination and authorization.
+   requires a destination the user configured (`feishu_chat_id` in the portfolio's `config.json`) and their authorization.
 
 `get_all_tools()` now exposes read and proposal tools. The previous direct update
 and pipeline tools are no longer registered. Existing external agents should update
@@ -50,6 +44,6 @@ holdings mutation must be disabled before migration.
 bash scripts/setup.sh [target_dir]
 ```
 
-For a first look at the complete app, run `make setup` and `make demo` in the cloned
-repository. The demo is read-only and uses fictional data. For a writable ledger,
+For a first look at the complete app, run `make setup` and `make tour` in the cloned
+repository. The tour is read-only and uses fictional data. For a writable ledger,
 use `make start`, then explicitly confirm opening balances on `/ledger`.

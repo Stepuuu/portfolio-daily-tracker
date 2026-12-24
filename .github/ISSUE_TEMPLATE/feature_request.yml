@@ -1,0 +1,24 @@
+name: Feature request / 功能建议
+description: Describe something you would like to do with the app.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do? / 你想做什么？
+      description: The situation and what is missing today. Use a fictional example. / 说明场景和现在缺少什么，请用虚构的例子。
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work? / 你希望它怎样工作？
+      description: Optional. A page, a number, a rule, or what you use instead now. / 可选。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send / 提交之前
+      options:
+        - label: I looked at the roadmap and the known limitations (docs/ROADMAP.md, docs/LIMITATIONS.md). / 我看过后续计划和已知限制。
+          required: true
+        - label: This text contains no real holdings or credentials. / 内容里没有真实持仓或密钥。
+          required: true

@@ -4,11 +4,14 @@ Price alerts (行情 › 提醒, `/alerts`) and the three daily routines (the cl
 snapshot and the pre- and post-market briefs) run **inside the backend process**.
 There is nothing extra to start: `make start`, `make backend` or the Docker
 `backend` service runs them. They do not run while the backend is stopped, and
-nothing is made up afterwards except today's routines. 中文的逐步操作见
+nothing is made up afterwards except today's routines. Step by step: the
+[full guide](FULL_GUIDE.md#price-alerts), 中文见
 [完整使用指南](FULL_GUIDE_CN.md#价格提醒)。
 
 An alert only notifies. Nothing in this project places, prepares or sends an
 order, and an alert is not a stop order at your broker.
+
+![Alerts: rules with their threshold, distance to firing and state, and the monitor line](images/alerts.png)
 
 ## Alert rules
 
@@ -39,11 +42,6 @@ order, and an alert is not a stop order at your broker.
   digits; 已达到 · 未检查 means the condition holds but the monitor is skipping the
   rule, so it will not fire. When today's fires cannot be refreshed, their counts
   read 不可用 with the reason.
-- Known limitation: when one stock held in several accounts adds up to exactly
-  the cap of a `position_weight_max` rule (to some twenty decimal places), the
-  new-rule dialog's 当前仓位已达到上限 (weight already at the cap) hint and the
-  monitor can disagree; a weight
-  above or below the cap is unaffected.
 - At most 500 rules. Rules you create are saved directly; the assistant can only
   propose one, which you confirm. A trade plan creates its own rules when it is
   activated (shown as 计划 #n, read-only on this page) and disables them when it
@@ -241,22 +239,9 @@ with, has no day change: its daily, capital and market changes are `null`
 
 ## Environment variables
 
-Set them in the process environment or in `.env` at the repository root (read
-when the backend starts), then restart the backend.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `TRACKER_ALERTS_ENABLED` | on | `0` keeps the alert monitor from starting |
-| `TRACKER_ALERT_INTERVAL_SECONDS` | `5` | seconds between monitor cycles, 1 to 300 |
-| `TRACKER_PREMARKET` | on | `0` switches the pre-market brief off |
-| `TRACKER_PREMARKET_TIME` | `08:45` | due time, `HH:MM` Asia/Shanghai |
-| `TRACKER_POSTMARKET` | on | `0` switches the post-market brief off |
-| `TRACKER_POSTMARKET_TIME` | `15:45` | due time, `HH:MM` Asia/Shanghai |
-| `TRACKER_BRIEF_COMMENTARY` | off | `1` adds the chat model's commentary to briefs (needs a configured model) |
-| `TRACKER_CLOSE_SNAPSHOT` | on | `0` switches the automatic close snapshot off (its time, 15:40, is fixed) |
-| `TRACKER_REPORTS_DIR` | `engine/reports` | where the pipeline saves each day's Markdown report and the close snapshot and the extensions' close reports read it (an absolute path; see the README's table next to `PORTFOLIO_DIR`) |
-| `TRACKER_QUOTE_SOURCE` | Eastmoney, then Tencent, then Yahoo | `eastmoney`, `tencent` or `yahoo` uses only that source for quotes (rates: see the close snapshot above); `fake` reads scripted quotes from `PORTFOLIO_DIR/fake_quotes.json` |
-| `TRACKER_TENCENT_PROXY` | off | `1` reaches Tencent through the proxy in the environment (Today and the close snapshot) |
+Switches, times and the check interval are listed in
+[CONFIGURATION.md](CONFIGURATION.md#alerts-and-daily-routines), together with where to set them
+and which programs read `.env`. Restart the backend after a change.
 
 ## Running it
 

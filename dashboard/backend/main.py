@@ -20,6 +20,7 @@ from backend.services.agent_service import AgentService
 from backend.trusted_hosts import HostAllowList, SameSiteWrites, allowed_hosts
 from core import sqlite_guard
 from core.lab_service import LabService
+from core.version import VERSION
 
 
 # 全局服务实例
@@ -65,7 +66,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="交易助手 API",
     description="智能股票交易辅助系统 API",
-    version="4.0.0",
+    version=VERSION,
     lifespan=lifespan
 )
 
@@ -137,7 +138,7 @@ async def root():
     """根路径"""
     return {
         "name": "交易助手 API",
-        "version": "4.0.0",
+        "version": VERSION,
         "status": "running",
         "docs": "/docs"
     }

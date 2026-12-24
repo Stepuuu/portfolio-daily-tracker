@@ -5,7 +5,7 @@
 # Usage:
 #   bash setup.sh [target_dir]
 #
-# After running, follow instructions to configure config.json and .env
+# After running, follow the printed steps. The .env file is optional.
 set -euo pipefail
 
 TARGET="${1:-portfolio-daily-tracker}"
@@ -35,7 +35,7 @@ fi
 
 if [ ! -f .env ] && [ -f .env.example ]; then
   cp .env.example .env
-  echo "  → Copied .env.example → .env (add your API keys here!)"
+  echo "  → Copied .env.example → .env (optional; nothing in it is required)"
 fi
 
 # 4. Install Python dependencies
@@ -51,7 +51,7 @@ echo "=== Setup complete! ==="
 echo ""
 echo "Next steps:"
 echo "  1. Edit engine/portfolio/config.json — define your portfolio groups"
-echo "  2. Edit .env — add API keys (OPENAI_API_KEY, FEISHU_WEBHOOK, etc.)"
+echo "  2. Optional: settings in .env — see docs/CONFIGURATION.md"
 echo "  3. Create your first holdings file:"
 echo "     python3 engine/scripts/portfolio_manager.py add NASDAQ:AAPL Apple Growth --qty 100 --cost 150.0"
 echo "  4. Generate a snapshot:"

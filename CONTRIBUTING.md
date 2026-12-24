@@ -1,39 +1,87 @@
 # Contributing
 
-Start with `make setup`, then `make demo` to explore fictional data without an API key.
-Use Python 3.10+ and Node.js 22.12+ (Node 22 LTS recommended).
+Bug reports, documentation fixes and pull requests are welcome, in English or Chinese. The
+[roadmap](docs/ROADMAP.md) lists what is planned and what is not.
 
-Before proposing a change:
+**Use fictional data only.** Never put real holdings, account exports, API keys, cookies or private reports in an issue,
+a screenshot, a test or a commit. `make tour` and `make demo` give you data to show.
 
-```bash
-python3 -m pip install pytest
-make test
-cd dashboard/frontend && npm run build
-```
+## Set up
 
-For accounting bugs, include a **fictional** before/after example: currency, quantity,
-price, cash movement, date, and expected result. Tests should run without API keys or
-live quotes. Do not include your actual holdings, account exports, cookies, API keys,
-or private reports in issues, screenshots, fixtures, or pull requests.
-
-Keep one PR focused on one user-visible outcome. Explain what failed, what changes,
-and how it was verified. The [roadmap](docs/ROADMAP.md) lists bounded contributions
-and acceptance criteria. Bug reports and documentation fixes are equally welcome.
-
-For the full ledger browser journey (fictional data only):
+You need Python 3.10+, Node.js 22.12+ and Bash 4.3+.
 
 ```bash
-python3 -m pip install playwright
-python3 -m playwright install chromium
-python3 tests/browser_smoke.py
+python3 -m venv .venv && source .venv/bin/activate
+make setup
+make setup-dev     # pytest and the browser driver
+make tour      # fictional data, no API key
 ```
 
-The test starts temporary backend/frontend processes on available loopback ports
-and stops them afterwards. It covers opening preview, confirmation, fractional
-trades, duplicate CSV, reversal, journal entries and mobile layout. External AI
-initialization is disabled in this test. It does not require Docker or API keys.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where things are, how data flows, and what to touch for a new page,
+endpoint or assistant tool. Something only you need can be an [extension](docs/EXTENSIONS.md) instead of a change here.
 
-Run `python3 scripts/check_public_artifacts.py` after staging files. This catches
-common private artifacts and identifiers without printing their contents. It is
-an additional check, not a guarantee that arbitrary prose or images contain no
-private information; review fixtures, screenshots and commit metadata too.
+## Check your change
+
+These are the checks CI runs. Tests use no network and no API key.
+
+```bash
+# Python (CI: 3.10, 3.11 and 3.12)
+make test                                  # python3 -m pytest -q runs it in one process
+(cd dashboard && python3 -c 'import backend.main')
+
+# Node 22
+node --test openclaw/feishu-workbench-bridge.test.mjs
+node --experimental-strip-types --test "dashboard/frontend/tests/*.test.mjs"
+(cd dashboard/frontend && npm run build && npm audit --audit-level=high)
+
+# Browser: each starts its own backend and web app on free ports, with fictional data
+python3 -m playwright install --with-deps chromium
+for smoke in tests/browser_*smoke.py; do python3 "$smoke" || break; done
+
+# After staging your files: looks for private data
+python3 scripts/check_public_artifacts.py
+```
+
+Python packages are installed in the exact versions of `dashboard/requirements.lock`. After changing
+`dashboard/requirements.txt`, run `make lock` (it needs [uv](https://docs.astral.sh/uv/)) and commit both files. A weekly
+CI job runs the tests with the newest versions of everything.
+
+CI also builds the Docker images. You need not run everything for a small change: run the tests of the part you touched,
+and the browser check of the page you changed. Set `TRACKER_SCREENSHOT_DIR` to keep the screenshots of a browser check.
+
+The last command finds common private files and tokens. It cannot judge pictures or prose, so look at those yourself.
+
+## Pull requests
+
+- One feature or one fix per pull request. Say what was wrong or missing, what changes for the user, and how you
+  checked it.
+- Add a test that fails without your change. For a figure, give a fictional example: currency, quantity, price, cash
+  movement, date and the expected result.
+- Keep the [rules that hold everywhere](docs/ARCHITECTURE.md#rules-that-hold-everywhere). In short: only a confirmed
+  proposal changes the ledger, money is never a float, and an unknown figure is never 0.
+- For a larger change, open an issue first.
+
+**Commits** are named `area: what changed`, for example `import: keep the order of rows without a time`.
+
+**Changelog.** A change that users notice gets one or two sentences in the unreleased section at the top of
+[CHANGELOG.md](CHANGELOG.md), under Added, Changed, Fixed or Security.
+
+**Two languages.** Text on the pages is Chinese. These documents exist in English and Chinese, so change both:
+README, the [full guide](docs/FULL_GUIDE.md), CONFIGURATION, LIMITATIONS and RESEARCH. A step on a page is described in
+the guide. If you know only one of the languages, say so in the pull request.
+
+## Versions
+
+Versions are `major.minor.patch`.
+
+- **Patch**: fixes only. You can update without reading anything.
+- **Minor**: new features. Your data keeps working, and the changelog says what to do when updating.
+- **Major**: something you rely on is removed or works differently.
+
+Data is upgraded when the new version first needs it. Going back to an older version is not supported: restore the
+backup you made before updating. Only the latest release gets fixes.
+
+## Conduct and security
+
+Please read the [code of conduct](CODE_OF_CONDUCT.md). Report a vulnerability as described in
+[SECURITY.md](SECURITY.md#reporting-a-vulnerability), not in a public issue.

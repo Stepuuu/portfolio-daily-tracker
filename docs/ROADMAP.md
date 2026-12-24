@@ -2,21 +2,24 @@
 
 The direction is a private workspace connecting **records → evidence → decisions →
 review**, where the confirmed ledger is the one record of the portfolio and an AI
-response is never the only record of a change. Status reflects version 4.0.0
-(2026-11-19); the [changelog](../CHANGELOG.md) lists release details.
+response is never the only record of a change. Status is that of 4.1.0; the
+[changelog](../CHANGELOG.md) lists the details.
 
 ## Done
 
-**Since 4.0.0 (unreleased)**
+**In 4.1.0**
 
-- **Feishu to ledger.** With an active ledger the Feishu card's daily list becomes
-  ledger events: its preview is the ledger's proposal and confirming on the card
-  books it. Trades in every market (港股通 as the importer books it), transfers,
-  fund values, principal targets and "cash is now X" as one explicit adjustment;
-  quantity, cost and principal-only overwrites are refused. Booked once across taps,
-  redeliveries, restarts and cards; the day's report is made again after an evening
-  entry, sharing the close snapshot's lock, checkpoint and push rule (pushed only
-  when `feishu_chat_id` is configured, otherwise saved).
+- **Did it work?** 收益与回撤 with time-weighted returns, drawdown, an index and the sources of
+  the result; 交易复盘, which compares your trades with leaving the shares alone.
+- **A page for every stock**, with your trades on its candles.
+- **Correcting an entry** in one step, booked together with its reversal.
+- **Backtest:** four methods side by side, and a parameter search that checks its choice on
+  data it did not see.
+- **Quotes:** Tencent as a third source, a second source for daily bars, and holiday tables
+  for 2021–2027.
+- **Feishu to ledger.** The Feishu card's daily list becomes ledger events: its preview is the
+  ledger's own proposal, and confirming on the card books it once.
+- **Extensions**, for parts that belong to one installation only.
 
 **In 4.0.0**
 
@@ -30,8 +33,7 @@ response is never the only record of a change. Status reflects version 4.0.0
   statuses, account identities, deduplication, reconciliation and batches.
 - **Trustworthy valuation.** Quotes keyed by exchange-qualified tickers with their
   source, exchange time and status; estimated and unavailable values marked, never
-  0; exchange holiday tables for the mainland (2026), Hong Kong and New York (2026,
-  2027); day profit that follows the shares traded.
+  0; exchange holiday tables; day profit that follows the shares traded.
 - **Daily routines.** Price alerts with a monitor during trading sessions; trade
   plans with their alerts and a check of every trade; pre- and post-market briefs;
   the close snapshot made by the backend at 15:40.
@@ -52,27 +54,26 @@ response is never the only record of a change. Status reflects version 4.0.0
 - 3.2: the stock research workbench (manual and agent experiments, immutable
   datasets, schedules, CLI, HTTP and MCP) and the Feishu card workbench.
 
-## Next release
+## Next
 
 | Item | What it means |
 |---|---|
 | Corporate actions | Propose A-share cash dividends and 送转 from public data as ledger previews (A-share stocks only; Hong Kong and US withholding stays manual) |
 | Screenshot to draft | Turn a broker screenshot into an editable row table that you correct before any preview is made; costs are never inferred from profit or current price, and the flow is off without a vision model |
 | Assistant dock | Redesign the chat dock: inline proposal cards and a "生成入账草稿" path into 记一笔 |
-| 组合走势 | Rebuild the history page on the new layout (at `/history`, with `/tracker` redirecting), later from daily valuations of the ledger |
-| Backtest round 2 | 交易复盘 (replay your own trades from the ledger against buy-and-hold and the index), setup statistics as studies and assistant tools, robustness and out-of-sample checks over small parameter grids, and portfolio and 定投 backtests |
-| Cleanup | Remove `POST /api/settings/cash` and the `/api/portfolio` holdings endpoints; add the mainland 2027 holiday table once the exchanges publish it |
+| 收益与回撤 | Work out the history from daily valuations of the ledger instead of the saved snapshots |
+| Backtest round 2 | Setup statistics as studies and assistant tools, and portfolio and 定投 backtests |
+| Cleanup | Remove `POST /api/settings/cash` and the `/api/portfolio` holdings endpoints |
 
 ## Later
 
-- **Performance measurement.** Time-weighted and money-weighted (XIRR) returns
-  reported separately with their assumptions; investment P&L apart from currency
-  P&L and realized apart from unrealized; historical price selection so a
+- **Performance measurement.** Investment P&L apart from currency P&L and realized
+  apart from unrealized; historical price selection so a
   backdated correction can regenerate old valuations.
 - **Accounting depth.** Lot-level / FIFO accounting and tax reports; per-fund units
   instead of one CNY fund value; 北交所 and B shares in the ledger.
-- **Research to decisions.** A security page with positions, trades, thesis
-  versions, sources, catalysts and the next review date; reports that cite source
+- **Research to decisions.** Thesis versions, sources, catalysts and the next
+  review date on the stock page; reports that cite source
   URLs and retrieval dates; rolling and walk-forward evaluation in the research lab.
 - **Reach.** An English interface, a red/green preference, a shareable report with
   privacy controls.

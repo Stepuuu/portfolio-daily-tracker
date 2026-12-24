@@ -20,10 +20,10 @@ A self-hosted daily portfolio tracking system using local JSON files + Python. S
 | Monthly returns | Accurate month-over-month returns using last trading day of previous month |
 | Max drawdown | Calculated from full history (not just snapshot files) |
 | Margin tracking | Negative cash = margin balance, auto-calculates leverage ratio |
-| Local data | All data in version-controlled JSON + CSV files |
+| Local data | All data in JSON + CSV files on your machine |
 | Cron automation | Daily snapshot + report + optional push via shell script |
-| Pluggable push | Feishu, Telegram, Slack, or any webhook |
-| Dashboard ready | Optional FastAPI + React frontend for visualization |
+| Optional push | The daily pipeline can send the report to a Feishu chat through OpenClaw |
+| Web app | The dashboard in this repository reads the same files |
 
 ## Architecture
 
@@ -88,7 +88,7 @@ Edit `config.json`:
 - A day's snapshot books each market's session of that day (Shanghai's date; New York's of the night
   before) and nothing earlier: run before that session has closed it waits for the close instead of
   booking the day before's (the closed market of a holiday carries its last close). A snapshot an older
-  version saved before its closes were final is made again by `portfolio_daily_update.py`
+  version saved before its closes were final is made again by `portfolio_daily_update.py`.
   `TRACKER_QUOTE_SOURCE=tencent` prices from Tencent alone, `yahoo` or `eastmoney` from Yahoo alone
 - Exchange rates come from the source the dashboard's Today page uses: Yahoo first, and Eastmoney's
   offshore rate when Yahoo's is stale or has no time, asked only for the currencies the snapshot
@@ -141,8 +141,8 @@ Output: `snapshots/YYYY-MM-DD.json` with:
 ### 5. Automate with cron
 
 ```bash
-# Run daily at 16:30 (after market close, adjust for your timezone)
-30 16 * * 1-5 cd /path/to/project && bash scripts/portfolio-daily.sh
+# Every weekday at 16:30, after the close (cron uses the server's time zone)
+30 16 * * 1-5 cd /path/to/portfolio-daily-tracker/engine && bash scripts/portfolio-daily.sh auto-pipeline
 ```
 
 Dates are Shanghai's whatever the server's time zone: each script's `--date` defaults to today in Beijing
@@ -228,40 +228,22 @@ holdings/YYYY-MM-DD.json
 portfolio_snapshot.py  ──→  snapshots/YYYY-MM-DD.json
         │                          │
         ▼                          ├──→ portfolio_report.py ──→ Markdown report
-   history.csv                     └──→ [optional] webhook push
+   history.csv                     └──→ [optional] Feishu push
         │
         ▼
   Quant metrics (Sharpe, Vol, Win Rate, P/L Ratio)
 ```
 
-## Optional Integrations
+## Web app and push
 
-### Web Dashboard
-
-Add a FastAPI + React frontend to visualize your portfolio:
-
-```
-backend/api/portfolio_tracker.py  ──→  REST API for dates, snapshots, history
-frontend/src/pages/PortfolioTracker.tsx ──→ Dashboard UI
-```
-
-Features: KPI cards, per-group pie charts, cost+value trend chart, monthly collapsible daily returns, position tables with daily P&L.
-
-### Messaging Push
-
-Customize `portfolio-daily.sh` to push reports to:
-- **Feishu** — POST to webhook URL
-- **Telegram** — Bot API
-- **Slack/Discord** — Incoming webhook
-- **Email** — sendmail/SMTP
-
-### AI Agent Integration
-
-Add a `get_tracker_snapshot` tool to your AI agent so it can answer questions about your portfolio positions, leverage, and performance metrics.
+- The web app's backend runs this pipeline at 15:40 on A-share trading days and shows the result in
+  收益与回撤 (`/tracker`). See [Alerts and routines](../docs/ALERTS_AND_ROUTINES.md#daily-routines).
+- `portfolio_daily_update.py` sends the report to the Feishu chat named by `feishu_chat_id` in
+  `portfolio/config.json`, through OpenClaw. Without that setting the report is only saved.
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.10+
 - `requests` (`pip install requests`)
 - Network access to Yahoo Finance API, or to Tencent's quotes (`qt.gtimg.cn`) for the holdings Yahoo cannot price
 

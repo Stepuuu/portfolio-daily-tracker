@@ -11,20 +11,20 @@ including when your machine is already a container instance.
    (on a fresh install the Today page sends you there once).
 2. In 账户与期初 (account and opening balance) choose how to start: 从零开始 (enter
    native CNY/HKD/USD cash, 累计净投入 in CNY, fund value and each position's
-   quantity and cost), 导入券商文件 (a holdings statement or 交割单, see
-   [IMPORT.md](IMPORT.md)) or 迁移旧版持仓 (the v3.2 `holdings/<date>.json` or
+   quantity and cost), 导入券商文件 (a holdings statement; a 交割单 can follow once
+   the account has its opening balance, see [IMPORT.md](IMPORT.md)) or 迁移旧版持仓 (the v3.2 `holdings/<date>.json` or
    `data/portfolio.json`; values the file does not establish are asked for).
 3. Review the before/after panel. Only **确认入账** (confirm) changes account balances.
 4. Record later changes with **记一笔** (press `N`): a buy, sell, dividend, cash
-   movement, transfer, currency exchange, split or reversal. Review cash, share
-   count, cost and the trade-plan check before confirming. An unconfirmed manual
-   preview expires after 2 hours.
+   movement, transfer, currency exchange or split. To undo an entry, press 冲销 on
+   it in 流水. Review cash, share count, cost and the trade-plan check before
+   confirming. An unconfirmed manual preview expires after 2 hours.
 5. Keep an investment thesis, invalidation conditions and next review date in
    计划与复盘 › 笔记 (`/notes`). New entries preserve previous conclusions. Notes due
    for review appear in the pre-market brief.
 
-`make demo` offers a separate, read-only fictional portfolio with a confirmed
-ledger. It deliberately rejects ledger writes. Stop the demo and use `make start`
+`make tour` and `make demo` each offer a separate, read-only fictional portfolio with a
+confirmed ledger. They deliberately reject ledger writes. Stop the demo and use `make start`
 to create your own ledger.
 
 中文：先核对期初余额，再确认入账。账户里的现金按原币分别记录，累计净投入和基金估值以
@@ -108,7 +108,14 @@ still recognised by its external id when only the spelling differs.
   This does not track individual fund shares, automatically fetch NAVs, or calculate
   fund tax lots. Reconcile the value before redeeming an appreciated holding.
   Options, short positions and tax-lot accounting remain unsupported.
-- Events replay by date, then confirmation order within a day. Reversals preserve
+- A preview warns about borrowed cash only where the entry adds to it: a balance that
+  goes below zero, or one below zero that falls further.
+- Events replay by date, then confirmation order within a day. One exception: when one
+  proposal reverses an entry and books its replacement on the same day in the same
+  account (更正), the replacement takes the original's place in that day (`corrects` and
+  `place` on the event, written by the ledger only), so the trades after it keep
+  their cost basis. If it is impossible there, for example because the larger purchase
+  was paid for by a later deposit, it stands at the end of the day. Reversals preserve
   the original event and rebuild subsequent balances. If reversal would invalidate
   a later sale or split, preview fails; correct dependent events first.
 - The state for a past date replays the events dated on or before it, so a
@@ -116,7 +123,9 @@ still recognised by its external id when only the spelling differs.
   impossible history for an account (for example a buy re-entered on its real,
   earlier date cannot be paid for alongside the mistaken buy it replaces), that
   account's later reversals are applied as well and it shows the corrected
-  ledger for that date. Every other account keeps its dated view, and the state
+  ledger for that date. The same happens when the dated view would count a mistaken
+  entry together with the one booked in its place, as after a 更正 made past midnight.
+  Every other account keeps its dated view, and the state
   lists the corrected accounts in `as_of_corrected_accounts` (absent when there
   are none). Accounts share no cash; a transfer counts as a withdrawal from one
   account and a deposit to the other. Only a transfer that a later reversal
@@ -131,8 +140,9 @@ still recognised by its external id when only the spelling differs.
   quotes; it is not a historical-price backfill service. Do not interpret rerunning
   an old date with latest quotes as a historical valuation.
 
-Daily performance still uses an end-of-period cash-flow approximation. Strict
-TWR, XIRR and market/FX P&L attribution remain planned. See [ACCOUNTING.md](ACCOUNTING.md).
+收益与回撤 (`/tracker`) shows time-weighted and money-weighted returns, worked out from the
+daily snapshots. Separating market results from currency results for every holding remains
+planned. See [ACCOUNTING.md](ACCOUNTING.md#performance-收益与回撤).
 
 ## Broker file import
 
@@ -228,7 +238,7 @@ To restore:
 1. Close every open page of the app, then stop the backend and any scheduled
    writers. (Restored under an open page, new notifications can reuse numbers
    from before the restore and opening an old one marks new alerts as read; a
-   proposal confirmed after the backup shows 已应用 when confirmed again but does
+   proposal confirmed after the backup shows 已确认 when confirmed again but does
    not take effect, so make that change in settings directly.)
 2. Save the existing `ledger.sqlite3` (and `desk.sqlite3` when you restore it too)
    and any SQLite sidecars (`-wal`, `-shm`) elsewhere.
@@ -241,7 +251,7 @@ To restore:
 The ledger lives in `PORTFOLIO_DIR/ledger.sqlite3`, defaulting to `engine/portfolio`.
 Once it exists, the v3.2 manual portfolio is read-only: `/portfolio` redirects to
 `/ledger`, `POST /api/settings/cash` and the `/api/portfolio` holdings endpoints
-answer 409 (they are removed in the next release), and the engine's
+answer 409 (they will be removed in a later release), and the engine's
 holdings-writing scripts refuse changes. The Feishu card records into the ledger
 instead (see [FEISHU_WORKBENCH.md](FEISHU_WORKBENCH.md#with-the-transaction-ledger--启用交易账本后)).
 Snapshot generation reads the confirmed ledger; `portfolio_daily_update.py

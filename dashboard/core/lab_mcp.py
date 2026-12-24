@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from core.lab_store import encode
 from core.lab_tools import tool_definitions, tool_request
+from core.version import VERSION
 
 
 def handle(message, invoke):
@@ -27,7 +28,7 @@ def handle(message, invoke):
             if version not in {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}:
                 version = "2025-11-25"
             result = {"protocolVersion": version, "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "portfolio-research", "version": "4.0.0"},
+                      "serverInfo": {"name": "portfolio-research", "version": VERSION},
                       "instructions": "Research only. Import datasets in the workbench first. Preserve failed experiments and use validation before final holdout."}
         elif method == "ping":
             result = {}
