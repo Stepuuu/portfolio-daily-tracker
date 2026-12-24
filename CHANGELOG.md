@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.1.0 — unreleased
+## 4.1.0 — 2026-12-24
 
 If a fresh install of 4.0.0 shows no price history for A shares or Hong Kong stocks, this release fixes it. It also
 adds a page for every stock, returns against an index and a review of your own trades. Read

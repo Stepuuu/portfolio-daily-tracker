@@ -2,12 +2,12 @@
 
 The direction is a private workspace connecting **records → evidence → decisions →
 review**, where the confirmed ledger is the one record of the portfolio and an AI
-response is never the only record of a change. Status is that of 4.1.0, which is not
-released yet; the [changelog](../CHANGELOG.md) lists the details.
+response is never the only record of a change. Status is that of 4.1.0; the
+[changelog](../CHANGELOG.md) lists the details.
 
 ## Done
 
-**In 4.1.0 (unreleased)**
+**In 4.1.0**
 
 - **Did it work?** 收益与回撤 with time-weighted returns, drawdown, an index and the sources of
   the result; 交易复盘, which compares your trades with leaving the shares alone.
