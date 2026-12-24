@@ -6,16 +6,19 @@ ledger moved past is made again instead of being confirmed.
 """
 import copy
 import hashlib
+import json
+import re
+from functools import lru_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .daily_cards import LEDGER_OPERATIONS
 from .drafts import Drafts
-from .portfolio import PortfolioError, StalePreview, _day, _ticker, _MARKETS, _ACTIONS
+from .portfolio import PortfolioError, StalePreview, _day, _ticker, _MARKETS, _ACTIONS, product_text
 from .store import Rejected
 
 
-ACTIONS = ('daily.unchanged', 'daily.batch', 'daily.add', 'daily.item.choose',
+ACTIONS = ('daily.resume', 'daily.unchanged', 'daily.batch', 'daily.add', 'daily.item.choose',
            'daily.item.save', 'daily.item.edit', 'daily.item.remove', 'daily.discard',
            'daily.date', 'daily.date.save', 'daily.batch.preview', 'daily.batch.confirm',
            'daily.commit.retry')
@@ -29,7 +32,7 @@ def item_label(item):
     labels = {'buy': '买入', 'sell': '卖出', 'set_cash': '现金余额', 'set_fund': '基金估值',
               'deposit': '资金转入', 'withdraw': '资金转出', 'set_cost_basis': '本金核对',
               'set_capital': '本金更新'}
-    detail = (f"{item.get('ticker', '')} · {item.get('quantity', '')} 股 × {item.get('price', '')}"
+    detail = (f"{product_text(item.get('ticker', ''), item.get('name'))} · {item.get('quantity', '')} 股 × {item.get('price', '')}"
               if item['operation'] in {'buy', 'sell'} else item.get('amount', ''))
     if item.get('principal_cny'):
         detail += f"（折合本金 {item['principal_cny']} CNY）"
@@ -42,6 +45,63 @@ def item_label(item):
     if item.get('allow_margin') == 'yes':
         label += '（允许融资）'
     return label
+
+
+def _position_name(position):
+    name = position.get('name')
+    if isinstance(name, str):
+        name = name.strip()
+        if name and name.upper() != position['ticker'].upper():
+            return name
+    return ''
+
+
+@lru_cache(maxsize=256)
+def _snapshot_names(path, modified_ns):
+    # The modification time invalidates a cached entry if the snapshot is rebuilt.
+    data = json.loads(path.read_text(encoding='utf-8'))
+    names = {}
+    for group in data['groups'].values():
+        for row in group.get('positions', []):
+            if isinstance(row.get('ticker'), str) and (name := _position_name(row)):
+                names[row['ticker']] = name
+    return names
+
+
+def _missing_names(tickers, portfolio_dir, day):
+    """``{ticker: name}`` for products the ledger holds without a name: from an earlier snapshot, the name lists
+    or a quote (``core.market.names``). A product nobody can name is left out."""
+    missing = set(tickers)
+    names = {}
+    if missing:
+        directory = portfolio_dir / 'snapshots'
+        for path in sorted(directory.glob('????-??-??.json'), reverse=True):
+            if path.stem > day:
+                continue
+            try:
+                known = _snapshot_names(path, path.stat().st_mtime_ns)
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
+                continue
+            for ticker in missing.intersection(known):
+                names[ticker] = known[ticker]
+                missing.remove(ticker)
+            if not missing:
+                break
+    if missing:
+        from core.market.names import look_up
+        names.update(look_up(missing))
+    return names
+
+
+def _position_options(rows, portfolio_dir, day):
+    names = _missing_names({row['ticker'] for row in rows if not _position_name(row)}, portfolio_dir, day)
+    options = []
+    for row in rows:
+        ticker = row['ticker']
+        name = _position_name(row) or names.get(ticker)
+        product = f'{name} · {ticker}' if name else ticker
+        options.append({'label': f"{product} · {row['quantity']} 股", 'value': ticker, 'quantity': str(row['quantity'])})
+    return options
 
 
 class DailyWorkflow:
@@ -81,16 +141,33 @@ class DailyWorkflow:
                 raise Rejected('该记录已被移除，请重新打开清单。')
             items = items[:index]
         data = self.w.portfolio.holdings_after(draft['date'], items)
-        return [{'label': f"{p.get('name') or p['ticker']} · {p['ticker']} · {p['quantity']} 股",
-                 'value': p['ticker'], 'quantity': str(p['quantity'])}
-                for p in data['groups'][account].get('positions', [])]
+        rows = data['groups'][account].get('positions', [])
+        return _position_options(rows, self.w.portfolio.portfolio_dir, draft['date'])
+
+    def name_to_book(self, draft, selection, ticker):
+        """The name a buy records with the trade: '' when the ledger already holds the product under one.
+
+        It is part of the list item, so previewing or booking the item again always says the same."""
+        from core.market.names import lasting
+        from core.market.search import identity_key
+        editing = selection.get('editing', '')
+        old = next((item for item in draft['items'] if editing and item['id'] == editing), {})
+        if old.get('ticker') == ticker:
+            return old.get('name', '')
+        # What the ledger holds, not the list: an earlier item of the list may still be removed.
+        booked = self.w.portfolio.holdings_after(draft['date'], [])['groups'][selection['account']]
+        for row in booked.get('positions', []):
+            if identity_key(row['ticker']) == identity_key(ticker) and _position_name(row):
+                return ''
+        found = _missing_names({ticker}, self.w.portfolio.portfolio_dir, draft['date'])
+        return lasting(found.get(ticker), ticker)
 
     def item_form(self, draft, selection, item=None):
         model = {**self.model(draft), **selection, '_selection': selection,
                  'fee': '0', 'currency': 'CNY', 'quantity_mode': 'partial'}
         if model.get('ledger'):
             # An empty fee books the fee profile's estimate, as in 记一笔.
-            model.update(fee='', allow_margin='no')
+            model.update(fee='', allow_margin='no', hk_cash_in_cny=self.w.config.get('hk_cash_in_cny') is True)
         if item:
             model.update(item)
             model['product'] = item.get('ticker', '')
@@ -107,8 +184,8 @@ class DailyWorkflow:
         day = _day(day or draft['date'])
         self.w.portfolio.check_batch(day, items)
         # An edited, cleared or re-dated list no longer stands behind its earlier ledger proposal.
-        self.w.portfolio.withdraw_previews(actor)
-        saved = self.drafts.save(actor, draft['revision'], command['id'], day, items)
+        self.w.portfolio.withdraw_previews(actor + '/' + draft['date'])
+        saved = self.drafts.save(actor, draft['revision'], command['id'], day, items, from_day=draft['date'])
         return self.render_draft(command, saved)
 
     def finish_update(self, command, actor, commit):
@@ -120,7 +197,7 @@ class DailyWorkflow:
             if not self.w.portfolio.operation_started(commit['id']):
                 self.drafts.release_unwritten(actor, commit['id'])
                 if isinstance(exc, StalePreview) and commit['preview'].get('action') == 'batch':
-                    return self.refresh_preview(command, actor, str(exc))
+                    return self.refresh_preview(command, actor, commit['preview']['date'], str(exc))
             raise
         if receipt.get('mode') == 'ledger':
             return self.finish_ledger(command, actor, commit, receipt)
@@ -142,10 +219,12 @@ class DailyWorkflow:
             'summary': receipt['summary'], 'changes': receipt.get('changes', []), 'reference': receipt['reference'],
             'notice': receipt_notice(receipt, report, self.w.report_waits_until(receipt['date']) if report else None)})
 
-    def refresh_preview(self, command, actor, reason):
+    def refresh_preview(self, command, actor, day, reason):
         """The ledger moved past a preview: show a fresh one of the same list to confirm again."""
-        draft = self.drafts.get(actor, today())
-        preview = self.w.portfolio.preview_batch(draft['date'], draft['items'], owner=actor)
+        draft = self.drafts.get(actor, day)
+        if draft['locked_by'] or not draft['items']:
+            return self.render_draft(command, draft)
+        preview = self.w.portfolio.preview_batch(draft['date'], draft['items'], owner=actor + '/' + draft['date'])
         return self.w.render(command, 'daily_batch_preview', {
             **preview, '_preview': preview, '_draft_revision': draft['revision'],
             'notice': reason + '已按最新账本重新生成预览，请核对后再确认。'})
@@ -154,13 +233,20 @@ class DailyWorkflow:
         action, payload = command['action'], command['payload']
         previous, fields = payload.get('model', {}), payload.get('fields', {})
         actor = self.w.store.session(command['session'])['actor']
-        draft = self.drafts.get(actor, today())
-        if action == 'daily.open' and not draft['items'] and not draft['locked_by'] and draft['date'] != today():
-            draft = self.drafts.save(actor, draft['revision'], command['id'] + '_date', today(), [])
+        now_day = today()
+        if action == 'daily.resume':
+            day = fields.get('draft_day')
+            if payload.get('view') != 'daily_start' or day not in self.drafts.pending(actor, now_day):
+                raise Rejected('这份草稿已处理，请重新打开每日更新。')
+            return self.render_draft(command, self.drafts.get(actor, day))
+        day = now_day if action == 'daily.open' else previous.get('date', now_day)
+        draft = self.drafts.get(actor, _day(day))
+        if payload.get('refresh_expired_preview'):
+            return self.refresh_preview(command, actor, day, '原确认预览已过期。')
         if action in {'daily.open', 'daily.batch'}:
             if action == 'daily.batch' or draft['locked_by']:
                 return self.render_draft(command, draft)
-            return self.w.render(command, 'daily_start', {**self.model(draft), 'today': today(),
+            return self.w.render(command, 'daily_start', {**self.model(draft), 'today': now_day, 'pending_days': self.drafts.pending(actor, now_day),
                                                           'changes_first': self.defaults().get('start') == 'changes'})
         if action in {'daily.item.save', 'daily.item.remove', 'daily.discard', 'daily.date.save'}:
             edited = self.drafts.edited(actor, command['id'])
@@ -172,7 +258,7 @@ class DailyWorkflow:
                 self.verify_revision(draft, previous)
                 if draft['items']:
                     raise Rejected('清单里还有未保存的变动，请先处理或清空清单。')
-                if fields or previous.get('today') != today():
+                if fields or previous.get('today') != now_day or draft['date'] != now_day:
                     raise Rejected('日期已改变，请重新打开每日更新。')
                 preview = self.w.portfolio.preview({'operation': 'no_change', 'date': today()})
                 commit = self.drafts.begin(actor, draft['revision'], command['id'], preview)
@@ -235,6 +321,13 @@ class DailyWorkflow:
             if payload.get('view') != 'daily_item_form' or not selection:
                 raise Rejected('请先选择变动类型。')
             try:
+                if previous.get('ledger') and selection['operation'] == 'buy' and fields.get('product') == '__new__':
+                    code = fields.get('new_ticker', '').strip().upper()
+                    if re.fullmatch(r'(?:SHA:)?159[0-9]{3}', code):
+                        corrected = 'SHE:' + code[-6:]
+                        fields = {**fields, 'new_ticker': corrected}
+                        if code.startswith('SHA:'):
+                            raise Rejected(f'{code[-6:]} 为深市 ETF，已改为 {corrected}。请核对后再点“加入清单”。')
                 item = self.parse_item(draft, selection, fields, command['id'])
                 items = copy.deepcopy(draft['items'])
                 editing = selection.get('editing')
@@ -257,7 +350,7 @@ class DailyWorkflow:
                 raise Rejected('请选择记账日期。')
             return self.save(command, actor, draft, previous, draft['items'], fields['date'])
         if action == 'daily.batch.preview':
-            preview = self.w.portfolio.preview_batch(draft['date'], draft['items'], owner=actor)
+            preview = self.w.portfolio.preview_batch(draft['date'], draft['items'], owner=actor + '/' + draft['date'])
             return self.w.render(command, 'daily_batch_preview', {
                 **preview, '_preview': preview, '_draft_revision': draft['revision']})
         raise Rejected('未知的每日更新操作。')
@@ -308,6 +401,8 @@ class DailyWorkflow:
                 raise Rejected('请重新选择现金不足时的处理方式。')
             if fields.get('allow_margin') == 'yes':
                 result['allow_margin'] = 'yes'
+            if operation == 'buy' and (name := self.name_to_book(draft, selection, ticker)):
+                result['name'] = name
         else:
             result.update(amount=fields.get('amount', '').strip(),
                           currency=fields.get('currency') if operation in {'deposit', 'withdraw', 'set_cash'} else 'CNY')

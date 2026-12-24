@@ -126,3 +126,32 @@ def test_symlink_inside_the_directory_cannot_point_outside(images):
     response = get(client, "link.jpg")
     assert response.status_code == 404
     assert "sentinel" not in response.text
+
+
+def test_pictures_that_are_too_large_or_too_many_never_reach_the_model(images, monkeypatch):
+    client, root, _ = images
+    from backend.api import chat
+
+    monkeypatch.setattr(chat, "CONVERSATIONS_DIR", root)
+
+    class Service:
+        asked = []
+
+        async def chat_with_images(self, message, images, extract_data):
+            self.asked.append(len(images))
+            return {"response": "好"}
+
+    service = Service()
+    monkeypatch.setattr(chat, "get_service", lambda: service)
+    monkeypatch.setattr(chat, "MAX_IMAGE_BYTES", 2 * 1024 * 1024)
+
+    def send(*sizes):
+        files = [("images", (f"{index}.png", b"0" * size, "image/png")) for index, size in enumerate(sizes)]
+        return client.post("/api/chat/message-with-image", data={"message": "看图"}, files=files)
+
+    refused = send(2 * 1024 * 1024 + 1)
+    assert (refused.status_code, refused.json()["detail"]) == (413, "单张图片不能超过 2 MB。")
+    refused = send(*[8] * (chat.MAX_IMAGES + 1))
+    assert (refused.status_code, refused.json()["detail"]) == (413, "一次最多上传 8 张图片。")
+    assert service.asked == []
+    assert send(2 * 1024 * 1024).status_code == 200 and service.asked == [1]

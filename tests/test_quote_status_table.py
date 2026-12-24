@@ -4,7 +4,7 @@ Times are exchange-local (Shanghai for CN and HK, New York for US). Tuesday
 17 November 2026 is an ordinary trading day everywhere; 24 December is a
 Hong Kong half day (12:00, closing auction to 12:10), 27 November a New York
 13:00 close, 26 November Thanksgiving, 1-7 October the mainland's National
-Day closure; 2027 (CN) and 2028 (HK, US) have no holiday table.
+Day closure; 2028 has no holiday table.
 """
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -75,8 +75,8 @@ ROWS = [
     ('CN', '2026-11-15 12:00', '2026-11-13 14:59:59', 'stale', True),
     ('CN', '2026-10-06 10:30', '2026-09-30 15:00:00', 'closed', True),     # National Day: the close before it
     ('CN', '2026-10-06 10:30', '2026-09-30 14:50:00', 'stale', True),
-    ('CN', '2027-03-09 20:00', '2027-03-09 15:00:00', 'closed', False),    # no 2027 table: unverified close
-    ('CN', '2027-03-09 20:00', '2027-03-09 14:56:00', 'stale', False),
+    ('CN', '2028-03-09 20:00', '2028-03-09 15:00:00', 'closed', False),    # no 2028 table: unverified close
+    ('CN', '2028-03-09 20:00', '2028-03-09 14:56:00', 'stale', False),
     # -- Hong Kong: pre-opening 09:00-09:30, 09:30-12:00, 13:00-16:00, closing auction 16:00 to 16:08-16:10
     ('HK', '2026-11-17 08:30', '2026-11-16 16:08:30', 'closed', True),
     ('HK', '2026-11-17 08:30', '2026-11-16 15:59:00', 'stale', True),      # before Monday's closing auction print

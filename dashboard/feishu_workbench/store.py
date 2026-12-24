@@ -104,13 +104,27 @@ class Store:
             if session['busy']:
                 raise Rejected('上一项操作正在处理，请稍候。')
             action = next((action for action, value in session['nonces'].items() if value == nonce), None)
-            if not action or session['expires'] < time.time():
+            expired = session['expires'] < time.time()
+            refresh = expired and action == 'daily.batch.confirm' and session['view'] == 'daily_batch_preview'
+            if not action or (expired and not refresh):
                 raise Rejected('卡片已更新或过期，请发送“工作台”重新打开。')
             db.execute('INSERT INTO commands(id,session,action,payload,created) VALUES (?,?,?,?,?)',
                        (nonce, session['id'], action,
-                        encode({'fields': fields, 'view': session['view'], 'model': session['model']}), time.time()))
+                        encode({'fields': fields, 'view': session['view'], 'model': session['model'],
+                                'refresh_expired_preview': refresh}), time.time()))
             db.execute('UPDATE sessions SET busy=1 WHERE id=?', (session['id'],))
         return True
+
+    def completed_batch_view(self, actor, chat, message, nonce):
+        """Return only the current list for a replay of its own completed navigation."""
+        with self.db() as db:
+            row = db.execute("""
+                SELECT s.* FROM sessions s JOIN commands c ON c.session=s.id
+                WHERE s.actor=? AND s.chat=? AND s.message=? AND c.id=?
+                AND c.action='daily.batch' AND c.status='completed'
+                AND s.view='daily_batch' AND s.busy=0 AND s.expires>=?
+            """, (actor, chat, message, nonce, time.time())).fetchone()
+            return self.unpack(row) if row else None
 
     def prepare_render(self, key, identifier, view, model, actions, expected_revision=None):
         """Persist exact card content before contacting Feishu; retries reuse it."""

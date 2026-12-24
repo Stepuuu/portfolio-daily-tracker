@@ -184,7 +184,7 @@ def test_a_missing_rate_is_null_with_the_reason_never_zero(day):
     brief, _ = build(postmarket, TUESDAY, directory, ledger)
     pnl = {(item['ref'] or {}).get('ticker', 'total'): item for item in facts(brief, 'pnl')}
     assert pnl[US1]['value'] is None and pnl[US1]['status']['code'] == 'unavailable'
-    assert pnl[US1]['text'] == '+$10.00；人民币金额不可用：缺少 USD 汇率（fake：fake_quotes.json 中没有该币种）'
+    assert pnl[US1]['text'] == '+$10.00；人民币金额不可用：缺少 USD 汇率（模拟行情：fake_quotes.json 中没有该币种）'
     assert pnl['total']['value'] is None and pnl['total']['text'].startswith('不可用：')
     assert pnl[A]['value'] == '135.00'
     assert brief['quality']['level'] == 'incomplete'

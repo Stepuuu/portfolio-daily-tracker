@@ -886,6 +886,7 @@ def _snapshot_of(holdings, prices, currencies, fx_rates, prev_snapshot, all_snap
 
     grand_total_value = Decimal(0)
     grand_total_cost = Decimal(0)
+    shown_names = missing_names(holdings)
 
     for group_name, group_data in holdings.get("groups", {}).items():
         positions_out = []
@@ -920,7 +921,7 @@ def _snapshot_of(holdings, prices, currencies, fx_rates, prev_snapshot, all_snap
             profit_pct = return_pct(float((market_value_local - cost_value_local) * rate), float(cost_value_local * rate))
 
             positions_out.append({
-                "name": pos["name"],
+                "name": shown_names.get(ticker, pos["name"]) if pos["name"] in ("", None, ticker) else pos["name"],
                 "ticker": ticker,
                 "quantity": pos["quantity"],
                 "cost_price": pos["cost_price"],
@@ -1224,6 +1225,23 @@ def _read_inputs(date_str, *, persist=True):
     if not holdings:
         sys.exit(1)
     return config, holdings
+
+
+def missing_names(holdings):
+    """``{ticker: name}`` for positions the ledger holds without a name, from the stored name lists.
+
+    Only the snapshot's text uses them: ``holdings`` stays as it is, so the fingerprint and the report's
+    holdings digest do not depend on which names were known."""
+    try:
+        import ledger_bridge  # noqa: F401  (puts the dashboard package, or the image's core/, on the path)
+        from core.market.names import listed, recorded
+        return listed(pos["ticker"] for group in holdings.get("groups", {}).values()
+                      for pos in group.get("positions", []) if not recorded(pos))
+    except ImportError:        # the engine's own image has no desk store
+        return {}
+    except Exception as exc:   # a name is never worth a snapshot
+        print(f"  ⚠️ 名称未补全: {type(exc).__name__}", file=sys.stderr)
+        return {}
 
 
 def _fingerprint(config, holdings):

@@ -1,6 +1,8 @@
 """Bar repository and the adjusted-series cache (offline, hand-built frames)."""
 import math
 import re
+import sys
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -229,7 +231,7 @@ def test_offline_with_a_partial_cache_returns_what_exists(store):
     assert cov.offline and not cov.complete and cov.cached
     assert (cov.first, cov.last) == ("2024-01-01", "2024-06-28")
     assert len(frame) == cov.rows == len(bars("2024-01-01", "2024-06-28"))
-    assert any("ConnectionError" in w for w in cov.warnings)
+    assert any("下载失败 (数据源连接失败)" in w for w in cov.warnings) and "unreachable" not in str(cov.warnings)
     assert any("2024-01-01~2024-06-28" in w for w in cov.warnings)
 
 
@@ -251,7 +253,43 @@ def test_offline_with_nothing_cached_raises_a_clear_error(store):
     with pytest.raises(BarsUnavailableError) as excinfo:
         repo_with(store, FakeLoader(error=ConnectionError("down"))).load("600519", "2024-01-01", "2024-12-31")
     message = str(excinfo.value)
-    assert "SHA:600519" in message and "ConnectionError" in message and "本地" in message
+    assert "SHA:600519" in message and "下载失败 (数据源连接失败)" in message and "本地" in message
+
+
+@pytest.mark.parametrize("error, shown", [
+    (ConnectionError("HTTPSConnectionPool(host='proxy.internal', port=7890): refused"), "数据源连接失败"),
+    (TimeoutError("东方财富 20 秒内没有回答"), "数据源响应超时"),
+    (ValueError("Length mismatch: Expected axis has 11 elements"), "数据源返回的数据无法解析"),
+    # A sentence of the loader with something else around it is not the loader's.
+    (ValueError("yfinance 没拉取到数据: AAPL <b>token=secret</b>"), "数据源返回的数据无法解析"),
+])
+def test_what_a_library_raised_goes_to_the_log_and_not_into_the_message(store, caplog, error, shown):
+    with pytest.raises(BarsUnavailableError) as excinfo:
+        repo_with(store, FakeLoader(error=error)).load("600519", "2024-01-01", "2024-12-31")
+    assert f"且下载失败 ({shown}). 请联网重试" in str(excinfo.value)
+    assert str(error) in caplog.text or repr(str(error))[1:-1] in caplog.text
+
+
+@pytest.mark.parametrize("ticker, adjust, akshare, shown", [
+    ("SHA:600519", "qfq", {"stock_zh_a_hist": lambda **_: None}, "stock_zh_a_hist 没有返回 600519 在 2024-01-01~2024-01-31 的数据"),
+    ("SHA:600519", "qfq", {}, "当前安装的 akshare 没有 stock_zh_a_hist 接口, 无法下载 600519; 请升级 akshare"),
+    ("NASDAQ:BRK.B", "qfq", {}, "yfinance 没拉取到数据: BRK-B"),
+    ("NASDAQ:AAPL", "hfq", {}, "yfinance 不提供后复权 (hfq) 数据; 美股请用前复权 (qfq) 或不复权"),
+])
+def test_what_the_loader_itself_says_is_kept(store, monkeypatch, ticker, adjust, akshare, shown):
+    """The real loader's sentences: whoever words one of them anew there sees it here."""
+    from backtesting.data.loader import DataLoader
+    monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(**akshare))
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(download=lambda *_, **__: None))
+    with pytest.raises(BarsUnavailableError) as excinfo:
+        repo_with(store, DataLoader()).load(ticker, "2024-01-01", "2024-01-31", adjust)
+    assert f"下载失败 ({shown})" in str(excinfo.value)
+
+
+def test_bars_that_fail_the_quality_check_say_which_check(store):
+    broken = bars("2024-01-01", "2024-01-31").assign(low=-1.0)
+    with pytest.raises(BarsUnavailableError, match="数据质量检查失败 SHA:600519: non-positive OHLC values"):
+        repo_with(store, FakeLoader(broken)).load("600519", "2024-01-01", "2024-01-31")
 
 
 @pytest.mark.parametrize("legacy", ["600519", "600519.SH", "sh600519"])

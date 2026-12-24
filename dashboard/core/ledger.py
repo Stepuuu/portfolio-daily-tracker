@@ -15,7 +15,7 @@ import threading
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation
 from pathlib import Path
 
 CURRENCIES = {"CNY", "HKD", "USD"}
@@ -270,8 +270,50 @@ def _position(ticker, quantity, price, name=None):
             'cost_price': decimal_text(amount(price, nonnegative=True))}
 
 
-def replay(events):
-    """Rebuild state, applying explicit reversals without deleting history."""
+_EXACT = Context(prec=200)               # the difference of two booked figures, with every digit
+
+
+def day_order(event):
+    """The key events count in: by date, within a day as they were booked. A correction (``corrects``, given by
+    ``propose``) stands at the ``place`` of the entry it replaces: a purchase put right in the evening was still made
+    before the sale of the afternoon, and the average cost and realised profit after it follow from that."""
+    booked = event.get('_sequence', 0)
+    return event['date'], event.get('place', booked), booked
+
+
+def _placed(existing, following):
+    """``following`` (a proposal's events, with ``_sequence``) with ``corrects`` and ``place`` on the entries that
+    replace one the same proposal reverses: booked right after the reversal and of the same sort (更正 books the two
+    together), or of the same kind and listing; on the same day in the same account, and not from a file (its
+    content must stay what the file says)."""
+    known, out, taken = {event['id']: event for event in existing}, list(following), set()
+
+    def sort_of(event):
+        return 'trade' if event['kind'] in {'buy', 'sell'} else event['kind']
+    for position, reversal in enumerate(following):
+        target = known.get(reversal['target_id']) if reversal['kind'] == 'reverse' else None
+        if target is None or target['kind'] in {'reverse', 'opening'}:
+            continue
+        where = [target.get(key) for key in ('date', 'account', 'to_account')]
+        for index in range(position + 1, len(following)):
+            event = following[index]
+            if event['kind'] == 'reverse' or index in taken or 'external_id' in event or \
+                    [event.get(key) for key in ('date', 'account', 'to_account')] != where:
+                continue
+            if _same_entry(event, target) or index == position + 1 and sort_of(event) == sort_of(target):
+                taken.add(index)
+                out[index] = {**event, 'corrects': target['id'], 'place': target.get('place', target['_sequence'])}
+                break
+    return out
+
+
+def replay(events, sales=None):
+    """Rebuild state, applying explicit reversals without deleting history. The events count in ``day_order``.
+
+    ``sales`` (a list) collects one entry per sale that counts, in the order they are applied: ``event_id``, ``account``,
+    ``ticker``, ``currency``, ``quantity``, ``price``, ``fee``, ``cost_price`` (the average cost it was measured against) and
+    ``realized``, which is what the sale added to the account's ``realized``: per account and currency the entries sum to it.
+    """
     identities = {event['id']: event for event in events}
     reversed_ids = set()
     for event in events:
@@ -283,7 +325,7 @@ def replay(events):
                 raise LedgerError('Reversal must follow the original event')
             reversed_ids.add(target['id'])
     state = {'accounts': {}, 'date': max((e['date'] for e in events), default=None)}
-    for event in sorted(events, key=lambda e: (e['date'], e.get('_sequence', 0))):
+    for event in sorted(events, key=day_order):
         if event['id'] in reversed_ids or event['kind'] == 'reverse':
             continue
         kind, name = event['kind'], event['account']
@@ -328,8 +370,12 @@ def replay(events):
                 if quantity > old_quantity:
                     raise LedgerError("Cannot sell more shares than held")
                 _cash(account, unit, quantity * price - fee)
-                realized = amount(account['realized'].get(unit, '0')) + quantity * (price - old_cost) - fee
+                before = amount(account['realized'].get(unit, '0'))
+                realized = before + quantity * (price - old_cost) - fee
                 account['realized'][unit] = decimal_text(realized)
+                if sales is not None:
+                    sales.append({'event_id': event['id'], 'account': name, 'ticker': ticker, 'currency': unit, 'quantity': quantity,
+                                  'price': price, 'fee': fee, 'cost_price': old_cost, 'realized': _EXACT.subtract(realized, before)})
                 if quantity == old_quantity:
                     del account['positions'][ticker]
                 else:
@@ -436,6 +482,29 @@ def _account_groups(events, corrected):
     return list(groups.values())
 
 
+def _replaced_accounts(events, dated, as_of):
+    """The accounts for which ``dated`` (the events up to ``as_of``) holds an entry that a later-dated reversal
+    removes and also the entry booked in its place: the one booked right after the reversal (更正 books both at
+    once), or one of the same day, kind and listing."""
+    shown = {event['id']: event for event in dated if event['kind'] != 'reverse'}
+    booked = sorted(events, key=lambda e: e.get('_sequence', 0))
+    found = set()
+    for position, reversal in enumerate(booked):
+        target = shown.get(reversal['target_id']) if reversal['kind'] == 'reverse' and reversal['date'] > as_of else None
+        if target is None:
+            continue
+        later = [event for event in booked[position + 1:] if event['kind'] != 'reverse']
+        if any(event['account'] == target['account'] and event['date'] <= as_of and (index == 0 or _same_entry(event, target))
+               for index, event in enumerate(later)):
+            found.add(target['account'])
+    return found
+
+
+def _same_entry(event, target):
+    return ((event['date'], event['kind']) == (target['date'], target['kind'])
+            and _identity(event.get('ticker') or '') == _identity(target.get('ticker') or ''))
+
+
 def replay_as_of(events, as_of):
     """Rebuild the state at the end of ``as_of`` from events dated on or before it.
 
@@ -445,31 +514,38 @@ def replay_as_of(events, as_of):
     re-entered on its real, earlier date would spend the same cash as the mistaken
     buy it replaces. For the accounts whose own dated replay fails, the later
     reversals are then applied as well; that leaves a prefix of the full replay,
-    which confirmation already validated, so it cannot fail. Every other account
-    keeps its dated view. ``as_of_corrected_accounts`` lists the corrected accounts
-    and is present only when there are any. See ``_account_groups`` for transfers.
+    which confirmation already validated, so it cannot fail. The same goes for an
+    account whose dated view holds a reversed entry next to the one that replaces it
+    (``_replaced_accounts``: 更正 made after midnight): both of them never counted.
+    Every other account keeps its dated view. ``as_of_corrected_accounts`` lists the
+    corrected accounts and is present only when there are any. See ``_account_groups``
+    for transfers.
     """
     dated = [event for event in events if event['date'] <= as_of]
-    try:
-        return replay(dated)
-    except LedgerError:
-        corrected = {event['target_id'] for event in events if event['kind'] == 'reverse' and event['date'] > as_of}
-        if not corrected:
-            raise
+    corrected = {event['target_id'] for event in events if event['kind'] == 'reverse' and event['date'] > as_of}
+    replaced = _replaced_accounts(events, dated, as_of) if corrected else set()
+    if not replaced:
+        try:
+            return replay(dated)
+        except LedgerError:
+            if not corrected:
+                raise
     accounts, days, adjusted = {}, [], set()
     for members, part in _account_groups(dated, corrected):
-        try:
-            result = replay(part)
-        except LedgerError:
-            if not any(event['id'] in corrected for event in part):
-                raise
+        result = None
+        if not replaced.intersection(members):
+            try:
+                result = replay(part)
+            except LedgerError:
+                if not any(event['id'] in corrected for event in part):
+                    raise
+        if result is None:
             result = replay([event for event in part if event['id'] not in corrected])
             adjusted.update(members)
         accounts.update(result['accounts'])
         days.append(result['date'])
     # Keep the account order of a plain replay: the order of the opening events.
-    order = [event['account'] for event in sorted(dated, key=lambda e: (e['date'], e.get('_sequence', 0)))
-             if event['kind'] == 'opening']
+    order = [event['account'] for event in sorted(dated, key=day_order) if event['kind'] == 'opening']
     return {'accounts': {name: accounts[name] for name in order if name in accounts},
             'date': max((day for day in days if day is not None), default=None),
             'as_of_corrected_accounts': [name for name in order if name in adjusted]}
@@ -531,6 +607,29 @@ _BINDINGS_SCHEMA = (
 )
 
 
+MORE_BORROWED = '融资增加：'               # how the second kind of warning starts (the Feishu card says it in its own words)
+_SIGNS = {'CNY': '¥', 'HKD': 'HK$', 'USD': '$'}
+
+
+def _borrowing(before, after):
+    """One warning per cash balance the new events push below zero, or further below it. A balance that was negative
+    before and that they leave alone or raise is no news: with margin debt it would stand under every preview."""
+    def shown(balance):
+        text = format(balance.copy_abs(), ',f')
+        whole, _, digits = text.partition('.')
+        return f"{whole}.{digits.rstrip('0').ljust(2, '0')}"
+    found = []
+    for name, account in after['accounts'].items():
+        known = before['accounts'].get(name, {}).get('cash_balances', {})
+        for unit, text in account['cash_balances'].items():
+            was, now = amount(known.get(unit, '0')), amount(text)
+            if now >= 0 or now >= was:
+                continue
+            found.append(f'{name} {unit}: negative cash {text}' if was >= 0 else
+                         f'{MORE_BORROWED}{name} 的 {unit} 融资负债从 {_SIGNS[unit]}{shown(was)} 增加到 {_SIGNS[unit]}{shown(now)}')
+    return found
+
+
 def _bound_source(events):
     """The binding scope an event's source belongs to (``BOUND_SOURCES``), or None."""
     for event in events:
@@ -567,6 +666,7 @@ class Ledger:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        new = not self.path.exists()
         with self.connect() as db:
             # A ledger that already has its tables is only read here, so opening one for a read never writes to
             # the file or waits for its writers (``proposal_bindings``: see "Bound proposals").
@@ -579,6 +679,10 @@ class Ledger:
                 CREATE TABLE IF NOT EXISTS events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, proposal_id TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, receipt TEXT);
             ''')
+        if new and hasattr(os, 'geteuid') and self.path.parent.stat().st_uid == os.geteuid():
+            # Holdings are nobody else's business. By name, never by opening the file (that would drop SQLite's
+            # locks); a directory of another user, such as a container's mount, keeps the usual mode.
+            os.chmod(self.path, 0o600)
 
     @staticmethod
     def _bindings_table(db):
@@ -751,9 +855,16 @@ class Ledger:
                     seen[event['id']] = event
                     events.append(event)
             following = [{**event, '_sequence': len(existing) + index + 1} for index, event in enumerate(events)]
-            after = replay(existing + following)
-            warnings = [f"{name} {unit}: negative cash {balance}" for name, account in after['accounts'].items()
-                        for unit, balance in account['cash_balances'].items() if amount(balance) < 0]
+            placed = _placed(existing, following)
+            try:
+                after = replay(existing + placed)
+            except LedgerError:                  # impossible there (more is bought than there was cash for yet):
+                if placed == following:
+                    raise
+                placed = following               # ... then it stands at the end of its day, like any other entry
+                after = replay(existing + placed)
+            events = [{key: value for key, value in event.items() if key != '_sequence'} for event in placed]
+            warnings = _borrowing(before, after)
             if any(e['kind'] == 'opening' for e in events) and not before['accounts']:
                 warnings.append('确认期初余额将启用交易账本。请先停用自动修改旧持仓文件的定时任务。')
             if any(e['kind'] in {'fund_buy', 'fund_sell', 'fund_value'} for e in events):
@@ -980,10 +1091,41 @@ def _sidecars(path):
     return [Path(f'{path}{suffix}') for suffix in ('-wal', '-shm', '-journal')]
 
 
+# Descriptors for reading a ledger's header, by (device, inode). They stay open: closing any descriptor of a file drops
+# every POSIX lock this process holds on it, also the one SQLite took in another thread that is booking, and a second
+# program (the Feishu card service) could then write at the same moment and damage the file.
+_headers = {}
+_headers_lock = threading.Lock()
+_MAX_HEADERS = 64           # files (one in normal use, many in a test run): then the one read longest ago is closed
+
+
+def _header_descriptor(path):
+    """The descriptor kept for ``path`` as it is now (call with ``_headers_lock`` held)."""
+    status = path.stat()
+    known = _headers.pop((status.st_dev, status.st_ino), None)
+    if known is None:
+        known = os.open(path, os.O_RDONLY)
+        status = os.fstat(known)                         # the file may have been replaced since ``stat``
+    _headers[status.st_dev, status.st_ino] = known       # the last one used stands last
+    # A deleted file (a ledger restored from a backup is a new one) has no other program left to protect.
+    for key, descriptor in list(_headers.items())[:-1]:
+        if len(_headers) > _MAX_HEADERS or os.fstat(descriptor).st_nlink == 0:
+            del _headers[key]
+            os.close(descriptor)
+    return known
+
+
 def _wal_header(path):
-    """True when the file header says WAL (read and write versions 2)."""
-    with open(path, 'rb') as handle:
-        header = handle.read(20)
+    """True when the file header says WAL (read and write versions 2). The file is not opened and closed for it, see
+    ``_headers``."""
+    if hasattr(os, 'pread'):
+        with _headers_lock:
+            header = os.pread(_header_descriptor(Path(path)), 20, 0)
+    else:
+        # Windows. A lock there belongs to the handle that took it, so closing this one drops none; kept open, it would
+        # stop a restore from replacing the file.
+        with open(path, 'rb') as file:
+            header = file.read(20)
     return len(header) == 20 and header[18] == 2 and header[19] == 2
 
 

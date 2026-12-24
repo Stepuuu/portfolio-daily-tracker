@@ -22,8 +22,26 @@ def publish(title, **values):
     return notify.publish("alert", values.pop("level", "info"), title, "Example body", **values)
 
 
+def levels(info=0, warning=0, critical=0):
+    return {"info": info, "warning": warning, "critical": critical}
+
+
 def test_empty_inbox(client):
-    assert client.get("/api/notifications").json() == {"items": [], "unread": 0, "last_seq": 0}
+    assert client.get("/api/notifications").json() == {"items": [], "unread": 0, "unread_by_level": levels(), "last_seq": 0}
+
+
+def test_unread_is_counted_by_level_and_every_mark_read_says_what_is_left(client):
+    stop = publish("Stop", level="critical")
+    briefs = [publish(f"Brief {index}") for index in range(3)]
+    weight = publish("Weight", level="warning")
+    body = client.get("/api/notifications", params={"limit": 1}).json()
+    assert body["unread"] == 5 and body["unread_by_level"] == levels(3, 1, 1), "the whole inbox, not the page"
+    assert client.post(f"/api/notifications/{stop}/read").json() == {
+        "seq": stop, "read": True, "unread": 4, "unread_by_level": levels(3, 1, 0)}
+    assert client.post("/api/notifications/read-all", params={"up_to": briefs[-1]}).json() == {
+        "marked": 3, "unread": 1, "unread_by_level": levels(0, 1, 0)}
+    assert client.get("/api/notifications", params={"after": weight}).json() == {
+        "items": [], "unread": 1, "unread_by_level": levels(0, 1, 0), "last_seq": weight}
 
 
 def test_inbox_lists_newest_first_with_every_field(client):
@@ -41,7 +59,7 @@ def test_polling_after_the_last_seq_returns_only_new_items(client):
     seqs = [publish(f"n{index}") for index in range(3)]
     last = client.get("/api/notifications").json()["last_seq"]
     assert client.get("/api/notifications", params={"after": last}).json() == {
-        "items": [], "unread": 3, "last_seq": seqs[2]}
+        "items": [], "unread": 3, "unread_by_level": levels(3), "last_seq": seqs[2]}
     new = publish("new")
     body = client.get("/api/notifications", params={"after": last}).json()
     assert [item["seq"] for item in body["items"]] == [new] and body["last_seq"] == new
@@ -102,7 +120,7 @@ def test_mark_one_read(client):
     first, second = publish("First"), publish("Second")
     response = client.post(f"/api/notifications/{first}/read")
     assert response.status_code == 200
-    assert response.json() == {"seq": first, "read": True, "unread": 1}
+    assert response.json() == {"seq": first, "read": True, "unread": 1, "unread_by_level": levels(1)}
     assert client.post(f"/api/notifications/{first}/read").json()["unread"] == 1
     items = {item["seq"]: item for item in client.get("/api/notifications").json()["items"]}
     assert items[first]["read_at"] is not None and items[second]["read_at"] is None
@@ -118,8 +136,9 @@ def test_unknown_notification_is_a_chinese_404(client):
 
 def test_mark_all_read(client):
     first, second, third = publish("a"), publish("b"), publish("c")
-    assert client.post("/api/notifications/read-all", params={"up_to": second}).json() == {"marked": 2, "unread": 1}
-    assert client.post("/api/notifications/read-all").json() == {"marked": 1, "unread": 0}
+    assert client.post("/api/notifications/read-all", params={"up_to": second}).json() == {
+        "marked": 2, "unread": 1, "unread_by_level": levels(1)}
+    assert client.post("/api/notifications/read-all").json() == {"marked": 1, "unread": 0, "unread_by_level": levels()}
     assert all(item["read_at"] for item in client.get("/api/notifications").json()["items"])
     assert first < second < third
 

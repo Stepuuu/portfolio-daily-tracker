@@ -1460,3 +1460,124 @@ def test_the_daily_card_can_start_from_the_usual_entry(book):
     step(w, sid, 'daily.batch')
     chosen = step(w, sid, 'daily.add')
     assert (chosen['model']['account'], chosen['model']['operation']) == ('Growth', 'sell')
+
+
+def test_expired_yesterday_preview_refreshes_separately_from_today(book, monkeypatch):
+    from feishu_workbench import daily
+    w, ledger = book
+    current = today()
+    yesterday = (date.fromisoformat(current) - timedelta(days=1)).isoformat()
+    monkeypatch.setattr(daily, 'today', lambda: yesterday)
+    old = open_daily(w)
+    step(w, old, 'daily.batch')
+    add(w, old, operation='deposit', amount='10', currency='CNY', principal_cny='')
+    preview = step(w, old, 'daily.batch.preview')
+    with w.store.db() as db:
+        db.execute('UPDATE sessions SET expires=0 WHERE id=?', (old,))
+    monkeypatch.setattr(daily, 'today', lambda: current)
+    new = open_daily(w)
+    assert w.store.session(new)['model']['pending_days'] == [yesterday]
+    assert not w.store.session(new)['model']['items']
+    step(w, new, 'daily.batch')
+    add(w, new, operation='deposit', amount='20', currency='CNY', principal_cny='')
+    new_draft = w.daily.drafts.get('owner', current)
+    nav = open_daily(w)
+    assert step(w, nav, 'daily.resume', draft_day=yesterday)['model']['date'] == yesterday
+    refreshed = step(w, old, 'daily.batch.confirm')
+    assert refreshed['view'] == 'daily_batch_preview' and refreshed['model']['date'] == yesterday
+    assert refreshed['model']['_preview']['id'] != preview['model']['_preview']['id']
+    assert not booked(ledger)
+    step(w, old, 'daily.batch.confirm')
+    assert [(e['date'], e['amount']) for e in ledger.history() if e.get('source') == ledger_book.SOURCE] == [(yesterday, '10')]
+    assert not w.daily.drafts.get('owner', yesterday)['items']
+    assert w.daily.drafts.get('owner', current) == new_draft
+    step(w, new, 'daily.batch.preview')
+    step(w, new, 'daily.batch.confirm')
+    assert [(e['date'], e['amount']) for e in ledger.history() if e.get('source') == ledger_book.SOURCE] == [(yesterday, '10'), (current, '20')]
+
+
+@pytest.mark.parametrize('side,delta', [('buy', Decimal('-737.70')), ('sell', Decimal('737.66'))])
+def test_cny_cash_card_converts_turnover_with_one_cny_fee(book, side, delta):
+    w, ledger = book
+    w.portfolio.hk_cash_in_cny = True
+    hk = item(side, ticker='HKG:00700', quantity='10', price='86.95', currency='HKD', fee='.02')
+    with pytest.raises(PortfolioError, match='近期港元汇率'):
+        w.portfolio.preview_batch(today(), [hk])
+    folder = w.portfolio.portfolio_dir / 'snapshots'
+    folder.mkdir(exist_ok=True)
+    (folder / (today() + '.json')).write_text(json.dumps({'date': today(), 'fx_rates': {'HKD': .8484}}))
+    preview, _ = book_items(w, [hk])
+    cash = account(ledger)['cash_balances']
+    assert Decimal(cash['CNY']) == 100000 + delta and cash['HKD'] == '1000'
+    assert '快照汇率 0.8484 估算' in preview['changes'][0]
+
+
+# -- names ------------------------------------------------------------------------------------------
+
+def test_a_new_product_is_booked_under_its_name_and_the_card_shows_it(book, monkeypatch):
+    from core.market import names
+    known, asked = {'SHE:159001': '示例ETF', 'SHA:600000': '示例银行'}, []
+
+    def look_up(tickers):
+        asked.append(sorted(tickers))
+        return {t: known[t] for t in tickers if t in known}
+    monkeypatch.setattr(names, 'look_up', look_up)
+    w, ledger = book
+    sid = open_daily(w)
+    step(w, sid, 'daily.add')
+    form = step(w, sid, 'daily.item.choose', account='Growth', operation='buy')
+    assert [p['label'] for p in form['model']['positions']] == [
+        '示例银行 · SHA:600000 · 200 股', 'NASDAQ:EXAMPLE · 10 股', 'HKG:00700 · 100 股']
+    saved = step(w, sid, 'daily.item.save', product='__new__', new_ticker='159001', quantity='100', price='1.5',
+                 fee='0', settlement_cny='', allow_margin='no')
+    assert saved['model']['entries'][0]['label'].startswith('Growth · 买入 · 示例ETF SHE:159001 · 100 股')
+    known.clear()   # the source is gone: the item keeps the name it was saved with
+    preview = step(w, sid, 'daily.batch.preview')
+    assert any('买入 示例ETF SHE:159001 100 股' in line for line in preview['model']['changes'])
+    step(w, sid, 'daily.batch.confirm')
+    assert booked(ledger)[-1]['name'] == '示例ETF'
+    assert account(ledger)['positions']['SHE:159001']['name'] == '示例ETF'
+
+
+def test_a_name_never_makes_a_booked_item_read_as_another_one(book):
+    w, ledger = book
+    named = item('buy', ticker='SHA:600009', name='示例甲')
+    book_items(w, [named])
+    preview = w.portfolio.preview_batch(today(), [named], owner='owner')
+    assert any('已经入账' in line for line in preview['changes'] + [preview.get('notice') or '', preview['summary']])
+    assert len([e for e in booked(ledger) if e['kind'] == 'buy']) == 1
+
+
+def test_a_product_nobody_can_name_is_booked_without_one(book):
+    w, ledger = book
+    sid = open_daily(w)
+    saved = add(w, sid, operation='buy', product='__new__', new_ticker='SHA:600008', quantity='100', price='1.5',
+                fee='0', settlement_cny='', allow_margin='no')
+    assert 'name' not in saved['model']['items'][0]
+    assert saved['model']['entries'][0]['label'].startswith('Growth · 买入 · SHA:600008 · 100 股')
+
+
+def buy_new(w, sid, ticker, **fields):
+    return add(w, sid, operation='buy', **{'product': '__new__', 'new_ticker': ticker, 'quantity': '100', 'price': '1.5',
+                                           'fee': '0', 'settlement_cny': '', 'allow_margin': 'no', **fields})
+
+
+def test_each_buy_of_a_new_product_keeps_the_name_when_the_other_is_removed(book, monkeypatch):
+    from core.market import names
+    monkeypatch.setattr(names, 'look_up', lambda tickers: {t: '示例甲' for t in tickers if t == 'SHA:600009'})
+    w, ledger = book
+    sid = open_daily(w)
+    buy_new(w, sid, 'SHA:600009')
+    saved = buy_new(w, sid, '', product='SHA:600009')
+    assert [i['name'] for i in saved['model']['items']] == ['示例甲', '示例甲']
+    step(w, sid, 'daily.item.remove', item_id=saved['model']['items'][0]['id'])
+    step(w, sid, 'daily.batch.preview')
+    step(w, sid, 'daily.batch.confirm')
+    assert account(ledger)['positions']['SHA:600009']['name'] == '示例甲'
+
+
+def test_the_mark_of_a_first_trading_day_is_not_recorded(book, monkeypatch):
+    from core.market import names
+    monkeypatch.setattr(names, 'look_up', lambda tickers: {t: 'N示例科技' for t in tickers})
+    w, _ = book
+    assert 'name' not in buy_new(w, open_daily(w), 'SHA:600009')['model']['items'][0]

@@ -58,8 +58,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import numbers
+import re
 from datetime import datetime
 from dataclasses import asdict, dataclass, field
 from typing import Callable, List, Mapping, Optional, Tuple
@@ -67,18 +69,38 @@ from typing import Callable, List, Mapping, Optional, Tuple
 import pandas as pd
 
 from backtesting.data.quality import (
-    SUPPORTED_ADJUSTMENTS, require_valid_daily_bars, scan_corporate_action_gaps,
+    SUPPORTED_ADJUSTMENTS, DataQualityError, require_valid_daily_bars, scan_corporate_action_gaps,
 )
 from backtesting.data.store import (
     MARKETS, DataStore, _aware, _exchange_clock, _session_clock, bar_final_at, market_of,
 )
 from backtesting.data.symbols import INDEX, Symbol, resolve
+from core.provider_errors import log_failure
+
+logger = logging.getLogger(__name__)
 
 BAR_COLUMNS = ("open", "high", "low", "close", "volume", "amount", "pct_change", "turnover")
 # bars_sha256 hashes these columns first, in this order, then any other column of the frame.
 HASH_COLUMNS = BAR_COLUMNS
 # 1: open/high/low/close/volume/amount only. 2: every column handed to the strategy and broker.
 HASH_VERSION = 2
+
+
+# What the loader itself says when a provider has no bars or cannot serve the request (data/loader.py): a person can act on
+# it, so it is kept. Matched as a whole: nothing an upstream library said fits.
+_CODE = r"[A-Za-z0-9_.:^-]{1,40}"
+_DAYS = r"\d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}"
+_LOADER_TEXT = re.compile(
+    rf"{_CODE} 没有返回 {_CODE}( 在 {_DAYS})? 的数据|{_CODE} 在 {_DAYS} 没有 {_CODE} 的数据|yfinance 没拉取到数据: {_CODE}"
+    rf"|yfinance 不提供后复权 \(hfq\) 数据; 美股请用前复权 \(qfq\) 或不复权"
+    rf"|当前安装的 akshare 没有 {_CODE} 接口, 无法下载 {_CODE}; 请升级 akshare")
+
+
+def _why_failed(ticker: str, exc: BaseException) -> str:
+    """Why a download failed, in the application's own words; what a library raised goes to the log only."""
+    fixed = log_failure(logger, f"[Backtest] the download of {ticker}", exc)
+    own = str(exc)
+    return own if isinstance(exc, DataQualityError) or _LOADER_TEXT.fullmatch(own) else fixed
 
 
 class BarsUnavailableError(RuntimeError):
@@ -537,7 +559,7 @@ class BarRepository:
                 frame = self.loader.get_daily(sym.ticker, _day(lo), _day(hi), adjust)
                 require_valid_daily_bars(frame, symbol=sym.ticker, adjust=adjust)
             except Exception as exc:  # network, provider or validation failure
-                reason = f"下载失败 ({type(exc).__name__}: {str(exc)[:200]})"
+                reason = f"下载失败 ({_why_failed(sym.ticker, exc)})"
             else:
                 # Judged at the time the frame was fetched: a loader may hand back a
                 # frame it fetched earlier (attrs["fetched_at"]). A bar dated after the
@@ -546,6 +568,7 @@ class BarRepository:
                 # is missing from this download (stale).
                 fetched = _fetched_time(frame, now)
                 fetched_at = fetched.isoformat(timespec="seconds")
+                source = frame.attrs.get("source") or sym.provider       # the fallback, if it answered
                 fetched_final = min(final_day, DataStore.last_complete_day(fetched, sym.market))
                 late = frame.index > fetched_final
                 dropped = [_day(day) for day in frame.index[late & (frame.index > final_day)]]
@@ -562,7 +585,7 @@ class BarRepository:
                         f"已用本次下载整段替换旧缓存, 不与旧数据拼接"
                     )
                 store.record_download(sym.ticker, adjust, _day(lo), _day(hi),
-                                      fetched_at=fetched_at, source=sym.provider)
+                                      fetched_at=fetched_at, source=source)
                 # Cached adjusted rows in the range that this download did not return
                 # were never anchor-checked: the frame read back splices two downloads.
                 record = store.last_record
@@ -575,7 +598,7 @@ class BarRepository:
                     )
                 return self._read(sym.ticker, lo, hi, adjust, stale), {
                     "store_key": sym.ticker, "cached": False, "complete": not unverified, "offline": False,
-                    "fetched_at": fetched_at, "source": sym.provider, "warnings": warnings, "dropped": dropped,
+                    "fetched_at": fetched_at, "source": source, "warnings": warnings, "dropped": dropped,
                     "unverified": unverified,
                 }
 

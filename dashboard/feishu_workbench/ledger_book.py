@@ -47,7 +47,7 @@ from core.ledger import (Conflict, Ledger, LedgerError, LedgerUnavailable, Stale
 # balances must be the ones the proposal will show.
 from core.ledger import _booked, _by_listing
 
-from .portfolio import PortfolioError, StalePreview, _MARKETS, _decimal, _encode
+from .portfolio import PortfolioError, StalePreview, _MARKETS, _decimal, _encode, product_text
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ CLOSE_WAIT = re.compile(r'CLOSE_NOT_FINAL_UNTIL=(\S+)(?: MARKETS=([A-Z,]+))?(?: 
 RECHECK = timedelta(minutes=1)
 CHINESE = re.compile(r'[一-鿿]')
 # The ledger's general notes the card already says in the item's own line ("基金估值，不是申购或赎回").
-_SAID_ELSEWHERE = ('基金按人民币合计估值记账',)
+_SAID_ELSEWHERE = ('基金按人民币合计估值记账', '融资增加：')
 
 
 def _number(value, *, positive=False, nonnegative=False):
@@ -341,13 +341,16 @@ class LedgerBook:
             raise PortfolioError('交易账本的记录无法回放，请在网页中检查账本。') from None
 
     def overview(self):
+        from core.market.names import listed, recorded
         state = self.state()
+        names = listed(ticker for account in state['accounts'].values()
+                       for ticker, position in account['positions'].items() if not recorded(position, ticker))
         accounts, positions = [], []
         for name, account in state['accounts'].items():
             accounts.append({'label': name, 'value': name, 'cash_balances': dict(account['cash_balances']),
                              'fund': account['fund_cny'], 'cost_basis': account['contributed_cny']})
             for ticker, position in account['positions'].items():
-                positions.append({'label': position.get('name') or ticker, 'value': ticker, 'account': name,
+                positions.append({'label': recorded(position, ticker) or names.get(ticker) or ticker, 'value': ticker, 'account': name,
                                   'ticker': ticker, 'quantity': position['quantity'],
                                   'cost_price': position['cost_price'], 'currency': position['currency']})
         result = {'accounts': accounts, 'groups': accounts, 'positions': positions, 'ledger': True,
@@ -576,6 +579,11 @@ class LedgerBook:
                 if market != 'HKG':
                     raise PortfolioError('人民币成交金额只用于港股通；其他市场请留空。')
                 return self._connect(entry, ticker, quantity, price, _number(settlement, positive=True), margin)
+            if market == 'HKG' and self.adapter.hk_cash_in_cny:
+                rate, rate_day = self._snapshot_hkd_rate(day)
+                settlement = (ledger_product(quantity, price) * rate).quantize(CENT, rounding=ROUND_HALF_UP)
+                return self._connect(entry, ticker, quantity, price, settlement, margin,
+                                     estimate=f'按 {rate_day} 快照汇率 {_text(rate)} 估算')
             if item.get('fee_currency') not in (None, '', unit):
                 raise PortfolioError('港股通请填写人民币成交金额；港币交收的手续费按港币填写。')
             word = '买入' if buy else '卖出'
@@ -591,8 +599,9 @@ class LedgerBook:
         except PortfolioError as exc:
             raise entry.refuse(str(exc)) from None
         entry.event('trade', kind=entry.operation, ticker=ticker, currency=unit, quantity=_text(quantity),
-                    price=_text(price), fee=_text(fee), allow_margin=margin, note=note)
-        entry.line = (f'{entry.account}：{word} {ticker} {_shown(quantity)} 股 × {_shown(price)} {unit}，{fee_line}'
+                    price=_text(price), fee=_text(fee), allow_margin=margin, note=note,
+                    name=item.get('name') if buy else None)
+        entry.line = (f'{entry.account}：{word} {product_text(ticker, item.get("name"))} {_shown(quantity)} 股 × {_shown(price)} {unit}，{fee_line}'
                       + ('；允许融资（现金可为负）' if margin else '') + '。')
 
     def _estimate(self, account, ticker, side, quantity, price, day):
@@ -610,7 +619,21 @@ class LedgerBook:
             raise PortfolioError(f'{(estimate.reason or "无法估算费用").rstrip("。")}，请填写成交单上的费用。')
         return estimate.total, estimate.basis or '按费率估算'
 
-    def _connect(self, entry, ticker, quantity, price, settlement, margin):
+    def _snapshot_hkd_rate(self, day):
+        trade_day = date.fromisoformat(day)
+        for offset in range(8):
+            stamp = (trade_day - timedelta(days=offset)).isoformat()
+            path = self.adapter.portfolio_dir / 'snapshots' / (stamp + '.json')
+            try:
+                snap = json.loads(path.read_text())
+                rate = Decimal(str(snap['fx_rates']['HKD']))
+                if snap.get('date') == stamp and rate.is_finite() and HKD_CNY_BAND[0] < rate < HKD_CNY_BAND[1]:
+                    return rate, stamp
+            except (OSError, ValueError, ArithmeticError, TypeError, KeyError):
+                continue
+        raise PortfolioError('没有可用的近期港元汇率，请填写交割单上的人民币成交金额（不含手续费）。')
+
+    def _connect(self, entry, ticker, quantity, price, settlement, margin, estimate=''):
         """港股通 settled in CNY, as the broker-file importer books it (``transactions._connect``).
 
         ``settlement`` is the CNY amount of the shares (without the fee) and the fee is in CNY. The rate is
@@ -637,6 +660,8 @@ class LedgerBook:
             raise PortfolioError('港股通卖出金额不足以支付费用，请核对费用。')
         rate_text = _shown(rate.quantize(Decimal('1e-6')) if rate.as_tuple().exponent < -6 else rate)
         note = f'港股通：人民币成交 {_text(settlement)}，费用 {_text(fee_cny)} CNY 按汇率 {rate_text} 折合 {_text(fee_hkd)} HKD'
+        if estimate:
+            note += f'（{estimate}）'
         if buy:
             entry.needs_cny = None if margin else cash
             entry.event('fx', kind='fx', currency='CNY', amount=_text(cash), to_currency='HKD',
@@ -645,7 +670,7 @@ class LedgerBook:
             # that an unrelated negative HKD balance does not refuse it. The CNY the trade needs is checked instead
             # (``_covered``), unless 允许融资 was chosen.
             entry.event('trade', kind='buy', ticker=ticker, currency='HKD', quantity=_text(quantity), price=_text(price),
-                        fee=_text(fee_hkd), allow_margin=True, note=note)
+                        fee=_text(fee_hkd), allow_margin=True, note=note, name=item.get('name'))
             exchange = f'换汇 {_shown(cash)} CNY → {_shown(turnover + fee_hkd)} HKD，再港币买入'
         else:
             entry.event('trade', kind='sell', ticker=ticker, currency='HKD', quantity=_text(quantity), price=_text(price),
@@ -653,9 +678,9 @@ class LedgerBook:
             entry.event('fx', kind='fx', currency='HKD', amount=_text(turnover - fee_hkd), to_currency='CNY',
                         received_amount=_text(cash), note=f'港股通卖出 {ticker} 的人民币交收')
             exchange = f'港币卖出，再换汇 {_shown(turnover - fee_hkd)} HKD → {_shown(cash)} CNY'
-        entry.line = (f"{entry.account}：港股通{'买入' if buy else '卖出'} {ticker} {_shown(quantity)} 股 × "
+        entry.line = (f"{entry.account}：港股通{'买入' if buy else '卖出'} {product_text(ticker, item.get('name'))} {_shown(quantity)} 股 × "
                       f"{_shown(price)} HKD；人民币成交 {_shown(settlement)}、手续费 {_shown(fee_cny)} CNY，"
-                      f"汇率 {rate_text}，手续费折合 {_shown(fee_hkd)} HKD；记为{exchange}"
+                      f"{estimate or ('汇率 ' + rate_text)}，手续费折合 {_shown(fee_hkd)} HKD；记为{exchange}"
                       + ('；允许融资（现金可为负）' if margin else '') + '。')
 
     def _flow(self, entry, day, base):
@@ -833,7 +858,7 @@ class LedgerBook:
                     continue
                 quantity = f"{_shown(a['quantity']) if a else '0'} → {_shown(b['quantity']) if b else '0'} 股"
                 cost = f"成本价 {_shown(a['cost_price']) if a else '—'} → {_shown(b['cost_price']) if b else '—'}"
-                parts.append(f'{ticker} {quantity}（{cost}）')
+                parts.append(f"{product_text(ticker, (b or a).get('name'))} {quantity}（{cost}）")
             if parts:
                 lines.append(f'{name}：' + '；'.join(parts))
         # A negative balance is pointed out when this list moves it; one the account already had is not news.
@@ -871,13 +896,13 @@ class LedgerBook:
         payload = {'mode': 'ledger', 'id': preview_id, 'proposal_id': proposal['id'] if proposal else None,
                    'revision': proposal['revision'] if proposal else self.snapshot.revision, 'date': day,
                    'summary': summary, 'changes': changes, 'action': action, 'items': items,
-                   'events': len(proposal['events']) if proposal else 0}
+                   'events': len(proposal['events']) if proposal else 0, 'hk_cash_in_cny': self.adapter.hk_cash_in_cny}
         with self.adapter._db() as db:
             db.execute('DELETE FROM previews WHERE expires<?', (time.time(),))
             db.execute('INSERT OR REPLACE INTO previews VALUES (?,?,?)',
                        (preview_id, time.time() + CARD_PREVIEW_SECONDS, _encode(payload)))
         return {'id': preview_id, 'summary': summary, 'date': day, 'changes': changes, 'ledger': True,
-                'action': action, 'opaque_state': {'preview_id': preview_id}}
+                'action': action, 'book_only': not report_window_open(day), 'opaque_state': {'preview_id': preview_id}}
 
     # -- confirmation --------------------------------------------------------------------------
 
@@ -898,10 +923,14 @@ class LedgerBook:
             else:
                 row = db.execute('SELECT * FROM previews WHERE id=?', (preview_id,)).fetchone()
                 if not row or row['expires'] < time.time():
-                    raise PortfolioError('预览已过期，请刷新并重新确认。')
+                    raise StalePreview('预览已过期，请刷新并重新确认。')
                 payload = json.loads(row['payload'])
                 if payload.get('mode') != 'ledger':
                     raise PortfolioError('这份预览是按旧持仓文件生成的；交易账本已启用，请重新核对全部变动。')
+                if (self.adapter.hk_cash_in_cny and not payload.get('hk_cash_in_cny')
+                        and any(i.get('currency') == 'HKD' and i.get('operation') in {'buy', 'sell'}
+                                and not i.get('settlement_cny') for i in payload.get('items', []))):
+                    raise StalePreview('港股现金已改为人民币交收，请重新预览。')
                 receipt = {'reference': operation_id, 'operation_id': operation_id, 'mode': 'ledger',
                            'date': payload['date'], 'proposal_id': payload['proposal_id'],
                            'summary': payload['summary'], 'changes': payload['changes'], 'report_status': 'not_started'}

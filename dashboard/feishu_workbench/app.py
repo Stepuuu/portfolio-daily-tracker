@@ -55,6 +55,7 @@ def create_app(config, controller=None):
         # project's own), made absolute once. Code in this process that follows PORTFOLIO_DIR (the ledger, fee
         # profiles and trade plans through core.desk_store) is pointed at that same absolute directory.
         portfolio = PortfolioAdapter.configured(Path(config['project_dir']), state)
+        portfolio.hk_cash_in_cny = config.get('hk_cash_in_cny') is True
         os.environ['PORTFOLIO_DIR'] = str(portfolio.portfolio_dir)
         # Card pages of the extensions named in TRACKER_EXTENSIONS (pages.py); none without it. A module that
         # fails to import or whose pages are refused is logged and left out.

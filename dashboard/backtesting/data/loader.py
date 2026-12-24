@@ -3,8 +3,9 @@
 灵感: qlib 的数据获取模块 + RQAlpha 的 bundle 思路
 
 支持数据源:
-  - AKShare (东方财富接口: A 股、ETF、A 股指数、港股)
-  - yfinance (美股、港美指数)
+  - AKShare (东方财富接口: A 股、ETF、A 股指数、港股; 腾讯接口: A 股、ETF 的备用)
+  - 腾讯财经 (A 股指数的备用, core.market.tencent_bars 直接请求)
+  - yfinance (美股、港美指数; 港股前复权的备用)
   - CSV 文件 (本地历史数据)
 
 路由: 先用 backtesting.data.symbols.resolve() 把代码统一成规范键, 再按标的种类
@@ -25,17 +26,146 @@ pct_change/turnover 等), 成交量一律换算成"股/份", 成交额为当地�
 index_zh_a_hist 每单位成交量约 2071 元, 即成分股均价约 20.7 元/股, 说明单位是手.
 
 yfinance 的 end 是开区间: 请求 end + 1 天, 再丢弃区间外的行.
+
+东方财富断开连接后 (短时间内请求过多, 继续请求会延长限流), 有备用数据源的请求在一段暂停
+(EastmoneyPause) 里先问备用数据源: 30 秒, 之后每次再断开加倍, 最长 10 分钟; 它一有回应就恢复. 没有备用数据源的请求
+(如港股不复权) 照常问东方财富; 备用数据源也失败时, 东方财富作为最后的办法再问一次.
+
+东方财富也可能接受连接却一直不回答: 有备用数据源时最多等 EASTMONEY_LIMIT 秒 (没有时 EASTMONEY_ALONE 秒), 这样在
+调用方自己的时限 (日线 30 秒, 对比指数 20 秒) 之前还来得及问备用数据源. 超时与断开连接一样开始一段暂停.
+
+akshare 1.20 的指数日线接口先下载东方财富的全部指数清单 (约 20 页, 页间有停顿, 同时来的请求各下载一遍), 只为查出
+指数属于哪个交易所. 上证 000 段和深证 399 段的交易所由代码就能确定, 这里直接请求一次日线 (_eastmoney_index).
+
+A 股指数的备用数据源原来是新浪 (akshare.index_zh_daily_sina). 它的回答要在 V8 引擎 (py_mini_racer) 里运行网页脚本才能
+解开, 多个线程同时用时会让整个进程崩溃, 所以改为腾讯 (JSON). 这里调用的 akshare 接口都不需要脚本引擎
+(tests/test_no_js_engine.py). 以前从新浪取得并存进缓存的指数日线照常可用, 来源仍写着原来的名称.
 """
 import logging
+import threading
+import time
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional
 import pandas as pd
 from backtesting.data.quality import require_valid_daily_bars
 from backtesting.data.symbols import (
-    INDEX, PROVIDER_A_INDEX, PROVIDER_A_STOCK, PROVIDER_ETF, PROVIDER_HK, resolve,
+    INDEX, PROVIDER_A_INDEX, PROVIDER_A_STOCK, PROVIDER_ETF, PROVIDER_HK, PROVIDER_YAHOO, resolve,
 )
+from core.isolated_call import CallBusy, CallTimeout, IsolatedCalls
+from core.market import tencent_bars
+from core.provider_errors import ERR_CONNECTION, ERR_TIMEOUT, classify
 
 logger = logging.getLogger(__name__)
+
+# akshare 1.20 renamed its Eastmoney daily-bar functions (same parameters, columns and units). The
+# names on the left stay the source ids of cached bars (symbols.PROVIDER_*); either name is called.
+AKSHARE_RENAMED = {
+    "stock_zh_a_hist": "stock_zh_a_hist_em",
+    "index_zh_a_hist": "index_zh_hist_em",
+    "stock_hk_hist": "stock_hk_hist_em",
+}
+
+# Eastmoney drops the connection of an address after a few requests, for minutes at a time. These
+# answer instead: Tencent (stocks and ETFs through akshare, indices directly), Yahoo (Hong Kong, 前复权).
+PROVIDER_TENCENT = "akshare.stock_zh_a_hist_tx"
+PROVIDER_TENCENT_INDEX = "tencent.newfqkline"
+FALLBACK_PROVIDERS = {
+    PROVIDER_A_STOCK: PROVIDER_TENCENT, PROVIDER_ETF: PROVIDER_TENCENT,
+    PROVIDER_A_INDEX: PROVIDER_TENCENT_INDEX, PROVIDER_HK: PROVIDER_YAHOO,
+}
+EASTMONEY_PROVIDERS = frozenset({PROVIDER_A_STOCK, PROVIDER_ETF, PROVIDER_A_INDEX, PROVIDER_HK})
+
+EASTMONEY_LIMIT = 8.0            # seconds one Eastmoney request may take when somebody else can answer,
+EASTMONEY_ALONE = 18.0           # ... and when nobody can: less than its callers wait
+EASTMONEY_KLINE = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+_EASTMONEY_CALLS = IsolatedCalls("eastmoney daily bars", max_threads=16)
+TENCENT_INDEX_LIMIT = 8.0        # seconds for all pages: after Eastmoney's, still less than its callers wait
+_TENCENT_INDEX_CALLS = IsolatedCalls("tencent index bars", max_threads=16)
+
+
+YAHOO_RECENT = pd.Timedelta(days=14)     # a longer holiday than any market's: within it a session may still be missing
+
+
+class EastmoneyPause:
+    """How long Eastmoney is left alone after it dropped a connection: ``first`` seconds, twice as long after each
+    further drop, at most ``longest``. All its daily-bar functions share one server, so they share one pause."""
+
+    def __init__(self, first: float = 30.0, longest: float = 600.0, clock: Callable[[], float] = time.monotonic):
+        self.first, self.longest = first, longest
+        self._clock = clock
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        """As if nothing had happened: after an answer, and in tests."""
+        with self._lock:
+            self._length, self._until = 0.0, None
+
+    @property
+    def active(self) -> bool:
+        with self._lock:
+            return self._until is not None and self._clock() < self._until
+
+
+    def dropped(self) -> None:
+        with self._lock:
+            now = self._clock()
+            if self._until is not None and now < self._until:
+                return                    # requests that were on their way together count once
+            self._length = min(self._length * 2, self.longest) if self._length else self.first
+            self._until = now + self._length
+
+
+EASTMONEY_PAUSE = EastmoneyPause()        # DataLoader's: one for the process, a loader often lives for one request
+
+
+
+def _connection_dropped(exc: BaseException) -> bool:
+    """Eastmoney did not answer at all. An answer that cannot be used (no rows, a page instead of JSON) does not count:
+    it came at once, so the next request may well ask again, and the fallback has already answered this one."""
+    return classify(exc) in (ERR_CONNECTION, ERR_TIMEOUT)
+
+
+def _in_time(work: Callable[[], pd.DataFrame], limit: float, calls: IsolatedCalls = _EASTMONEY_CALLS,
+             name: str = "东方财富") -> pd.DataFrame:
+    """``work()``, given up after ``limit`` seconds: akshare itself waits up to a minute for each piece of an answer."""
+    try:
+        return calls.call(work, limit)
+    except CallTimeout:
+        raise TimeoutError(f"{name} {limit:g} 秒内没有回答") from None
+    except CallBusy:
+        raise TimeoutError(f"{name}此前的请求仍未返回") from None
+
+
+def _eastmoney_market(code: str) -> Optional[int]:
+    """Eastmoney's number for the exchange of a mainland index; ``None`` when the code does not tell."""
+    return 0 if code.startswith("399") else 1 if code.startswith("000") else None
+
+
+def _eastmoney_index(symbol: str, period: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """An index's daily bars in one request, in akshare's columns (see the module's docstring)."""
+    import requests
+    fields = {"f51": "日期", "f52": "开盘", "f53": "收盘", "f54": "最高", "f55": "最低", "f56": "成交量", "f57": "成交额",
+              "f58": "振幅", "f59": "涨跌幅", "f60": "涨跌额", "f61": "换手率"}
+    answer = requests.get(EASTMONEY_KLINE, timeout=(5, EASTMONEY_LIMIT), params={
+        "secid": f"{_eastmoney_market(symbol)}.{symbol}", "klt": {"daily": "101"}[period], "fqt": "0",
+        "beg": start_date, "end": end_date, "fields1": "f1,f2,f3,f4,f5,f6", "fields2": ",".join(fields),
+        "ut": "7eea3edcaed734bea9cbfc24409ed989"})               # the web page's own constant, as akshare sends it
+    answer.raise_for_status()
+    lines = (answer.json().get("data") or {}).get("klines") or []
+    frame = pd.DataFrame([line.split(",") for line in lines], columns=list(fields.values()))
+    for name in frame.columns[1:]:
+        frame[name] = pd.to_numeric(frame[name], errors="coerce")
+    return frame
+
+
+def _tencent_index(code: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """An index's daily bars from Tencent, in our columns: shares and yuan."""
+    first, last = (pd.Timestamp(day).strftime("%Y-%m-%d") for day in (start_date, end_date))
+    bars = _in_time(lambda: tencent_bars.index_bars(code, first, last), TENCENT_INDEX_LIMIT, _TENCENT_INDEX_CALLS, "腾讯财经")
+    frame = pd.DataFrame(bars, columns=["date", "open", "high", "low", "close", "volume", "amount"])
+    return frame.astype({"amount": float})
+
 
 # Eastmoney (akshare *_hist) column names -> ours. Unmapped columns are kept as is.
 EM_COLUMNS = {
@@ -58,6 +188,13 @@ class DataLoader:
     
     类似 qlib 的 DataHandler 思路,统一数据获取接口.
     """
+
+    eastmoney_pause = EASTMONEY_PAUSE
+
+    def __init_subclass__(cls, **kwargs):
+        """A subclass replaces provider calls, so what its Eastmoney did says nothing about the real one."""
+        super().__init_subclass__(**kwargs)
+        cls.eastmoney_pause = EastmoneyPause()
 
     def __init__(self, source: str = "akshare", now: Optional[Callable[[], Any]] = None):
         """
@@ -166,10 +303,71 @@ class DataLoader:
     # ------------------------------------------------------------------ #
 
     def _fetch_routed(self, symbol: str, start_date: str, end_date: str, adjust: str) -> pd.DataFrame:
-        """Resolve the symbol and call the provider its instrument kind needs."""
+        """Resolve the symbol and call the provider its instrument kind needs, else its fallback.
+
+        attrs["source"] names the provider that answered. During the Eastmoney pause the fallback
+        is asked first. If both fail, the error of the instrument's own provider is raised.
+        """
         sym = resolve(symbol)
         if sym.kind == INDEX:
             adjust = ""  # indices have no corporate actions; the index API takes no adjust
+        eastmoney = sym.provider in EASTMONEY_PROVIDERS
+        fallback = FALLBACK_PROVIDERS.get(sym.provider)
+        if fallback == PROVIDER_YAHOO and adjust != "qfq":
+            fallback = None                   # Yahoo's raw prices are split-adjusted, and it has no hfq
+        sources = [sym.provider] + ([fallback] if fallback else [])
+        if fallback and eastmoney and self.eastmoney_pause.active:
+            sources.reverse()
+        errors: Dict[str, Exception] = {}
+        for source in sources:
+
+            try:
+                if source == sym.provider and eastmoney:
+                    df = _in_time(lambda: self._fetch_primary(sym, start_date, end_date, adjust),
+                                  EASTMONEY_LIMIT if fallback else EASTMONEY_ALONE)
+                elif source == sym.provider:
+                    df = self._fetch_primary(sym, start_date, end_date, adjust)
+                else:
+                    df = self._fetch_fallback(sym, source, start_date, end_date, adjust)
+            except Exception as exc:
+                errors[source] = exc
+                if source != sym.provider:
+                    logger.error(f"备用数据源 {source} 获取 {sym.ticker} 失败: {exc}")
+                elif eastmoney and _connection_dropped(exc):
+                    self.eastmoney_pause.dropped()
+                continue
+            if source != sym.provider:
+                logger.warning(f"{sym.ticker} 改用备用数据源 {source}")
+            elif eastmoney:
+                self.eastmoney_pause.reset()
+            df.attrs["source"] = source
+            df.attrs["ticker"] = sym.ticker
+            return df
+        raise errors[sym.provider]
+
+    def _fetch_fallback(self, sym, source: str, start_date: str, end_date: str, adjust: str) -> pd.DataFrame:
+        exchange, code = sym.ticker.split(":", 1)
+        if source == PROVIDER_YAHOO:
+            return self._fetch_yahoo_daily(f"{int(code):04d}.HK", start_date, end_date, adjust)
+        if source == PROVIDER_TENCENT_INDEX:
+            df = _tencent_index(code, start_date, end_date)
+        else:
+            import akshare as ak
+            df = ak.stock_zh_a_hist_tx(symbol=("sh" if exchange == "SHA" else "sz") + code, adjust=adjust,
+                                       start_date=start_date.replace("-", ""), end_date=end_date.replace("-", ""))
+        if df is None or df.empty:
+            raise ValueError(f"{source} 没有返回 {sym.ticker} 的数据")
+        df = df[[c for c in ("date", "open", "high", "low", "close", "volume", "amount") if c in df.columns]].copy()
+        df["date"] = pd.to_datetime(df["date"])
+        df = df[(df["date"] >= pd.Timestamp(start_date)) & (df["date"] <= pd.Timestamp(end_date))]
+        if df.empty:
+            raise ValueError(f"{source} 在 {start_date}~{end_date} 没有 {sym.ticker} 的数据")
+        df["volume"] = pd.to_numeric(df["volume"], errors="raise").astype(float)  # shares, whoever answered
+        df.attrs["volume_unit"] = "shares"
+        df["symbol"] = code
+        return df
+
+    def _fetch_primary(self, sym, start_date: str, end_date: str, adjust: str) -> pd.DataFrame:
         if sym.provider == PROVIDER_A_STOCK:
             df = self._fetch_akshare_daily(sym.provider_symbol, start_date, end_date, adjust)
         elif sym.provider == PROVIDER_ETF:
@@ -183,9 +381,12 @@ class DataLoader:
                                         adjust=adjust, lots=False)
         else:
             df = self._fetch_yahoo_daily(sym.provider_symbol, start_date, end_date, adjust)
-        df.attrs["source"] = sym.provider
-        df.attrs["ticker"] = sym.ticker
         return df
+
+    def _today(self) -> pd.Timestamp:
+        """The loader's clock's day in Shanghai, which begins before any exchange's we ask about."""
+        now = pd.Timestamp(self._now() if self._now is not None else datetime.now().astimezone())
+        return (now if now.tz is None else now.tz_convert("Asia/Shanghai").tz_localize(None)).normalize()
 
     def _fetch_yahoo_daily(
         self, symbol: str, start_date: str, end_date: str, adjust: str
@@ -201,7 +402,14 @@ class DataLoader:
             start = pd.Timestamp(start_date).normalize()
             end = pd.Timestamp(end_date).normalize()
             # yfinance's end is exclusive: ask for one more day so end_date is included.
-            end_exclusive = (end + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+            asked_until = end + pd.Timedelta(days=1)
+            # yfinance answers a range that ended more than half an hour ago from its own memory for as long as the
+            # process lives. A session Yahoo lists late would never appear: a recent range is asked for up to
+            # tomorrow, which it always downloads, and cut below.
+            tomorrow = self._today() + pd.Timedelta(days=1)
+            if tomorrow - asked_until <= YAHOO_RECENT:
+                asked_until = max(asked_until, tomorrow)
+            end_exclusive = asked_until.strftime("%Y-%m-%d")
 
             df = yf.download(symbol, start=start.strftime("%Y-%m-%d"), end=end_exclusive,
                              auto_adjust=auto_adj, multi_level_index=False, progress=False)
@@ -225,6 +433,11 @@ class DataLoader:
                 dates = dates.dt.tz_localize(None)
             df["date"] = dates.dt.normalize()
             df = df[(df["date"] >= start) & (df["date"] <= end)].copy()
+            # Yahoo can list the latest session before all its prices: a row with a volume only, or
+            # without its close. That day has no bar yet; a price missing anywhere else is still
+            # refused as bad data.
+            if len(df) and df.iloc[-1][["open", "high", "low", "close"]].isna().any():
+                df = df.iloc[:-1].copy()
             if df.empty:
                 raise ValueError(f"yfinance 在 {start_date}~{end_date} 没有 {symbol} 的数据")
             df["volume"] = pd.to_numeric(df["volume"], errors="raise").astype(float)  # shares
@@ -264,6 +477,9 @@ class DataLoader:
             import akshare as ak
 
             fetch = getattr(ak, function, None)
+            if fetch is None and function == PROVIDER_A_INDEX.split(".")[1] and _eastmoney_market(symbol) is not None:
+                fetch = _eastmoney_index
+            fetch = fetch or getattr(ak, AKSHARE_RENAMED.get(function, function), None)
             if fetch is None:
                 raise RuntimeError(f"当前安装的 akshare 没有 {function} 接口, 无法下载 {symbol}; 请升级 akshare")
 

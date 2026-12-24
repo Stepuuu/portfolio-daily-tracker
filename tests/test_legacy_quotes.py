@@ -320,3 +320,24 @@ def test_r6_all_fallback_work_of_a_batch_fits_one_timeout():
     quotes = asyncio.run(MultiSourceProvider([offline_eastmoney(dict(SUSPENDED, f47='-')), Fallback()])
                          .get_quotes(['600001'], Market.A_SHARE))
     assert [quote.price for quote in quotes] == [12.06]
+
+
+@pytest.mark.parametrize('function', ['stock_zh_index_spot_em', 'index_zh_spot_em'])
+@pytest.mark.parametrize('prefix', [True, False])
+def test_akshare_index_quotes_under_the_old_and_the_new_name(function, prefix):
+    """akshare 1.20 renamed the function; the Shenzhen indices are a list of their own."""
+    import pandas as pd
+    lists = {'上证系列指数': ('sh', '000300', '沪深300', 4000.5), '深证系列指数': ('sz', '399001', '深证成指', 13000.25)}
+
+    def answer(symbol):
+        market, code, name, price = lists[symbol]
+        return pd.DataFrame([{'代码': (market if prefix else '') + code, '名称': name, '最新价': price, '今开': price, '最高': price,
+                              '最低': price, '昨收': price, '成交量': 1, '成交额': 1}])
+
+    provider = AKShareProvider()
+    provider._ak = type('FakeAkshare', (), {function: staticmethod(answer)})()
+    for _, code, name, price in lists.values():
+        quote = provider._get_a_share_quote_sync(code)
+        assert (quote.stock.name, quote.price) == (name, price)
+    provider._ak = type('FakeAkshare', (), {})()
+    assert provider._get_a_share_quote_sync('000300') is None, 'never the stock with the code of an index'

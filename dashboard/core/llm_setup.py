@@ -50,21 +50,24 @@ MAX_KEY_LENGTH = 400
 MODEL = re.compile(r'[A-Za-z0-9_./:+-]{1,160}')
 OFFICIAL_KEY_ENV = {'api.openai.com': 'OPENAI_API_KEY', 'api.anthropic.com': 'ANTHROPIC_API_KEY'}
 
+# Names each service lists as current (checked 2026-12-24). They retire: look again before a release.
 PRESETS: List[Dict[str, Any]] = [
     {'id': 'deepseek', 'label': 'DeepSeek', 'group': 'deepseek', 'name': 'DeepSeek',
      'description': 'DeepSeek 官方 API（OpenAI 兼容）', 'provider_type': 'openai',
      'base_url': 'https://api.deepseek.com/v1', 'base_url_editable': False,
-     'models': [{'id': 'deepseek-chat', 'name': 'DeepSeek Chat', 'supports_vision': False},
-                {'id': 'deepseek-reasoner', 'name': 'DeepSeek Reasoner', 'supports_vision': False}]},
+     'models': [{'id': 'deepseek-flash', 'name': 'DeepSeek Flash', 'supports_vision': True},
+                {'id': 'deepseek-v4-pro', 'name': 'DeepSeek V4 Pro', 'supports_vision': False}]},
     {'id': 'openai', 'label': 'OpenAI', 'group': 'openai_official', 'name': 'OpenAI 官方',
      'description': 'GPT 官方 API', 'provider_type': 'openai',
      'base_url': 'https://api.openai.com/v1', 'base_url_editable': False,
-     'models': [{'id': 'gpt-4o', 'name': 'GPT-4o', 'supports_vision': True},
-                {'id': 'gpt-4o-mini', 'name': 'GPT-4o Mini', 'supports_vision': True}]},
+     'models': [{'id': 'gpt-6-luna', 'name': 'GPT-6 Luna', 'supports_vision': True},
+                {'id': 'gpt-5.4', 'name': 'GPT-5.4', 'supports_vision': True}]},
     {'id': 'anthropic', 'label': 'Anthropic', 'group': 'anthropic_official', 'name': 'Anthropic 官方',
      'description': 'Claude 官方 API', 'provider_type': 'claude',
      'base_url': 'https://api.anthropic.com/v1', 'base_url_editable': False,
-     'models': [{'id': 'claude-sonnet-4-20250514', 'name': 'Claude Sonnet 4', 'supports_vision': True}]},
+     'models': [{'id': 'claude-opus-5-6', 'name': 'Claude Opus 5.6', 'supports_vision': True},
+                {'id': 'claude-sonnet-5-6', 'name': 'Claude Sonnet 5.6', 'supports_vision': True},
+                {'id': 'claude-haiku-5-5', 'name': 'Claude Haiku 5.5', 'supports_vision': True}]},
     {'id': 'compatible', 'label': '兼容接口', 'group': 'openai_compatible', 'name': 'OpenAI-Compatible API',
      'description': '任何 OpenAI 兼容接口（Ollama、vLLM、LiteLLM 或第三方聚合服务）', 'provider_type': 'openai',
      'base_url': 'http://localhost:11434/v1', 'base_url_editable': True, 'models': []},

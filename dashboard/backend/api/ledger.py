@@ -64,6 +64,7 @@ from pydantic import BaseModel, Field
 from core.ledger import (Ledger, LedgerBusy, LedgerError, Conflict, MISSING_CONTRIBUTION, MissingContribution,
                          portfolio_directory, opening_events, csv_events, CSV_COLUMNS, instrument, valid_date, encode,
                          read_only_connection, replay, replay_for_entry)
+from core.market.names import name_accounts
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -285,7 +286,9 @@ def state():
             return {'revision': 0, 'accounts': {}, 'date': None, 'pending': []}
         tables = _tables(db)
         revision, events = _revision(db, tables), _events(db, tables)
-        return {'revision': revision, **replay(events), 'pending': _pending(db, tables)}
+        current, pending = replay(events), _pending(db, tables)
+    name_accounts(current, *(proposal.get(side) for proposal in pending for side in ('before', 'after')))
+    return {'revision': revision, **current, 'pending': pending}
 
 
 @router.get('/events')
@@ -303,7 +306,9 @@ def as_of(date: str = ''):
             return {'revision': 0, 'as_of': day, 'accounts': {}, 'date': None}
         tables = _tables(db)
         revision, events = _revision(db, tables), _events(db, tables)
-    return {'revision': revision, 'as_of': day, **attempt(lambda: replay_for_entry(events, day))}
+    then = attempt(lambda: replay_for_entry(events, day))
+    name_accounts(then)
+    return {'revision': revision, 'as_of': day, **then}
 
 
 @router.get('/calendar')

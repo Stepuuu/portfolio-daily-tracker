@@ -454,13 +454,13 @@ def test_the_scheduler_uses_the_market_clock_of_the_page_and_the_builders(home):
 
 def test_a_day_the_calendar_does_not_know_is_generated_and_says_so(home):
     portfolio(home)
-    script(home, '2027-01-04T08:45:00+08:00', {A: {'name': '示例一号', 'price': '10.6', 'prev_close': '10.5',
-                                                    'quote_time': '2026-12-31T15:00:00+08:00'}})
+    script(home, '2028-01-04T08:45:00+08:00', {A: {'name': '示例一号', 'price': '10.6', 'prev_close': '10.5',
+                                                    'quote_time': '2028-01-03T15:00:00+08:00'}})
     runtime = runtime_for(home)
-    brief, _ = build(premarket, '2027-01-04', home, None)
+    brief, _ = build(premarket, '2028-01-04', home, None)
     assert brief['notices'][0]['kind'] == 'calendar' and '交易日历未核实（按工作日推算）' in brief['notices'][0]['text']
-    view = briefs.day_view('2027-01-01', runtime.clock)
-    assert view['calendar']['2027-01-01'] == 'weekday_only'
+    view = briefs.day_view('2028-01-03', runtime.clock)
+    assert view['calendar']['2028-01-03'] == 'weekday_only'
     assert briefs.day_view('2026-11-17', runtime.clock)['calendar']['2026-11-17'] == 'calendar'
 
 

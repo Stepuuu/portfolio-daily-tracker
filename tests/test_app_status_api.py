@@ -54,6 +54,31 @@ def test_mode_follows_the_environment(client, monkeypatch, variables, expected):
     assert client.get('/api/app/status').json()['mode'] == expected
 
 
+def with_route(path, method='get', prefix='/api/research'):
+    """An application with the status route and one route mounted as an extension's is: a router in a router."""
+    from fastapi import APIRouter, FastAPI
+    from backend.api import app_status
+    inner, outer, app = APIRouter(), APIRouter(), FastAPI()
+
+    @getattr(inner, method)(path)
+    def answer():
+        raise AssertionError('the route is only looked for, never called')
+
+    outer.include_router(inner, prefix=prefix)
+    app.include_router(app_status.router, prefix='/api/app')
+    app.include_router(outer)
+    return TestClient(app)
+
+
+def test_the_reports_feature_is_named_only_when_its_route_exists(client, monkeypatch):
+    # No built-in route: the key is absent, and the shell shows no 公司研报.
+    assert set(client.get('/api/app/status').json()) == {'mode', 'ledger', 'version'}
+    body = with_route('/reports').get('/api/app/status').json()
+    assert body['features'] == ['research_reports'] and set(body) == {'mode', 'ledger', 'version', 'features'}
+    for other in (with_route('/reports', 'post'), with_route('/reports/{report_id}'), with_route('/reports', prefix='/api/ext/x')):
+        assert 'features' not in other.get('/api/app/status').json()
+
+
 def test_it_is_registered_once_and_only_reads(client, monkeypatch):
     from backend import features
     assert [prefix for _, prefix, _ in features.routers()].count('/api/app') == 1

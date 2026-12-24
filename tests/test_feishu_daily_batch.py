@@ -348,3 +348,39 @@ def test_confirmation_rejects_a_draft_changed_in_another_card(lab):
         step(w, first, 'daily.batch.confirm')
     assert path.read_bytes() == before
     assert len(w.daily.drafts.get('owner', today())['items']) == 2
+
+
+def test_daily_product_labels_use_prior_names_and_live_quantities(lab):
+    w, path = lab
+    snapshots = w.portfolio.portfolio_dir / 'snapshots'
+    snapshots.mkdir()
+    day = today()
+    for date, name in [('2000-01-01', '旧名称'), ('2001-01-01', '示例证券'), ('2099-01-01', '未来名称')]:
+        positions = [{'ticker': 'SHA:600000', 'name': name, 'quantity': 8},
+                     {'ticker': 'NASDAQ:EXAMPLE', 'name': '旧公司名', 'quantity': 50}]
+        (snapshots / (date + '.json')).write_text(json.dumps({'groups': {'Demo': {'positions': positions}}}))
+    baseline = json.loads(path.read_text())
+    rows = baseline['groups']['Growth']['positions']
+    rows[0]['name'] = '当前名称'
+    rows[1]['name'] = rows[1]['ticker']
+    path.write_text(json.dumps(baseline))
+    draft = {'date': day, 'items': []}
+    assert [p['label'] for p in w.daily.positions(draft, 'Growth')] == [
+        '当前名称 · NASDAQ:EXAMPLE · 10 股', '示例证券 · SHA:600000 · 200 股']
+    assert w.daily.positions(draft, 'Reserve') == [
+        {'label': 'SHE:000001 · 100 股', 'value': 'SHE:000001', 'quantity': '100'}]
+
+def test_stale_changes_button_returns_current_list_without_executing_again(lab):
+    w, path = lab
+    before = path.read_bytes()
+    sid = open_daily(w)
+    old = callback(w.store.session(sid), 'daily.batch')
+    current = step(w, sid, 'daily.batch')
+    card = w.accept(old)['card']['data']
+    assert '添加变动' in json.dumps(card, ensure_ascii=False)
+    assert current['nonces']['daily.add'] in json.dumps(card)
+    assert w.store.claim() is None
+    assert w.store.session(sid) == current
+    step(w, sid, 'daily.add')
+    assert 'card' not in w.accept(old)
+    assert path.read_bytes() == before

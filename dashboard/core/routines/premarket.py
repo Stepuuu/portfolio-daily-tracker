@@ -186,6 +186,9 @@ def _overnight(quotes: Dict[str, LiveQuote], clock, now: datetime) -> dict:
     facts, notes = [], []
     for market, tickers in OVERNIGHT:
         expected = clock.session_of(market)
+        if clock.in_opening_auction(market):
+            # Today's first price may appear from now on, but nothing is amiss while it has not.
+            expected = clock.previous_trading_day(market, expected)
         holiday = closed_weekday(clock, market)
         if holiday is not None:
             notes.append(f'{inputs.MARKET_NAMES[market]} {holiday.isoformat()[5:]} 休市')

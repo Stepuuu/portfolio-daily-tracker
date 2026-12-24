@@ -12,6 +12,12 @@ from core.models import Stock, Quote, Market
 from core.models.market import provider_count, provider_number, provider_price
 
 
+SHANGHAI_INDICES = ('000001', '000300', '000016', '000905', '000852')
+
+# akshare 1.20 改了指数行情函数的名字，参数和列没有变
+INDEX_FUNCTIONS = ('index_zh_spot_em', 'stock_zh_index_spot_em')
+
+
 class AKShareProvider(MarketDataProvider):
     """
     AKShare 行情 Provider
@@ -46,55 +52,29 @@ class AKShareProvider(MarketDataProvider):
     def supported_markets(self) -> List[Market]:
         return [Market.A_SHARE, Market.HK_STOCK, Market.US_STOCK]
 
+    def _index_quotes(self, series: str):
+        """一个系列的全部指数行情"""
+        fetch = next((getattr(self._ak, name) for name in INDEX_FUNCTIONS if hasattr(self._ak, name)), None)
+        if fetch is None:
+            raise RuntimeError('当前安装的 akshare 没有指数行情接口，请升级 akshare')
+        return fetch(symbol=series)
+
     def _get_a_share_quote_sync(self, symbol: str) -> Optional[Quote]:
         """同步获取 A 股行情"""
         self._ensure_akshare()
 
-        df = None
-        is_index = False
-
         try:
-            # 判断是否是指数（上证000001、深证399开头）
-            if symbol in ['000001', '000300', '000016', '000905', '000852']:  # 常见上证指数
-                is_index = True
-                # 尝试获取指数数据
+            # 常见上证指数、深证指数（399 开头）
+            if symbol in SHANGHAI_INDICES or symbol.startswith('399'):
                 try:
-                    df = self._ak.stock_zh_index_spot_em()
-                    # 上证指数在这个API中的代码是 sh000001 格式
-                    index_code_map = {
-                        '000001': 'sh000001',  # 上证指数
-                        '000300': 'sh000300',  # 沪深300
-                        '000016': 'sh000016',  # 上证50
-                        '000905': 'sh000905',  # 中证500
-                        '000852': 'sh000852',  # 中证1000
-                    }
-                    search_code = index_code_map.get(symbol, f'sh{symbol}')
-                    row = df[df["代码"] == search_code]
-
-                    if row.empty:
-                        # 如果没找到，尝试原代码
-                        row = df[df["代码"] == symbol]
+                    df = self._index_quotes('深证系列指数' if symbol.startswith('399') else '上证系列指数')
+                    # 不同版本给出的代码带或不带 sh / sz 前缀
+                    row = df[df["代码"].isin([symbol, f"{'sz' if symbol.startswith('399') else 'sh'}{symbol}"])]
                 except Exception as e:
-                    print(f"获取指数 {symbol} 失败（网络/API问题），返回 None 让其他数据源处理: {e}")
-                    return None  # 指数获取失败时直接返回None，不要fallback到股票
+                    print(f"获取指数 {symbol} 失败，返回 None 让其他数据源处理: {e}")
+                    return None  # 指数获取失败时直接返回 None，不要当成同代码的股票
 
-            elif symbol.startswith('399'):  # 深证指数
-                is_index = True
-                # 尝试获取指数数据
-                try:
-                    df = self._ak.stock_zh_index_spot_em()
-                    # 深证指数代码格式 sz399001
-                    search_code = f'sz{symbol}'
-                    row = df[df["代码"] == search_code]
-
-                    if row.empty:
-                        row = df[df["代码"] == symbol]
-                except Exception as e:
-                    print(f"获取指数 {symbol} 失败（网络/API问题），返回 None 让其他数据源处理: {e}")
-                    return None  # 指数获取失败时直接返回None
-
-            # 如果指数API失败或不是指数，使用普通股票API
-            if df is None:
+            else:
                 df = self._ak.stock_zh_a_spot_em()
                 row = df[df["代码"] == symbol]
 

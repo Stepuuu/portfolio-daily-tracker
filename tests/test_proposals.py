@@ -14,6 +14,7 @@ import time
 import pytest
 
 from core import desk_store, notify, proposals
+from tests.proposal_kinds import forget_kinds
 
 NOTES = [["CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE)"]]
 
@@ -53,7 +54,7 @@ class NoteKind:
 @pytest.fixture
 def kind(tmp_path, monkeypatch):
     monkeypatch.setenv("PORTFOLIO_DIR", str(tmp_path))
-    monkeypatch.setattr(proposals, "_kinds", {})
+    forget_kinds(monkeypatch)
     note = NoteKind()
     proposals.register_kind("note", note.validate, note.apply, note.describe)
     return note
@@ -162,7 +163,7 @@ def test_another_registration_for_a_known_kind_is_refused(kind):
 
 def test_confirm_refuses_a_proposal_made_under_another_version(kind, monkeypatch):
     proposal = propose()
-    monkeypatch.setattr(proposals, "_kinds", {})  # a restart with a newer release of the feature
+    forget_kinds(monkeypatch)  # a restart with a newer release of the feature
     replaced = []
     proposals.register_kind("note", kind.validate, lambda payload, proposal: replaced.append(payload),
                             kind.describe, version="2")
@@ -181,7 +182,7 @@ def test_confirm_refuses_a_proposal_made_under_another_version(kind, monkeypatch
 
 def test_pending_duplicate_is_matched_within_one_version(kind, monkeypatch):
     first = propose()
-    monkeypatch.setattr(proposals, "_kinds", {})
+    forget_kinds(monkeypatch)
     proposals.register_kind("note", kind.validate, kind.apply, kind.describe, version="2")
     assert propose()["id"] != first["id"]
 
@@ -424,7 +425,7 @@ def test_recorded_external_write_is_not_repeated_after_a_failed_apply(kind, tmp_
     assert proposals.get(proposal["id"])["status"] == "pending"
 
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(proposals, "_kinds", {})
+    forget_kinds(monkeypatch)
     try:
         namespace["lesson_kind"](lessons, None, calls)
         assert proposals.confirm(proposal["id"])["status"] == "applied"
@@ -666,7 +667,7 @@ def test_reading_a_missing_store_creates_nothing(kind, tmp_path):
 
 def test_proposal_outlives_the_process_that_made_it(kind, monkeypatch):
     proposal = propose()
-    monkeypatch.setattr(proposals, "_kinds", {})  # a restart in which the feature is not loaded
+    forget_kinds(monkeypatch)  # a restart in which the feature is not loaded
     assert proposals.list() == [proposal]
     with pytest.raises(proposals.UnknownKind):
         proposals.confirm(proposal["id"])

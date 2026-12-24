@@ -237,7 +237,7 @@ def test_offline_run_on_an_uncovered_range_fails_clearly(monkeypatch, recorded):
 
     message = str(excinfo.value)
     assert "600000" in message and "2024-01-01~2024-12-31" in message
-    assert "ConnectionError" in message
+    assert "数据源连接失败" in message and "unreachable" not in message
     assert ("2024-01-01~2024-06-30" if recorded else "无") in message
     assert len(offline.calls) == 1
     # Never run on the cached fragment.

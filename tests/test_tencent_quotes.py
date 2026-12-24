@@ -325,7 +325,7 @@ def test_every_source_failing_leaves_the_quote_unavailable_with_each_ones_reason
     service, _transports = chain(closed_connection, None, lambda request: httpx.Response(503))
     quote = service.get(['SHA:600519'])['SHA:600519']
     assert (quote.price, quote.status, quote.source) == (None, 'unavailable', 'eastmoney+tencent+yahoo')
-    assert all(name in quote.reason for name in ('eastmoney：', 'tencent：', 'yahoo：'))
+    assert all(name in quote.reason for name in ('东方财富：', '腾讯：', '雅虎：'))
 
 
 def test_an_answer_that_is_not_final_asks_the_next_source_and_the_best_one_wins():

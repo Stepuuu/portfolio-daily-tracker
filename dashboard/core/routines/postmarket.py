@@ -333,7 +333,7 @@ def _first_reason(entries, ticker: Optional[str] = None, day_only: bool = False)
 
 
 def _pnl(valuation, quotes, rates, problem: Optional[str], runtime, view, now: datetime, stamp: str) -> dict:
-    title = '盈亏归因'
+    title = '今日贡献'
     clock = runtime.clock
     source = '+'.join(runtime.quotes.source_names) or None
     if valuation is None:

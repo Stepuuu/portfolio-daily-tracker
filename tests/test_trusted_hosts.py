@@ -156,3 +156,69 @@ def test_application_reads_the_environment_at_startup(tmp_path):
     assert application(tmp_path, hosts, 'tracker.example,testserver') == {
         'tracker.example:3000': 200, 'testserver': 200, '127.0.0.1:8000': 200, 'attacker.example': 400}
     assert application(tmp_path, hosts, '*') == dict.fromkeys(hosts, 200)
+
+
+# -- writes from a page of another site ----------------------------------------------------------------
+
+def site(allowed=None):
+    from fastapi import FastAPI
+    from backend.trusted_hosts import SameSiteWrites
+    app = FastAPI()
+    app.add_middleware(SameSiteWrites, allowed_hosts=allowed or allowed_hosts({}))
+
+    @app.api_route('/thing', methods=['GET', 'POST', 'PUT', 'DELETE'])
+    async def thing():
+        return {'done': True}
+
+    return TestClient(app, base_url='http://127.0.0.1:8000')
+
+
+@pytest.mark.parametrize('origin', ['https://attacker.example', 'null', 'http://localhost.attacker.example', 'file://', 'http://[bad'])
+@pytest.mark.parametrize('method', ['POST', 'PUT', 'DELETE'])
+def test_a_page_of_another_site_cannot_write(origin, method):
+    answer = site().request(method, '/thing', headers={'Origin': origin})
+    assert answer.status_code == 403 and '本应用页面' in answer.json()['detail']
+
+
+@pytest.mark.parametrize('origin', [None, 'http://localhost:3000', 'http://127.0.0.1:18462', 'http://[::1]:3000'])
+def test_the_application_and_programs_without_a_page_can_write(origin):
+    assert site().post('/thing', headers={'Origin': origin} if origin else {}).status_code == 200
+
+
+def test_reading_needs_no_origin_check():
+    assert site().get('/thing', headers={'Origin': 'https://attacker.example'}).status_code == 200
+
+
+def test_a_gateway_name_passes_by_the_browser_or_by_the_list():
+    gateway = {'Origin': 'https://tracker.example'}
+    assert site().post('/thing', headers=gateway).status_code == 403
+    assert site().post('/thing', headers={**gateway, 'Sec-Fetch-Site': 'same-origin'}).status_code == 200
+    assert site().post('/thing', headers={**gateway, 'Sec-Fetch-Site': 'cross-site'}).status_code == 403
+    assert site(allowed_hosts({'TRACKER_ALLOWED_HOSTS': '*.example'})).post('/thing', headers=gateway).status_code == 200
+    assert site(['*']).post('/thing', headers=gateway).status_code == 200
+
+
+CROSS_SITE = '''
+import json
+from fastapi.testclient import TestClient
+from backend.main import app
+client = TestClient(app, base_url='http://127.0.0.1:8000')
+csv = {'file': ('bars.csv', 'date,open,high,low,close,volume\\n2026-11-02,1,1,1,1,100\\n', 'text/csv')}
+answers = {}
+for name, origin in (('foreign', 'https://attacker.example'), ('own', 'http://localhost:3000')):
+    headers = {'Origin': origin}
+    answers[name] = [client.post('/api/backtest/data/import-csv', files=csv, data={'symbol': '600519'}, headers=headers).status_code,
+                     client.post('/api/notifications/read-all', headers=headers).status_code]
+print(json.dumps(answers))
+'''
+
+
+@needs_application
+def test_the_application_refuses_uploads_and_bodyless_posts_of_another_site(tmp_path):
+    env = {key: value for key, value in os.environ.items() if key not in ('TRACKER_ALLOWED_HOSTS', 'TRACKER_DEMO_MODE')}
+    env.update(PYTHONPATH=str(DASHBOARD), TRACKER_CONFIG_FILE=str(tmp_path / 'config.json'), TRACKER_LAB_DIR=str(tmp_path / 'lab'),
+               TRACKER_BACKTEST_DIR=str(tmp_path / 'backtest'), PORTFOLIO_DIR=str(tmp_path / 'portfolio'))
+    result = subprocess.run([sys.executable, '-c', CROSS_SITE], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    answers = json.loads(result.stdout.strip().splitlines()[-1])
+    assert answers['foreign'] == [403, 403] and answers['own'] == [200, 200]

@@ -169,6 +169,9 @@ TIME_UNKNOWN, UNAVAILABLE = 'time_unknown', 'unavailable'
 PREV_CLOSE_ONLY = 'prev_close'   # a status; the same word as the price basis below
 STATUSES = (LIVE, DELAYED, STALE, CLOSED, PREV_CLOSE_ONLY, TIME_UNKNOWN, UNAVAILABLE)
 
+# A provider as a person reads it, in the reasons of quotes and rates that could not be had.
+SOURCE_NAMES = {'eastmoney': '东方财富', 'tencent': '腾讯', 'yahoo': '雅虎', 'fake': '模拟行情'}
+
 LIVE_MAX_AGE = timedelta(seconds=60)
 DELAYED_MAX_AGE = timedelta(minutes=20)
 # A timestamp this far ahead of our clock means one of the two clocks is wrong.
@@ -781,9 +784,9 @@ class QuoteService:
                             candidates.setdefault(ticker, []).append((rank, order, quote))
                         continue
                     partial.setdefault(ticker, quote)
-                    failures[ticker].append(f'{name}：{quote.reason or "无有效价格"}')
+                    failures[ticker].append(f'{SOURCE_NAMES.get(name, name)}：{quote.reason or "无有效价格"}')
                 else:
-                    failures[ticker].append(f'{name}：{error or "未返回该代码"}')
+                    failures[ticker].append(f'{SOURCE_NAMES.get(name, name)}：{error or "未返回该代码"}')
             remaining = [ticker for ticker in remaining if ticker not in results]
         for ticker in list(remaining):
             if candidates.get(ticker):
@@ -860,9 +863,9 @@ class QuoteService:
                             stamp = rate.quote_time.timestamp() if rate.quote_time else float('-inf')
                             candidates.setdefault(currency, []).append((-stamp, order, rate))
                         continue
-                    failures[currency].append(f'{name}：{rate.reason or "无有效汇率"}')
+                    failures[currency].append(f'{SOURCE_NAMES.get(name, name)}：{rate.reason or "无有效汇率"}')
                 else:
-                    failures[currency].append(f'{name}：{error or "未返回该币种"}')
+                    failures[currency].append(f'{SOURCE_NAMES.get(name, name)}：{error or "未返回该币种"}')
             remaining = [currency for currency in remaining if currency not in results]
         for currency in list(remaining):
             if candidates.get(currency):

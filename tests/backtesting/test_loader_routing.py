@@ -16,6 +16,14 @@ from backtesting.data.symbols import SymbolError
 EM_COLUMNS = ["日期", "开盘", "收盘", "最高", "最低", "成交量", "成交额", "振幅", "涨跌幅", "涨跌额", "换手率"]
 
 
+@pytest.fixture(autouse=True)
+def eastmoney_answers_again():
+    """The pause after a dropped connection belongs to the process: no test inherits it from another."""
+    DataLoader.eastmoney_pause.reset()
+    yield
+    DataLoader.eastmoney_pause.reset()
+
+
 def em_frame(close=10.0, volume=1000, amount=None, extra=None, days=("2024-01-30", "2024-01-31")):
     """An Eastmoney-shaped daily frame; `volume` is in the provider's own unit."""
     rows = []

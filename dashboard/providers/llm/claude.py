@@ -1,11 +1,20 @@
 """
 Claude LLM Provider 实现
 """
+import re
 from typing import List, Dict, Any, AsyncIterator, Optional
 import httpx
 
-from core.llm.base import LLMProvider, LLMConfig, LLMResponse, exact_dumps, exact_loads
+from core.llm.base import THINKING_HEADROOM, LLMProvider, LLMConfig, LLMResponse, exact_dumps, exact_loads
 from .error_utils import format_httpx_error
+
+_VERSION = re.compile(r'claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?!\d)')
+
+
+def fixed_sampling(model: str) -> bool:
+    """Whether ``model`` is Claude 4.7 or later: it answers 400 to any temperature but the default and may think first."""
+    version = _VERSION.search((model or '').lower())
+    return bool(version) and (int(version[1]), int(version[2] or 0)) >= (4, 7)
 
 
 class ClaudeProvider(LLMProvider):
@@ -57,6 +66,17 @@ class ClaudeProvider(LLMProvider):
 
         return system_content, converted
 
+    def _limits(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """Model, output limit and, where the model takes one, temperature."""
+        model = kwargs.get("model", self.config.model)
+        limit = kwargs.get("max_tokens", self.config.max_tokens)
+        if fixed_sampling(model):
+            return {"model": model, "max_tokens": limit + THINKING_HEADROOM}
+        limits = {"model": model, "max_tokens": limit}
+        if "temperature" in kwargs or self.config.temperature:
+            limits["temperature"] = kwargs.get("temperature", self.config.temperature)
+        return limits
+
     async def chat(
         self,
         messages: List[Dict[str, str]],
@@ -65,16 +85,12 @@ class ClaudeProvider(LLMProvider):
         system_content, converted_messages = self._convert_messages(messages)
 
         payload = {
-            "model": kwargs.get("model", self.config.model),
-            "max_tokens": kwargs.get("max_tokens", self.config.max_tokens),
+            **self._limits(kwargs),
             "messages": converted_messages
         }
 
         if system_content:
             payload["system"] = system_content
-
-        if "temperature" in kwargs or self.config.temperature:
-            payload["temperature"] = kwargs.get("temperature", self.config.temperature)
 
         # 添加工具定义
         if "tools" in kwargs and kwargs["tools"]:
@@ -126,17 +142,13 @@ class ClaudeProvider(LLMProvider):
         system_content, converted_messages = self._convert_messages(messages)
 
         payload = {
-            "model": kwargs.get("model", self.config.model),
-            "max_tokens": kwargs.get("max_tokens", self.config.max_tokens),
+            **self._limits(kwargs),
             "messages": converted_messages,
             "stream": True
         }
 
         if system_content:
             payload["system"] = system_content
-
-        if "temperature" in kwargs or self.config.temperature:
-            payload["temperature"] = kwargs.get("temperature", self.config.temperature)
 
         # 添加工具定义
         if "tools" in kwargs and kwargs["tools"]:

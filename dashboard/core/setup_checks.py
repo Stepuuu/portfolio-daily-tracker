@@ -47,7 +47,6 @@ desk_store.register_schema(SCHEMA, MIGRATIONS)
 FLAGS = ('completed', 'dismissed')
 QUOTE_PROBE_SECONDS = 4
 PROBE_TICKER = 'SHA:600519'
-SOURCE_NAMES = {'eastmoney': '东方财富', 'tencent': '腾讯', 'yahoo': 'Yahoo', 'fake': '脚本行情'}
 _probe_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='setup-quote-probe')
 
 DONE, TODO, OPTIONAL, UNAVAILABLE = 'done', 'todo', 'optional', 'unavailable'
@@ -182,7 +181,8 @@ def _quote_time(quote) -> str:
 
 
 def _source_order(names) -> str:
-    """``依次使用东方财富、腾讯、Yahoo，前一个取不到价格时问下一个`` or ``只用腾讯``."""
+    """``依次使用东方财富、腾讯、雅虎，前一个取不到价格时问下一个`` or ``只用腾讯``."""
+    from core.market.quotes import SOURCE_NAMES
     shown = [SOURCE_NAMES.get(name, name) for name in names]
     if len(shown) == 1:
         return f'只用{shown[0]}'
@@ -190,13 +190,14 @@ def _source_order(names) -> str:
 
 
 def quotes_item(ledger: _Ledger, probe: bool) -> dict:
+    from core.market.quotes import SOURCE_NAMES
     from core.market.runtime import fake_requested, get_market_runtime
     label = '行情源'
     current = mode()
     if current == 'demo':
         return item('quotes', label, DONE, '演示模式使用虚构行情（fake_quotes.json），不连接真实行情源。')
     if fake_requested():
-        return item('quotes', label, DONE, '使用脚本行情（TRACKER_QUOTE_SOURCE=fake）：读取 fake_quotes.json，不连接真实行情源。',
+        return item('quotes', label, DONE, '使用模拟行情（TRACKER_QUOTE_SOURCE=fake）：读取 fake_quotes.json，不连接真实行情源。',
                     command('改用真实行情：去掉这一行后重启后端', 'TRACKER_QUOTE_SOURCE=fake'))
     if not probe:
         return item('quotes', label, UNAVAILABLE, '这次没有检查行情源。')

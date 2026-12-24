@@ -859,12 +859,12 @@ def send_feishu_report(date_str, report_content, config):
 def _send_openclaw_message(chat_id, message):
     """Send a message via OpenClaw CLI."""
     try:
-        cmd = (
-            f'source {NVM_SH} && nvm use v22.22.0 > /dev/null 2>&1 && '
-            f'openclaw message send --channel feishu --target "{chat_id}" --message "{_escape_shell(message)}"'
-        )
+        # The message and the target are arguments of the shell, never part of its command: a report holds names and
+        # notes, and no quoting of them has to be right.
+        command = ('[ -s "$0" ] && . "$0" && nvm use 22 >/dev/null 2>&1; '
+                   'exec openclaw message send --channel feishu --target "$1" --message "$2"')
         result = subprocess.run(
-            ["bash", "-c", cmd],
+            ["bash", "-c", command, str(NVM_SH), str(chat_id), str(message)],
             capture_output=True, text=True, timeout=30,
             env={**os.environ, "HOME": os.environ.get("OPENCLAW_HOME", os.path.expanduser("~"))}
         )
@@ -877,11 +877,6 @@ def _send_openclaw_message(chat_id, message):
     except Exception as e:
         print(f"  ⚠️ 飞书发送异常: {e}")
         return False
-
-
-def _escape_shell(text):
-    """Escape special characters for shell command."""
-    return text.replace('"', '\\"').replace('$', '\\$').replace('`', '\\`')
 
 
 def python_command():

@@ -96,7 +96,7 @@ def _modes():
 NEWS_CALLS = [
     ('stock_news_em', lambda: news_tools.get_stock_news('SHA:600519', 3)),
     ('stock_individual_notice_report', lambda: news_tools.get_announcements('SHA:600519', 3)),
-    ('stock_info_global_cls', lambda: news_tools.get_market_flash(3)),
+    ('stock_news_global_cls', lambda: news_tools.get_market_flash(3)),
 ]
 BREADTH_CALLS = [
     ('stock_market_activity_legu', lambda: market_tools.get_market_breadth()),
@@ -311,7 +311,7 @@ def test_an_exception_class_name_never_becomes_a_quote_reason(source):
         runtime = MarketRuntime(QuoteService([yahoo], session, ttl_seconds=0, fx_ttl_seconds=0), session, 'live')
     page = build_quotes(runtime, ['NASDAQ:AAPL'])
     reason = page['quotes'][0]['quote']['reason']
-    assert reason == f'{source}：{ERR_CONNECTION}', reason
+    assert reason == f"{ {'eastmoney': '东方财富', 'yahoo': '雅虎'}[source] }：{ERR_CONNECTION}", reason
     rates = runtime.quotes.fx(refresh=True)
     assert all(MARK_EN not in (rate.reason or '') and MARK not in (rate.reason or '') for rate in rates.values())
 

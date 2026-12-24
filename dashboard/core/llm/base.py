@@ -40,6 +40,11 @@ def exact_dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+# Newer models count the thinking they do first as output. Callers ask for the length of the answer, so a provider
+# adds this for the models that think; an answer costs what it uses, not what it may use.
+THINKING_HEADROOM = 12000
+
+
 @dataclass
 class LLMConfig:
     """LLM 配置"""

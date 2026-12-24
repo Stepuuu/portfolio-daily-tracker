@@ -11,6 +11,7 @@ from core.agent_tools import alert_tools
 from core.alerts import proposal, rules
 from core.market.runtime import set_market_runtime
 from core.tools import ToolExecutor
+from tests.proposal_kinds import forget_kinds
 from tests.test_alert_monitor import Market
 
 CN = 'SHA:600001'
@@ -21,7 +22,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setenv('PORTFOLIO_DIR', str(tmp_path))
     monkeypatch.delenv('TRACKER_DEMO_MODE', raising=False)
     monkeypatch.setattr(notify, '_deliverers', [])
-    monkeypatch.setattr(proposals, '_kinds', {})
+    forget_kinds(monkeypatch)
     proposal.register()
     scripted = Market()
     scripted.price(CN, '10.5')

@@ -10,6 +10,7 @@ The real class name and message go to the server log only (``log_failure``).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 import ssl
@@ -42,6 +43,10 @@ _CONNECTIONS: Tuple[Type[BaseException], ...] = (
     *_library_bases('requests.exceptions', ('ConnectionError', 'SSLError', 'ProxyError')),
     *_library_bases('urllib3.exceptions', ('HTTPError',)),
     *_library_bases('httpx', ('TransportError',)))
+# An answer that came but is not what it should be. ``requests`` makes these an ``OSError`` too, so they are looked for
+# before the connections: a page instead of JSON is no failed connection.
+_UNREADABLE: Tuple[Type[BaseException], ...] = (
+    json.JSONDecodeError, *_library_bases('requests.exceptions', ('InvalidJSONError', 'ContentDecodingError')))
 _PARSE: Tuple[Type[BaseException], ...] = (
     ValueError, KeyError, IndexError, TypeError, AttributeError, UnicodeError, ArithmeticError,
     *_library_bases('requests.exceptions', ('JSONDecodeError',)),
@@ -50,6 +55,8 @@ _PARSE: Tuple[Type[BaseException], ...] = (
 
 def classify(exc: BaseException) -> str:
     """One of ``ERROR_KINDS`` for ``exc``; never anything the exception said."""
+    if isinstance(exc, _UNREADABLE):
+        return ERR_PARSE
     if isinstance(exc, _TIMEOUTS):
         return ERR_TIMEOUT
     if isinstance(exc, _CONNECTIONS) or isinstance(exc, OSError):

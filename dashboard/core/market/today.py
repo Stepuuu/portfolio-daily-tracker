@@ -70,7 +70,8 @@ every CNY figure in that currency null (a zero balance needs no rate).
 account: ``name``, ``positions[]``, ``closed_today[]`` (rows sold out in
 their session, quantity 0), ``cash`` ({currency: amount}), ``cash_cny``,
 ``fund_cny``, ``market_value_cny``, ``total_cny``, ``day_pnl_cny``,
-``total_pnl_cny``, ``quality``, ``estimated[]``.
+``total_pnl_cny``, ``margin_debt_cny``, ``gross_cny``, ``leverage``,
+``quality``, ``estimated[]``.
 
 row: ``ticker`` (as the ledger stores it), ``name``, ``currency``,
 ``quantity``, ``cost_price``, ``price``, ``prev_close``, ``change_pct``,
@@ -88,7 +89,8 @@ pages match alert rules, plans and the watchlist by it).
 
 totals: ``by_currency`` ({currency: {market_value, cash}}, native),
 ``total_cny``, ``day_pnl_cny``, ``day_pnl_pct``, ``total_pnl_cny``,
-``total_pnl_pct``, ``total_pnl_kind`` ('unrealized'), ``contributed_cny``,
+``total_pnl_pct``, ``total_pnl_kind`` ('unrealized'), ``margin_debt_cny``,
+``gross_cny``, ``leverage``, ``contributed_cny``,
 ``cumulative_pnl_cny``, ``cumulative_pnl_pct``, ``day_pnl_excludes``
 (['dividend', 'fee']), ``unavailable[]`` ({ticker|currency, reason,
 field?}; ``field: 'day_pnl'`` affects day profit only), ``quality``,
@@ -106,6 +108,13 @@ Definitions:
 * ``total_pnl_pct`` = ``total_pnl_cny`` / sum of open positions' quantity x
   average cost x current rate x 100.
 * ``cumulative_pnl_pct`` = ``cumulative_pnl_cny`` / ``contributed_cny`` x 100.
+* ``margin_debt_cny`` is borrowed cash: the sum of the negative currency
+  balances in CNY, as a positive amount, "0.00" when there is none. A positive
+  balance in another currency does not reduce it. The totals add up the accounts.
+* ``gross_cny`` = ``market_value_cny`` + ``fund_cny``: what is invested,
+  whoever's money it is. ``leverage`` = ``gross_cny`` / ``total_cny`` (a
+  ratio, at most four places: "1.2" is 120% of the net assets), ``null`` when
+  the net assets are not positive.
 * Each percentage is ``null`` when a part is unknown or its denominator is
   not positive.
 * Day profit is per instrument, for the session its quote belongs to
@@ -121,10 +130,13 @@ Definitions:
 ``GET /api/quotes?tickers=A,B`` (1-50 tickers, else 422)::
 
     {as_of, source, quotes: [{ticker, name, price, prev_close, change_pct,
-      currency, quote{...as in a row}, estimated, estimated_reason}]}
+      open, high, low, volume, currency, quote{...as in a row}, estimated,
+      estimated_reason}]}
 
 in request order, one per distinct ticker; ``estimated`` there reflects the
-quote only (no currency conversion).
+quote only (no currency conversion). ``open``, ``high``, ``low`` and
+``volume`` (shares) are the session's own (``quote.session_date``), ``null``
+when the source does not give them or there is no usable price.
 
 Sessions
 ========
@@ -458,7 +470,35 @@ def _identity(ticker: str) -> Optional[str]:
     return identity_key(ticker)
 
 
-def _account_payload(account: AccountValue) -> dict:
+def margin_debt(cash: Mapping[str, Decimal], rates: Mapping[str, Optional[FxRate]]) -> Optional[Decimal]:
+    """The negative balances in CNY, as a positive amount rounded to the cent per balance like ``cash_cny``;
+    ``None`` when a rate is unknown."""
+    debt = Decimal(0)
+    for currency, balance in cash.items():
+        if balance >= 0:
+            continue
+        entry = rates.get(currency)
+        rate = Decimal(1) if currency == 'CNY' else entry.rate if entry is not None else None
+        if rate is None:
+            return None
+        debt += quantized(-balance * rate, CENT)
+    return debt
+
+
+def _borrowing_payload(debt: Optional[Decimal], invested: Optional[Decimal], net: Optional[Decimal]) -> dict:
+    leverage = invested / net if invested is not None and net is not None and net > 0 else None
+    return {'margin_debt_cny': money(debt), 'gross_cny': money(invested), 'leverage': plain(leverage, 4)}
+
+
+def _gross(account: AccountValue) -> Optional[Decimal]:
+    return account.market_value_cny + account.fund_cny if account.market_value_cny is not None else None
+
+
+def _added(values: Sequence[Optional[Decimal]]) -> Optional[Decimal]:
+    return None if any(value is None for value in values) else sum(values, Decimal(0))
+
+
+def _account_payload(account: AccountValue, rates: Mapping[str, Optional[FxRate]]) -> dict:
     return {
         'name': account.name,
         'positions': [_position_payload(position) for position in account.positions],
@@ -467,15 +507,17 @@ def _account_payload(account: AccountValue) -> dict:
         'cash_cny': money(account.cash_cny), 'fund_cny': money(account.fund_cny),
         'market_value_cny': money(account.market_value_cny), 'total_cny': money(account.total_cny),
         'day_pnl_cny': money(account.day_pnl_cny), 'total_pnl_cny': money(account.total_pnl_cny),
+        **_borrowing_payload(margin_debt(account.cash, rates), _gross(account), account.total_cny),
         'quality': account.quality, 'estimated': list(account.estimated)}
 
 
-def _totals_payload(valuation: Optional[Valuation]) -> dict:
+def _totals_payload(valuation: Optional[Valuation], rates: Optional[Mapping[str, Optional[FxRate]]] = None) -> dict:
     labels = {'total_pnl_kind': 'unrealized', 'day_pnl_excludes': list(DAY_PNL_EXCLUDES)}
     if valuation is None:
         return {'by_currency': {}, 'total_cny': None, 'day_pnl_cny': None, 'total_pnl_cny': None, 'unavailable': [],
                 'quality': None, 'estimated': [], 'contributed_cny': None, 'cumulative_pnl_cny': None,
-                'cumulative_pnl_pct': None, 'day_pnl_pct': None, 'total_pnl_pct': None, **labels}
+                'cumulative_pnl_pct': None, 'day_pnl_pct': None, 'total_pnl_pct': None,
+                **_borrowing_payload(None, None, None), **labels}
     return {
         'by_currency': {currency: {'market_value': money(entry['market_value']), 'cash': money(entry['cash'])}
                         for currency, entry in valuation.by_currency.items()},
@@ -484,7 +526,10 @@ def _totals_payload(valuation: Optional[Valuation]) -> dict:
         'quality': valuation.quality, 'estimated': list(valuation.estimated),
         'contributed_cny': money(valuation.contributed_cny), 'cumulative_pnl_cny': money(valuation.cumulative_pnl_cny),
         'cumulative_pnl_pct': money(valuation.cumulative_pnl_pct), 'day_pnl_pct': money(valuation.day_pnl_pct),
-        'total_pnl_pct': money(valuation.total_pnl_pct), **labels}
+        'total_pnl_pct': money(valuation.total_pnl_pct),
+        **_borrowing_payload(_added([margin_debt(account.cash, rates or {}) for account in valuation.accounts]),
+                             _added([_gross(account) for account in valuation.accounts]), valuation.total_cny),
+        **labels}
 
 
 # -- GET /api/quotes ----------------------------------------------------------
@@ -515,8 +560,10 @@ def quote_object(ticker: str, quote: Optional[LiveQuote]) -> dict:
     except InstrumentError:
         currency = None
     flagged = quote_estimate(quote)
+    day = {field: plain(getattr(quote, field) if price is not None else None, 6)
+           for field in ('open', 'high', 'low', 'volume')}
     return {'ticker': ticker, 'name': quote.name if quote is not None else None, 'price': plain(price, 6),
-            'prev_close': plain(prev_close, 6), 'change_pct': money(change_pct), 'currency': currency,
+            'prev_close': plain(prev_close, 6), 'change_pct': money(change_pct), **day, 'currency': currency,
             'quote': _quote_payload(quote), 'estimated': flagged is not None,
             'estimated_reason': flagged[1] if flagged else None}
 
@@ -631,5 +678,5 @@ def _build_today(ledger, runtime, refresh: bool) -> dict:
     prev_state, todays_events, day_reasons = day_basis(events, held, quotes, clock)
     valuation = value_portfolio(state, quotes, rates, prev_state, todays_events, day_reasons=day_reasons)
     return {**payload, 'fx': _fx_payload(rates),
-            'accounts': [_account_payload(account) for account in valuation.accounts],
-            'totals': _totals_payload(valuation)}
+            'accounts': [_account_payload(account, rates) for account in valuation.accounts],
+            'totals': _totals_payload(valuation, rates)}

@@ -209,12 +209,12 @@ def test_the_calendar_names_the_latest_verified_session_per_market(client, momen
 
 
 def test_without_a_verified_calendar_there_is_no_session(client):
-    set_market_runtime(fake_runtime(FakeClock('2027-03-02 10:00')))   # the mainland table ends with 2026
+    set_market_runtime(fake_runtime(FakeClock('2028-03-02 10:00')))   # the mainland table ends with 2027
     try:
         body = client.get('/api/ledger/calendar').json()
     finally:
         set_market_runtime(None)
-    assert body['today'] == '2027-03-02'
+    assert body['today'] == '2028-03-02'
     assert body['markets']['CN'] == {'session': None, 'verified': False}
 
 

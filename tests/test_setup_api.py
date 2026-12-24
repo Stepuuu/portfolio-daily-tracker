@@ -193,7 +193,7 @@ def test_the_quote_probe_names_the_source_that_answered_and_the_order_it_asks_th
     set_market_runtime(fake_runtime(clock, eastmoney, tencent, yahoo))
     entry = items(client.get('/api/setup/status'))['quotes']
     assert entry['state'] == 'done' and entry['detail'].startswith('腾讯可用：SHA:600519 的行情时间 10:00:00')
-    assert '依次使用东方财富、腾讯、Yahoo' in entry['detail'] and yahoo.calls == []
+    assert '依次使用东方财富、腾讯、雅虎' in entry['detail'] and yahoo.calls == []
     set_market_runtime(fake_runtime(clock, tencent))
     assert '只用腾讯' in items(client.get('/api/setup/status'))['quotes']['detail']
     # Both sources reached directly by default have their switch to the proxy in the hint.
@@ -571,7 +571,7 @@ def test_presets_say_which_key_the_environment_provides(client, env, monkeypatch
     keys = {preset['id']: preset['env_key'] for preset in body['presets']}
     assert keys == {'deepseek': None, 'openai': {'name': 'OPENAI_API_KEY', 'available': False},
                     'anthropic': {'name': 'ANTHROPIC_API_KEY', 'available': True}, 'compatible': None}
-    response = client.post('/api/setup/llm', json={'preset': 'anthropic', 'model': 'claude-sonnet-4-20250514'})
+    response = client.post('/api/setup/llm', json={'preset': 'anthropic', 'model': 'claude-opus-5-6'})
     assert response.status_code == 200 and response.json()['current']['key']['source'] == 'env'
 
 

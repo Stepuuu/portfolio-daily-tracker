@@ -52,29 +52,15 @@ def log(msg):
         pass
 
 
-# Weekday closures of the Shanghai Stock Exchange in 2026, from its
-# notice of 2025-12-22 (上证公告〔2025〕45号): 元旦 1/1-1/3, 春节 2/15-2/23,
-# 清明 4/4-4/6, 劳动节 5/1-5/5, 端午 6/19-6/21, 中秋 9/25-9/27, 国庆 10/1-10/7.
-# Update annually from the exchange notice, together with the same list in
-# portfolio-cron.sh and portfolio-daily.sh. Dates outside this table are treated
-# as trading days when they fall on a weekday.
-HOLIDAYS = {
-    "2026-01-01", "2026-01-02",
-    "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-02-23",
-    "2026-04-06",
-    "2026-05-01", "2026-05-04", "2026-05-05",
-    "2026-06-19",
-    "2026-09-25",
-    "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07",
-}
+CLOSED_EXIT = 3      # ``--is-trading-day`` of a day without a session; every other failure has another code
 
 
 def is_trading_day(now=None):
-    """Check if a day (default: today in Beijing) is a weekday and not an exchange holiday."""
+    """Whether the mainland exchanges trade on a day (default: today in Beijing), by the application's calendar."""
     now = now or datetime.now(SHANGHAI_ZONE)
-    if now.weekday() >= 5:  # Saturday=5, Sunday=6
-        return False
-    return now.strftime("%Y-%m-%d") not in HOLIDAYS
+    import ledger_bridge  # noqa: F401  (puts the dashboard package, or the image's core/, on the path)
+    from core.market.calendar import CN, SessionClock
+    return SessionClock().is_trading_day(CN, now.date())
 
 
 def run_action(action, date_str=None):
@@ -141,7 +127,11 @@ def main():
     parser.add_argument("--pipeline-time", default="19:00",
                         help="Auto-pipeline time (HH:MM, Beijing time)")
     parser.add_argument("--check-interval", type=int, default=60, help="Check interval in seconds")
+    parser.add_argument("--is-trading-day", metavar="YYYY-MM-DD",
+                        help=f"Only tell whether the mainland exchanges trade on that day (exit code 0, or {CLOSED_EXIT} if not)")
     args = parser.parse_args()
+    if args.is_trading_day:
+        sys.exit(0 if is_trading_day(datetime.strptime(args.is_trading_day, "%Y-%m-%d")) else CLOSED_EXIT)
     
     notify_h, notify_m = map(int, args.notify_time.split(":"))
     pipeline_h, pipeline_m = map(int, args.pipeline_time.split(":"))
