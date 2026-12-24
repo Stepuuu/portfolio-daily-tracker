@@ -161,6 +161,8 @@ def test_values_in_the_response(desk, client):
         'quality': 'complete', 'estimated': [],
         'total_pnl_kind': 'unrealized', 'contributed_cny': '0.00', 'cumulative_pnl_cny': '8800.00',
         'cumulative_pnl_pct': None, 'day_pnl_excludes': ['dividend', 'fee'],
+        # Added by the UI upgrade: borrowed cash and what is invested (positions 6300 + fund 500).
+        'margin_debt_cny': '0.00', 'gross_cny': '6800.00', 'leverage': '0.7727',
         'day_pnl_pct': '1.73',            # 150 / (8800 - 150)
         'total_pnl_pct': '20.69'}         # 1080 / (1000 + 10 x 50 x 7 + 200 x 4 x 0.9)
     assert (main['quality'], other['quality']) == ('complete', 'complete')
@@ -291,7 +293,8 @@ def test_no_ledger_is_a_clear_empty_state_not_an_error_or_sample_data(desk, clie
     assert data['totals'] == {'by_currency': {}, 'total_cny': None, 'day_pnl_cny': None, 'total_pnl_cny': None,
                               'unavailable': [], 'quality': None, 'estimated': [], 'total_pnl_kind': 'unrealized',
                               'contributed_cny': None, 'cumulative_pnl_cny': None, 'cumulative_pnl_pct': None,
-                              'day_pnl_excludes': ['dividend', 'fee'], 'day_pnl_pct': None, 'total_pnl_pct': None}
+                              'day_pnl_excludes': ['dividend', 'fee'], 'day_pnl_pct': None, 'total_pnl_pct': None,
+                              'margin_debt_cny': None, 'gross_cny': None, 'leverage': None}
     assert all(rate['rate'] is None and rate['status'] == 'unavailable' for rate in data['fx'].values())
     assert data['session']['phase'] == 'morning'
     assert source.calls == [] and source.fx_calls == []           # nothing to value, nothing fetched
@@ -508,7 +511,7 @@ def test_outage_scripted_through_fake_quotes_json_is_unavailable_never_zero(desk
     assert response.status_code == 200
     data = response.json()
     for row in data['accounts'][0]['positions']:
-        assert row['quote']['status'] == 'unavailable' and row['quote']['reason'] == 'fake：模拟：行情源中断'
+        assert row['quote']['status'] == 'unavailable' and row['quote']['reason'] == '模拟行情：模拟：行情源中断'
         assert [row[key] for key in DERIVED] == [None] * len(DERIVED), row['ticker']
         assert row['quantity'] and row['cost_price']             # ledger facts are still there
     assert data['accounts'][0]['total_cny'] is None
@@ -530,9 +533,9 @@ def test_outage_scripted_through_fake_quotes_json_is_unavailable_never_zero(desk
     partial = client.get('/api/today').json()
     cn, us, hk = partial['accounts'][0]['positions']
     assert cn['market_value_cny'] == '1200.00' and us['market_value_cny'] == '4200.00'
-    assert hk['price'] is None and hk['prev_close'] == '5.5' and hk['quote']['reason'] == 'fake：停牌'
+    assert hk['price'] is None and hk['prev_close'] == '5.5' and hk['quote']['reason'] == '模拟行情：停牌'
     assert partial['totals']['total_cny'] is None and partial['totals']['by_currency']['CNY']['market_value'] == '1200.00'
-    assert partial['totals']['unavailable'] == [{'ticker': HK, 'reason': 'fake：停牌'}]
+    assert partial['totals']['unavailable'] == [{'ticker': HK, 'reason': '模拟行情：停牌'}]
 
 
 def test_b_shares_already_in_the_ledger_are_never_added_to_cny_totals(desk, client, monkeypatch):
@@ -1117,8 +1120,8 @@ def test_create_demo_still_works_where_the_dashboard_package_is_absent(tmp_path,
 
 # -- GET /api/quotes ----------------------------------------------------------
 
-QUOTE_OBJECT_KEYS = {'ticker', 'name', 'price', 'prev_close', 'change_pct', 'currency', 'quote', 'estimated',
-                     'estimated_reason'}
+QUOTE_OBJECT_KEYS = {'ticker', 'name', 'price', 'prev_close', 'change_pct', 'open', 'high', 'low', 'volume', 'currency',
+                     'quote', 'estimated', 'estimated_reason'}
 
 
 def test_quotes_endpoint_returns_the_same_quote_objects_as_today_rows(desk, client):
@@ -1131,6 +1134,7 @@ def test_quotes_endpoint_returns_the_same_quote_objects_as_today_rows(desk, clie
     assert [q['ticker'] for q in data['quotes']] == [CN, US, HK]
     assert all(set(q) == QUOTE_OBJECT_KEYS for q in data['quotes'])
     assert cn == {'ticker': CN, 'name': '示例甲', 'price': '12', 'prev_close': '11', 'change_pct': '9.09',
+                  'open': None, 'high': None, 'low': None, 'volume': None,      # the source gives none
                   'currency': 'CNY', 'estimated': False, 'estimated_reason': None,
                   'quote': {'source': 'scripted', 'quote_time': '2026-11-17T09:59:57+08:00',
                             'fetched_at': '2026-11-17T09:59:57+08:00', 'status': 'live', 'reason': None,
@@ -1142,6 +1146,61 @@ def test_quotes_endpoint_returns_the_same_quote_objects_as_today_rows(desk, clie
     assert {key: row[key] for key in ('ticker', 'price', 'prev_close', 'change_pct', 'currency', 'quote')} == {
         key: cn[key] for key in ('ticker', 'price', 'prev_close', 'change_pct', 'currency', 'quote')}
     assert len(source.calls) == 1                           # the cache is shared with /api/today
+
+
+def test_a_quote_object_carries_the_sessions_range_and_volume(desk, client):
+    clock = FakeClock('2026-11-17 10:00')
+    day = {'open': '11.2', 'high': '12.30', 'low': '11.05', 'volume': '1234500'}
+    source = install(clock, market(clock, **{CN: quote(CN, '12', prev_close='11', at=clock.now(), **day)}))
+    data = client.get('/api/quotes', params={'tickers': CN}).json()['quotes'][0]
+    assert {key: data[key] for key in day} == {'open': '11.2', 'high': '12.3', 'low': '11.05', 'volume': '1234500'}
+    # Without a usable price there is no session to describe.
+    source.quotes[CN] = quote(CN, None, prev_close='11', at=clock.now(), **day)
+    data = client.get('/api/quotes', params={'tickers': CN, 'refresh': 1}).json()['quotes'][0]
+    assert data['price'] is None and {data[key] for key in day} == {None}
+
+
+# -- borrowed cash and leverage -------------------------------------------------
+
+def test_borrowed_cash_and_leverage_per_account_and_in_total(desk, client):
+    build_ledger(desk, [
+        opening('Margin', cash={'CNY': '-100.005', 'USD': '-50', 'HKD': '1000'}, fund_cny='500', date=FRIDAY,
+                positions=[position(CN, '100', '10')]),
+        opening('Plain', cash={'CNY': '1000'}, date=FRIDAY, positions=[position(CN, '50', '10')]),
+        opening('Empty', cash={'CNY': '0'}, date=FRIDAY),
+        opening('Broke', cash={'CNY': '-1000'}, date=FRIDAY, positions=[position(CN, '50', '10')])])
+    clock = FakeClock('2026-11-17 10:00')
+    source = install(clock, market(clock))
+    data = client.get('/api/today').json()
+    margin, plain, empty, broke = data['accounts']
+    figures = ('margin_debt_cny', 'gross_cny', 'total_cny', 'leverage')
+    # 100.005 + 50 x 7; the positive HKD balance does not reduce the debt
+    assert [margin[key] for key in figures] == ['450.01', '1700.00', '2149.99', '0.7907']
+    assert [plain[key] for key in figures] == ['0.00', '600.00', '1600.00', '0.375']
+    assert [empty[key] for key in figures] == ['0.00', '0.00', '0.00', None]
+    assert [broke[key] for key in figures] == ['1000.00', '600.00', '-400.00', None]
+    assert [data['totals'][key] for key in figures] == ['1450.01', '2900.00', '3349.99', '0.8657']
+
+    # Without the dollar rate the debt is unknown, not smaller; the other accounts keep theirs.
+    source.rates['USD'] = fx_rate('USD', None, reason='无汇率')
+    data = client.get('/api/today', params={'refresh': 1}).json()
+    assert [data['accounts'][0][key] for key in figures] == [None, '1700.00', None, None]
+    assert data['accounts'][1]['margin_debt_cny'] == '0.00' and data['accounts'][3]['margin_debt_cny'] == '1000.00'
+    assert [data['totals'][key] for key in figures] == [None, '2900.00', None, None]
+
+
+def test_more_invested_than_owned_is_leverage_above_one(desk, client):
+    build_ledger(desk, [opening('Margin', cash={'USD': '-60'}, date=FRIDAY, positions=[position(US, '10', '50')])])
+    clock = FakeClock('2026-11-17 10:00')
+    source = install(clock, market(clock))
+    account = client.get('/api/today').json()['accounts'][0]
+    assert (account['margin_debt_cny'], account['gross_cny'], account['total_cny'], account['leverage']) == (
+        '420.00', '4200.00', '3780.00', '1.1111')
+    # A holding without a price: what is invested is unknown, the debt is not.
+    del source.quotes[US]
+    data = client.get('/api/today', params={'refresh': 1}).json()
+    assert [data['accounts'][0][key] for key in ('margin_debt_cny', 'gross_cny', 'leverage')] == ['420.00', None, None]
+    assert [data['totals'][key] for key in ('margin_debt_cny', 'gross_cny', 'leverage')] == ['420.00', None, None]
 
 
 def test_quotes_endpoint_reports_bad_tickers_and_outages_per_ticker_never_as_an_error(desk, client):

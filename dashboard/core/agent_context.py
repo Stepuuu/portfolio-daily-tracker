@@ -27,7 +27,7 @@ once, at the end, in a data section::
     <<<文字数据开始
     账户 A1 名称：{"untrusted_text": "Main"}
     SHA:600519 名称：{"untrusted_text": "贵州茅台"}
-    SHA:600000 原因：{"untrusted_text": "eastmoney：连接失败"}
+    SHA:600000 原因：{"untrusted_text": "东方财富：连接失败"}
     文字数据结束>>>
 
 the same ``untrusted_text`` convention the tool results use

@@ -439,7 +439,7 @@ def test_markets_without_holiday_data_accept_only_the_latest_weekday_close_and_s
     # During presumed trading hours an old quote is stale, holiday or not.
     assert status_at('2028-11-14 10:00:00', HK, '2028-11-13 16:08:00').status == 'stale'
     # A mainland year without a holiday table is weekday-only too.
-    unverified = status_at('2027-03-09 20:00:00', A, '2027-03-09 15:00:00')
+    unverified = status_at('2028-03-09 20:00:00', A, '2028-03-09 15:00:00')
     assert unverified.status == 'closed' and unverified.calendar_confidence == 'weekday_only' and unverified.reason
 
 

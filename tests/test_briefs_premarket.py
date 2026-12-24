@@ -141,6 +141,17 @@ def test_markets_that_did_not_trade_and_missing_indices_say_so(desk):
     assert '美股：纽约11-16 交易时段' in note and 'A股：11-16 交易时段' in note
 
 
+def test_before_the_opening_the_last_close_is_not_called_late(portfolio):
+    directory, ledger = portfolio
+    # 09:05: a Hong Kong price of today could exist already, and the last close is still yesterday's.
+    quotes = {'IDX:HSI': {'price': '19850.4', 'prev_close': '19791', 'quote_time': '2026-11-16T16:08:00+08:00'}}
+    write_script(directory, '2026-11-17T09:05:00+08:00', quotes)
+    brief, _ = build(premarket, TUESDAY, directory, ledger)
+    part = next(part for part in brief['sections'] if part['id'] == 'overnight')
+    assert '港股：香港11-16 交易时段' in part['note'] and '休市' not in part['note']
+    assert '没有新的收盘价' not in by_label(brief, 'overnight')['恒生指数']['text']
+
+
 def test_a_market_holiday_is_named(portfolio):
     directory, ledger = portfolio
     # Friday after Thanksgiving: New York was closed on Thursday, its last close is Wednesday's.

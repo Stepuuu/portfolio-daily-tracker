@@ -36,7 +36,7 @@ monitor can tell (``monitor.MONITOR_SKIPS``: an observation older than the
 one behind the last change, a session date that went back), which come from
 its latest cycle (rows 9 and 11 of the decision table in ``core.alerts.monitor``).
 
-and ``fires_left_today`` to its state. Quotes come from one batched request.
+and ``fires_left_today`` to its state, where ``fire_count_today`` is 0 once the day it counts is over. Quotes come from one batched request.
 
 Weights value the confirmed ledger as of today, as the monitor and the Today
 page do (``core.alerts.holdings``). By default the portfolio's ledger is read
@@ -86,23 +86,29 @@ def _gap(value: Optional[Decimal], shown: Callable[[Optional[Decimal]], Optional
     return rounded.rstrip('0').rstrip('.') if '.' in rounded else rounded
 
 
-def _fires_left(item: Mapping, clock) -> int:
+def _fires_today(item: Mapping, clock) -> int:
+    """The stored count belongs to ``last_trading_date``: on any other day the rule has not fired yet."""
     state = item['state']
     rule = rules.to_rule(item)
     if rule.market is None or state.get('last_trading_date') != clock.local_date(rule.market).isoformat():
-        return MAX_FIRES_PER_DAY
-    return max(0, MAX_FIRES_PER_DAY - int(state.get('fire_count_today') or 0))
+        return 0
+    return int(state.get('fire_count_today') or 0)
+
+
+def _state_today(item: Mapping, clock) -> dict:
+    fired = _fires_today(item, clock)
+    return {**item['state'], 'fire_count_today': fired, 'fires_left_today': max(0, MAX_FIRES_PER_DAY - fired)}
 
 
 def with_market(items: Sequence[dict], runtime, ledger=PORTFOLIO_LEDGER, *, quotes: bool = True) -> List[dict]:
-    """``items`` with ``market`` and ``state.fires_left_today`` filled in (see the module docstring).
+    """``items`` with ``market`` and today's ``state.fire_count_today`` and ``fires_left_today`` filled in (see the module docstring).
 
     ``ledger``: by default the portfolio's own ledger, read-only; a
     ``core.ledger.Ledger`` to value instead; ``None`` for no ledger (weights
     unavailable).
     """
     clock = runtime.clock
-    result = [{**item, 'state': {**item['state'], 'fires_left_today': _fires_left(item, clock)}} for item in items]
+    result = [{**item, 'state': _state_today(item, clock)} for item in items]
     if not result:
         return result
     if not quotes:

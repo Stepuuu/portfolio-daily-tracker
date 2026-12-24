@@ -17,7 +17,10 @@ MAX_SEQ = 2 ** 53  # exact in JSON numbers and well inside SQLite's integer rang
 @router.get('')
 def inbox(after: Optional[int] = Query(None, ge=0, le=MAX_SEQ), before: Optional[int] = Query(None, ge=1, le=MAX_SEQ),
           limit: int = Query(50, ge=1, le=notify.MAX_LIMIT)):
-    """One page of the inbox; ``unread`` and ``last_seq`` describe the whole inbox.
+    """One page of the inbox; ``unread``, ``unread_by_level`` and ``last_seq`` describe the whole inbox.
+
+    ``unread_by_level`` is ``{info, warning, critical}``: the bell counts warnings and critical notices, and
+    shows information that is waiting as a dot only.
 
     * No cursor: the newest ``limit`` notifications, newest first.
     * ``after=<seq>``: the notifications with a higher ``seq``, **oldest first**.
@@ -46,11 +49,11 @@ def inbox(after: Optional[int] = Query(None, ge=0, le=MAX_SEQ), before: Optional
 @router.post('/read-all')
 def read_all(up_to: Optional[int] = Query(None, ge=0, le=MAX_SEQ)):
     """Mark everything as read, or only ``seq <= up_to`` (what the user has been shown)."""
-    return desk_call(lambda: {'marked': notify.mark_all_read(up_to), 'unread': notify.unread_count()})
+    return desk_call(lambda: {'marked': notify.mark_all_read(up_to), **notify.unread_counts()})
 
 
 @router.post('/{seq}/read')
 def read(seq: int = Path(..., ge=1, le=MAX_SEQ)):
     if not desk_call(lambda: notify.mark_read(seq)):
         raise HTTPException(404, '通知不存在。请刷新通知列表。')
-    return {'seq': seq, 'read': True, 'unread': desk_call(notify.unread_count)}
+    return {'seq': seq, 'read': True, **desk_call(notify.unread_counts)}

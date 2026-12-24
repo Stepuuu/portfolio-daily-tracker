@@ -12,6 +12,7 @@ from core.alerts import rules
 from core.market.runtime import set_market_runtime
 from core.tools import ToolExecutor
 from tests.fakes import build_ledger, opening, position
+from tests.proposal_kinds import forget_kinds
 from tests.plan_support import CN, OTHER, active, payload, pin
 from tests.test_alert_monitor import Market
 
@@ -21,7 +22,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setenv('PORTFOLIO_DIR', str(tmp_path))
     monkeypatch.delenv('TRACKER_DEMO_MODE', raising=False)
     pin(monkeypatch)
-    monkeypatch.setattr(proposals, '_kinds', {})
+    forget_kinds(monkeypatch)
     plans.register_proposal_kind()
     scripted = Market()
     scripted.price(CN, '10.5')

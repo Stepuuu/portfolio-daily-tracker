@@ -100,20 +100,40 @@ def test_mark_all_read_can_stop_at_what_the_user_saw():
     assert first < second < unseen
 
 
+NONE_UNREAD = {"info": 0, "warning": 0, "critical": 0}
+INFO_2 = {**NONE_UNREAD, "info": 2}
+
+
+def test_unread_counts_name_the_level_so_that_information_does_not_drown_a_stop_loss():
+    assert notify.unread_counts() == {"unread": 0, "unread_by_level": NONE_UNREAD}
+    briefs = [publish(f"brief {index}", level="info") for index in range(48)]
+    stop, weight = publish("stop loss", level="critical"), publish("weight", level="warning")
+    assert notify.unread_counts() == {"unread": 50, "unread_by_level": {"info": 48, "warning": 1, "critical": 1}}
+    notify.mark_read(stop)
+    notify.mark_all_read(briefs[9])
+    counts = notify.unread_counts()
+    assert counts == {"unread": 39, "unread_by_level": {"info": 38, "warning": 1, "critical": 0}}
+    assert counts["unread"] == notify.unread_count() == sum(counts["unread_by_level"].values())
+    page = notify.inbox(limit=1)
+    assert [item["seq"] for item in page["items"]] == [weight]
+    assert page["unread_by_level"] == counts["unread_by_level"], "the whole inbox, not the page"
+
+
 def test_inbox_matches_the_separate_readers():
     seqs = [publish(f"n{index}") for index in range(3)]
     notify.mark_read(seqs[0])
     assert notify.inbox(after_seq=seqs[0], limit=1) == {
-        "items": notify.list(after_seq=seqs[0], limit=1), "unread": 2, "last_seq": seqs[2]}
-    assert notify.inbox() == {"items": notify.list(), "unread": 2, "last_seq": seqs[2]}
+        "items": notify.list(after_seq=seqs[0], limit=1), "unread": 2, "unread_by_level": INFO_2, "last_seq": seqs[2]}
+    assert notify.inbox() == {"items": notify.list(), "unread": 2, "unread_by_level": INFO_2, "last_seq": seqs[2]}
 
 
 def test_empty_store():
-    assert notify.inbox() == {"items": [], "unread": 0, "last_seq": 0}
+    assert notify.inbox() == {"items": [], "unread": 0, "unread_by_level": NONE_UNREAD, "last_seq": 0}
 
 
 def test_reading_or_marking_a_missing_store_creates_nothing(desk):
-    assert notify.inbox() == {"items": [], "unread": 0, "last_seq": 0}
+    assert notify.inbox() == {"items": [], "unread": 0, "unread_by_level": NONE_UNREAD, "last_seq": 0}
+    assert notify.unread_counts() == {"unread": 0, "unread_by_level": NONE_UNREAD}
     assert notify.list() == [] and notify.unread_count() == 0 and notify.last_seq() == 0
     assert notify.mark_read(1) is False and notify.mark_all_read() == 0
     assert list(desk.iterdir()) == []

@@ -234,17 +234,26 @@ def last_seq() -> int:
         return _last(db)
 
 
+def unread_counts() -> Dict[str, object]:
+    """``{unread, unread_by_level}`` of the whole inbox: how many are unread, and how many of each of ``LEVELS``."""
+    if not desk_store.ready(SCHEMA, MIGRATIONS):
+        return _counts({})
+    with desk_store.connect() as db:
+        return _counts(_unread_by_level(db))
+
+
 def inbox(after_seq: Optional[int] = None, limit: int = 50, before_seq: Optional[int] = None) -> Dict[str, object]:
-    """``{items, unread, last_seq}`` read from one consistent snapshot.
+    """``{items, unread, unread_by_level, last_seq}`` read from one consistent snapshot.
 
     ``items`` is ``list_notifications(after_seq, limit, before_seq)``;
-    ``unread`` and ``last_seq`` describe the whole inbox.
+    ``unread``, ``unread_by_level`` (``{info, warning, critical}``, which add up
+    to ``unread``) and ``last_seq`` describe the whole inbox.
     """
     _check_cursors(after_seq, before_seq)
     if not desk_store.ready(SCHEMA, MIGRATIONS):
-        return {"items": [], "unread": 0, "last_seq": 0}
+        return {"items": [], **_counts({}), "last_seq": 0}
     with desk_store.connect() as db:
-        return {"items": _items(db, after_seq, before_seq, limit), "unread": _unread(db), "last_seq": _last(db)}
+        return {"items": _items(db, after_seq, before_seq, limit), **_counts(_unread_by_level(db)), "last_seq": _last(db)}
 
 
 def _check_cursors(after_seq, before_seq):
@@ -268,6 +277,15 @@ def _items(db, after_seq, before_seq, limit):
 
 def _unread(db):
     return db.execute("SELECT COUNT(*) FROM notifications WHERE read_at IS NULL").fetchone()[0]
+
+
+def _unread_by_level(db):
+    return {row["level"]: row["n"] for row in
+            db.execute("SELECT level, COUNT(*) AS n FROM notifications WHERE read_at IS NULL GROUP BY level")}
+
+
+def _counts(found: Dict[str, int]) -> Dict[str, object]:
+    return {"unread": sum(found.values()), "unread_by_level": {level: found.get(level, 0) for level in LEVELS}}
 
 
 def _last(db):

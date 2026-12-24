@@ -292,6 +292,14 @@ def test_an_identical_rule_is_a_conflict(client, market):
     assert create(client, threshold='9').status_code == 201
 
 
+def test_the_count_of_today_is_not_the_one_of_the_last_day_it_fired(client, market):
+    rule = create(client).json()
+    fire(market, CN)
+    market.tick(24 * 3600)
+    state = client.get(f"/api/alerts/rules/{rule['id']}").json()['state']
+    assert (state['last_trading_date'], state['fire_count_today'], state['fires_left_today']) == ('2026-11-17', 0, 3)
+
+
 def test_patch_changes_what_may_change_and_rearms(client, market):
     rule = create(client).json()
     fire(market, CN)

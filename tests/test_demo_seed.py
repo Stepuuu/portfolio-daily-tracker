@@ -231,8 +231,11 @@ def test_every_held_ticker_has_a_scripted_quote_and_the_new_ones_are_quoted_too(
 
 @needs_backend
 def test_every_page_has_data_that_agrees_with_the_scripted_prices_and_nothing_changes(demo, client):
+    # A fixed moment: on the real clock the weights would be estimates in the half hour after the US close, when it is not final.
+    quotes = demo / 'fake_quotes.json'
+    quotes.write_text(json.dumps({**json.loads(quotes.read_text()), 'now': f'{TODAY.isoformat()}T10:30:00+08:00'}, ensure_ascii=False))
     before = fingerprint(demo)
-    script = json.loads((demo / 'fake_quotes.json').read_text())['quotes']
+    script = json.loads(quotes.read_text())['quotes']
 
     # Today: the ledger at the scripted prices. Hand arithmetic: see tests/test_today_api.py (124349.12).
     today = client.get('/api/today').json()
@@ -272,7 +275,8 @@ def test_every_page_has_data_that_agrees_with_the_scripted_prices_and_nothing_ch
     assert float(by_id[5]['market']['change_pct']) > float(by_id[5]['threshold']) and by_id[5]['state']['armed']
     assert by_id[6]['market']['weight_pct'] == rows['SHA:DEMO']['weight_pct']        # the rule sees what Today shows
     assert float(by_id[6]['market']['weight_pct']) >= float(by_id[6]['threshold'])   # reached, and fired
-    assert by_id[6]['state']['armed'] is False and by_id[6]['state']['fire_count_today'] == 1
+    # It fired on the day of the demo's data, which is over: the count of today starts again.
+    assert by_id[6]['state']['armed'] is False and by_id[6]['state']['fire_count_today'] == 0
     assert by_id[6]['state']['last_trading_date'] == '2026-11-12'
 
     # The fired alert: the price (here: the share of the portfolio) really is beyond the threshold.

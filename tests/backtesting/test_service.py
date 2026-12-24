@@ -364,8 +364,11 @@ def test_another_markets_index_may_be_closed_on_its_own_holidays(svc, frames):
     assert curve["2026-01-19"] == curve["2026-01-16"]
 
 
-def test_another_markets_missing_day_in_a_year_without_a_holiday_table_is_a_gap(svc, frames):
-    # 2024-01-15 was a US holiday, but the shipped table has no US 2024: nothing confirms it.
+def test_another_markets_missing_day_in_a_year_without_a_holiday_table_is_a_gap(svc, frames, monkeypatch):
+    # 2024-01-15 was a US holiday, but without a table for US 2024 nothing confirms it.
+    table = service_module._holiday_table()
+    table = {**table, "US": {year: days for year, days in table["US"].items() if year != 2024}}
+    monkeypatch.setattr(service_module, "_holiday_table", lambda: table)
     days = [d for d in pd.bdate_range("2024-01-02", "2024-01-19") if d != pd.Timestamp("2024-01-15")]
     frames["IDX:SPX"] = index_bars(days, [4700.0 + 10 * i for i in range(len(days))])
 
@@ -374,6 +377,16 @@ def test_another_markets_missing_day_in_a_year_without_a_holiday_table_is_a_gap(
     assert result["benchmark"]["index"] is None
     caveat = next(c for c in result["caveats"] if c["code"] == "index_unavailable")
     assert "2024-01-15" in caveat["text"] and "2024 年没有" in caveat["text"]
+
+
+def test_a_us_holiday_of_an_earlier_year_is_a_listed_closure(svc, frames):
+    # 2024-01-15 (Martin Luther King Jr. Day): the index keeps its last close, the comparison stands.
+    days = [d for d in pd.bdate_range("2024-01-02", "2024-01-19") if d != pd.Timestamp("2024-01-15")]
+    frames["IDX:SPX"] = index_bars(days, [4700.0 + 10 * i for i in range(len(days))])
+
+    index = short_run(svc, end="2024-01-19", benchmark="IDX:SPX").result["benchmark"]["index"]
+
+    assert index is not None and index["closed_dates"] == ["2024-01-15"]
 
 
 def test_another_markets_index_with_a_gap_longer_than_any_closure_is_null(svc, frames):

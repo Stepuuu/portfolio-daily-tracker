@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from backend import features
 from backend.api import proposals as api
 from core import notify, proposals
+from tests.proposal_kinds import forget_kinds
 
 
 class Counter:
@@ -37,7 +38,7 @@ class Counter:
 def counter(tmp_path, monkeypatch):
     monkeypatch.setenv("PORTFOLIO_DIR", str(tmp_path))
     monkeypatch.delenv("TRACKER_DEMO_MODE", raising=False)
-    monkeypatch.setattr(proposals, "_kinds", {})
+    forget_kinds(monkeypatch)
     kind = Counter()
     proposals.register_kind("counter", kind.validate, kind.apply, kind.describe)
     return kind
@@ -117,7 +118,7 @@ def test_payload_that_became_invalid_is_a_chinese_422_and_stays_pending(client, 
 
 def test_unloaded_kind_is_a_chinese_422_not_a_500(client, counter, monkeypatch):
     proposal = propose()
-    monkeypatch.setattr(proposals, "_kinds", {})
+    forget_kinds(monkeypatch)
     response = client.post(f"/api/proposals/{proposal['id']}/confirm")
     assert response.status_code == 422
     assert "未知的方案类型" in response.json()["detail"]

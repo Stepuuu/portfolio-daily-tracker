@@ -8,6 +8,7 @@ import pytest
 
 from core import agent_tools, proposals
 from core.tools import Tool, ToolExecutor, ToolParameter, ToolParameterType
+from tests.proposal_kinds import forget_kinds
 
 
 @pytest.fixture(autouse=True)
@@ -204,7 +205,7 @@ def test_model_can_only_propose_through_a_registered_tool(tmp_path, monkeypatch,
     from tests.test_trader_multiround import ScriptedProvider, answer
 
     monkeypatch.setenv("PORTFOLIO_DIR", str(tmp_path))
-    monkeypatch.setattr(proposals, "_kinds", {})
+    forget_kinds(monkeypatch)
     labels = []
     proposals.register_kind(
         "label", lambda payload: {"label": str(payload["label"]).strip()},

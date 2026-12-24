@@ -442,14 +442,56 @@ def weekday_closures():
     return days
 
 
-def test_2026_holiday_tables_match_the_exchange_schedule():
+def test_the_scheduler_follows_the_exchange_schedule_of_2026():
+    from datetime import datetime, timedelta
+    closed, day = set(), datetime(2026, 1, 1, 18)
+    while day.year == 2026:
+        if day.weekday() < 5 and not scheduler.is_trading_day(day):
+            closed.add(day.strftime('%Y-%m-%d'))
+        day += timedelta(days=1)
+    assert len(closed) == 19 and closed == weekday_closures()
+
+
+def test_the_daily_scripts_have_no_holiday_list_of_their_own():
+    """One table (``holidays.json``) is updated each year, not four."""
     import re
-    expected = weekday_closures()
-    assert len(expected) == 19
-    assert scheduler.HOLIDAYS == expected
-    for script in ('portfolio-cron.sh', 'portfolio-daily.sh'):
-        listed = re.search(r'^HOLIDAYS="([^"]*)"', (SCRIPTS / script).read_text(), re.M).group(1).split()
-        assert set(listed) == expected and len(listed) == len(expected), script
+    for script in ('portfolio-cron.sh', 'portfolio-daily.sh', 'portfolio_scheduler.py'):
+        assert not re.findall(r'20\d\d-\d\d-\d\d', (SCRIPTS / script).read_text(encoding='utf-8')), script
+
+
+@pytest.mark.parametrize('script', ['portfolio-cron.sh', 'portfolio-daily.sh'])
+@pytest.mark.parametrize('day, code, runs', [('2027-10-01', None, False), ('2027-10-08', None, True), ('2027-10-01', 1, True)])
+def test_the_shell_scripts_ask_the_calendar(tmp_path, script, day, code, runs):
+    """A holiday is skipped, a session is run, and a calendar that cannot be asked is no holiday."""
+    import shutil
+    import subprocess
+    scripts, tools = tmp_path / 'engine' / 'scripts', tmp_path / 'bin'
+    scripts.mkdir(parents=True), tools.mkdir()
+    shutil.copy(SCRIPTS / script, scripts)
+    (tools / 'date').write_text(f'#!/bin/sh\ncase "$*" in *%u*) echo 5;; *%Y-%m-%d*) echo {day};; *) echo 0;; esac\n')
+    ask = f'exit {code}' if code else f'shift; exec {sys.executable} {SCRIPTS / "portfolio_scheduler.py"} "$@"'
+    (tools / 'python').write_text(f'#!/bin/sh\ncase "$1" in *portfolio_scheduler.py) {ask};; esac\necho "ran $*" >> {tmp_path}/ran\n')
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    env = {'PATH': f'{tools}:/usr/bin:/bin', 'PYTHON': str(tools / 'python'), 'HOME': str(tmp_path)}
+    result = subprocess.run(['bash', str(scripts / script), 'notify'], env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'ran').exists() is runs and ('节假日' in result.stdout) is not runs
+
+
+def test_a_feishu_message_is_an_argument_and_never_a_command(tmp_path, monkeypatch):
+    import portfolio_daily_update as update
+    tool = tmp_path / 'openclaw'
+    tool.write_text('#!/bin/sh\nfor a; do printf "%s\\0" "$a"; done > "$HOME/sent"\n')
+    tool.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
+    monkeypatch.setenv('OPENCLAW_HOME', str(tmp_path))
+    monkeypatch.setattr(update, 'NVM_SH', str(tmp_path / 'no-nvm.sh'))
+    message = f'示例 \\"; touch {tmp_path}/owned; echo "$(touch {tmp_path}/owned) `touch {tmp_path}/owned`\n第二行'
+    assert update._send_openclaw_message('oc_example', message) is True
+    assert (tmp_path / 'sent').read_text(encoding='utf-8').split('\0')[:-1] == [
+        'message', 'send', '--channel', 'feishu', '--target', 'oc_example', '--message', message]
+    assert not (tmp_path / 'owned').exists()
 
 
 @pytest.mark.parametrize('day, trading', [
