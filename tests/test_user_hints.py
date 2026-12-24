@@ -1,4 +1,4 @@
-"""Every page the instructions tell a person to open is a page the web app has, and ``make demo`` opens Today.
+"""Every page the instructions tell a person to open is a page the web app has, and ``make demo`` and ``make tour`` open Today.
 
 The pages are the routes ``dashboard/frontend/src/routes.tsx`` registers; the old routes it only redirects
 (``/dashboard``, ``/portfolio``, ``/help``, ``/memory``, ``/settings/cash`` ...) must not be suggested any more.
@@ -7,6 +7,8 @@ changelog, which records the redirects, is history and not checked.
 """
 import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTES = (ROOT / 'dashboard' / 'frontend' / 'src' / 'routes.tsx').read_text(encoding='utf-8')
@@ -27,11 +29,12 @@ def is_page(path):
     return any(re.fullmatch(re.sub(r':[a-z]+', '[a-z-]+', page), path) for page in PAGES if ':' in page)
 
 
-def test_make_demo_opens_the_home_page():
+@pytest.mark.parametrize('target', ['demo', 'tour'])
+def test_a_demo_opens_the_home_page(target):
     makefile = (ROOT / 'Makefile').read_text(encoding='utf-8')
-    demo = makefile.split('\ndemo:', 1)[1].split('\n\n', 1)[0]
+    demo = makefile.split(f'\n{target}:', 1)[1].split('\n\n', 1)[0]
     [(_, opened)] = [(None, match.group(1) or '/') for match in LINK.finditer(demo)]
-    assert opened == '/', f'make demo tells the user to open {opened}'
+    assert opened == '/', f'make {target} tells the user to open {opened}'
 
 
 def test_every_page_a_hint_names_exists():

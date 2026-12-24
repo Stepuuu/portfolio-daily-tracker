@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Development launcher. Run make setup once before starting.
 set -euo pipefail
+if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 403)); then
+    echo "Bash 4.3 or later is required; this is $BASH_VERSION. On macOS: brew install bash" >&2; exit 1
+fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 export BACKEND_PORT="${BACKEND_PORT:-8000}"
@@ -43,12 +46,24 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 start_backend() {
     "$TRACKER_PYTHON" -c 'import fastapi, uvicorn, pydantic, pandas' || {
-        echo 'Backend dependencies are missing. Run make setup first.' >&2; exit 1;
+        echo 'Backend dependencies are missing. If make setup put them in .venv, run: source .venv/bin/activate' >&2
+        echo 'Otherwise run make setup first.' >&2; exit 1;
     }
     "$TRACKER_PYTHON" - "$BACKEND_HOST" "$BACKEND_PORT" <<'PY'
 import socket, sys
-with socket.socket() as sock:
-    sock.bind((sys.argv[1], int(sys.argv[2])))
+host, port = sys.argv[1], int(sys.argv[2])
+with socket.socket() as sock:   # macOS lets a second program bind beside one that listens on every address
+    taken = 'another program is using it' if sock.connect_ex((host, port)) == 0 else None
+with socket.socket() as sock:   # connections closed a moment ago, by a backend just stopped, are not in the way
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host, port))
+    except OSError as exc:
+        taken = taken or exc
+if taken:
+    sys.exit(f'The backend cannot use {host}:{port}: {taken}.\n'
+             'If this app is already running, stop it with: make stop\n'
+             'Otherwise choose another port, for example: BACKEND_PORT=8001 make start')
 PY
     (
         cd "$SCRIPT_DIR/dashboard"

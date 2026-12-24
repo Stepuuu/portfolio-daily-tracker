@@ -1,14 +1,16 @@
+# What the application needs, by the oldest version it is known to work with. `make setup`, Docker and CI install
+# the exact versions of requirements.lock instead, which the tests passed with; `make lock` writes that file.
 httpx>=0.27.0
 python-multipart>=0.0.9
-akshare>=1.14.0
+akshare>=1.18.0
 yahooquery>=2.3.7
 python-dotenv>=1.0.0
 rich>=13.7.0
 Pillow>=10.0.0
 fastapi>=0.100.0
 uvicorn>=0.23.0
-anthropic>=0.25.0
-openai>=1.12.0
+anthropic>=2.0.0
+openai>=3.0.0
 requests>=2.31.0
 pydantic>=2.7.0
 numpy>=1.26.0
