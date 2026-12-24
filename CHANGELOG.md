@@ -1,180 +1,136 @@
 # Changelog
 
-## Unreleased
+## 4.1.0 — unreleased
 
-### Added
-
-- **Extensions** (`TRACKER_EXTENSIONS=pkg.mod,other.mod`): separately installed
-  Python modules add API routes, background tasks, chat-assistant tools and
-  notification channels, and can be told each time a day's close report is
-  finished, again when a late entry makes the day's report anew
-  (`on_close_report`, read from the pipeline's checkpoint, once per report
-  content, in a thread of its own, so it cannot delay the snapshot). A private
-  installation is the released application plus its own package. A module
-  that fails is logged and listed by `GET /api/app/status` (`extensions`, only
-  when the variable is set) and never takes the API down. Demo mode loads none;
-  lab-only mode mounts their routes but starts no background task. Extensions
-  run with the backend's privileges. See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
-- **Feishu workbench pages from extensions.** The Feishu workbench imports the modules named in its own
-  environment's `TRACKER_EXTENSIONS` and adds the card pages of those that define `workbench_pages()`:
-  actions on its own cards, checked like built-in ones (allowlist, the card's nonce and session, a
-  `.confirm` only from the page's `_preview`), views within the card budget, a home button, and
-  `external` actions for buttons on cards another process sent with the same bot, answered in the callback
-  without a nonce; such a page must check itself that the card is one it sent and still current. Built-in
-  actions still need their nonce, and built-in names and namespaces cannot be taken. A module that fails
-  is logged and left out. Without the variable the workbench is unchanged. See
-  [docs/EXTENSIONS.md](docs/EXTENSIONS.md#feishu-workbench-pages).
-- `TRACKER_REPORTS_DIR`: the directory of the daily Markdown reports, by default `engine/reports` beside
-  the code, as before. The pipeline saves them there, and the close snapshot, the extensions' close reports
-  and the Feishu workbench (its 日报 card and the pipeline it starts) read them there, so they can be kept
-  inside the portfolio directory and its backups.
-- `BACKEND_START_TIMEOUT`: how many seconds `start.sh` waits for the backend's
-  `/health` (default 30, as before; 1 to 3600), named in the message printed
-  when it gives up. Compose uses it as the backend health check's
-  `start_period` (default none, as before).
-
-- **Tencent quotes.** Tencent (`qt.gtimg.cn`) is a third quote source for Today, the watchlist, alerts,
-  briefs, plans and the setup check. By default Eastmoney is asked first, then Tencent, then Yahoo, each for
-  what the one before could not price (the same fallback rules: a stale price, a previous close or a quote
-  without an exchange time asks the next source, and the best answer is kept), and every quote names the
-  source it came from (腾讯 on the page). It covers Shanghai and Shenzhen shares, ETFs, B shares, Hong Kong
-  and US listings and every index the app knows, with price, previous close, name, currency and the
-  exchange's own time. A suspended share or one without a trade yet is valued at its previous close (估算)
-  as with Eastmoney; a delisted or never listed share, which Tencent still answers with an old price, has
-  none. Like Eastmoney it is reached directly whatever proxy the environment names; `TRACKER_TENCENT_PROXY=1`
-  sends it through that proxy; `TRACKER_QUOTE_SOURCE=tencent` uses it alone for quotes. Measured on
-  2026-11-19 on mainland hosts where Eastmoney's quote endpoints did not answer: Tencent replied directly in
-  about 0.2 s (2 s through the proxy). Its timeout is 3 s (4 s through the proxy), shorter than Eastmoney's,
-  and a source that fails is left alone for a while, as before.
-- **The daily snapshot prices from Tencent** the holdings Yahoo did not price, in one request, by Today's
-  reading of Tencent and Today's close rules, and only from a closing row: stamped on its session's own date,
-  at or after the closing print (mainland 15:00, Hong Kong 16:08, New York 16:00) and, in New York, within a
-  minute of the bell, since Tencent does not say whether a later price is an after-hours trade. A row stamped
-  earlier (mid-session, before the closing auction) is never booked, however late the run; an earlier
-  session's close is carried forward only from a row Tencent marks suspended. A holding still waiting for its
-  market's close to become final is not asked (every source waits); one waiting for the closing print to reach
-  Yahoo is, and only Tencent's verified close ends that wait. The request gets at most 6 s and is skipped when
-  less than that and 30 s for the exchange rates is left of the pipeline's 120 s. The script prints which
-  holdings it priced from Tencent, each position of the snapshot records its price's source (`price_source`:
-  `yahoo` or `tencent`), and the daily report's footer names the sources the day used (数据来源: Yahoo Finance、
-  腾讯); a day priced from Yahoo alone gets the same report as before. `tencent_url` in the
-  engine's `config.json` replaces the endpoint; `TRACKER_QUOTE_SOURCE=tencent` prices from Tencent alone,
-  `yahoo` and `eastmoney` from Yahoo alone, as before.
-- The setup check's 行情源 item names the source that answered and the order the sources are asked in, and
-  its proxy hint lists `TRACKER_TENCENT_PROXY=1` next to `TRACKER_EASTMONEY_PROXY=1`.
-
-- **Feishu card to ledger.** Once a ledger is active the Feishu workbench's daily
-  card records into it instead of being refused. Each list item becomes ledger
-  events: buys and sells in every market, 港股通 trades settled in CNY as `fx`
-  CNY→HKD plus the HKD trade (as the broker-file importer books them), deposits and
-  withdrawals (a foreign one with the CNY principal it moves), 本金更新 as a CNY
-  transfer of the difference, 基金估值 as `fund_value` (nothing when it equals the
-  ledger's), and "cash is now X" as one
-  `interest` (more) or `fee` (less) with a note, which never changes 累计净投入. A
-  fee left empty is estimated from the account's fee profile and marked 估算, as in
-  记一笔. **核对全部变动** shows the ledger's own proposal (each account's cash, fund
-  value, contributions and positions before → after, warnings) and **确认入账并更新日报**
-  confirms it; the receipt lists what was booked. See
-  [docs/FEISHU_WORKBENCH.md](docs/FEISHU_WORKBENCH.md#with-the-transaction-ledger--启用交易账本后).
-- New card fields with a ledger: 港股通人民币成交金额, 允许融资 on a buy, 差额说明
-  on a cash balance (required when the same list moves that currency with a
-  transfer), and the menu entry 更正数量、成本或本金, which explains how to reverse
-  and re-enter in the web app.
+If a fresh install of 4.0.0 shows no price history for A shares or Hong Kong stocks, this release fixes it. It also
+adds a page for every stock, returns against an index and a review of your own trades. Read
+[Upgrading from 4.0](#upgrading-from-40) before you update.
 
 ### Fixed
 
-- **Brackets and asterisks in Feishu card text are shown as themselves.** The card service escaped the
-  `#` of the entities it had just written for `< > * ~ [ ] ( )`, so a name such as "A股(沪)" appeared on the
-  card as `A股&#40;沪&#41;`. Each special character is now escaped exactly once.
-- **A day's snapshot is never made from the day before's prices.** Run before the day's session had closed
-  (the Feishu card's pipeline after an entry dated today, at 02:46), the snapshot booked the mainland's and
-  Hong Kong's previous close as the day's, without an estimate mark, and the close pipeline then only
-  completed that snapshot, so the day never got its close. Each market's price must now be the close of
-  the session the day books (the mainland's and Hong Kong's of that day, New York's of the night before);
-  before it is final the snapshot waits, as for any close not final yet, by every route that makes it. A
-  market closed that day carries its last close, as before. A snapshot an older version saved that way
-  (made before a close it books was final, by its `generated_at`) is made again by the pipeline, with its
-  history row, report and push.
+- **The ledger file could be damaged.** When the web app and the Feishu card service wrote to `ledger.sqlite3` at the same
+  moment, a check of the file in one process released its locks. The file then ended up with
+  `database disk image is malformed`. Checks no longer open the file in that way. Update both processes.
+- **The backend could crash** when several downloads of daily bars started akshare's JavaScript engine at once.
+- **Price history with a current akshare.** akshare 1.20 renamed functions that 4.0.0 calls. Daily bars and backtests of
+  A shares, Hong Kong stocks and mainland indices failed, and so did company announcements. Both the old and the new
+  names now work, and a test compares them with the installed version. The assistant also finds quotes of Shenzhen
+  indices through akshare.
+- **Model presets.** The setup wizard offered models that have since been retired, such as Claude Sonnet 4. It now offers
+  current ones.
+- **Mainland holidays of 2027** are in the calendar. All three markets now cover 2021–2027.
+- **`.env.example` no longer contains placeholder keys.** Copied unchanged, they were used instead of the key saved in
+  the wizard.
+- A day's snapshot is never made from the previous day's prices. Run too early, it waits for the close. A snapshot that
+  4.0.0 saved that way is made again by the daily pipeline.
+- `portfolio_daily_update.py` works with a ledger: `--action pipeline` and `--action notify` no longer stop with an
+  error, and `--action update` explains that holdings change through the ledger.
+- Dates and times are those of Shanghai whatever the server's time zone, in the engine scripts, the scheduler and the
+  report footer.
+- 今日触发 on the alerts page no longer shows the count of an earlier day.
+- A pre-market brief made between 09:00 and 09:30 no longer says that Hong Kong may be closed.
+- During the midday break the last price is called 午间价 (noon price), not 收盘价 (close).
+- 对话历史 (the assistant's history) can be read on a phone, and a day that loads slowly no longer replaces the one you
+  chose after it. What the assistant proposes appears in 待确认 at once.
+- The preview of an entry warns about borrowed cash only when the entry adds to it.
+- An import row whose entry was reversed names the correction that replaced it.
+- A page that fails to load no longer takes the whole app down. After an update an open tab loads the new version by
+  itself, unless you are writing something.
+- When the answer to saving a plan, note or alert is lost, the form checks whether it was stored before you save again.
+- Research lab: the combined curve of several stocks keeps the days on which one of them did not trade, so results can
+  differ from earlier runs. The local cache is read from `TRACKER_BACKTEST_DIR`.
+- Brackets and asterisks in Feishu card text show as themselves.
+- The dates on which the exchanges are closed are kept in one table. The scripts `portfolio_scheduler.py`,
+  `portfolio-daily.sh` and `portfolio-cron.sh` had their own lists, which ended in 2026.
+- A cash dividend counts from its own day in the trade review, in whatever order it was booked. A trade entered late no
+  longer leaves the review empty.
+- Late entries and corrections give the right result in 收益贡献 and in the trade review, also for a trade from before a
+  split, a corrected sale of the whole position, and shares sold and bought back. What cannot be decided is marked 估算.
+- With Python 3.10 or 3.11 the backend could fail to end on Ctrl+C when a routine finished at the same moment.
+- `make start` no longer stops with an error when the app was stopped a moment before. If another program uses the port,
+  the message says so and what to do.
+- 收益与回撤 names the days on which a large deposit or withdrawal makes the day's return hard to interpret.
 
-- **`--action pipeline` works with a ledger.** It cloned a legacy holdings file first, which the ledger
-  refuses, so the command the docs and the auto pipeline's notice give after a late entry failed with a
-  traceback on every ledger portfolio. With a ledger it now makes the day from the ledger without cloning,
-  as `auto-pipeline` and `notify` do; `--action clone` has nothing to clone and succeeds, and `--action update`
-  says that holdings change through a confirmed ledger proposal instead of failing with a traceback. Like
-  `auto-pipeline`, `--action pipeline` pushes the report only when `feishu_chat_id` is configured: without it
-  the report is saved and the run succeeds, instead of exiting 1 with the push left uncertain.
-- **Dates and times are Shanghai's whatever the server's time zone.** The engine scripts' `--date` default
-  (snapshot, report, daily update, holdings manager), the shell scripts' dates and `portfolio_scheduler.py`'s
-  days and times (`--notify-time` and `--pipeline-time` are now Beijing time) were the server's local date
-  and time: on a server set to UTC the default day was the day before for eight hours. The snapshot's
-  `generated_at` is stored with its offset (`+08:00`), and the report footer's 生成时间 is shown in Beijing
-  time with its zone (`2026-11-20 15:40:12（北京时间）`); an older snapshot's time without a zone is read as
-  the local time of the machine, as it was written.
+### Security
+
+- **Another website can no longer change anything here.** A page open in the same browser could send forms and uploads to
+  the local API: import price data, mark notifications as read, or talk to the assistant. Such requests are now refused.
+- The app cannot be shown inside a page of another site.
+- Pictures and CSV files have a size limit. What you write to the assistant is no longer printed to the backend's log.
+- New ledger files and the folders of saved conversations are readable only by their owner.
+- Text sent to Feishu through the OpenClaw command line is passed as an argument, so nothing in a report can run as a
+  command.
+- axios, react-router and other packages of the web app are updated because of published vulnerabilities.
+
+### Added
+
+- **收益与回撤 (returns and drawdown, `/tracker`)** replaces 组合走势. It shows the time-weighted return against an index,
+  drawdown, monthly returns, a comparison of the accounts, and which holding, account or market the result came from.
+- **交易复盘 (trade review, `/trades`)** tells whether your buying and selling did better than leaving the shares alone, in
+  total, per stock and per sale. Trades from before the ledger are inferred from the snapshots and marked 估算.
+- **A page for every stock and index (`/stock?ticker=…`)** replaces the drawer: candles with your trades and levels, then
+  your position, trade review, plans, alerts, backtests and notes.
+- **Backtest:** 几种方法一起比 compares four methods on up to 6 stocks. 参数搜索 tries up to 60 parameter sets on one part of
+  the history and checks the best on the rest.
+- **更正 (correct) on 流水** replaces a booked trade or cash entry in one step: the reversal and the new entry share one
+  preview. 流水 can be filtered, with totals per currency.
+- **今日** shows margin debt (融资负债), leverage (杠杆), net assets over time, the largest movers, what needs attention
+  (需要处理), and each holding's part of the day's result.
+- **行情** lists your holdings by today's change, and the watchlist can be sorted. **计划** lists holdings without a plan.
+- **Tencent** is a third source of quotes, between Eastmoney and Yahoo. The close snapshot also uses it for holdings that
+  Yahoo does not price, and the report names its sources. See `TRACKER_QUOTE_SOURCE` in
+  [Configuration](docs/CONFIGURATION.md#quotes).
+- **Extensions** (`TRACKER_EXTENSIONS`): your own Python modules can add routes, background tasks, assistant tools,
+  notification channels and Feishu card pages. One can also provide the optional page 公司研报 (`/reports`). See
+  [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
+- **The Feishu card records into the ledger** once one is active. It shows the ledger's own preview, and confirming on the
+  card books it. An entry left empty for its fee gets the same estimate as in 记一笔. See
+  [docs/FEISHU_WORKBENCH.md](docs/FEISHU_WORKBENCH.md#with-the-transaction-ledger--启用交易账本后).
+- **More on the Feishu card:** products with their names, unsaved lists kept per date, 港股通 trades with their CNY amount,
+  允许融资 on a buy, and two options in the companion's `config.json`: `daily_defaults` (your usual first entry) and
+  `hk_cash_in_cny` (Hong Kong trades settle in CNY).
+- `TRACKER_REPORTS_DIR` moves the daily reports, for example into the portfolio directory. `BACKEND_START_TIMEOUT` gives a
+  slow machine more time to start.
+- **`make tour`** opens a larger invented portfolio, the one in the README: two accounts, three markets, more than a year of
+  history. `make demo` stays as the small one, with plans, alerts and a proposal. Both now have invented daily bars.
+- **The full guide in English:** [docs/FULL_GUIDE.md](docs/FULL_GUIDE.md) explains every page and gives the English meaning
+  of each Chinese label.
 
 ### Changed
 
-- **The Feishu card's ledger preview lists only what the list changes.** It no longer repeats unchanged cash,
-  fund value and contributed capital, the accounts the list does not touch, the fund note the item's own line
-  already says, an English duplicate of the negative-cash warning, or a negative balance the list does not move.
-- **The daily card can start from your usual entry.** An optional `daily_defaults` in the card service's
-  `config.json` makes 有变动 the first card's main button and preselects an account and kind for the first item
-  of a list (docs/FEISHU_WORKBENCH.md).
-- The card stays exactly-once on the ledger: its operations are keyed on the
-  proposal, events carry the source `feishu-card` and an external id from the list
-  item, a newer preview withdraws the same person's older one, and a preview the
-  ledger moved past is withdrawn and made again instead of confirmed. Editing,
-  clearing or previewing a list again withdraws its earlier proposal, also when the
-  new preview books nothing. Card proposals appear in the web's 待确认 for 2 hours as
-  在飞书卡片上确认: they can be discarded there but only the card confirms them (the
-  confirm endpoint refuses them), so a confirmed list is always completed and its
-  report queued.
-- After a card entry the day's snapshot and report are made again from the ledger
-  (until 09:00 the next morning), under the portfolio lock and the checkpoint the
-  close snapshot uses, so the same holdings are never pushed twice. Like the close
-  snapshot, the card pushes the report only when `feishu_chat_id` is configured;
-  without it the report is saved and counts as done (日报 says so) instead of
-  waiting for a push that never comes. Older back-dated entries do not remake old
-  reports.
-- `portfolio_daily_update.py --action notify` no longer fails with an active ledger:
-  it sends the evening card without cloning a holdings file.
-- The companion reads fee profiles and trade plans from the portfolio directory
-  beside its ledger. It chooses its portfolio directory once, as the backend does
-  (`PORTFOLIO_DIR`, `QR_PORTFOLIO_DIR`, else the project's own), makes it absolute
-  and uses it for everything, including the pipeline it runs; it never edits a
-  holdings file elsewhere while that directory has an active ledger.
-- A confirmation that books nothing (今日无变动, a list already booked) no longer
-  makes and pushes a finished day's report again.
-- Until the snapshot engine would book the day's closes for the markets the ledger
-  holds (the engine's own rule, `core.market.calendar.snapshot_wait`, shared by both:
-  New York's session of the night before counts for the day, and a session still
-  under way is waited for), a card entry or 今日无变动 is booked but no snapshot is
-  made: one made then would record the previous session's prices as the day's close.
-  The receipt says which close it waits for and that the report follows after it, and
-  日报 shows it as 等待收盘. The
-  card service runs the job itself when the time comes (also when the snapshot
-  engine says a close is not final yet), once, from its stored state so a restart
-  keeps it, until 09:00 the next morning; 重试日报 stays and never runs it twice.
+- 收益与回撤 moved from 计划与复盘 to 今日. Under 研究, 回测 now comes first.
+- Calculated figures are rounded for display; a dotted underline opens the full value. Recorded figures and all
+  calculations keep every digit.
+- Daily bars have a second source when Eastmoney does not answer: Tencent for A shares, ETFs and mainland indices, Yahoo
+  for Hong Kong. The result names the source that answered.
+- A day's deposits and withdrawals are worked out again from the contributed capital when the stored figure disagrees
+  with it. The files are not changed.
+- akshare can no longer start its JavaScript engine inside the app. This also applies to extensions.
+- `make setup`, Docker and CI install the exact package versions of `dashboard/requirements.lock`.
+- Under Docker the web app is sent compressed, about a third of its size, and browsers keep its files between visits.
+- The briefs open with what needs attention. The bell counts only warnings and critical notices, and a notification
+  opens the page it is about.
+- Navigation, tables and charts are redrawn for desktop, phone and both themes, with a new app icon.
+- The Feishu card's preview lists only what the list changes. A confirmed list is booked once, and the day's report is made
+  again until 09:00 the next morning. Before the close, the report waits for it.
+- With a ledger the Feishu card refuses what the ledger has no entry for: overwriting a quantity, a cost price or only the
+  contributed capital. It also refuses a 港股通 buy beyond the cash in CNY, unless 允许融资 is chosen.
+- A new README with an animated tour, in English and Chinese. The documentation is reorganised: [Configuration](docs/CONFIGURATION.md), [Known limitations](docs/LIMITATIONS.md) and
+  [Architecture](docs/ARCHITECTURE.md) are pages of their own.
 
-### Refused with a ledger
+### Upgrading from 4.0
 
-- Overwriting a quantity, a cost price or only the principal (本金核对, 资金已入账,
-  修正历史本金): the ledger has no such events; reverse the entry in 账本 › 流水 and
-  enter it again with 记一笔.
-- A 港股通 buy beyond the account's CNY cash, unless 允许融资 is chosen (as for any
-  buy; the ledger itself books the `fx` whatever the cash).
-- A list item whose booking was reversed in 账本 › 流水: the ledger would count it as
-  a duplicate and book nothing, so the card no longer shows it as booked; delete it
-  and add it again.
-
-### Not changed
-
-- Exchange rates still come from Yahoo, then Eastmoney, also with `TRACKER_QUOTE_SOURCE=tencent`: Tencent
-  answers `whUSDCNY` / `whHKDCNY`, but its USD rate was 0.16 % from Yahoo's onshore rate when compared and
-  what its fields mean is not documented.
-- Daily bars (the stock drawer's chart, the assistant's price history and indicators) still come from
-  Eastmoney's history for A shares, ETFs and Hong Kong and from Yahoo for US listings, without a fallback.
-- The chat assistant's older quote tools (`get_stock_quote`, `get_market_indices`, `compare_stocks`) keep
-  their own provider chain (Eastmoney, Yahoo, akshare).
+1. Download both backups in 设置 › 备份与导出.
+2. Update the code, run `make setup` and start again. With Docker run `docker compose up -d --build`.
+3. If you use the Feishu workbench, restart its companion too. It converts unsaved lists to one per date.
+4. If the assistant no longer answers, choose a current model in 设置 › 模型.
+5. If you copied the old `.env.example`, delete the two lines with placeholder keys from your `.env`.
+6. To go back to 4.0.0 after using 更正, restore the backup: 4.0.0 ignores the place of a corrected entry within its day,
+   so it can show another average cost or refuse a later sale of that day.
+7. If you open the app under an address other than `localhost`, add that name or IP address to `TRACKER_ALLOWED_HOSTS`.
+   Otherwise it can show everything but save nothing.
+8. Returns on 收益与回撤 can differ from those in old reports.
+   [docs/ACCOUNTING.md](docs/ACCOUNTING.md#why-the-saved-percentages-differ) explains why.
 
 ## 4.0.0 — 2026-11-19
 
@@ -575,7 +531,7 @@ limitations at the end of this entry.
 - **Holdings come only from the confirmed ledger.** The v3.2 manual portfolio
   is read-only once a ledger exists: `POST /api/settings/cash` and the
   `/api/portfolio` holdings endpoints answer 409, and the CLI's position
-  commands are refused. These endpoints will be removed in the next release.
+  commands are refused. These endpoints will be removed in a later release.
   The engine's dated holdings files and `data/portfolio.json` are import sources
   for the setup wizard only.
 - `/` is now 今日 (Today). Chat moved into the assistant dock. The research journal
@@ -721,7 +677,7 @@ limitations at the end of this entry.
 
 ### Known limitations (已知限制)
 
-Known in this release and left as they are for now.
+Known in this release and left as they were. The current list is [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 **Ledger and 记一笔**
 
