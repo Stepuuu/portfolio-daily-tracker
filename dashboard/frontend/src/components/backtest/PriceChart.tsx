@@ -1,16 +1,18 @@
 // The instrument's price over the run (the closes it traded on, adjusted as the run was) with a marker
 // per fill: a buy below its price, a sale above it, the end mark hollow in amber (a valuation, not a
 // sale), an order that did not fill as a hollow circle on that day's close. Hover or the arrow keys
-// show a marker's date, side, price, quantity and reason. Plain SVG in token colours: buy and sell are
-// not gains or losses, so they are told apart by shape, not by red and green.
-import { useState, type KeyboardEvent } from 'react'
-import { cx, numeric } from '@/components/ui'
-import { markerAt, markerOffset, priceData, priceGeometry, type PriceMarker } from '@/features/backtest/chart'
-import { adjustText, endMarkOf, markerCounts, markerLines, priceSummary, priceText } from '@/features/backtest/result'
+// show a marker's date, side, price, quantity and reason. In the kit's frame, on its axes and ticks; buy
+// and sell are not gains or losses, so they are told apart by shape, not by red and green.
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import { CHART_AXIS, CHART_TOP, ChartFrame, cx, numeric, usePlotHeight, useWidth } from '@/components/ui'
+import { crisp, dateTicks, evenLabels, labelWidth, valueAxis } from '@/lib/chart'
+import { axisNumber } from '@/lib/format'
+import { drawnPrices, markerAt, markerOffset, priceData, priceGeometry, type PriceMarker } from '@/features/backtest/chart'
+import { adjustText, endMarkOf, markerCounts, markerLines, priceSummary } from '@/features/backtest/result'
 import type { RunResult } from '@/features/backtest/types'
-import { useWidth } from './hooks'
 
-const HEIGHT = 240
+/** Room for a marker's shape above the highest and below the lowest price. */
+const PAD = 14
 
 /** A marker's shape around (x, y): buys point up from below, sales point down from above. */
 function Shape({ marker, x, y, active }: { marker: PriceMarker; x: number; y: number; active: boolean }) {
@@ -36,25 +38,22 @@ function LegendShape({ kind }: { kind: PriceMarker['kind'] }) {
   )
 }
 
-export function PriceChart({ result }: { result: RunResult }) {
-  const data = priceData(result)
+function Plot({ result }: { result: RunResult }) {
+  const data = useMemo(() => priceData(result), [result])
   const [box, width] = useWidth()
   const [active, setActive] = useState<number | null>(null)
+  const plot = usePlotHeight()
   const facts = result.facts
-  const geometry = width > 0 ? priceGeometry(data, width, HEIGHT) : null
+  const axis = useMemo(() => valueAxis(drawnPrices(data), { label: axisNumber }), [data])
+  const labels = evenLabels(axis?.ticks.map(axisNumber) ?? [])
+  const gutter = Math.max(28, ...labels.map(labelWidth)) + 10
+  const plotWidth = Math.max(0, width - gutter)
+  const height = CHART_TOP + plot + CHART_AXIS
+  const geometry = useMemo(() => (axis && plotWidth > 0 ? priceGeometry(data, plotWidth, CHART_TOP + plot, PAD, axis) : null), [data, axis, plotWidth, plot])
+  const ticks = useMemo(() => dateTicks(data.dates, Math.max(2, Math.floor(plotWidth / 68))), [data, plotWidth]) // exact-ok: how many labels fit
   const endMark = endMarkOf(result)
-  const counts = markerCounts(data)
   const markers = data.markers
   const count = data.dates.length
-
-  if (!result.prices?.length) {
-    return (
-      <section aria-label="价格与买卖点" data-chart="price" className="flex min-w-0 flex-col gap-2">
-        <h3 className="text-title text-fg">价格与买卖点</h3>
-        <p className="text-table text-fg-3">不可用：这条结果里没有价格数据（较早保存的记录没有这一项）。</p>
-      </section>
-    )
-  }
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!markers.length) return
@@ -72,74 +71,103 @@ export function PriceChart({ result }: { result: RunResult }) {
   }
   const current = active === null ? null : markers[active] ?? null
   const reading = current ? markerLines(current, facts, endMark) : null
-  const cx0 = current && geometry ? geometry.x(current.index) : 0
+  const at = current && geometry ? geometry.x(current.index) : 0
 
   return (
-    <section aria-label="价格与买卖点" data-chart="price" className="flex min-w-0 flex-col gap-2">
-      <h3 className="text-title text-fg">价格与买卖点</h3>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-table text-fg-2">
-        <span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-4 bg-fg-2" />收盘价</span>
-        <span className="inline-flex items-center gap-1.5"><LegendShape kind="buy" />买入</span>
-        <span className="inline-flex items-center gap-1.5"><LegendShape kind="sell" />卖出</span>
-        {counts.endMark > 0 && <span className="inline-flex items-center gap-1.5"><LegendShape kind="end_mark" />期末估值（没有卖出）</span>}
-        {counts.unfilled > 0 && <span className="inline-flex items-center gap-1.5"><LegendShape kind="unfilled" />没有成交</span>}
-      </div>
-      <div ref={box} className="relative min-w-0">
-        {geometry ? (
-          <svg
-            width={width}
-            height={HEIGHT}
-            role="img"
-            tabIndex={0}
-            aria-label={priceSummary(data, facts)}
-            onMouseMove={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect()
-              setActive(markerAt(markers, geometry, event.clientX - rect.left, event.clientY - rect.top))
-            }}
-            onMouseLeave={() => setActive(null)}
-            onBlur={() => setActive(null)}
-            onKeyDown={onKeyDown}
-            className="block overflow-visible rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
-            <path d={geometry.path} fill="none" strokeWidth={1.5} strokeLinejoin="round" className="stroke-fg-2" />
-            {current && <line x1={cx0} x2={cx0} y1={0} y2={HEIGHT} strokeWidth={1} className="stroke-line-input" />}
-            {/* Orders that did not fill underneath, the fills on top of them. */}
-            {[true, false].map((under) => markers.map((marker, index) => ((marker.kind === 'unfilled') === under ? (
-              <g key={index} data-marker={marker.kind} data-side={marker.side} data-date={marker.date}>
-                <Shape marker={marker} x={geometry.x(marker.index)} y={geometry.y(marker.value)} active={index === active} />
+    <div ref={box} className="relative min-w-0" style={{ minHeight: height }}>
+      {geometry && axis ? (
+        <svg
+          width={width}
+          height={height}
+          role="img"
+          tabIndex={0}
+          aria-label={priceSummary(data, facts)}
+          onMouseMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            setActive(markerAt(markers, geometry, event.clientX - rect.left, event.clientY - rect.top))
+          }}
+          onMouseLeave={() => setActive(null)}
+          onBlur={() => setActive(null)}
+          onKeyDown={onKeyDown}
+          className="block overflow-visible rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {axis.ticks.map((tick, index) => {
+            const y = crisp(geometry.y(tick))
+            return (
+              <g key={tick}>
+                <line x1={0} x2={plotWidth} y1={y} y2={y} strokeWidth={1} className="stroke-line" />
+                <text x={plotWidth + 10} y={y} dy="0.35em" className={cx('fill-fg-3 text-caption', numeric)}>{labels[index]}</text>
               </g>
-            ) : null)))}
-            <text x={2} y={11} className={cx('fill-fg-3 text-caption', numeric)}>{priceText(geometry.max, facts)}</text>
-            <text x={2} y={HEIGHT - 2} className={cx('fill-fg-3 text-caption', numeric)}>{priceText(geometry.min, facts)}</text>
-          </svg>
-        ) : (
-          <p className="py-8 text-table text-fg-3">{count < 2 ? '不足两个交易日，画不出价格走势。' : ' '}</p>
-        )}
-        {geometry && reading && (
-          <div
-            role="status"
-            data-marker-reading
-            className={cx('pointer-events-none absolute top-1 z-10 flex max-w-64 flex-col gap-0.5 rounded-md bg-fg px-2 py-1 text-caption text-bg shadow-overlay', numeric)}
-            style={cx0 > width / 2 ? { right: width - cx0 + 8 } : { left: cx0 + 8 }}
-          >
-            <span className="font-medium">{reading.title}</span>
-            {reading.lines.map((line) => <span key={line} className="whitespace-normal">{line}</span>)}
-          </div>
-        )}
-      </div>
-      {geometry && (
-        <div className={cx('flex justify-between gap-3 text-caption text-fg-3', numeric)}>
-          <span>{data.dates[0]}</span>
-          <span>{data.dates[count - 1]}</span>
+            )
+          })}
+          {ticks.map((tick, index) => (
+            <text
+              key={tick.index}
+              x={geometry.x(tick.index)}
+              y={height - 6}
+              textAnchor={index === 0 && geometry.x(tick.index) < 24 ? 'start' : plotWidth - geometry.x(tick.index) < 24 ? 'end' : 'middle'}
+              className={cx('fill-fg-3 text-caption', numeric)}
+            >
+              {tick.label}
+            </text>
+          ))}
+          <path d={geometry.path} fill="none" strokeWidth={1.5} strokeLinejoin="round" className="stroke-fg-3" />
+          {current && <line x1={crisp(at)} x2={crisp(at)} y1={CHART_TOP} y2={CHART_TOP + plot} strokeWidth={1} className="stroke-line-input" />}
+          {/* Orders that did not fill underneath, the fills on top of them. */}
+          {[true, false].map((under) => markers.map((marker, index) => ((marker.kind === 'unfilled') === under ? (
+            <g key={index} data-marker={marker.kind} data-side={marker.side} data-date={marker.date}>
+              <Shape marker={marker} x={geometry.x(marker.index)} y={geometry.y(marker.value)} active={index === active} />
+            </g>
+          ) : null)))}
+        </svg>
+      ) : (
+        <p className="py-8 text-table text-fg-3">{count < 2 ? '不足两个交易日，画不出价格走势。' : ' '}</p>
+      )}
+      {geometry && reading && (
+        <div
+          role="status"
+          data-marker-reading
+          className={cx('pointer-events-none absolute top-1 z-10 flex max-w-64 flex-col gap-0.5 rounded-md border border-line bg-surface-3 px-3 py-2 text-caption text-fg-2 shadow-overlay', numeric)}
+          style={at > plotWidth / 2 ? { right: width - at + 12 } : { left: at + 12 }}
+        >
+          <span className="font-medium text-fg">{reading.title}</span>
+          {reading.lines.map((line) => <span key={line} className="whitespace-normal">{line}</span>)}
         </div>
       )}
-      <p className={cx('text-caption text-fg-3', numeric)}>
-        买入 {counts.buy} 次 · 卖出 {counts.sell} 次
-        {counts.endMark > 0 && ` · 期末估值 ${counts.endMark} 次`}
-        {counts.unfilled > 0 && ` · 没有成交 ${counts.unfilled} 个`}
-        {counts.undrawn > 0 && ` · ${counts.undrawn} 个日期不在价格数据里，没有画出`}
-        。价格为{adjustText(facts.adjust)}价，和成交价同一口径；悬停或用方向键查看每个点。
-      </p>
-    </section>
+    </div>
+  )
+}
+
+export function PriceChart({ result }: { result: RunResult }) {
+  const counts = useMemo(() => markerCounts(priceData(result)), [result])
+  const facts = result.facts
+  const available = Boolean(result.prices?.length)
+  return (
+    <div data-chart="price" className="min-w-0">
+      <ChartFrame
+        title="价格与买卖点"
+        state={available ? 'ready' : 'empty'}
+        height={available ? undefined : 48}
+        message="不可用：这条结果里没有价格数据（较早保存的记录没有这一项）。"
+        caption={available && (
+          <span className={numeric}>
+            买入 {counts.buy} 次 · 卖出 {counts.sell} 次
+            {counts.endMark > 0 && ` · 期末估值 ${counts.endMark} 次`}
+            {counts.unfilled > 0 && ` · 没有成交 ${counts.unfilled} 个`}
+            {counts.undrawn > 0 && ` · ${counts.undrawn} 个日期不在价格数据里，没有画出`}
+            。收盘价为{adjustText(facts.adjust)}价，和成交价同一口径；悬停或用方向键查看每个点。
+          </span>
+        )}
+      >
+        <ul aria-label="图例" className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-table text-fg-2">
+          <li className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-4 bg-fg-3" />收盘价</li>
+          <li className="inline-flex items-center gap-1.5"><LegendShape kind="buy" />买入</li>
+          <li className="inline-flex items-center gap-1.5"><LegendShape kind="sell" />卖出</li>
+          {counts.endMark > 0 && <li className="inline-flex items-center gap-1.5"><LegendShape kind="end_mark" />期末估值（没有卖出）</li>}
+          {counts.unfilled > 0 && <li className="inline-flex items-center gap-1.5"><LegendShape kind="unfilled" />没有成交</li>}
+        </ul>
+        <Plot result={result} />
+      </ChartFrame>
+    </div>
   )
 }

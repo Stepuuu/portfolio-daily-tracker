@@ -1,14 +1,27 @@
-// Data hooks of the backtest page: presets, strategies, an instrument's defaults (debounced), a run that
-// is polled until it finishes, and the AI reading polled until it is written; and a chart's width.
-import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+// Data hooks of the backtest page: presets, strategies, an instrument's defaults (debounced), the person's own
+// holdings and which of them can be backtested, a run that is polled until it finishes, and the AI reading
+// polled until it is written; and how tall a column next to the page's scrolling may be.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fmtDate } from '@/lib/format'
+import { todayQuery } from '@/services/today'
+import { requestQueue } from '@/features/market/queue'
+import { holdingsOf, splitSupport, type HoldingChoice, type Support } from '@/features/backtest/holdings'
 import { isFinished } from '@/features/backtest/result'
 import { freshestReflection, pollReflection, type ReflectionState } from '@/features/backtest/reflection'
 import {
   PRESETS_KEY, STRATEGIES_KEY, defaultsKey, fetchDefaults, fetchPresets, fetchRun, fetchStrategies, reflectRun, refusal, runKey,
   type ReflectionSnapshot, type RunSnapshot,
 } from '@/services/backtest'
+
+/**
+ * For what takes a moment to start: `const still = here()` before the request; `still()` after it says whether the
+ * person is where they started it. If not, the answer is offered in a message, never opened over the page they went to.
+ */
+export function here(): () => boolean {
+  const { href } = window.location
+  return () => window.location.href === href
+}
 
 /** Today in Beijing time (the service counts periods back from its own today). */
 export function useToday(): string {
@@ -17,11 +30,11 @@ export function useToday(): string {
 }
 
 export function usePresets() {
-  return useQuery({ queryKey: PRESETS_KEY, queryFn: fetchPresets, staleTime: Infinity, retry: 1 })
+  return useQuery({ queryKey: PRESETS_KEY, queryFn: fetchPresets, staleTime: Infinity })
 }
 
 export function useStrategies(enabled = true) {
-  return useQuery({ queryKey: STRATEGIES_KEY, queryFn: fetchStrategies, staleTime: 60_000, enabled, retry: 1 })
+  return useQuery({ queryKey: STRATEGIES_KEY, queryFn: fetchStrategies, staleTime: 60_000, enabled })
 }
 
 /** `value`, once it has not changed for `ms`. */
@@ -55,6 +68,77 @@ export function useDefaults(ticker: string) {
   }
 }
 
+export interface Holdings {
+  /** Each stock once, the largest first; only those the service can backtest. */
+  usable: HoldingChoice[]
+  /** The others, each with the service's reason. */
+  refused: HoldingChoice[]
+  /** Still reading the holdings, or asking the service about them. */
+  loading: boolean
+  /** Why the holdings could not be read; null when they were. */
+  problem: string | null
+  names: Map<string, string>
+}
+
+/** One question per holding, two at a time: the browser opens few connections, and the page's own requests need them. */
+const ask = requestQueue(2)
+
+/**
+ * The person's own stocks as things to backtest. The service says which it takes (GET /defaults, the same answer
+ * the form shows under a code). `desk` false (research-only mode, or the mode is not known): nothing is asked.
+ */
+export function useHoldings(desk: boolean): Holdings {
+  const today = useQuery({ ...todayQuery, enabled: desk })
+  const holdings = useMemo(() => (desk ? holdingsOf(today.data) : []), [desk, today.data])
+  const answers = useQueries({
+    queries: holdings.map(({ ticker }) => ({
+      queryKey: defaultsKey(ticker), queryFn: ({ signal }) => ask(() => fetchDefaults(ticker, signal), signal), staleTime: 5 * 60_000, retry: false,
+    })),
+  })
+  const support: Record<string, Support> = {}
+  answers.forEach((answer, index) => {
+    if (answer.data) support[holdings[index].ticker] = { lot: answer.data.lot.minimum, refused: null }
+    else if (answer.isError) {
+      const { status, message } = refusal(answer.error)
+      // Only the service's own refusal makes a stock unusable; after a failed request the run itself will tell.
+      support[holdings[index].ticker] = { lot: null, refused: status !== undefined && status >= 400 && status < 500 ? message : null }
+    }
+  })
+  const { usable, refused, pending } = splitSupport(holdings, support)
+  return {
+    usable, refused, loading: desk && (today.isPending || pending > 0),
+    problem: today.isError && !today.data ? refusal(today.error).message : null,
+    names: new Map(holdings.map((item) => [item.ticker, item.name])),
+  }
+}
+
+/**
+ * The height left for a column that stays in view while the page scrolls: from its place (or `gap` below the top)
+ * down to `gap` above the end of the page's scroll box.
+ */
+export function useColumnHeight(column: RefObject<HTMLElement>, gap = 24): number | undefined {
+  const [height, setHeight] = useState<number>()
+  useLayoutEffect(() => {
+    const element = column.current
+    const page = element?.closest<HTMLElement>('#main')
+    if (!element || !page) return
+    const measure = () => {
+      const top = element.getBoundingClientRect().top - page.getBoundingClientRect().top
+      setHeight(Math.round(page.clientHeight - Math.max(top, gap) - gap)) // exact-ok: pixels
+    }
+    measure()
+    page.addEventListener('scroll', measure, { passive: true })
+    const observer = new ResizeObserver(measure)
+    observer.observe(page)
+    if (element.parentElement?.parentElement) observer.observe(element.parentElement.parentElement)
+    return () => {
+      page.removeEventListener('scroll', measure)
+      observer.disconnect()
+    }
+  }, [column, gap])
+  return height
+}
+
 /**
  * A run: its state polled every second until it finishes, then the full result once. The state is read
  * again whenever the run is shown (its AI reading may have been written since); the reading comes from
@@ -77,7 +161,6 @@ export function useRun(runId: string | null) {
     queryFn: ({ signal }) => fetchRun(runId!, true, signal),
     enabled: Boolean(runId) && finished,
     staleTime: Infinity,
-    retry: 1,
   })
   const snapshot: RunSnapshot | undefined = full.data ?? state.data
   return {
@@ -165,19 +248,4 @@ export function useReflection(runId: string | null, initial: ReflectionSnapshot 
     }
   }
   return { view, start, starting }
-}
-
-/** The width of a chart's box in pixels, followed as the layout changes (0 until measured). */
-export function useWidth() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const element = ref.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    // exact-ok: a pixel width, not a figure
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, width] as const
 }

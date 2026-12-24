@@ -16,11 +16,22 @@
 //                           the conversion is shown next to the fields
 //   plan=<id>               the trade plan the link came from (shown only)
 //   strategy=<id>           a strategy id from GET /strategies instead of a preset
-//   run=<id>                open that run (in progress, finished or saved); the other keys are ignored
-//   tab=history|data|strategies
+//   run=<id>                open that run (in progress, finished or saved); a ticker next to it fills the
+//                           form, so a run that is no longer kept can be made again
+//   start=, end=            a custom period (instead of period=); warmup=<bars> bars before it
+//   p.<param key>=<value>   as <param key>=, for a parameter named like a key above (均线趋势's `period`)
+//   tab=sweep|history|data|strategies
 // `entry` fills the preset's date parameter (unit "date", e.g. stop_target's entry_date). A link
 // prefills the form and never starts a run by itself. Build links with `backtestHref`, `holdingLink`,
 // `planLink` or `watchLink`.
+//
+// 几种方法一起比 (compare.ts `compareHref`):
+//   /backtest?tab=quick&methods=1&tickers=SHA:600519,HKG:00700&period=1y|3y|5y&capital=<amount each>
+// 参数搜索 (sweep.ts `sweepHref`):
+//   /backtest?tab=sweep&tickers=<up to 6>&preset=<id>&period=1y|3y|5y&capital=&train=60|70|80
+//            &metric=sharpe_ratio|total_return|calmar_ratio&grid.<param key>=10,20,60
+//   and sweep=<id> to open that search while the service still has it.
+// Both say what to run, so they open again after a restart; they too run only after a click.
 //
 // Requests (POST /api/backtest/runs, RunSpec in dashboard/backtesting/service.py): fields the person did
 // not touch are left out, so the service applies its own defaults (period 3y, capital 100,000 in the
@@ -39,11 +50,12 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 export type PeriodPreset = '1y' | '3y' | '5y' | 'custom'
 export type AdjustChoice = 'qfq' | 'hfq' | 'none'
 export type BenchmarkChoice = 'auto' | 'none' | 'custom'
-export type TabId = 'quick' | 'history' | 'data' | 'strategies'
+export type TabId = 'quick' | 'sweep' | 'history' | 'data' | 'strategies'
 export type LinkSource = 'holding' | 'plan' | 'watch'
 
 export const TABS: { id: TabId; label: string }[] = [
   { id: 'quick', label: '快速回测' },
+  { id: 'sweep', label: '参数搜索' },
   { id: 'history', label: '历史' },
   { id: 'data', label: '数据' },
   { id: 'strategies', label: '策略文件' },
@@ -79,12 +91,14 @@ export interface FormState {
   allowUnadjusted: boolean
   benchmark: BenchmarkChoice
   benchmarkCode: string
+  /** Bars before the period that only feed the indicators; '' lets the method decide. */
+  warmup: string
 }
 
 export const EMPTY_FORM: FormState = {
   ticker: '', method: null, params: {}, period: '3y', start: '', end: '', capital: '', commissionBuy: '',
   commissionSell: '', minCommission: '', slippage: '', lotSize: '', adjust: 'qfq', allowUnadjusted: false,
-  benchmark: 'auto', benchmarkCode: '',
+  benchmark: 'auto', benchmarkCode: '', warmup: '',
 }
 
 /** The method a fresh form starts with: 均线趋势 when the service has it, else the first preset. */
@@ -183,7 +197,7 @@ export function checkNumber(text: string, bounds: Bounds): string | null {
 /** Field keys for errors: the form's fields, `param:<key>` for a parameter, `form` for the whole form. */
 export type FieldKey =
   | 'ticker' | 'method' | 'start' | 'end' | 'capital' | 'commissionBuy' | 'commissionSell' | 'minCommission'
-  | 'slippage' | 'lotSize' | 'adjust' | 'benchmark' | 'form' | `param:${string}`
+  | 'slippage' | 'lotSize' | 'adjust' | 'benchmark' | 'warmup' | 'form' | `param:${string}`
 
 export type FieldErrors = Partial<Record<FieldKey, string>>
 
@@ -290,6 +304,7 @@ export function buildRunBody(form: FormState, context: BuildContext): BuildResul
     else body.slippage_pct = percentToFraction(form.slippage)
   }
   numberField('lotSize', form.lotSize, { label: '每手股数', min: 1, max: 1_000_000, integer: true }, (v) => { body.lot_size = v })
+  numberField('warmup', form.warmup, { label: '预热', min: 0, max: 400, integer: true, unit: ' 根' }, (v) => { body.warmup = v })
   if (form.adjust !== 'qfq') body.adjust = form.adjust === 'none' ? 'none' : form.adjust
   if (form.adjust === 'none' && form.allowUnadjusted) body.allow_unadjusted = true
   if (form.benchmark === 'none') body.benchmark = 'none'
@@ -328,7 +343,7 @@ const SPEC_FIELDS: Record<string, FieldKey> = {
   ticker: 'ticker', preset: 'method', strategy: 'method', period: 'start', start_date: 'start', end_date: 'end',
   capital: 'capital', commission_rate: 'commissionBuy', commission_buy: 'commissionBuy', commission_sell: 'commissionSell',
   min_commission: 'minCommission', slippage_pct: 'slippage', lot_size: 'lotSize', adjust: 'adjust',
-  allow_unadjusted: 'adjust', benchmark: 'benchmark',
+  allow_unadjusted: 'adjust', benchmark: 'benchmark', warmup: 'warmup',
 }
 
 // Words that name a field in the service's messages, checked in this order.
@@ -342,6 +357,7 @@ const MESSAGE_FIELDS: [RegExp, FieldKey][] = [
   [/最低佣金/, 'minCommission'],
   [/滑点/, 'slippage'],
   [/每手|整手|lot_size/, 'lotSize'],
+  [/预热|warmup/, 'warmup'],
   [/复权|除权/, 'adjust'],
   [/预设方法|方法|策略/, 'method'],
   [/标的|代码|演示模式只能|指数，不能/, 'ticker'],
@@ -403,6 +419,10 @@ export interface EntryLink {
   from: LinkSource | null
   capital: string | null
   period: PeriodPreset | null
+  /** A custom period; `start` alone runs to the latest complete bar. */
+  start: string | null
+  end: string | null
+  warmup: string | null
   params: Record<string, string>
   entryPrice: string | null
   stopPrice: string | null
@@ -412,10 +432,32 @@ export interface EntryLink {
   tab: TabId | null
 }
 
-const RESERVED = new Set(['ticker', 'preset', 'strategy', 'entry', 'from', 'capital', 'period', 'plan', 'run', 'tab',
-  'entry_price', 'stop_price', 'target_price'])
+const RESERVED = new Set(['ticker', 'preset', 'strategy', 'entry', 'from', 'capital', 'period', 'plan', 'run', 'tab', 'sweep',
+  'entry_price', 'stop_price', 'target_price', 'start', 'end', 'warmup', 'methods', 'tickers', 'train', 'metric'])
+/** A parameter whose own name is one of the keys above is written `p.<key>`. */
+const PARAM_PREFIX = 'p.'
+
+/** A method's parameters as link keys: `stop_pct`, or `p.period` when the name means something else in a link. */
+export function paramKeys(params: Record<string, string | number | null | undefined>): Record<string, string | number | null | undefined> {
+  return Object.fromEntries(Object.entries(params).map(([key, value]) => [RESERVED.has(key) ? `${PARAM_PREFIX}${key}` : key, value]))
+}
 
 const clean = (value: string | null) => (value === null || value.trim() === '' ? null : value.trim())
+
+/** Longer than any code or name of one: an address that holds more is not a link of this app. */
+const MAX_CODE = 32
+
+/** A code from an address, or null for text no code can be (it would only stretch the page). */
+export const linkCode = (value: string | null): string | null => {
+  const text = clean(value)?.toUpperCase().replace('：', ':') ?? null
+  return text !== null && text.length <= MAX_CODE ? text : null
+}
+
+/** A run's id from an address: letters and digits (the service makes 12 hex digits), else null. */
+export const linkId = (value: string | null): string | null => {
+  const text = clean(value)
+  return text !== null && /^[\w-]{1,64}$/.test(text) ? text : null
+}
 
 /** The link's keys (see the contract at the top of this file). */
 export function parseLink(search: string | URLSearchParams): EntryLink {
@@ -425,23 +467,30 @@ export function parseLink(search: string | URLSearchParams): EntryLink {
   const tab = clean(query.get('tab'))
   const params: Record<string, string> = {}
   query.forEach((value, key) => {
-    if (!RESERVED.has(key) && value.trim() !== '') params[key] = value.trim()
+    if (value.trim() === '') return
+    if (key.startsWith(PARAM_PREFIX)) params[key.slice(PARAM_PREFIX.length)] = value.trim()
+    else if (!RESERVED.has(key) && !key.startsWith('grid.')) params[key] = value.trim()
   })
+  const start = clean(query.get('start'))
+  const end = clean(query.get('end'))
   return {
-    ticker: clean(query.get('ticker'))?.toUpperCase().replace('：', ':') ?? null,
+    ticker: linkCode(query.get('ticker')),
     preset: clean(query.get('preset')),
     strategy: clean(query.get('strategy')),
     entry: clean(query.get('entry')),
     from: from === 'holding' || from === 'plan' || from === 'watch' ? from : null,
     capital: clean(query.get('capital')),
     period: period === '1y' || period === '3y' || period === '5y' ? period : null,
+    start: start && validDay(start) ? start : null,
+    end: end && validDay(end) ? end : null,
+    warmup: clean(query.get('warmup')),
     params,
     entryPrice: clean(query.get('entry_price')),
     stopPrice: clean(query.get('stop_price')),
     targetPrice: clean(query.get('target_price')),
     plan: clean(query.get('plan')),
-    run: clean(query.get('run')),
-    tab: tab === 'history' || tab === 'data' || tab === 'strategies' || tab === 'quick' ? tab : null,
+    run: linkId(query.get('run')),
+    tab: tab === 'sweep' || tab === 'history' || tab === 'data' || tab === 'strategies' || tab === 'quick' ? tab : null,
   }
 }
 
@@ -502,7 +551,12 @@ export function prefillFromLink(link: EntryLink, context: BuildContext, base: Fo
     convert('stop_pct', link.stopPrice, '止损', true)
     convert('target_pct', link.targetPrice, '止盈', false)
   }
-  if (link.period) form.period = link.period
+  if (link.start) {
+    form.period = 'custom'
+    form.start = link.start
+    form.end = link.end ?? ''
+  } else if (link.period) form.period = link.period
+  if (link.warmup) form.warmup = link.warmup
   if (link.capital) form.capital = link.capital
   if (link.from) notes.unshift(SOURCE_TEXT[link.from] + (link.plan ? `（计划 #${link.plan}）` : ''))
   return { form, notes, conversions }
@@ -526,7 +580,7 @@ export function holdingLink(ticker: string, cost?: string | null): string {
   return backtestHref({ ticker, preset: 'ma_trend', from: 'holding', capital })
 }
 
-/** From the stock drawer or the watchlist. */
+/** From the stock's page or the watchlist. */
 export function watchLink(ticker: string): string {
   return backtestHref({ ticker, preset: 'ma_trend', from: 'watch' })
 }
@@ -593,6 +647,7 @@ export function changedSettings(
   const slippage = form.slippage.trim()
   if (slippage && !(finite(defaults?.slippage_pct) && decCmp(slippage, fractionToPercentText(defaults?.slippage_pct)) === 0)) out.push(`滑点 ${slippage}%`)
   if (form.lotSize.trim()) out.push(`每手 ${form.lotSize.trim()} 股`)
+  if (form.warmup.trim()) out.push(`预热 ${form.warmup.trim()} 根`)
   if (form.adjust !== 'qfq') out.push(form.adjust === 'hfq' ? '后复权' : '不复权')
   if (form.benchmark === 'none') out.push('不对比指数')
   if (form.benchmark === 'custom' && form.benchmarkCode.trim()) out.push(`对比 ${form.benchmarkCode.trim().toUpperCase()}`)

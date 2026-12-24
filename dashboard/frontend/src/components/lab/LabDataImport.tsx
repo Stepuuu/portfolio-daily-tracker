@@ -7,9 +7,10 @@ import {
   buttonClass,
   Failure,
   Field,
-  inputClass,
+  Input,
   Panel,
   primaryClass,
+  Select,
 } from "./LabUi";
 
 export default function DataImport({
@@ -41,8 +42,7 @@ export default function DataImport({
     >
       <div className="space-y-4">
         <Field label="数据来源">
-          <select
-            className={inputClass}
+          <Select
             value={source}
             disabled={busy}
             onChange={(e) => setSource(e.target.value as typeof source)}
@@ -50,7 +50,7 @@ export default function DataImport({
             <option value="cache">本地行情缓存</option>
             <option value="market">获取市场行情</option>
             <option value="csv">导入 CSV</option>
-          </select>
+          </Select>
         </Field>
         {source === "csv" ? (
           <div className="space-y-3">
@@ -110,8 +110,7 @@ export default function DataImport({
             }}
           >
             <Field label="数据集名称">
-              <input
-                className={inputClass}
+              <Input
                 name="name"
                 required
                 maxLength={80}
@@ -123,8 +122,7 @@ export default function DataImport({
               label="标的代码"
               help="使用行情缓存中的代码；多个标的用逗号分隔，最多 10 个。"
             >
-              <input
-                className={inputClass}
+              <Input
                 name="symbols"
                 required
                 placeholder="600519, 000858"
@@ -132,8 +130,7 @@ export default function DataImport({
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="开始日期">
-                <input
-                  className={inputClass}
+                <Input
                   name="start"
                   type="date"
                   required
@@ -141,8 +138,7 @@ export default function DataImport({
                 />
               </Field>
               <Field label="结束日期">
-                <input
-                  className={inputClass}
+                <Input
                   name="end"
                   type="date"
                   required
@@ -151,11 +147,11 @@ export default function DataImport({
               </Field>
             </div>
             <Field label="复权方式">
-              <select className={inputClass} name="adjustment">
+              <Select name="adjustment">
                 <option value="qfq">前复权</option>
                 <option value="hfq">后复权</option>
                 <option value="none">不复权</option>
-              </select>
+              </Select>
             </Field>
             <button className={primaryClass} disabled={busy}>
               {busy ? (

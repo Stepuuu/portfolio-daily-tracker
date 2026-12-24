@@ -11,14 +11,15 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   EMPTY_FORM, backtestHref, buildRunBody, changedSettings, checkNumber, feeDefaultsLine, formFromSpec, fractionToPercentText,
-  hasPrefill, holdingLink, parseLink, percentToFraction, periodRange, planLink, prefillFromLink, refusalErrors, watchLink, yearsBefore,
+  hasPrefill, holdingLink, paramKeys, parseLink, percentToFraction, periodRange, planLink, prefillFromLink, refusalErrors, watchLink, yearsBefore,
 } from '../src/features/backtest/model.ts';
 import {
   allMetrics, blockedText, caveatTone, commissionText, comparisons, coverageProblems, coverageRows, drawdownTone, endMarkOf, endMarkPosition,
-  adjustFact, cacheProvenance, downloadReport, feeFigure, feeParts, legacyView, LEGACY_RERUN, fillKind, gainTone, historyRows, historyView, keyFigures, nextHistoryOffset, markerCounts, markerLines, metricView, METRICS, monthlyRows, moneyFigure,
+  averageFigure, heatmapYears, rateText, ratioFigure, ratioGap,
+  adjustFact, cacheProvenance, downloadReport, feeFigure, feeParts, legacyView, LEGACY_RERUN, fillKind, gainTone, historyRows, historyView, keyFigures, nextHistoryOffset, pointsFigure, markerCounts, markerLines, metricView, METRICS, monthlyRows, moneyFigure,
   moneyText, orderedCaveats, pctFigure, pctText, plainReading, priceFigure, priceSummary, progressSteps, rerunFindings, rowBlocked, splitRoundTrips, statusChip, triState, unfilledOutcome, unfilledReason,
 } from '../src/features/backtest/result.ts';
-import { chartData, drawdownPath, equityGeometry, indexAt, markerAt, priceData, priceGeometry } from '../src/features/backtest/chart.ts';
+import { chartData, markerAt, priceData, priceGeometry } from '../src/features/backtest/chart.ts';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -59,6 +60,11 @@ test('a link is read by the documented keys; unknown keys are parameters, junk i
   assert.equal(parseLink('?period=9y').period, null);
   assert.equal(parseLink('?tab=nope').tab, null);
   assert.equal(parseLink('?run=abc').run, 'abc');
+  // Text no code or id can be is not taken from an address: it would only stretch the page.
+  assert.equal(parseLink('?run=0123456789ab').run, '0123456789ab');
+  assert.equal(parseLink(`?run=${'a'.repeat(400)}`).run, null);
+  assert.equal(parseLink('?run=../../x').run, null);
+  assert.equal(parseLink(`?ticker=${'A'.repeat(400)}`).ticker, null);
   assert.ok(hasPrefill(parseLink('?ticker=SHA:DEMO')));
   assert.ok(!hasPrefill(parseLink('?run=abc&tab=history')));
 });
@@ -77,6 +83,25 @@ test('a link prefills the form: the preset, its date parameter from entry, given
   assert.deepEqual(other.form.method, { kind: 'preset', id: 'ma_trend' });
   assert.deepEqual(other.form.params, {});
   assert.match(other.notes[0], /nope/);
+});
+
+test('a parameter named like a link key travels as p.<key>; a custom period and the warm-up come with it', () => {
+  const href = backtestHref({ ticker: 'SHA:DEMO', preset: 'ma_trend', period: '5y', ...paramKeys({ period: '60', stop_pct: '8' }) });
+  assert.equal(href, '/backtest?ticker=SHA%3ADEMO&preset=ma_trend&period=5y&p.period=60&stop_pct=8');
+  const link = parseLink(href.split('?')[1]);
+  assert.equal(link.period, '5y');
+  assert.deepEqual(link.params, { period: '60', stop_pct: '8' });
+  const { form: filled } = prefillFromLink(link, CONTEXT);
+  assert.equal(filled.params.period, '60', 'the days of the average, not the period of the run');
+  assert.equal(filled.period, '5y');
+  const part = prefillFromLink(parseLink('?ticker=SHA:DEMO&preset=ma_trend&start=2025-01-02&end=2026-11-18&warmup=149&p.period=120'), CONTEXT).form;
+  assert.deepEqual(buildRunBody(part, CONTEXT).body, {
+    ticker: 'SHA:DEMO', preset: 'ma_trend', params: { period: 120 }, period: 'custom', start_date: '2025-01-02', end_date: '2026-11-18', warmup: 149,
+  });
+  assert.equal(parseLink('?start=2025-13-40').start, null, 'a date that does not exist is dropped');
+  assert.match(buildRunBody(form({ warmup: '500' }), CONTEXT).errors.warmup, /预热/);
+  // The keys of the other two links are never taken for parameters.
+  assert.deepEqual(parseLink('?methods=1&tickers=A&train=70&metric=total_return&grid.period=10,20&sweep=x').params, {});
 });
 
 test('holding, watch and plan links; a plan’s absolute stop and target become % of its entry price, shown', () => {
@@ -300,8 +325,11 @@ function result(overrides = {}) {
   return { ...base, ...overrides, facts: { ...base.facts, ...(overrides.facts ?? {}) } };
 }
 
-test('figures keep the service’s digits; unknown is 不可用, never 0; money in the run’s currency', () => {
-  assert.equal(pctText(0.182345), '+18.2345%');
+// Changed on purpose: what the engine works out is shown with two places and keeps its full value for LongValue;
+// what it records about a trade (a fill price, a fee) and the rates that were set keep every digit.
+test('derived figures are shown short with the full value kept, recorded ones keep every digit; unknown is 不可用, never 0', () => {
+  assert.equal(pctText(0.182345), '+18.23%');
+  assert.deepEqual(pctFigure(0.182345), { text: '+18.23%', full: '+18.2345%', label: '+18.23%，完整值 +18.2345%' });
   assert.equal(pctText(-0.064), '-6.40%');
   assert.equal(pctText(0), '0.00%');
   assert.equal(pctText(null), '不可用');
@@ -313,23 +341,48 @@ test('figures keep the service’s digits; unknown is 不可用, never 0; money 
   // A float past 8 places as shown (a slipped fill price, 0.1 + 0.2): ≈ rounded to 8, the full value kept for the title.
   assert.deepEqual(priceFigure(10.0123456789, { currency: 'CNY', kind: 'stock' }),
     { text: '≈10.01234568', full: '10.0123456789', label: '约 10.01234568，完整值 10.0123456789' });
-  assert.equal(pctFigure(0.1 + 0.2).text, '≈+30.00%', 'counted in percent, as shown, padded to two places');
+  assert.equal(pctFigure(0.1 + 0.2).text, '+30.00%', 'a derived figure: rounded, no ≈');
   assert.equal(pctFigure(0.1 + 0.2).full, '+30.000000000000004%');
-  assert.equal(pctText(0.1234567891), '+12.34567891%', 'eight places in percent: every digit');
-  assert.equal(moneyFigure(0.1 + 0.2, 'CNY').text, '≈¥0.30');
+  assert.equal(pctFigure(-0.0641).full, undefined, 'nothing dropped, nothing behind it');
+  assert.equal(moneyFigure(0.1 + 0.2, 'CNY').text, '¥0.30');
+  assert.equal(moneyFigure(0.1 + 0.2, 'CNY').full, '¥0.30000000000000004');
+  assert.equal(averageFigure(51.4708333, { currency: 'CNY', kind: 'stock' }).text, '¥51.471');
+  assert.equal(averageFigure(51.4708333, { currency: 'CNY', kind: 'stock' }).full, '¥51.4708333');
+  assert.equal(rateText(0.00025), '0.025%', 'a rate that was set is never rounded to 0.03%');
+  assert.equal(ratioFigure(1.2345).text, '1.23');
+  assert.equal(ratioFigure(null).text, '不可用');
+  assert.equal(ratioGap(0.238875, 0.314483), '-0.075608', 'one exact subtraction, no binary dust');
+  assert.equal(ratioGap(0.238875, null), null);
+  assert.equal(ratioGap(1e-7, 0), '0.0000001');
   assert.equal(feeFigure({ fees: { commission: 5, stamp_duty: 0.1 + 0.2 } }, 'CNY').text.endsWith('≈¥0.30'), true);
   assert.match(feeFigure({ fees: { commission: 5, stamp_duty: 0.1 + 0.2 } }, 'CNY').full, /¥0\.30000000000000004$/);
+});
+
+test('the strip: the return, holding the stock, the gap between them, the drawdown, the trades and the fees', () => {
+  assert.deepEqual(keyFigures(result()).map((item) => item.label), ['总收益', '一直持有', '差距', '最大回撤', '完成交易', '费用']);
   const figures = Object.fromEntries(keyFigures(result()).map((item) => [item.key, item]));
-  assert.equal(figures.total_return.value, '+18.2345%');
+  assert.deepEqual(pointsFigure('0.1234'), { text: '+12.34' });
+  assert.equal(pointsFigure(null).text, '不可用');
+  assert.equal(figures.total_return.value.text, '+18.23%');
   assert.equal(figures.total_return.tone, 'up');
-  assert.equal(figures.annualized_return.value, null, 'a null annualised figure is 不可用');
-  assert.equal(figures.annualized_return.reason, '年化会溢出，没有给出');
-  assert.equal(figures.max_drawdown.value, '-14.10%');
+  assert.equal(figures.total_return.note, '期末资产 $2,364.69', 'a USD run never shows ¥; an annualised figure that is null is left out');
+  assert.match(keyFigures(result({ facts: { annualized_return: 0.0574 } }))[0].note, /^年化 \+5\.74% · 期末资产/);
+  assert.equal(figures.same_stock_return.value, null);
+  assert.match(figures.same_stock_return.reason, /买不进/);
+  assert.equal(figures.gap.value, null, 'without one of the two there is no gap, and it is not 0');
+  assert.equal(figures.gap.reason, '缺少可以比较的收益');
+  assert.equal(figures.max_drawdown.value.text, '-14.10%');
   assert.equal(figures.max_drawdown.tone, 'down', 'a drawdown is a loss: green');
-  assert.equal(figures.final_value.value, '$2,364.69', 'a USD run never shows ¥');
-  assert.equal(figures.fees_total.value, '$12.50');
-  assert.equal(figures.closed_trades.value, '9 笔');
-  assert.equal(figures.closed_trades.sub, '盈利 4 笔');
+  assert.equal(figures.fees_total.value.text, '$12.50');
+  assert.equal(figures.closed_trades.value.text, '9 笔');
+  assert.equal(figures.closed_trades.note, '盈利 4 笔');
+  const compared = Object.fromEntries(keyFigures(result({ facts: { same_stock_return: 0.25 } })).map((item) => [item.key, item]));
+  assert.equal(compared.same_stock_return.value.text, '+25.00%');
+  // A difference of two returns is in percentage points: not printed like a return, and the note says the unit.
+  assert.equal(compared.gap.value.text, '-6.77');
+  assert.match(compared.gap.note, /^百分点/);
+  assert.equal(compared.gap.value.full, '-6.7655');
+  assert.equal(compared.gap.tone, 'down');
 });
 
 test('every metric is its number or 不可用 with the reason; volatility unavailable is not 0.00%', () => {
@@ -340,13 +393,13 @@ test('every metric is its number or 不可用 with the reason; volatility unavai
   assert.equal(volatility.note, '日收益的标准差乘以 √252。');
   const listed = Object.fromEntries(allMetrics(r).map((item) => [item.key, item]));
   assert.equal(listed.avg_loss.value, null, 'a null average loss is 不可用, never ¥undefined');
-  assert.equal(listed.avg_profit.value, '+$31.25');
+  assert.equal(listed.avg_profit.value.text, '+$31.25');
   assert.equal(listed.max_single_loss.tone, 'down');
-  assert.equal(listed.sharpe_ratio.value, '1.2345');
+  assert.deepEqual(listed.sharpe_ratio.value, { text: '1.23', full: '1.2345', label: '1.23，完整值 1.2345' });
   assert.equal(listed.sharpe_ratio.tone, 'flat');
-  assert.equal(listed.win_rate.value, '44.44%');
+  assert.equal(listed.win_rate.value.text, '44.44%');
   assert.equal(listed.max_drawdown.tone, 'down');
-  assert.equal(listed.mystery_ratio.value, '2.50', 'a metric the page does not know is still shown');
+  assert.equal(listed.mystery_ratio.value.text, '2.50', 'a metric the page does not know is still shown');
   assert.ok(!('undefined' in listed));
   assert.equal(drawdownTone(0.2), 'down', 'whatever sign a drawdown has, it is a loss');
   assert.equal(drawdownTone(0), 'flat');
@@ -355,7 +408,7 @@ test('every metric is its number or 不可用 with the reason; volatility unavai
 
 test('comparisons: 一直持有 and the index can be 不可用 with the service’s reason; no index chosen says so', () => {
   const [strategy, same, index] = comparisons(result());
-  assert.equal(strategy.value, '+18.2345%');
+  assert.equal(strategy.value.text, '+18.23%');
   assert.match(strategy.label, /均线趋势/);
   assert.equal(same.value, null);
   assert.match(same.reason, /买不进/);
@@ -365,9 +418,9 @@ test('comparisons: 一直持有 and the index can be 不可用 with the service�
   const none = comparisons(result({ facts: { index_ticker: null, index_name: null, index_reason: null } }))[2];
   assert.equal(none.reason, '这次没有选择对比指数');
   const both = comparisons(result({ facts: { same_stock_return: -0.064, index_return: 0.098 } }));
-  assert.equal(both[1].value, '-6.40%');
+  assert.equal(both[1].value.text, '-6.40%');
   assert.equal(both[1].tone, 'down');
-  assert.equal(both[2].value, '+9.80%');
+  assert.equal(both[2].value.text, '+9.80%');
 });
 
 test('every caveat is kept (warnings first, none dropped), warnings amber, unknown codes shown as sent', () => {
@@ -640,15 +693,6 @@ test('chart: the method always, a comparison only when computed; paths and the c
   }));
   assert.deepEqual(withAll.series.map((series) => series.key), ['strategy', 'same_stock', 'index']);
   assert.deepEqual(withAll.series[1].values, [1, null, 1.1]);
-  const geometry = equityGeometry(withAll, 200, 100);
-  assert.match(geometry.paths.strategy, /^M0\.0 /);
-  assert.equal(geometry.min, 0.95);
-  assert.equal(geometry.max, 1.1);
-  assert.equal(equityGeometry({ dates: ['a'], series: [], drawdown: [] }, 200, 100), null);
-  assert.match(drawdownPath(data.drawdown, 200, 40), /Z$/);
-  assert.equal(drawdownPath([0, 0, 0], 200, 40), null);
-  assert.equal(indexAt(3, 200, 199), 2);
-  assert.equal(indexAt(3, 200, -5), 0);
 });
 
 test('price chart: a marker per fill on its price, the end mark apart, unfilled orders on the close; nothing invented', () => {
@@ -698,7 +742,7 @@ test('price chart: a marker per fill on its price, the end mark apart, unfilled 
 
   const summary = priceSummary(data, facts);
   assert.match(summary, /^价格走势：US:DEMO 2024-01-02 至 2024-01-05 的收盘价（前复权，和成交价同一口径），从 10\.20 到 10\.00；/);
-  assert.match(summary, /买入 2 次，卖出 1 次，期末估值 1 次（没有卖出），没有成交的委托 1 个，1 个日期不在价格数据里，没有画出/);
+  assert.match(summary, /买入 2 次，卖出 1 次，期末估值 1 次（没有卖出），没有完全成交的委托 1 个，1 个日期不在价格数据里，没有画出/);
 
   const geometry = priceGeometry(data, 300, 100, 10);
   assert.equal(geometry.min, 10, 'the scale is a price the result has (a close or a fill)');
@@ -731,12 +775,38 @@ test('monthly returns: a year × month grid of the service’s figures; months o
   assert.deepEqual(monthlyRows([{ year: 2024, month: 13, return: 0.1 }]), []);
 });
 
+test('the heatmap: newest year first, only the months of the run, unfinished ones marked, a year’s change from the net value', () => {
+  const years = heatmapYears({
+    monthly_returns: [
+      { year: 2023, month: 12, return: 0.02 }, { year: 2024, month: 1, return: -0.05 }, { year: 2024, month: 2, return: null },
+    ],
+    equity: [
+      { date: '2023-12-11', net_value: 1.01 }, { date: '2023-12-29', net_value: 1.02 }, { date: '2024-01-31', net_value: 0.969 },
+      { date: '2024-02-14', net_value: 1.0302 },
+    ],
+    facts: { period: { requested_start: '2023-12-09', first_date: '2023-12-11', requested_end: '2024-02-14', last_date: '2024-02-14' } },
+  });
+  assert.deepEqual(years.map((row) => row.year), [2024, 2023]);
+  assert.deepEqual(years[0].months, [{ month: 1, ratio: '-0.05', partial: false }, { month: 2, ratio: null, partial: true }]);
+  assert.deepEqual(years[1].months, [{ month: 12, ratio: '0.02', partial: true }]);
+  assert.equal(years[1].total, '0.02', 'the first year against the capital');
+  assert.equal(years[0].total, '0.01', 'against the last net value of the year before');
+  // Asked for whole months whose first or last day is no trading day: they are whole.
+  const whole = heatmapYears({
+    monthly_returns: [{ year: 2023, month: 10, return: 0.01 }], equity: [{ date: '2023-10-09', net_value: 1 }, { date: '2023-10-31', net_value: 1.01 }],
+    facts: { period: { requested_start: '2023-10-01', first_date: '2023-10-09', requested_end: '2023-10-31', last_date: '2023-10-31' } },
+  });
+  assert.equal(whole[0].months[0].partial, false);
+  assert.deepEqual(heatmapYears({}), []);
+});
+
 // -- the code ------------------------------------------------------------------------------------
 
-// Figures on the backtest page are the service's: no float arithmetic or rounding of money or percentages.
-// A line that converts typed input or pixels says so with `exact-ok:` on it or just above it. The one rounding
-// allowed is lib/format.ts `fmtLong` (past 8 places: ≈ and 8 places, the full value kept): the page never writes
-// its own "≈" or rounds to some number of places itself, and the result tables use it.
+// Figures on the backtest page are the service's: no float arithmetic on money or percentages, and no rounding
+// of the page's own. A line that converts typed input or pixels says so with `exact-ok:` on it or just above it.
+// What is shown short goes through lib/format.ts, which keeps the full value: derived figures `fmtRatio`,
+// `fmtAmount` and `fmtCost`, recorded ones `fmtLong` (past 8 places: ≈). The result tables print the figures, not
+// their text, so the full value is always one tap away.
 test('the backtest page never rounds or recomputes a figure from the service', () => {
   const offenders = [];
   for (const dir of [join(SRC, 'components', 'backtest'), join(SRC, 'features', 'backtest'), join(SRC, 'pages', 'research')]) {
@@ -753,9 +823,10 @@ test('the backtest page never rounds or recomputes a figure from the service', (
   }
   assert.deepEqual(offenders, []);
   const result = readFileSync(join(SRC, 'features', 'backtest', 'result.ts'), 'utf8');
-  for (const name of ['pctFigure', 'moneyFigure', 'priceFigure']) {
+  for (const [name, through] of [['pctFigure', /fmtRatio\(/], ['moneyFigure', /fmtAmount\(/], ['averageFigure', /fmtCost\(/],
+    ['recordedMoney', /fmtLong\(/], ['priceFigure', /fmtLong\(/]]) {
     const body = result.slice(result.indexOf(`function ${name}(`), result.indexOf('\n}\n', result.indexOf(`function ${name}(`)));
-    assert.match(body, /fmtLong\(/, name);
+    assert.match(body, through, name);
   }
   const tables = readFileSync(join(SRC, 'components', 'backtest', 'ResultTables.tsx'), 'utf8');
   assert.doesNotMatch(tables, /\b(priceText|moneyText|pctText|feeParts)\(/, 'the tables show the figures with their full value');

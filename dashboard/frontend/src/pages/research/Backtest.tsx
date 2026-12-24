@@ -1,27 +1,34 @@
 // 研究 › 回测 (/backtest): "would this simple rule have worked on the stock I hold, and how sure can I be?"
-// Tabs 快速回测 / 历史 / 数据 / 策略文件. 快速回测 is the form on the left and the run on the right; the run id
-// is in the URL (?run=), so a run can be left and opened again, and saved runs open the same way. Links
-// from a holding, a plan or the stock drawer prefill the form (contract in features/backtest/model.ts)
-// and never run by themselves. Running is not a ledger write: it works in the demo (on its synthetic
-// bars) and in research-only mode, where the page calls no desk endpoint (no holdings search).
+// Tabs 快速回测 / 参数搜索 / 历史 / 数据 / 策略文件. 快速回测 is the form on the left and the answer on the right: one method
+// (?run=, so a run can be left and opened again, and saved runs open the same way) or 几种方法一起比 (?methods=1, the link
+// holds what to compare). Before a run the right side offers questions about the person's own holdings. Links from
+// a holding, a plan or a stock's page prefill the form (contract in features/backtest/model.ts) and never run by
+// themselves. Running is not a ledger write: it works in the demo (on its synthetic bars) and in research-only mode,
+// where the page calls no desk endpoint (no holdings, no instrument search).
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { History } from 'lucide-react'
-import { Button, EmptyState, InlineAlert, PageHeader, Skeleton } from '@/components/ui'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Info } from 'lucide-react'
+import { Button, InlineAlert, Page, SegmentedControl, Skeleton, Tabs, toast } from '@/components/ui'
 import { useAppMode } from '@/components/shell/useAppMode'
 import {
-  EMPTY_FORM, TABS, buildRunBody, defaultMethod, formFromSpec, hasPrefill, methodParams, parseLink,
+  EMPTY_FORM, TABS, backtestHref, buildRunBody, defaultMethod, formFromSpec, hasPrefill, methodParams, parseLink,
   prefillFromLink, refusalErrors, type FieldErrors, type FormState, type TabId,
 } from '@/features/backtest/model'
+import { checkCompare, compareHref, parseCompare, specKey, type CompareSpec } from '@/features/backtest/compare'
 import { isFinished } from '@/features/backtest/result'
 import { refusal, startRun } from '@/services/backtest'
+import { CompareForm } from '@/components/backtest/CompareForm'
+import { CompareView } from '@/components/backtest/CompareView'
+import { startCompare, stopCompare, useCompare } from '@/components/backtest/compareStore'
 import { DataTab } from '@/components/backtest/DataTab'
 import { HistoryTab } from '@/components/backtest/HistoryTab'
 import { QuickForm } from '@/components/backtest/QuickForm'
 import { ResultView } from '@/components/backtest/ResultView'
 import { RunProgress } from '@/components/backtest/RunProgress'
+import { StartPane } from '@/components/backtest/StartPane'
+import { SweepTab } from '@/components/backtest/SweepTab'
 import { StrategiesTab } from '@/components/backtest/StrategiesTab'
-import { usePresets, useReflection, useRun, useStrategies, useToday } from '@/components/backtest/hooks'
+import { here, useHoldings, usePresets, useReflection, useRun, useStrategies, useToday, type Holdings } from '@/components/backtest/hooks'
 
 const LAST_RUN = 'backtest:last-run'
 
@@ -41,36 +48,34 @@ function lastRun(): string | null {
   }
 }
 
-function RunPane({ runId, onResult, onRetry, progressRef }: {
-  runId: string | null
+type Mode = 'one' | 'several'
+const MODES: { value: Mode; label: string }[] = [{ value: 'one', label: '一个方法' }, { value: 'several', label: '几种方法一起比' }]
+
+function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+  return <SegmentedControl<Mode> ariaLabel="回测方式" options={MODES} value={mode} onChange={onChange} />
+}
+
+function RunPane({ runId, refill, onResult, onRetry, progressRef }: {
+  runId: string
+  /** The link also says what the run was made with: the form is filled with it. */
+  refill: boolean
   onResult: (runId: string, spec: Record<string, any>) => void
   onRetry: () => void
   progressRef: RefObject<HTMLDivElement>
 }) {
   const run = useRun(runId)
   const reflection = useReflection(runId, run.reflection)
-  const [, setParams] = useSearchParams()
   const spec = run.result?.manifest?.spec
   // When a result arrives (not on later edits of the form, which are the person's).
   useEffect(() => {
-    if (spec && runId) onResult(runId, spec)
+    if (spec) onResult(runId, spec)
   }, [spec])
 
-  if (!runId) {
-    const previous = lastRun()
-    return (
-      <EmptyState
-        icon={History}
-        title="还没有结果"
-        description="选好标的和方法，点“开始回测”。结果会说明收益、和一直持有及大盘的比较，以及这次结果有多可靠。"
-        action={previous ? <Button onClick={() => setParams({ run: previous })}>打开上一次回测</Button> : undefined}
-      />
-    )
-  }
   if (run.error && !run.snapshot) {
+    const gone = run.error.status === 404 && refill
     return (
-      <InlineAlert tone="warn" title="打不开这次回测" action={<Button size="sm" onClick={run.refetch}>重试</Button>}>
-        {run.error.message}
+      <InlineAlert tone={gone ? 'info' : 'warn'} title={gone ? '这次回测的结果已不在内存里' : '打不开这次回测'} action={gone ? undefined : <Button size="sm" onClick={run.refetch}>重试</Button>}>
+        {gone ? '表单已按同样的设定填好，点“开始回测”会得到同样的结果。' : run.error.message}
       </InlineAlert>
     )
   }
@@ -83,12 +88,56 @@ function RunPane({ runId, onResult, onRetry, progressRef }: {
   return <ResultView snapshot={run.snapshot} result={run.result} reflection={reflection} />
 }
 
+/** 几种方法一起比: the link is the state, so what is on screen can always be sent or kept. */
+function ComparePane({ spec, onSpec, onMode, holdings, desk }: {
+  spec: CompareSpec
+  onSpec: (spec: CompareSpec) => void
+  onMode: (mode: Mode) => void
+  holdings: Holdings
+  desk: boolean
+}) {
+  const entry = useCompare(specKey(spec))
+  const [touched, setTouched] = useState(false)
+  const [folded, setFolded] = useState(Boolean(entry))
+  const start = () => {
+    setTouched(true)
+    if (Object.keys(checkCompare(spec)).length) {
+      setFolded(false)
+      return
+    }
+    setFolded(true)
+    startCompare(spec)
+  }
+  return (
+    <div className="grid min-w-0 gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <CompareForm
+        spec={spec}
+        onChange={onSpec}
+        onStart={start}
+        onStop={stopCompare}
+        running={entry?.status === 'running'}
+        touched={touched}
+        holdings={holdings}
+        desk={desk}
+        mode={<ModeSwitch mode="several" onChange={onMode} />}
+        folded={folded}
+        onFold={setFolded}
+      />
+      <div className="min-w-0">
+        <CompareView spec={spec} entry={entry} onStart={start} onStop={stopCompare} holdings={holdings} desk={desk} />
+      </div>
+    </div>
+  )
+}
+
 export default function Backtest() {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const { mode, demo, lab, unknown, readOnlyReason } = useAppMode()
   const today = useToday()
   const presets = usePresets()
   const link = parseLink(params)
+  const compare = parseCompare(params)
   const tab: TabId = link.tab ?? 'quick'
   const runId = link.run
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
@@ -96,6 +145,8 @@ export default function Backtest() {
   const [notes, setNotes] = useState<string[]>([])
   const [conversions, setConversions] = useState<Record<string, string>>({})
   const [starting, setStarting] = useState(false)
+  // Folded or open by hand; until then (null) as the page needs it, see `formFolded`.
+  const [folded, setFolded] = useState<boolean | null>(null)
   const needStrategies = form.method?.kind === 'strategy' || Boolean(link.strategy) || tab === 'strategies'
   const strategies = useStrategies(needStrategies)
   const presetList = presets.data?.presets ?? []
@@ -104,11 +155,14 @@ export default function Backtest() {
   const progressRef = useRef<HTMLDivElement>(null)
   const focusProgress = useRef(false)
   const desk = mode === 'full' || mode === 'demo'
+  const holdings = useHoldings(desk && (tab === 'quick' || tab === 'sweep'))
+  // On a phone the form gives way to a result, and to the questions while nothing is chosen yet.
+  const formFolded = folded ?? (Boolean(runId) || (!form.ticker.trim() && !hasPrefill(link) && (holdings.loading || holdings.usable.length > 0)))
 
   // A link's prefill, once the presets (and the strategies it names) are known; a new link applies again.
   const search = params.toString()
   useEffect(() => {
-    if (!presets.data || !hasPrefill(link) || applied.current === search) return
+    if (!presets.data || compare || tab !== 'quick' || !hasPrefill(link) || applied.current === search) return
     if (link.strategy && !strategies.data) return
     applied.current = search
     const prefill = prefillFromLink(link, { presets: presetList, strategies: strategyList })
@@ -126,6 +180,7 @@ export default function Backtest() {
   // A refusal moves focus to the first field it is about (scrolling it into view), never a toast.
   useEffect(() => {
     if (!Object.keys(errors).length) return
+    setFolded(false)
     const field = document.querySelector<HTMLElement>('form[aria-label="快速回测"] [aria-invalid="true"]')
     if (field) field.focus()
     else document.querySelector<HTMLElement>('form[aria-label="快速回测"] [role="alert"]')?.scrollIntoView({ block: 'center' })
@@ -133,6 +188,7 @@ export default function Backtest() {
 
   useEffect(() => {
     if (runId) rememberRun(runId)
+    setFolded(null)
     if (runId && focusProgress.current) {
       focusProgress.current = false
       window.setTimeout(() => progressRef.current?.focus(), 50)
@@ -144,6 +200,15 @@ export default function Backtest() {
     if (id !== 'quick') next.set('tab', id)
     else if (runId) next.set('run', runId)
     setParams(next)
+  }
+  const setMode = (next: Mode) => {
+    if (next === 'one') {
+      setParams(new URLSearchParams(compare?.tickers.length === 1 ? { ticker: compare.tickers[0] } : {}))
+      return
+    }
+    const ticker = form.ticker.trim().toUpperCase()
+    const period = form.period === 'custom' ? '3y' : form.period
+    setParams(new URLSearchParams(compareHref({ tickers: ticker ? [ticker] : [], period, capital: form.capital }).split('?')[1]))
   }
 
   // The form shows the run on the right. A run this form started already matches it (and may have been
@@ -159,7 +224,10 @@ export default function Backtest() {
     setConversions({})
     setErrors({})
   }
-  const onRetry = () => document.querySelector<HTMLElement>('form[aria-label="快速回测"] input')?.focus()
+  const onRetry = () => {
+    setFolded(false)
+    window.setTimeout(() => document.querySelector<HTMLElement>('form[aria-label="快速回测"] input:not([type="radio"])')?.focus(), 0)
+  }
 
   const run = async () => {
     const context = { presets: presetList, strategies: strategyList }
@@ -170,14 +238,22 @@ export default function Backtest() {
     }
     setErrors({})
     setStarting(true)
+    const still = here()
     try {
       // While the mode cannot be read (it may be a demo) the run is made but nothing is saved to history.
       const answer = await startRun(unknown ? { ...built.body, save: false } : built.body)
+      if (!still()) {
+        rememberRun(answer.run_id)
+        toast.success('回测已经开始', { action: { label: '查看', onClick: () => navigate(backtestHref({ run: answer.run_id })) } })
+        return
+      }
       startedHere.current = answer.run_id
       focusProgress.current = true
       setParams(new URLSearchParams({ run: answer.run_id }))
     } catch (exc) {
-      setErrors(refusalErrors(refusal(exc), methodParams(form.method, context)))
+      const problem = refusal(exc)
+      if (still()) setErrors(refusalErrors(problem, methodParams(form.method, context)))
+      else toast.warn(`回测没有开始：${problem.message}`)
     } finally {
       setStarting(false)
     }
@@ -188,47 +264,60 @@ export default function Backtest() {
     : presets.data && !presets.data.available ? presets.data.detail ?? '预设方法不可用' : null
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <PageHeader
-        title="回测"
-        description="用历史行情检验一个简单规则在一只股票上的表现，并说明这个结果有多可靠。"
-        tabs={TABS.map((item) => ({ id: item.id, label: item.label }))}
-        tab={tab}
-        onTabChange={setTab}
-        tabsLabel="回测"
-      />
-      {demo && (
-        <InlineAlert title="演示模式">
-          回测用程序生成的虚构行情，只能选演示持仓里的标的；结果不代表任何真实股票，也不会保存到历史。
-        </InlineAlert>
+    <Page className="gap-4">
+      <h1 className="sr-only">回测</h1>
+      <Tabs items={TABS.map((item) => ({ id: item.id, label: item.label }))} value={tab} onChange={setTab} ariaLabel="回测" />
+      {demo && (tab === 'quick' || tab === 'sweep') && (
+        <p className="flex items-start gap-2 text-table text-fg-2">
+          <Info size={14} aria-hidden className="mt-[3px] shrink-0 text-fg-3" />
+          <span>演示模式：回测用程序生成的虚构行情，只能选演示持仓里的标的；结果不代表任何真实股票，也不会保存到历史。</span>
+        </p>
+      )}
+      {lab && tab === 'quick' && (
+        <p className="text-table text-fg-2">研究模式不读取持仓和自选：标的请直接填代码。</p>
       )}
 
-      {tab === 'quick' && (
+      {tab === 'quick' && compare && (
+        <ComparePane
+          key="compare"
+          spec={compare}
+          onSpec={(spec) => setParams(new URLSearchParams(compareHref(spec).split('?')[1]), { replace: true })}
+          onMode={setMode}
+          holdings={holdings}
+          desk={desk}
+        />
+      )}
+      {tab === 'quick' && !compare && (
         <div className="grid min-w-0 gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <QuickForm
+            form={form}
+            onChange={(next) => {
+              setForm(next)
+              if (Object.keys(errors).length) setErrors({})
+            }}
+            presets={presetList}
+            presetsProblem={presetsProblem}
+            strategies={strategyList}
+            errors={errors}
+            notes={notes}
+            conversions={conversions}
+            lab={!desk}
+            today={today}
+            running={starting}
+            onRun={() => void run()}
+            mode={<ModeSwitch mode="one" onChange={setMode} />}
+            names={holdings.names}
+            folded={formFolded}
+            onFold={setFolded}
+          />
           <div className="min-w-0">
-            <QuickForm
-              form={form}
-              onChange={(next) => {
-                setForm(next)
-                if (Object.keys(errors).length) setErrors({})
-              }}
-              presets={presetList}
-              presetsProblem={presetsProblem}
-              strategies={strategyList}
-              errors={errors}
-              notes={notes}
-              conversions={conversions}
-              lab={!desk}
-              today={today}
-              running={starting}
-              onRun={() => void run()}
-            />
-          </div>
-          <div className="min-w-0">
-            <RunPane runId={runId} onResult={onResult} onRetry={onRetry} progressRef={progressRef} />
+            {runId
+              ? <RunPane runId={runId} refill={hasPrefill(link)} onResult={onResult} onRetry={onRetry} progressRef={progressRef} />
+              : <StartPane holdings={holdings} desk={desk} typed={form.ticker} previous={lastRun()} />}
           </div>
         </div>
       )}
+      {tab === 'sweep' && <SweepTab presets={presetList} presetsProblem={presetsProblem} holdings={holdings} desk={desk} demo={demo} />}
       {tab === 'history' && <HistoryTab readOnlyReason={readOnlyReason} />}
       {tab === 'data' && <DataTab readOnlyReason={readOnlyReason} today={today} />}
       {tab === 'strategies' && (
@@ -241,9 +330,6 @@ export default function Backtest() {
           }}
         />
       )}
-      {lab && tab === 'quick' && (
-        <p className="text-table text-fg-3">研究模式不读取持仓和自选：标的请直接填代码。</p>
-      )}
-    </div>
+    </Page>
   )
 }
