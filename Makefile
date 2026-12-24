@@ -10,7 +10,7 @@
 #   make docker    — Start with Docker Compose
 #   make clean     — Remove __pycache__, node_modules, etc.
 
-.PHONY: setup setup-dev lock start stop snapshot docker docker-down clean help backend frontend cli test demo lab
+.PHONY: setup setup-dev lock start stop snapshot docker docker-down clean help backend frontend cli test demo tour lab
 
 help:
 	@echo ""
@@ -24,7 +24,8 @@ help:
 	@echo "  make cli        Start CLI trading assistant"
 	@echo "  make snapshot   Generate today's portfolio snapshot"
 	@echo "  make lab        Open the stock research workbench without account services"
-	@echo "  make demo       Explore fictional data, without API keys"
+	@echo "  make tour       Explore the fictional portfolio of the README, without API keys"
+	@echo "  make demo       A smaller one, with trade plans, alerts and a proposal to confirm"
 	@echo "  make setup-dev  What the tests need, on top of make setup"
 	@echo "  make test       Run offline regression tests"
 	@echo "  make docker     Start with Docker Compose"
@@ -69,6 +70,15 @@ demo:
 	@python3 engine/scripts/create_demo.py --output .demo/portfolio --ledger --refresh
 	@echo "Open http://localhost:$${FRONTEND_PORT:-3000} — fictional data only"
 	PORTFOLIO_DIR="$(CURDIR)/.demo/portfolio" TRACKER_LAB_DIR="$(CURDIR)/.demo/research" TRACKER_DEMO_MODE=1 bash start.sh
+
+# The portfolio of the README's pictures. Its history ends on the day before, so every day has a directory of its
+# own; it is made beside it first, so an interrupted run leaves none behind that looks finished.
+tour:
+	@set -e; tour="$(CURDIR)/.demo/tour-$$(TZ=Asia/Shanghai date +%Y%m%d)"; \
+	if [ ! -d "$$tour" ]; then \
+		python3 engine/scripts/create_large_demo.py --output "$$tour.$$$$"; mv "$$tour.$$$$" "$$tour"; fi; \
+	echo "Open http://localhost:$${FRONTEND_PORT:-3000} — fictional data only"; \
+	PORTFOLIO_DIR="$$tour" TRACKER_LAB_DIR="$(CURDIR)/.demo/research" TRACKER_DEMO_MODE=1 bash start.sh
 
 lab:
 	@echo "Open http://localhost:$${FRONTEND_PORT:-3000}/lab"
