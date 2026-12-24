@@ -9,7 +9,6 @@ import type { ImportPatch, ImportSession, ProposeResult, RowsView, Statement } f
 /** Parsing or re-analysing a 20,000-row export can take a while; never cut it at the default 10 s. */
 const IMPORT_TIMEOUT_MS = 120_000
 
-export const IMPORTS_KEY = ['imports'] as const
 export const importKey = (id: string, view?: RowsView) =>
   (view ? ['imports', id, view.status ?? 'all', view.offset, view.limit] : ['imports', id]) as readonly unknown[]
 

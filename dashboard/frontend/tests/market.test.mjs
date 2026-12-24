@@ -616,3 +616,32 @@ test('⌘K and / never take the focus from a field being typed in or an input me
 // A quote is shown with the digits the backend sent: a $0.8437 holding against a $0.84 close is "$0.8437" and
 // "+0.0037", never "$0.84" and "+0.00" (sub-dollar listings and Hong Kong penny stocks carry 3-4 places). The
 // market's digits are a minimum (`exact`), not a rounding; a fixed `digits: 2` on a price is the same defect.
+test('market pages and the stock page show a quote\'s price, change and close with every digit sent', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { dirname, join, relative } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(entry.name)) files.push(path);
+    }
+  };
+  for (const dir of ['components/market', 'pages/market', 'features/market']) walk(join(src, dir));
+  const offenders = [];
+  for (const file of files) {
+    readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+      const where = `${relative(src, file)}:${index + 1}: ${line.trim()}`;
+      // The definition itself is not a quote.
+      if (/export function fmtTickerPrice|exact-ok:/.test(line)) return;
+      for (const call of line.matchAll(/fmtTickerPrice\(([^()]|\([^()]*\))*\)/g)) {
+        if (!/exact:\s*true/.test(call[0])) offenders.push(`${where} (fmtTickerPrice without exact)`);
+      }
+      if (/fmtNumber\([^)]*price[^)]*digits:\s*\d/.test(line) && !/exact:\s*true/.test(line)) offenders.push(`${where} (a price at fixed digits)`);
+      if (/fmtPct\([^)]*change_?[pP]ct[^)]*\)/.test(line) && !/exact:\s*true/.test(line)) offenders.push(`${where} (a change rounded again)`);
+    });
+  }
+  assert.deepEqual(offenders, []);
+});

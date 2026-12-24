@@ -1,19 +1,20 @@
-"""行情 (自选 /market, 提醒 /alerts), the stock drawer and the global search in a real browser.
+"""行情 (自选 /market, 提醒 /alerts), the stock page (/stock?ticker=) and the global search in a real browser.
 
 A demo portfolio with a confirmed opening balance, scripted quotes and bars (``fake_quotes.json``,
 ``fake_bars.json``, clock pinned to a Tuesday morning session). Journey: search a code and add it to
 the watchlist (two digits and a click away add nothing; a complete code entered at once is added);
 move, remove and undo puts it back where it was; write a note (⌘K while typing leaves it alone); open
-the stock drawer (quote, daily chart with its labels); set a stop-loss from the drawer and see the
-distance as it is typed; the rule is listed with its distance; the scripted price crosses it and one
+the stock's page (quote, the candle chart with its labels, its keys and its table); set a stop-loss from
+it and see the distance as it is typed; go back to the list; the rule is listed with its distance; the
+scripted price crosses it and one
 monitor cycle, run by a process that then exits, fires it: the page says another process checked and
 that it cannot vouch for it, and a rule on a stale quote is shown 暂停检查 with the backend's reason;
 the fire shows with 记一笔卖出; disable and delete the rule. Then the global search by keyboard (an
 input method composing searches nothing, a letter symbol's exchange is asked once and remembered by
 the backend, across a reload; a 北交所 code is listed but cannot be picked), Today's 设提醒 (the account
-shown and cleared for another instrument) and alert chip, a holding's plan in the drawer, 1100 px and
-390 px without sideways scrolling, and the read-only demo. Set TRACKER_SCREENSHOT_DIR to keep
-screenshots.
+shown and cleared for another instrument) and alert chip, a holding's own trades and plan on its page, an
+index's page, an address that names nothing, 1100 px and 390 px without sideways scrolling (the chart read
+by touch), and the read-only demo. Set TRACKER_SCREENSHOT_DIR to keep screenshots.
 """
 from contextlib import ExitStack
 from datetime import date, timedelta
@@ -136,7 +137,9 @@ with ExitStack() as stack:
                                     "--today", NOW[:10]),   # the demo is made for the day the scripted clock shows
                    check=True, stdout=subprocess.DEVNULL)
     write_json(portfolio / "fake_quotes.json", quotes())
-    write_json(portfolio / "fake_bars.json", {"SHA:600519": bars("2026-11-17", 140, 1680), "SHA:DEMO": bars("2026-11-17", 140, 61.2)})
+    # The Hang Seng's last session (2026-11-17) is missing on purpose: its page has to say so.
+    write_json(portfolio / "fake_bars.json", {"SHA:600519": bars("2026-11-17", 200, 1680), "SHA:DEMO": bars("2026-11-17", 200, 61.2),
+                                              "IDX:HSI": bars("2026-11-13", 200, 19820)})
     backend_port, frontend_port = port(), port()
     base_env = {**os.environ, "PORTFOLIO_DIR": str(portfolio), "TRACKER_CONFIG_FILE": str(out / "config.json"),
                 "TRACKER_LAB_DIR": str(out / "lab"), "TRACKER_QUOTE_SOURCE": "fake", "TRACKER_DEMO_MODE": "0",
@@ -149,7 +152,7 @@ with ExitStack() as stack:
 
     def shot(page, name, full=False):
         if capture:
-            page.wait_for_timeout(250)   # drawers slide in, toasts pop
+            page.wait_for_timeout(250)   # toasts pop
             (full_screenshot(page, capture / name) if full else page.screenshot(path=str(capture / name)))
 
     def seed(code):
@@ -187,18 +190,27 @@ with ExitStack() as stack:
         toasts = page.get_by_role("region", name="通知")
 
         try:
-            # -- 自选: the index line, an empty list with its next step, add by search -----------------
+            # -- 行情: the index cards, the holdings, an empty list with its next step, add by search ---
             page.goto(url + "/market")
             strip = page.get_by_role("list", name="主要指数")
             expect(strip).to_contain_text("上证", timeout=60000)
             expect(strip).to_contain_text("3,312.45")
             expect(strip).to_contain_text("+0.52%")
-            expect(strip.get_by_role("button", name=re.compile("恒生"))).to_contain_text("已过期")
-            expect(strip.get_by_role("button", name=re.compile("纳指"))).to_contain_text("不可用")
-            expect(page.get_by_text("还没有自选")).to_be_visible()
+            expect(strip.get_by_role("link", name=re.compile("恒生"))).to_contain_text("已过期")
+            expect(strip.get_by_role("link", name=re.compile("纳斯达克"))).to_contain_text("不可用")
+            assert strip.get_by_role("link", name=re.compile("恒生")).get_attribute("href") == "/stock?ticker=IDX:HSI"
+            held = page.get_by_role("table", name="我的持仓")
+            demo_row = held.locator("tbody tr").filter(has_text="SHA:DEMO").first
+            expect(demo_row).to_contain_text("61.20")
+            expect(demo_row.get_by_role("link", name="示例宽基")).to_have_attribute("href", "/stock?ticker=SHA:DEMO")
+            # An empty list is one line: the search, and what is held to pick from. Nothing was added by itself.
+            expect(page.get_by_text("自选是空的", exact=False)).to_be_visible()
+            expect(page.get_by_role("button", name="把 示例宽基 加入自选")).to_be_visible()
+            assert not [item for item in writes if item.startswith("POST watchlist")], writes
+            shot(page, "market-empty.png", full=True)
             assert page.get_by_role("navigation", name="行情").get_by_role("link").all_inner_texts() == ["自选", "提醒"]
             add = page.get_by_role("combobox", name="添加自选")
-            page.get_by_role("button", name="添加第一只").click()
+            add.click()
             expect(add).to_be_focused()
             listbox = page.get_by_role("listbox", name="代码搜索结果")
             # An empty field lists the holdings first, tagged 持仓.
@@ -275,26 +287,76 @@ with ExitStack() as stack:
             shot(page, "market-desktop.png", full=True)
             results["note"] = "passed"
 
-            # -- the stock drawer: quote, chart with its labels; a stop-loss set from it ----------------
-            table.locator("tbody tr").filter(has_text="SHA:600519").first.get_by_text("示例白酒", exact=True).click()
-            drawer = page.get_by_role("dialog", name="示例白酒")
-            expect(drawer).to_be_visible()
-            expect(drawer.get_by_text("1,680.00").first).to_be_visible()
-            expect(drawer.get_by_role("img", name=re.compile("收盘价走势"))).to_be_visible()
-            expect(drawer.get_by_text("前复权")).to_be_visible()
-            expect(drawer.get_by_text("模拟日线")).to_be_visible()
-            expect(drawer.get_by_text("最后一根为盘中数据")).to_be_visible()
-            expect(drawer.get_by_text("等回调到 1,600 再看")).to_be_visible()
-            expect(drawer.get_by_role("button", name="移出自选")).to_be_visible()
-            shot(page, "market-drawer.png")
-            drawer.get_by_role("button", name="设提醒").click()
+            # -- the list by today's change; its own order comes back ------------------------------------
+            order = page.get_by_role("radiogroup", name="自选的排列")
+            order.get_by_text("涨幅", exact=True).click()
+            expect(table.locator("tbody tr").first).to_contain_text("示例白酒")
+            expect(table.get_by_role("button", name=re.compile("^上移"))).to_have_count(0)
+            order.get_by_text("我的顺序", exact=True).click()
+            expect(table.locator("tbody tr").first).to_contain_text("示例银行")
+            results["watchlist_order"] = "passed"
+
+            # -- the stock page: quote, candles with their labels; a stop-loss set from it ---------------
+            table.get_by_role("link", name="示例白酒", exact=True).click()
+            expect(page).to_have_url(f"{url}/stock?ticker=SHA:600519")
+            main = page.locator("#main")
+            expect(main.get_by_role("heading", name="示例白酒", level=1)).to_be_visible(timeout=20000)
+            quote = main.get_by_role("region", name="行情")
+            expect(quote).to_contain_text("1,680.00")
+            expect(quote).to_contain_text("+20.00")
+            expect(quote).to_contain_text("+1.20%")
+            expect(quote).to_contain_text("10:32:02")
+            chart = main.get_by_role("img", name=re.compile("示例白酒 日线"))
+            expect(chart).to_be_visible(timeout=20000)
+            expect(main.get_by_text("前复权")).to_be_visible()
+            expect(main.get_by_text("模拟日线")).to_be_visible()
+            expect(main.get_by_text("最后一根为盘中数据")).to_be_visible()
+            expect(chart.locator("[data-provisional]")).to_have_count(1)   # today's candle is hollow
+            expect(main.get_by_text("等回调到 1,600 再看")).to_be_visible()
+            expect(main.get_by_role("button", name="移出自选")).to_be_visible()
+            expect(main.get_by_role("region", name="持仓")).to_contain_text("现在没有持有")
+            expect(main.get_by_role("region", name="交易计划")).to_be_visible()
+            # The keyboard reads the days, and the same figures are there as a table.
+            slider = main.get_by_role("slider", name=re.compile("示例白酒 日线"))
+            slider.focus()
+            page.keyboard.press("End")
+            expect(slider).to_have_attribute("aria-valuetext", re.compile("^2026-11-17.*收 1,680.00.*盘中"))
+            page.keyboard.press("ArrowLeft")
+            expect(slider).to_have_attribute("aria-valuetext", re.compile("^2026-11-16"))
+            shot(page, "stock-desktop.png", full=True)
+            main.get_by_role("button", name="查看表格").click()
+            days = main.get_by_role("table", name="日线")
+            expect(days.locator("tbody tr").first).to_contain_text("2026-11-17")
+            expect(days.locator("tbody tr").first).to_contain_text("1,680.00")
+            main.get_by_role("button", name="看图").click()
+            # Off the watchlist and back, with its note.
+            main.get_by_role("button", name="移出自选").click()
+            expect(main.get_by_role("button", name="加入自选")).to_be_visible()
+            expect(main.get_by_text("等回调到 1,600 再看")).to_have_count(0)
+            toasts.get_by_role("button", name="撤销").last.click()
+            expect(main.get_by_role("button", name="移出自选")).to_be_visible()
+            expect(main.get_by_text("等回调到 1,600 再看")).to_be_visible()
+            # The other actions lead where they say.
+            main.get_by_role("button", name="建计划").click()
+            form = page.get_by_role("dialog", name=re.compile("新建.*计划"))
+            expect(form).to_be_visible(timeout=20000)
+            expect(form.get_by_label("标的")).to_have_value("SHA:600519")
+            page.keyboard.press("Escape")
+            expect(form).to_have_count(0)
+            page.go_back()
+            expect(page).to_have_url(f"{url}/stock?ticker=SHA:600519")
+            main.get_by_role("button", name="回测").click()
+            expect(page).to_have_url(re.compile(r"/backtest\?.*SHA(:|%3A)600519"))
+            page.go_back()
+            expect(chart).to_be_visible(timeout=20000)
+            main.get_by_role("button", name="设提醒").click()
             dialog = page.get_by_role("dialog", name="新建提醒")
             expect(dialog).to_be_visible()
             threshold = dialog.get_by_label("止损价")
             expect(threshold).to_be_focused()
             expect(dialog.get_by_label("标的")).to_have_value("SHA:600519")
             threshold.fill("1500")
-            expect(dialog.get_by_text("现价 1,680.00 · 距止损 -10.7%")).to_be_visible()
+            expect(dialog.get_by_text("现价 1,680.00 · 距止损 -10.71%")).to_be_visible()
             shot(page, "alert-dialog.png")
             threshold.fill("0")
             dialog.get_by_role("button", name="保存提醒").click()
@@ -303,11 +365,30 @@ with ExitStack() as stack:
             dialog.get_by_role("button", name="保存提醒").click()
             expect(dialog).to_have_count(0)
             expect(toasts.get_by_text("已设提醒", exact=False)).to_be_visible()
-            expect(drawer.get_by_text("≤ 1,500.00", exact=True)).to_be_visible()
-            expect(drawer.get_by_role("button", name="设提醒")).to_be_focused()
-            page.keyboard.press("Escape")
-            expect(drawer).to_be_hidden()
-            results["drawer"] = "passed"
+            expect(main.get_by_role("region", name="提醒").get_by_text("≤ 1,500.00", exact=True)).to_be_visible()
+            expect(main.get_by_role("button", name="设提醒")).to_be_focused()
+            # The level is on the chart too: a line, or a note at the edge when it is far from the candles.
+            expect(chart).to_contain_text("提醒 ≤ 1,500.00")
+            page.go_back()
+            expect(page).to_have_url(url + "/market")
+            expect(table.locator("tbody tr").first).to_be_visible(timeout=20000)
+            results["stock_page"] = "passed"
+
+            # -- an index: candles, no position and no trades, and the session that is missing; an unknown address
+            page.get_by_role("list", name="主要指数").get_by_role("link", name=re.compile("恒生")).click()
+            expect(page).to_have_url(f"{url}/stock?ticker=IDX:HSI")
+            expect(main.get_by_role("heading", name="恒生指数", level=1)).to_be_visible(timeout=20000)
+            expect(main.get_by_role("img", name=re.compile("恒生指数 日线"))).to_be_visible(timeout=20000)
+            expect(main.get_by_text("日线截至 2026-11-13，最近交易日（2026-11-16）的数据还没有")).to_be_visible()
+            expect(main.get_by_role("region", name="持仓")).to_have_count(0)
+            expect(main.get_by_role("button", name="记一笔")).to_have_count(0)
+            shot(page, "stock-index.png")
+            page.goto(url + "/stock?ticker=NOPE")
+            expect(main.get_by_role("combobox", name="查找股票")).to_be_visible(timeout=20000)
+            expect(main.get_by_text("不是可以识别的代码", exact=False)).to_be_visible()
+            page.goto(url + "/market")
+            expect(table.locator("tbody tr").first).to_be_visible(timeout=20000)
+            results["index_page"] = "passed"
 
             # -- 提醒: the rule with its distance; a crossing fires; 记一笔卖出; disable and delete --------
             page.get_by_role("navigation", name="行情").get_by_role("link", name="提醒").click()
@@ -316,7 +397,7 @@ with ExitStack() as stack:
             rule = rules.locator("tbody tr").filter(has_text="示例白酒").first
             expect(rule).to_contain_text("≤ 1,500.00", timeout=20000)
             expect(rule).to_contain_text("1,680.00")
-            expect(rule).to_contain_text("差 10.7%")
+            expect(rule).to_contain_text("距 -10.71%")
             expect(rule).to_contain_text("手动")
             expect(page.get_by_text("仅交易时段运行，后端关闭时不会提醒；不是保证成交的止损")).to_be_visible()
             expect(page.get_by_text("未运行")).to_be_visible()   # the fixture backend runs no monitor
@@ -386,7 +467,9 @@ with ExitStack() as stack:
             expect(dialog.get_by_text("现价 1,490.00", exact=True)).to_be_visible()
             expect(dialog.get_by_text("常用阈值按现价 1,490.00", exact=False)).to_be_visible()
             expect(dialog.get_by_label("账户")).to_have_value("")
-            page.keyboard.press("Escape")
+            page.keyboard.press("Escape")         # something is filled in: it asks first
+            expect(dialog.get_by_text("放弃已填内容？")).to_be_visible()
+            dialog.get_by_role("button", name="放弃", exact=True).click()
             expect(dialog).to_have_count(0)
             results["alerts"] = "passed"
 
@@ -410,23 +493,17 @@ with ExitStack() as stack:
             page.keyboard.press("ArrowDown")
             expect(search).to_have_attribute("aria-activedescendant", re.compile("opt-0"))
             page.keyboard.press("Enter")
-            drawer = page.get_by_role("dialog", name="示例宽基")
-            expect(drawer).to_be_visible()
-            expect(drawer.get_by_role("region", name="持仓")).to_contain_text("长期账户")
-            page.keyboard.press("Escape")
-            expect(drawer).to_be_hidden()
-            expect(search).to_be_focused()
+            expect(page).to_have_url(f"{url}/stock?ticker=SHA:DEMO")
             expect(search).to_have_value("")
+            expect(search).not_to_be_focused()
             # A letter symbol on two exchanges: asked once, remembered.
             search.fill("DEMOQ")
             expect(listbox).to_contain_text("DEMOQ 在哪个交易所？选择后会记住")
             shot(page, "search-exchange.png")
             listbox.get_by_role("option").filter(has_text="NYSE").click()
-            expect(page.get_by_role("dialog", name="NYSE:DEMOQ")).to_be_visible()
-            page.keyboard.press("Escape")
-            expect(search).to_be_focused()
-            # Remembered by the backend, not only by this page: a reload forgets the page's copy.
-            page.reload()
+            expect(page).to_have_url(f"{url}/stock?ticker=NYSE:DEMOQ")
+            # Remembered by the backend, not only by this page: a new load forgets the page's copy.
+            page.goto(url + "/market")
             expect(table.locator("tbody tr").first).to_be_visible(timeout=20000)
             page.keyboard.press("Control+k")
             expect(search).to_be_focused()
@@ -449,12 +526,12 @@ with ExitStack() as stack:
             expect(search).to_have_value("")
             results["global_search"] = "passed"
 
-            # -- Today: the alert chip, 设提醒 from the row, the name opens the drawer -------------------
+            # -- Today: the alert chip, 设提醒 from the row, the name opens the stock's page ---------------
             assert page.request.post(f"{api}/alerts/rules", data={"ticker": "SHA:DEMO", "kind": "stop_loss", "threshold": "55"}).ok
             page.goto(url + "/")
             holdings = page.get_by_role("table", name="持仓")
             holding = holdings.locator("tbody tr").filter(has_text="SHA:DEMO").first
-            expect(holding.get_by_role("button", name="提醒 1")).to_be_visible(timeout=60000)
+            expect(holding.get_by_role("link", name="提醒 1")).to_be_visible(timeout=60000)
             holding.hover()
             holding.get_by_role("button", name="更多操作").click()
             page.get_by_role("dialog", name="示例宽基 更多操作").get_by_role("button", name="设提醒").click()
@@ -463,7 +540,7 @@ with ExitStack() as stack:
             expect(dialog.get_by_label("止损价")).to_be_focused()
             dialog.get_by_role("button", name=re.compile("^-8%")).click()
             expect(dialog.get_by_label("止损价")).to_have_value("56.3")
-            expect(dialog.get_by_text("现价 61.20 · 距止损 -8.0%")).to_be_visible()
+            expect(dialog.get_by_text("现价 61.20 · 距止损 -8.01%")).to_be_visible()
             # The row's account is shown, and another instrument does not inherit it.
             account = dialog.get_by_label("账户")
             expect(account).to_have_value("长期账户")
@@ -472,27 +549,44 @@ with ExitStack() as stack:
             expect(dialog.get_by_label("标的")).to_have_value("SHA:600519")
             expect(account).to_have_value("")
             page.keyboard.press("Escape")
+            dialog.get_by_role("button", name="放弃", exact=True).click()
             expect(dialog).to_have_count(0)
             expect(holding.get_by_role("button", name="更多操作")).to_be_focused()
-            holding.get_by_role("button", name="示例宽基").click()
-            drawer = page.get_by_role("dialog", name="示例宽基")
-            expect(drawer.get_by_text("≤ 55.00", exact=True)).to_be_visible()
-            expect(drawer.get_by_role("region", name="持仓")).to_contain_text("模拟")   # the holding's quote source
-            shot(page, "today-drawer.png")
-            page.keyboard.press("Escape")
-            # An active plan on the holding: the drawer lists it in the plans package's section (DRAWER_EXTRAS).
-            plan = page.request.post(f"{api}/plans", data={"ticker": "SHA:DEMO", "thesis": "虚构计划：抽屉里的计划",
+            holding.get_by_role("link", name="示例宽基", exact=True).click()
+            expect(page).to_have_url(f"{url}/stock?ticker=SHA:DEMO")
+            expect(main.get_by_role("heading", name="示例宽基", level=1)).to_be_visible(timeout=20000)
+            expect(main.get_by_role("region", name="提醒").get_by_text("≤ 55.00", exact=True)).to_be_visible(timeout=20000)
+            expect(main.get_by_role("region", name="持仓")).to_contain_text("模拟")   # the holding's quote source
+            page.go_back()
+            expect(page).to_have_url(url + "/")
+            # A purchase in the ledger and an active plan: the page marks the one on its day and lists the other.
+            proposal = page.request.post(f"{api}/ledger/proposals", data={"events": [{
+                "kind": "buy", "account": "长期账户", "date": "2026-11-17", "ticker": "SHA:DEMO", "quantity": "100", "price": "61.05", "currency": "CNY"}]})
+            assert proposal.ok, proposal.text()
+            assert page.request.post(f"{api}/ledger/proposals/{proposal.json()['id']}/confirm").ok
+            plan = page.request.post(f"{api}/plans", data={"ticker": "SHA:DEMO", "thesis": "虚构计划：个股页里的计划",
                                                           "invalidation": "跌破 50 就离场", "stop_price": "50"})
             assert plan.ok, plan.text()
             assert page.request.post(f"{api}/plans/{plan.json()['id']}/activate").ok
             page.reload()
-            holding.get_by_role("button", name="示例宽基").click()
-            plans_section = drawer.get_by_role("region", name="交易计划")
+            holding.get_by_role("link", name="示例宽基", exact=True).click(timeout=60000)
+            plans_section = main.get_by_role("region", name="交易计划")
             expect(plans_section).to_contain_text("全部计划", timeout=20000)
             expect(plans_section.get_by_role("listitem")).to_have_count(1)
             expect(plans_section).not_to_contain_text("没有进行中的交易计划")
-            shot(page, "drawer-plan.png")
-            page.keyboard.press("Escape")
+            chart = main.get_by_role("img", name=re.compile("示例宽基 日线"))
+            expect(chart.locator("[data-mark=buy]")).to_have_count(1, timeout=20000)
+            slider = main.get_by_role("slider", name=re.compile("示例宽基 日线"))
+            slider.focus()
+            page.keyboard.press("End")
+            expect(slider).to_have_attribute("aria-valuetext", re.compile("^2026-11-17.*买入 100 [股份] @ 61.05 长期账户"))
+            # The trade stands once on the page: in the review's list, and not again among the other records.
+            expect(main.get_by_role("table", name="每笔买卖")).to_contain_text("100 股 @ ¥61.05", timeout=20000)
+            records = main.get_by_role("table", name="分红、拆股与笔记")
+            expect(records).to_contain_text("期初持仓")
+            expect(records).not_to_contain_text("61.05")
+            expect(main.get_by_role("table").get_by_text("100 股 @ ¥61.05")).to_have_count(1)   # the chart's reading names it too
+            shot(page, "stock-holding.png", full=True)
             results["today"] = "passed"
 
             # -- a laptop and a phone: no sideways scrolling; phones get two-line rows ------------------
@@ -509,22 +603,40 @@ with ExitStack() as stack:
             no_sideways_scroll(page, 390)
             shot(page, "market-mobile.png", full=True)
             cards.locator("li").filter(has_text="示例白酒").first.click()
-            drawer = page.get_by_role("dialog", name="示例白酒")
-            expect(drawer).to_be_visible()
-            assert drawer.evaluate("node => node.getBoundingClientRect().width") == 390
-            shot(page, "drawer-mobile.png")
+            expect(main.get_by_role("heading", name="示例白酒", level=1)).to_be_visible(timeout=20000)
+            chart = main.get_by_role("img", name=re.compile("示例白酒 日线"))
+            expect(chart).to_be_visible(timeout=20000)
+            no_sideways_scroll(page, 390)
+            # The actions stay at the bottom of the page and leave the corner free.
+            bar = main.get_by_role("group", name="操作")
+            expect(bar.get_by_role("button", name="记一笔")).to_be_in_viewport()
+            assert bar.get_by_role("button", name="更多操作").bounding_box()["x"] < 390 - 76
+            # The bottom bar's 记一笔 is about the open stock too, and about none once the page is left.
+            bottom = page.get_by_role("navigation", name="主导航")
+            bottom.get_by_role("button", name="记一笔").click()
+            entry = page.get_by_role("dialog", name="记一笔")
+            expect(entry.get_by_label("标的")).to_have_value("SHA:600519")
             page.keyboard.press("Escape")
+            page.keyboard.press("Escape")
+            expect(entry).to_have_count(0)
+            # A press reads the day under the finger, in the figures above the plot.
+            readout = main.get_by_role("region", name="日线", exact=True).locator("[data-chart-readout]")
+            expect(readout).to_contain_text("2026-11-17")
+            slider = main.get_by_role("slider", name=re.compile("示例白酒 日线"))
+            slider.scroll_into_view_if_needed()
+            slider.click(position={"x": 60, "y": 120})
+            expect(readout).not_to_contain_text("2026-11-17")
+            shot(page, "stock-mobile.png")
+            shot(page, "stock-mobile-full.png", full=True)
             page.goto(url + "/alerts")
             expect(page.get_by_role("list", name="提醒规则")).to_contain_text("示例宽基", timeout=20000)
             no_sideways_scroll(page, 390)
             shot(page, "alerts-mobile.png", full=True)
-            # A holding's drawer on a phone: the backend's digits, its source and time, and the plan.
+            # A holding's page on a phone: the position in its account, its quote's source, and the plan.
             page.get_by_role("list", name="提醒规则").locator("li").filter(has_text="示例宽基").first.click()
-            drawer = page.get_by_role("dialog", name="示例宽基")
-            expect(drawer.get_by_role("region", name="持仓")).to_contain_text("长期账户", timeout=20000)
+            expect(main.get_by_role("region", name="持仓")).to_contain_text("长期账户", timeout=20000)
             no_sideways_scroll(page, 390)
-            shot(page, "drawer-holding-mobile.png")
-            page.keyboard.press("Escape")
+            shot(page, "stock-holding-mobile.png", full=True)
             results["mobile_width"] = 390
             page.set_viewport_size({"width": 1440, "height": 900})
             stop(server)
@@ -538,20 +650,25 @@ with ExitStack() as stack:
             expect(add_button).to_have_attribute("aria-disabled", "true")
             assert page.locator(f"[id='{add_button.get_attribute('aria-describedby')}']").text_content() == "演示模式只读"
             expect(page.get_by_role("combobox", name="添加自选")).to_have_count(0)
-            table.locator("tbody tr").filter(has_text="示例白酒").first.get_by_text("示例白酒", exact=True).click()
-            drawer = page.get_by_role("dialog", name="示例白酒")
-            expect(drawer.get_by_role("button", name="移出自选")).to_have_attribute("aria-disabled", "true")
-            expect(drawer.get_by_role("button", name="设提醒")).to_have_attribute("aria-disabled", "true")
-            shot(page, "market-demo.png")
-            page.keyboard.press("Escape")
+            table.get_by_role("link", name="示例白酒", exact=True).click()
+            expect(main.get_by_role("button", name="移出自选")).to_have_attribute("aria-disabled", "true", timeout=20000)
+            for name in ("记一笔", "设提醒", "建计划", "问助手"):
+                expect(main.get_by_role("button", name=name)).to_have_attribute("aria-disabled", "true")
+            shot(page, "stock-demo.png")
+            # A stock without scripted bars has invented candles in the demo, and they say so.
+            page.goto(url + "/stock?ticker=NASDAQ:DEMO")
+            expect(main.get_by_role("img", name=re.compile("示例研究标的 日线"))).to_be_visible(timeout=20000)
+            expect(main.get_by_text("虚构日线")).to_be_visible()
             page.goto(url + "/alerts")
             expect(page.get_by_role("table", name="提醒规则")).to_contain_text("示例宽基", timeout=20000)
             expect(page.get_by_role("button", name="新建提醒")).to_have_attribute("aria-disabled", "true")
             # The heartbeat the non-demo monitor just wrote is fresh, but no monitor runs in the demo: the
             # monitor line says so, and so does an enabled rule (暂停检查 with that reason, not 启用).
             expect(page.get_by_text("演示模式不检查提醒").first).to_be_visible()
-            skipped = page.get_by_role("table", name="提醒规则").locator("tbody tr").filter(has_text="暂停检查")
-            expect(skipped.first).to_contain_text("演示模式不检查提醒")
+            # (The rules share the reason, so the list says it once, under the rows.)
+            rules = page.get_by_role("table", name="提醒规则")
+            expect(rules.locator("tbody tr").filter(has_text="暂停检查").first).to_be_visible()
+            expect(rules.locator("tfoot")).to_contain_text("暂停检查的原因：演示模式不检查提醒")
             shot(page, "alerts-demo.png", full=True)
             results["demo"] = "passed"
 

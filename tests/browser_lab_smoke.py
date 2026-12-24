@@ -86,6 +86,20 @@ with ExitStack() as stack:
         result = page.request.get(f"http://127.0.0.1:{backend_port}/api/lab/runs/{identifier}").json()["result"]
         assert result["execution"]["model_calls"] == 0
         assert result["dataset"]["synthetic"]
+        # The result opens with one sentence that goes the way the test figure goes, and calls made-up data made up.
+        conclusion = page.locator("[data-lab-conclusion]").inner_text()
+        improvement = result["metrics"]["test"]["improvement_pct"]
+        said = "差不多" if abs(improvement) < .05 else "好 " if improvement > 0 else "差 "
+        assert conclusion.startswith("在没见过的数据上") and said in conclusion and "合成的演示数据" in conclusion, (improvement, conclusion)
+        if improvement <= 0:
+            assert "不能据此判断有预测能力" in conclusion, conclusion
+        expect(page.get_by_text("粗略模拟：不含整手、T+1、涨跌停和印花税")).to_be_visible()
+        # The views are tabs; the old way out to the backtest is gone (it has its own entry).
+        page.get_by_role("tab", name="接入与安排", exact=True).click()
+        expect(page.get_by_role("heading", name="自动研究安排", exact=True)).to_be_visible()
+        assert page.get_by_text("经典回测工具").count() == 0
+        page.get_by_role("tab", name="研究实验", exact=True).click()
+        expect(page.get_by_role("heading", name="测试期净值与基准", exact=True)).to_be_visible()
         exported = page.request.get(f"http://127.0.0.1:{backend_port}/api/lab/runs/{identifier}/export")
         assert exported.status == 200 and identifier in exported.headers["content-disposition"]
         cli = subprocess.run([sys.executable, str(ROOT / "scripts/research.py"), "--url",

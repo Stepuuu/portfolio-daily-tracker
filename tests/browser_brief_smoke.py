@@ -4,12 +4,13 @@ A demo portfolio with an opening-balance ledger, an active plan for ``SHA:DEMO``
 target 66) and scripted quotes (``fake_quotes.json``) whose ``now`` drives the clock of the brief
 scheduler (``browser_brief_app``). The journey on Tuesday 2026-11-17: at 08:00 both briefs are still to
 come; at 09:00 生成 makes the pre-market brief (an index row with its source and time, the distance to
-the plan's stop, Hong Kong's missing indices as 不可用, the news section's 数据源不可用 in fake mode);
+the plan's stop; Hong Kong's missing indices and the news source that is off fold into one line of what is
+不可用, apart from the line of zeros; every fact the backend gave is on the page, counted);
 a buy at 62 breaks the plan; at 15:50 a quote outage makes the post-market run fail with its reason and
 重新生成 (and says when it is retried); after the quotes return, 重新生成 makes it, and the plan check
 lists 超出计划入场区间 with a link to the plan. Date navigation keeps the chosen date in the URL and
-keyboard focus on the control used. 1100 px keeps two columns, 390 px stacks them without sideways
-scrolling; demo mode shows the seeded briefs read-only and its start-up writes nothing. No page errors.
+keyboard focus on the control used. 1100 px keeps two columns, 390 px stacks them, the newest brief
+first, without sideways scrolling; demo mode shows the seeded briefs read-only and its start-up writes nothing. No page errors.
 Every demo is made for the scenario's day (``--today``), never the real date. Set TRACKER_SCREENSHOT_DIR
 to keep screenshots.
 """
@@ -106,6 +107,34 @@ def full_screenshot(page, path):
     page.set_viewport_size(size)
 
 
+def reachable(region, brief):
+    """Every fact of the brief stands in the column once, with its name and its source; a warning is in the open."""
+    facts = [fact for section in brief["sections"] for fact in section["facts"]]
+    shown = region.locator("[data-fact]")
+    assert shown.count() == len(facts), (shown.count(), len(facts))
+    text = region.evaluate("node => node.textContent")
+    titles = {section["title"] for section in brief["sections"]}
+    for section in brief["sections"]:
+        assert section["title"] in text, section["title"]
+        for fact in section["facts"]:
+            # A section's own count stands beside its title instead of under a name of its own.
+            assert fact["label"] in text or section["title"] in titles and fact is section["facts"][0], fact["label"]
+            if fact["source"] and fact["source"] != "fake":
+                assert fact["source"] in text, fact["source"]
+            # The sentence of the fact: all of it, but for the value it repeats and marks that only separate its parts.
+            for part in re.split(r"[\s，；：、（）()]+", fact["text"] or ""):
+                assert part in text or part.replace("不可用", "") in text, (fact["label"], part)
+    warnings = [fact for fact in facts if fact.get("level") == "warning"]
+    marks = region.get_by_label("需要注意", exact=True)
+    assert sum(mark.is_visible() for mark in marks.all()) >= len(warnings), len(warnings)
+    # What is not known and what is zero never share a line.
+    unknown, zero = region.locator("summary", has_text="项不可用"), region.locator("summary", has_text="无需处理")
+    if unknown.count():
+        assert region.locator("details", has=unknown).get_by_text("0", exact=True).count() == 0
+    if zero.count():
+        assert region.locator("details", has=zero).get_by_text("不可用", exact=True).count() == 0
+
+
 def activated_plan(env, moment, body):
     """Create and activate a plan as of ``moment`` on the scripted clock; returns its id.
 
@@ -199,16 +228,35 @@ with ExitStack() as stack:
         index = overnight.get_by_role("listitem").filter(has_text="上证指数").first
         expect(index).to_contain_text("+0.52%")
         expect(index).to_contain_text("模拟行情 11-16 15:00")
-        expect(overnight.get_by_role("listitem").filter(has_text="港股指数").first).to_contain_text("不可用")
+        # Hong Kong's indices have no quote, and the news source is off: one amber line, opened for the reasons.
+        unknown = pre.locator("summary", has_text="项不可用")
+        expect(unknown).to_contain_text("港股指数")
+        expect(unknown).to_contain_text("公告与新闻")
+        missing = pre.get_by_role("group", name="隔夜与上一交易日行情")
+        expect(missing).to_have_count(0)
+        unknown.click()
+        expect(missing.get_by_role("listitem").filter(has_text="港股指数").first).to_contain_text("不可用")
         levels = pre.get_by_role("region", name="止损与目标距离")
         # The demo has two accounts: the row names the holding's account ("示例宽基（长期账户） 止损 54.00").
         stop_row = levels.get_by_role("listitem").filter(has_text=re.compile(r"示例宽基.* 止损 54")).first
         expect(stop_row).to_contain_text("11.18%")   # (60.80 - 54) / 60.80
         expect(stop_row).to_contain_text(f"距止损还有 11.18%（计划 #{plan_id}")
-        news = pre.get_by_role("region", name="公告与新闻")
-        expect(news.get_by_text("数据源不可用", exact=True).first).to_be_visible()
+        news = pre.get_by_role("group", name="公告与新闻")
+        expect(news).to_contain_text("数据源不可用")
         expect(news).to_contain_text("模拟行情模式（TRACKER_QUOTE_SOURCE=fake）不联网查询公告与新闻")
         expect(news).to_contain_text("未查询")
+        # Zeros fold into another line; the strip names the figures the morning is about.
+        zeros = pre.locator("summary", has_text="无需处理")
+        expect(zeros).to_contain_text("到期复查")
+        expect(zeros).not_to_contain_text("公告与新闻")
+        strip = pre.get_by_role("group", name="盘前简报概览")
+        for name in ("标普500指数", "距止损最近", "触发提醒", "到期复查"):
+            expect(strip.get_by_text(name, exact=True)).to_be_visible()
+        expect(strip).to_contain_text("-11.18%")   # signed, as on the plans and alerts pages
+        # A holding without a stop or target leads to its plan's form.
+        bare = pre.get_by_role("listitem").filter(has_text="未设止损或目标").get_by_role("link", name="示例研究标的")
+        expect(bare).to_have_attribute("href", re.compile(r"^/plans\?new=NASDAQ:DEMO&account="))
+        reachable(pre, page.request.get(f"{api}/briefs?date={DAY}").json()["items"]["premarket"]["brief"])
         expect(pre.get_by_role("button", name="重新生成")).to_have_count(0)
         if capture:
             full_screenshot(page, capture / "brief-premarket.png")
@@ -247,8 +295,11 @@ with ExitStack() as stack:
         expect(link).to_have_attribute("href", f"/plans?plan={plan_id}")
         trades = post.get_by_role("region", name="今日成交")
         expect(trades).to_contain_text("100 股 × 62.00 = ¥6,200.00，费用 ¥5.00")
-        pnl = post.get_by_role("region", name="盈亏归因")
+        pnl = post.get_by_role("region", name="今日贡献")
         expect(pnl.get_by_role("listitem").filter(has_text="今日盈亏合计").first).to_be_visible()
+        expect(pnl.get_by_role("list", name="今日贡献")).to_contain_text("示例宽基")
+        expect(post.get_by_role("group", name="盘后简报概览").get_by_text("今日盈亏", exact=True)).to_be_visible()
+        reachable(post, page.request.get(f"{api}/briefs?date={DAY}").json()["items"]["postmarket"]["brief"])
         if capture:
             full_screenshot(page, capture / "brief-desktop.png")
         link.click()
@@ -285,7 +336,7 @@ with ExitStack() as stack:
         expect(post.get_by_text("15:50 生成", exact=True)).to_be_visible(timeout=20000)
         page.wait_for_timeout(300)
         left, right = pre.bounding_box(), post.bounding_box()
-        assert right["y"] > left["y"] + left["height"] - 1, (left, right)
+        assert left["y"] > right["y"] + right["height"] - 1, ("the newest brief comes first", left, right)
         widths = page.evaluate("[document.documentElement.scrollWidth, document.body.scrollWidth]")
         assert max(widths) <= 390, widths
         main = page.evaluate("(() => { const m = document.getElementById('main'); return [m.scrollWidth, m.clientWidth] })()")
@@ -309,7 +360,10 @@ with ExitStack() as stack:
         expect(page).to_have_url(re.compile(rf"/review(\?date={stored[0][1]})?$"))
         expect(pre.get_by_text("演示数据 · 08:45 生成", exact=True)).to_be_visible()
         expect(post.get_by_text("演示数据 · 15:45 生成", exact=True)).to_be_visible()
-        expect(post.get_by_role("region", name="盈亏归因")).to_be_visible()
+        expect(post.get_by_role("region", name="今日贡献")).to_be_visible()
+        seeded = page.request.get(f"{api}/briefs?date={stored[0][1]}").json()["items"]
+        reachable(pre, seeded["premarket"]["brief"])
+        reachable(post, seeded["postmarket"]["brief"])
         expect(page.get_by_role("button", name="生成", exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name="重新生成")).to_have_count(0)
         refused = page.request.post(f"{api}/routines/premarket/run")

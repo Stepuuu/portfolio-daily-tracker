@@ -8,6 +8,7 @@ import { hiddenRoutes, navPages, redirects } from './routes'
 function NotFound() {
   return (
     <EmptyState
+      page
       title="页面不存在"
       description="这个地址没有对应的页面，可能已经移动。"
       action={<Link to="/" className="text-body text-accent underline-offset-4 hover:underline">回到今日</Link>}

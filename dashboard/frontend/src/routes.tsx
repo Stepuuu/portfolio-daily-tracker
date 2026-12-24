@@ -5,20 +5,30 @@
 // exists), e.g. in `market`:
 //   { path: '/alerts', label: '提醒', element: lazy(() => import('./pages/Alerts')), modes: DESK },
 // A moved page adds one line to `redirects`. Keep this file free of JSX: tests/routes.test.mjs loads it.
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import { lazy as reactLazy, type ComponentType, type LazyExoticComponent } from 'react'
 import { BookOpen, CalendarCheck, CandlestickChart, FlaskConical, Home, Settings, type LucideIcon } from 'lucide-react'
 import type { Mode } from './lib/navigation'
+import type { FeatureName } from './services/app'
 
 export type { Mode }
+
+type PageLoad = () => Promise<{ default: ComponentType }>
+
+/** A page read when it is opened, or before that by `load` (components/shell/pagePrefetch.ts). */
+const lazy = (load: PageLoad) => Object.assign(reactLazy(load), { load })
 
 export interface PageRoute {
   /** Absolute path; `/*` at the end lets the page own the paths below it. */
   path: string
   /** Tab and title text. */
   label: string
-  element: LazyExoticComponent<ComponentType>
+  element: LazyExoticComponent<ComponentType> & { load: PageLoad }
   /** Modes that show the page; every mode when omitted. Elsewhere the URL goes to the mode's first page. */
   modes?: Mode[]
+  /** Only when the backend has this optional part (`useFeature`); without it the URL goes to the first page. */
+  feature?: FeatureName
+  /** Hidden pages: the navigation entry they are marked under (`lab`: in research-only mode). */
+  under?: { default: string; lab?: string }
   /** Rendered without the app shell (full-screen pages such as the UI gallery or a setup wizard). */
   bare?: boolean
 }
@@ -27,8 +37,10 @@ export interface NavSection {
   id: 'today' | 'market' | 'ledger' | 'review' | 'research' | 'settings'
   label: string
   icon: LucideIcon
-  /** The first page is where the section's navigation entry leads; more than one page shows tabs. */
+  /** The section's own link opens the first one the mode shows. */
   pages: PageRoute[]
+  /** Modes in which the section's link opens another of its pages. */
+  home?: Partial<Record<Mode, string>>
   /** Phones: an entry of its own in the bottom bar, or under 更多. */
   mobile: 'primary' | 'more'
 }
@@ -40,6 +52,7 @@ export const sections: NavSection[] = [
   {
     id: 'today', label: '今日', icon: Home, mobile: 'primary', pages: [
       { path: '/', label: '今日', element: lazy(() => import('./pages/Today')), modes: DESK },
+      { path: '/tracker', label: '收益与回撤', element: lazy(() => import('./pages/PortfolioTracker')), modes: DESK },
     ],
   },
   {
@@ -59,14 +72,15 @@ export const sections: NavSection[] = [
     id: 'review', label: '计划与复盘', icon: CalendarCheck, mobile: 'more', pages: [
       { path: '/review', label: '今日简报', element: lazy(() => import('./pages/review/Brief')), modes: DESK },
       { path: '/plans', label: '计划', element: lazy(() => import('./pages/review/Plans')), modes: DESK },
-      { path: '/tracker', label: '组合走势', element: lazy(() => import('./pages/PortfolioTracker')), modes: DESK },
       { path: '/notes', label: '笔记', element: lazy(() => import('./pages/review/Notes')), modes: DESK },
     ],
   },
   {
-    id: 'research', label: '研究', icon: FlaskConical, mobile: 'more', pages: [
-      { path: '/lab', label: '工作台', element: lazy(() => import('./pages/ResearchLab')) },
+    id: 'research', label: '研究', icon: FlaskConical, mobile: 'more', home: { lab: '/lab' }, pages: [
       { path: '/backtest', label: '回测', element: lazy(() => import('./pages/research/Backtest')) },
+      { path: '/trades', label: '交易复盘', element: lazy(() => import('./pages/trades/Trades')), modes: DESK },
+      { path: '/reports', label: '公司研报', element: lazy(() => import('./pages/reports/Reports')), feature: 'research_reports' },
+      { path: '/lab', label: '工作台', element: lazy(() => import('./pages/ResearchLab')) },
     ],
   },
   {
@@ -77,10 +91,7 @@ export const sections: NavSection[] = [
   },
 ]
 
-/**
- * Old paths (v3.2 pages and links) and where they live now; the query and hash travel with them. `/tracker`
- * stays a page until 组合走势 moves to `/history` (UI-4).
- */
+/** Old paths (v3.2 pages and links) and where they live now; the query and hash travel with them. */
 export const redirects: { from: string; to: string }[] = [
   { from: '/portfolio', to: '/ledger' },
   { from: '/dashboard', to: '/' },
@@ -93,9 +104,12 @@ export const redirects: { from: string; to: string }[] = [
 
 /** Routes outside the navigation. The UI gallery exists in development builds only. */
 export const hiddenRoutes: PageRoute[] = [
-  { path: '/setup', label: '设置向导', element: lazy(() => import('./pages/setup/Setup')) },
+  // `/stock?ticker=EXCH:CODE` (components/stock `stockHref`): where every stock name leads, in every mode.
+  { path: '/stock', label: '股票', element: lazy(() => import('./pages/market/Stock')), under: { default: '/market', lab: '/backtest' } },
+  { path: '/reports/:id', label: '研报', element: lazy(() => import('./pages/reports/Report')), feature: 'research_reports', under: { default: '/reports' } },
+  { path: '/setup', label: '设置向导', element: lazy(() => import('./pages/setup/Setup')), under: { default: '/settings' } },
   // A section of 设置 (features/settings/sections.ts); the navigation's entry is `/settings`.
-  { path: '/settings/:section', label: '设置', element: lazy(() => import('./pages/settings/Settings')) },
+  { path: '/settings/:section', label: '设置', element: lazy(() => import('./pages/settings/Settings')), under: { default: '/settings' } },
   ...(import.meta.env.DEV
     ? [{ path: '/__ui/*', label: '组件库', element: lazy(() => import('./pages/dev/UiGallery')), bare: true }]
     : []),
