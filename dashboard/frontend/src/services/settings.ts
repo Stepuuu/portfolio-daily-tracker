@@ -4,6 +4,7 @@
 import api from './api'
 import type { GenericProposal } from '@/features/pending/proposals'
 import { MEMORY_PROPOSAL_KINDS } from '@/features/settings/memory'
+import { languageHeaders, t } from '@/lib/i18n'
 
 // -- the chat model (`/api/settings/config`, the v3 configuration's API groups) ---------------------
 
@@ -28,7 +29,7 @@ export async function fetchChatConfig(): Promise<ChatConfig> {
 
 async function post(path: string, body: Record<string, string>): Promise<void> {
   const response = (await api.post<{ success?: boolean; error?: string }>(path, body)).data
-  if (response?.success === false) throw new Error(response.error || '配置更新失败')
+  if (response?.success === false) throw new Error(response.error || t('配置更新失败'))
 }
 
 /**
@@ -40,11 +41,11 @@ export async function saveChatModel(current: ChatConfig, group: string, model: s
   try {
     if (group !== current.current_api_group) {
       await post('/settings/api-group', { group_name: group })
-      changed.push('API 组')
+      changed.push(t('API 组'))
     }
     if (model !== current.current_model || changed.length) {
       await post('/settings/model', { model_id: model })
-      changed.push('模型')
+      changed.push(t('模型'))
     }
   } catch (error) {
     if (changed.length) throw new PartialSave(changed, error)
@@ -58,7 +59,7 @@ export class PartialSave extends Error {
   saved: string[]
   reason: unknown
   constructor(saved: string[], reason: unknown) {
-    super(`${saved.join('、')}已更新，但后续保存失败`)
+    super(t('{list}已更新，但后续保存失败', { list: saved.join(t('、')) }))
     this.saved = saved
     this.reason = reason
   }
@@ -100,7 +101,7 @@ export const ROUTINES_KEY = ['routines-status'] as const
 /** Run today's routine now (202 with the backend's message; 409 when the scheduler is not running). */
 export async function runRoutine(kind: string): Promise<string> {
   const body = (await api.post<{ message?: string }>(`/routines/${encodeURIComponent(kind)}/run`)).data
-  return body?.message || '已安排运行，稍后刷新状态查看结果。'
+  return body?.message || t('已安排运行，稍后刷新状态查看结果。')
 }
 
 // -- files ----------------------------------------------------------------------------------------------
@@ -114,7 +115,7 @@ export const DESK_BACKUP_URL = '/api/desk/backup.sqlite3'
  * backend's own words instead of being saved as the file.
  */
 export async function downloadFile(url: string, filename: string): Promise<void> {
-  const response = await fetch(url, { credentials: 'same-origin' })
+  const response = await fetch(url, { credentials: 'same-origin', headers: languageHeaders() })
   if (!response.ok) {
     let detail = ''
     try {
@@ -123,7 +124,7 @@ export async function downloadFile(url: string, filename: string): Promise<void>
     } catch {
       // not JSON: the status says enough
     }
-    throw new Error(detail || `下载失败（${response.status}）`)
+    throw new Error(detail || t('下载失败（{status}）', { status: response.status }))
   }
   const href = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')

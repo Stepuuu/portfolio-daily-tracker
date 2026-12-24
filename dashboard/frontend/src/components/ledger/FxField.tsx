@@ -9,6 +9,8 @@ import { shortTime, statusChip } from '@/features/today/quoteStatus'
 import { DISPLAY_ZONE, sourceLabel } from '@/features/today/session'
 import type { FxEntry } from '@/features/today/types'
 import type { RateFill } from '@/features/ledger/entry'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** A reference rate the form may offer: verified (live, delayed or a known close) and present. */
 export function usableRate(fx: FxEntry | undefined): string | null {
@@ -27,7 +29,7 @@ export function ReferenceRate({ currency, fx, today, onUse }: {
   currency: string; fx: FxEntry | undefined; today: string | null; onUse?: (fill: RateFill) => void
 }) {
   if (!fx || fx.status === 'unavailable' || !fx.rate) {
-    return <span>参考汇率不可用{fx?.reason ? `（${fx.reason}）` : ''}，请按银行实际汇率填写</span>
+    return <span>{tx('参考汇率不可用{reasonPart}，请按银行实际汇率填写', { reasonPart: fx?.reason ? t('（{reason}）', { reason: fx.reason }) : '' })}</span>
   }
   const chip = statusChip({ ...fx, fetched_at: null, session_date: null }, today, false, null, false)
   const time = shortTime(fx.quote_time, today)
@@ -35,12 +37,11 @@ export function ReferenceRate({ currency, fx, today, onUse }: {
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className={numeric}>
-        参考汇率 1 {currency} = {fmtNumber(fx.rate, { digits: 4, exact: true })} CNY
-        {fx.source && ` · ${sourceLabel(fx.source)}`}{time && ` ${time}`}
+        {tx('参考汇率 1 {currency} = {rate} CNY{source}{time}', { currency, rate: fmtNumber(fx.rate, { digits: 4, exact: true }), source: fx.source && ` · ${sourceLabel(fx.source)}`, time: time && ` ${time}` })}
       </span>
       {chip && <Badge tone={chip.tone} title={chip.title}>{chip.label}</Badge>}
       {onUse && fill && (
-        <Button size="sm" variant="ghost" className="-my-1 text-accent hover:text-accent" onClick={() => onUse(fill)}>按参考汇率</Button>
+        <Button size="sm" variant="ghost" className="-my-1 text-accent hover:text-accent" onClick={() => onUse(fill)}>{t('按参考汇率')}</Button>
       )}
     </span>
   )
@@ -69,18 +70,18 @@ export function FxField({ currency, value, onChange, onUse, fill, fx, today, dat
   const hint = taken ? (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className={numeric}>
-        已按参考汇率填入{taken.source ? ` · ${taken.source}` : ''}{taken.time ? ` ${day ?? ''} ${shortTime(taken.time, null)}` : ''}
+        {tx('已按参考汇率填入{sourcePart}{timePart}', { sourcePart: taken.source ? ` · ${taken.source}` : '', timePart: taken.time ? ` ${day ?? ''} ${shortTime(taken.time, null)}` : '' })}
       </span>
       {otherDay
-        ? <Badge tone="warn" title={`这是 ${day} 的参考汇率，不是 ${date} 的汇率；请按银行实际汇率核对`}>{day === today ? '今天' : day}的汇率</Badge>
-        : <Badge tone="warn" title="参考汇率不是银行实际成交汇率">参考</Badge>}
+        ? <Badge tone="warn" title={t('这是 {day} 的参考汇率，不是 {date} 的汇率；请按银行实际汇率核对', { day, date })}>{tx('{dayPart}的汇率', { dayPart: day === today ? t('今天') : day })}</Badge>
+        : <Badge tone="warn" title={t('参考汇率不是银行实际成交汇率')}>{t('参考')}</Badge>}
     </span>
   ) : (
     <ReferenceRate currency={currency} fx={fx} today={today} onUse={onUse} />
   )
   return (
-    <Field label={`汇率（1 ${currency} = ? CNY）`} required error={error} hint={hint}>
-      <NumberInput value={value} onValueChange={onChange} suffix="CNY" placeholder="银行实际汇率" />
+    <Field label={t('汇率（1 {currency} = ? CNY）', { currency })} required error={error} hint={hint}>
+      <NumberInput value={value} onValueChange={onChange} suffix="CNY" placeholder={t('银行实际汇率')} />
     </Field>
   )
 }

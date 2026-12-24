@@ -5,6 +5,7 @@
 // query, the empty one included, and for cached answers; an empty list never claims there are no holdings
 // when they could not be read.
 import type { InstrumentSearch } from '../../lib/instrument.ts'
+import { t } from '../../lib/i18n.ts'
 
 /** One source the search left out (`omitted[]` of the answer). */
 export interface SearchOmission {
@@ -25,9 +26,9 @@ export function pickerNotices(data: InstrumentSearch | null, query: string): Pic
   const entries = (data as (InstrumentSearch & { omitted?: SearchOmission[] | null }) | null)?.omitted ?? []
   const omitted = entries.map((entry) => entry?.reason).filter((reason): reason is string => Boolean(reason))
   const emptyText = query
-    ? `没有找到“${query}”。可以直接输入代码，如 600519、00700、AAPL。`
+    ? t('没有找到“{query}”。可以直接输入代码，如 600519、00700、AAPL。', { query })
     : omitted.length
-      ? '持仓或自选暂时读不到，见下方说明。输入代码或名称仍可搜索。'
-      : '还没有持仓或自选。输入代码或名称搜索。'
+      ? t('持仓或自选暂时读不到，见下方说明。输入代码或名称仍可搜索。')
+      : t('还没有持仓或自选。输入代码或名称搜索。')
   return { omitted, indexReason: data?.index_reason || null, emptyText }
 }

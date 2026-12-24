@@ -7,6 +7,7 @@ import { decCmp, decDiv, decMul, decNeg, decSign } from '../ledger/decimal.ts'
 import { byCurrency } from './parts.ts'
 import { missingSummary, isZeroAmount } from './totals.ts'
 import type { Quality, TodayAccount, TodayPayload, TodayRow } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type RowKind = 'position' | 'closed' | 'cash' | 'fund'
 
@@ -61,7 +62,7 @@ function cashRows(account: TodayAccount): HoldingRow[] {
     .map(([currency, amount]) => ({
       key: `${account.name}\u0000cash\u0000${currency}`, account: account.name, kind: 'cash' as const, ticker: null,
       // A balance below zero is borrowed: it is never listed as cash.
-      name: `${decSign(amount) === -1 ? '融资负债' : '现金'} ${currency}`, currency, position: null, amount, debt: decSign(amount) === -1,
+      name: `${decSign(amount) === -1 ? t('融资负债') : t('现金')} ${currency}`, currency, position: null, amount, debt: decSign(amount) === -1,
     }))
 }
 
@@ -78,7 +79,7 @@ export function holdingRows(payload: Pick<TodayPayload, 'accounts'> | undefined)
     rows.push(...cashRows(account))
     if (account.fund_cny !== null && !isZeroAmount(account.fund_cny)) {
       rows.push({
-        key: `${account.name}\u0000fund`, account: account.name, kind: 'fund', ticker: null, name: '基金（合计）',
+        key: `${account.name}\u0000fund`, account: account.name, kind: 'fund', ticker: null, name: t('基金（合计）'),
         currency: 'CNY', position: null, amount: account.fund_cny,
       })
     }
@@ -104,12 +105,12 @@ export function cashParts(account: { cash?: Record<string, string | null>; fund_
   return [
     ...cash.map(([currency, amount], index) => ({
       // An unknown balance has no sign to go by.
-      key: currency, label: [index ? '' : '现金', amount === null ? currency : ''].filter(Boolean).join(' '), amount: fmtAmount(amount, currency), debt: false,
+      key: currency, label: [index ? '' : t('现金'), amount === null ? currency : ''].filter(Boolean).join(' '), amount: fmtAmount(amount, currency), debt: false,
     })),
     ...(account.fund_cny !== null && !isZeroAmount(account.fund_cny)
-      ? [{ key: 'fund', label: '基金', amount: fmtAmount(account.fund_cny, 'CNY'), debt: false }] : []),
+      ? [{ key: 'fund', label: t('基金'), amount: fmtAmount(account.fund_cny, 'CNY'), debt: false }] : []),
     ...debts.map(([currency, amount], index) => ({
-      key: currency, label: index ? '' : '融资负债', amount: fmtAmount(decNeg(amount), currency), debt: true,
+      key: currency, label: index ? '' : t('融资负债'), amount: fmtAmount(decNeg(amount), currency), debt: true,
     })),
   ]
 }
@@ -208,7 +209,7 @@ export function weightEstimate(
   totalsReason: string | null = null,
 ): string | null {
   if (row.weight_pct === null || (!row.estimated && totalsQuality === 'complete')) return null
-  return `估算：${(row.estimated ? row.estimated_reason : null) ?? totalsReason ?? '组合中有未经核实的价格或汇率'}`
+  return t('估算：{estimatedPart}', { estimatedPart: (row.estimated ? row.estimated_reason : null) ?? totalsReason ?? t('组合中有未经核实的价格或汇率') })
 }
 
 /** Every weight in the table is an estimate (with an estimated total they all are): the account lines say so, not each row. */
@@ -220,7 +221,7 @@ export function weightsEstimated(rows: HoldingRow[], totalsQuality: Quality | un
 /** The first non-verified input behind estimated totals, as the 估算 title names it ("SHA:600519：…"). */
 export function totalsEstimateReason(payload: Pick<TodayPayload, 'totals'> | undefined): string | null {
   const estimate = payload?.totals.estimated?.[0]
-  return estimate ? `${estimate.ticker ?? (estimate.currency ? `汇率 ${estimate.currency}` : '部分持仓')}：${estimate.reason}` : null
+  return estimate ? t('{ticker}：{reason}', { ticker: estimate.ticker ?? (estimate.currency ? t('汇率 {currency}', { currency: estimate.currency }) : t('部分持仓')), reason: estimate.reason }) : null
 }
 
 /**

@@ -1,6 +1,7 @@
 // Navigation rules over the route table in src/routes.tsx: which sections and pages a mode shows, which
 // page a URL belongs to, and where redirects lead. Pure TypeScript with structural types, so node tests
 // can check the real table.
+import { t } from './i18n.ts'
 
 /** full: everything. lab (TRACKER_LAB_ONLY=1): research and settings only. demo: everything, read-only. */
 export type Mode = 'full' | 'lab' | 'demo'
@@ -38,12 +39,12 @@ export interface Redirect {
 }
 
 /** Why write controls are disabled in demo mode (the backend refuses every write there). */
-export const DEMO_REASON = '演示模式只读'
+export const DEMO_REASON = t('演示模式只读')
 /** Why the chat assistant's settings cannot be saved in research-only mode: that launcher starts no assistant. */
-export const NO_ASSISTANT_REASON = '研究模式没有启动对话助手，对话模型请在完整模式下保存'
+export const NO_ASSISTANT_REASON = t('研究模式没有启动对话助手，对话模型请在完整模式下保存')
 /** Why they are disabled while the backend's mode cannot be read (it may be a read-only demo). */
-export const UNKNOWN_MODE_REASON = '暂时无法确认运行模式，修改操作已暂停'
-const PENDING_REASON = '正在确认运行模式'
+export const UNKNOWN_MODE_REASON = t('暂时无法确认运行模式，修改操作已暂停')
+const PENDING_REASON = t('正在确认运行模式')
 
 export interface ResolvedMode {
   /** The mode navigation follows; undefined until the backend has answered. */
@@ -217,7 +218,7 @@ export function moreGroups<P extends PageLike, S extends SectionLike<P>>(section
 }
 
 /** The browser tab title: "回测 · 研究", or just "今日" when page and section share a name. */
-export function documentTitle<P extends PageLike, S extends SectionLike<P>>(match: { section: S; page: P } | null, app = '交易助手'): string {
+export function documentTitle<P extends PageLike, S extends SectionLike<P>>(match: { section: S; page: P } | null, app = t('交易助手')): string {
   if (!match) return app
   const { section, page } = match
   return [page.label, section.label !== page.label ? section.label : '', app].filter(Boolean).join(' · ')

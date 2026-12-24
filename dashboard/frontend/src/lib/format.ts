@@ -13,8 +13,9 @@
 //   full value one tap away in LongValue.
 // - Signs are explicit where asked (`signed`), zero has no sign, and "-0.001" rounded to 0.00 shows 0.00.
 import { pnlDirection, type PnlDirection } from './pnlColor.ts'
+import { language, t } from './i18n.ts'
 
-export const UNAVAILABLE = '不可用'
+export const UNAVAILABLE = t('不可用')
 
 export type Currency = 'CNY' | 'HKD' | 'USD'
 export type NumericInput = string | number | null | undefined
@@ -147,26 +148,30 @@ export function fmtMoney(value: NumericInput, currency: Currency | string, optio
   return SYMBOLS[currency] ? `${sign}${symbol}${body(rounded)}` : `${sign}${symbol} ${body(rounded)}`
 }
 
+/** The units of large figures, smallest first: how many places each takes off, and the most digits it shows before the point. */
+const UNITS = language() === 'en'
+  ? [{ sign: 'K', places: 3, upTo: 3 }, { sign: 'M', places: 6, upTo: 3 }, { sign: 'B', places: 9, upTo: Infinity }]
+  : [{ sign: '万', places: 4, upTo: 4 }, { sign: '亿', places: 8, upTo: Infinity }] // zh-ok: units of Chinese only
+
 /**
  * Short form for large headline figures: "12.31万", "¥1.20亿" (with a currency). Below 10,000 the
- * value is shown in full; `unit` keeps 万 for every size (one unit per column). Use only for Stat size="lg" and
+ * value is shown in full; `column` keeps 万 for every size (one unit per column). In English: K, M and B. Use only for Stat size="lg" and
  * put the exact value in its `exactTitle`.
  */
-export function fmtCompact(value: NumericInput, currency?: Currency | string, options: { signed?: boolean; unit?: '万' } = {}): string {
+export function fmtCompact(value: NumericInput, currency?: Currency | string, options: { signed?: boolean; column?: boolean } = {}): string {
   const decimal = parseDecimal(value)
   if (!decimal) return UNAVAILABLE
   const prefix = currency ? currencySymbol(currency) + (SYMBOLS[currency] ? '' : ' ') : ''
   let rounded = round(decimal, 2)
   let unit = ''
-  if (options.unit) {
-    rounded = round(shift(decimal, -4), 2)
-    unit = options.unit
+  if (options.column) {
+    rounded = round(shift(decimal, -UNITS[0].places), 2)
+    unit = UNITS[0].sign
   } else if (rounded.int.length >= 5) {
-    rounded = round(shift(decimal, -4), 2)
-    unit = '万'
-    if (rounded.int.length >= 5) {
-      rounded = round(shift(decimal, -8), 2)
-      unit = '亿'
+    for (const { sign, places, upTo } of UNITS) {
+      rounded = round(shift(decimal, -places), 2)
+      unit = sign
+      if (rounded.int.length <= upTo) break
     }
   }
   return `${signOf(rounded, Boolean(options.signed))}${prefix}${body(rounded)}${unit}`
@@ -249,7 +254,7 @@ export function fmtLong(value: NumericInput, format: (value: NumericInput) => st
   const short = format(`${rounded.negative ? '-' : ''}${rounded.int}${places ? `.${places}` : ''}`)
   if (/^0*$/.test(decimal.frac.slice(SHOWN_PLACES))) return { text: short }
   const full = format(value)
-  return { text: `≈${short}`, full, label: `约 ${short}，完整值 ${full}` }
+  return { text: `≈${short}`, full, label: t('约 {short}，完整值 {full}', { short, full }) }
 }
 
 /** A ratio as a plain decimal string in percent units, exactly ("0.0123" → "1.23"): for `fmtLong` of a ratio. */
@@ -304,7 +309,7 @@ function shorten(value: NumericInput, places: number, print: (decimal: Decimal) 
   const text = print(round(decimal, shown))
   if (/^0*$/.test(decimal.frac.slice(shown))) return { text }
   const full = print({ ...decimal, frac: decimal.frac.replace(/0+$/, '') })
-  return { text, full, label: `${text}，完整值 ${full}` }
+  return { text, full, label: t('{text}，完整值 {full}', { text, full }) }
 }
 
 const withSymbol = (decimal: Decimal, currency: Currency | string, signed: boolean) =>
@@ -351,9 +356,9 @@ const trimmed = (decimal: Decimal): Decimal => ({ ...decimal, frac: decimal.frac
 export function axisAmount(mark: number): string {
   const decimal = parseDecimal(mark)
   if (!decimal) return ''
-  const [places, unit] = decimal.int.length >= 9 ? [-8, '亿'] as const : decimal.int.length >= 5 ? [-4, '万'] as const : [0, ''] as const
-  const short = trimmed(shift(decimal, places))
-  return `${signOf(short, false)}${body(short)}${unit}`
+  const large = decimal.int.length >= 5 ? UNITS.find(({ places, upTo }) => decimal.int.length - places <= upTo) : undefined
+  const short = trimmed(large ? shift(decimal, -large.places) : decimal)
+  return `${signOf(short, false)}${body(short)}${large?.sign ?? ''}`
 }
 
 /** A ratio mark in percent: 0.05 → "5%", signed "+5%". */
@@ -444,13 +449,14 @@ export function fmtRelative(value: TimeInput, now: number | Date = Date.now(), o
   if (!date) return UNAVAILABLE
   const reference = now instanceof Date ? now.getTime() : now
   const seconds = Math.round((reference - date.getTime()) / 1000)
-  const suffix = seconds < 0 ? '后' : '前'
   const elapsed = Math.abs(seconds)
-  if (elapsed < 5) return '刚刚'
-  if (elapsed < 60) return `${elapsed} 秒${suffix}`
-  if (elapsed < 3600) return `${Math.floor(elapsed / 60)} 分钟${suffix}`
-  if (elapsed < 86400) return `${Math.floor(elapsed / 3600)} 小时${suffix}`
-  if (elapsed < 7 * 86400) return `${Math.floor(elapsed / 86400)} 天${suffix}`
+  if (elapsed < 5) return t('刚刚')
+  const ahead = seconds < 0
+  const n = Math.floor(elapsed < 60 ? elapsed : elapsed < 3600 ? elapsed / 60 : elapsed < 86400 ? elapsed / 3600 : elapsed / 86400)
+  if (elapsed < 60) return ahead ? t('{n} 秒后', { n }) : t('{n} 秒前', { n })
+  if (elapsed < 3600) return ahead ? t('{n} 分钟后', { n }) : t('{n} 分钟前', { n })
+  if (elapsed < 86400) return ahead ? t('{n} 小时后', { n }) : t('{n} 小时前', { n })
+  if (elapsed < 7 * 86400) return ahead ? t('{n} 天后', { n }) : t('{n} 天前', { n })
   return fmtDate(date, options)
 }
 
@@ -459,11 +465,11 @@ export function fmtRelative(value: TimeInput, now: number | Date = Date.now(), o
 
 export type NumberInputResult = { ok: true; value: string } | { ok: false; error: string }
 
-const THOUSANDS_REASON = '逗号和空格只能作千位分隔符（如 1,234.56），小数点请用“.”'
+const THOUSANDS_REASON = t('逗号和空格只能作千位分隔符（如 1,234.56），小数点请用“.”')
 
 function refuse(raw: string, reason: string): NumberInputResult {
   const shown = raw.trim()
-  return { ok: false, error: `未接受“${shown.length > 16 ? `${shown.slice(0, 16)}…` : shown}”：${reason}` }
+  return { ok: false, error: t('未接受“{countPart}”：{reason}', { countPart: shown.length > 16 ? `${shown.slice(0, 16)}…` : shown, reason }) }
 }
 
 /**
@@ -485,17 +491,17 @@ export function parseNumberInput(raw: string, options: { allowNegative?: boolean
     .replace(/[\s 　]+/g, ' ')
     .trim()
   if (text === '') return { ok: true, value: '' }
-  if (/^[+-]?[\d.,\s]*\d[eE][+-]?\d*$/.test(text)) return refuse(raw, '不支持科学计数法，请写出完整的数字')
-  if (/[¥￥$€£%元角分股份手]|HK|US|CN|RMB/i.test(text)) return refuse(raw, '只填数字，不要带货币符号、单位或百分号')
-  if (text.startsWith('+')) return refuse(raw, '正数不需要加“+”')
+  if (/^[+-]?[\d.,\s]*\d[eE][+-]?\d*$/.test(text)) return refuse(raw, t('不支持科学计数法，请写出完整的数字'))
+  if (/[¥￥$€£%元角分股份手]|HK|US|CN|RMB/i.test(text)) return refuse(raw, t('只填数字，不要带货币符号、单位或百分号')) // zh-ok: what may be typed
+  if (text.startsWith('+')) return refuse(raw, t('正数不需要加“+”'))
   if (text.includes('-')) {
-    if (!options.allowNegative) return refuse(raw, '不能为负数')
-    if (!/^-[^-]*$/.test(text)) return refuse(raw, '负数只在最前面写一个负号')
+    if (!options.allowNegative) return refuse(raw, t('不能为负数'))
+    if (!/^-[^-]*$/.test(text)) return refuse(raw, t('负数只在最前面写一个负号'))
   }
   const body = text.startsWith('-') ? text.slice(1) : text
-  if (/[^\d., ]/.test(body)) return refuse(raw, '只能输入数字和小数点')
+  if (/[^\d., ]/.test(body)) return refuse(raw, t('只能输入数字和小数点'))
   const [int, frac, ...more] = body.split('.')
-  if (more.length) return refuse(raw, '只能有一个小数点')
+  if (more.length) return refuse(raw, t('只能有一个小数点'))
   if (frac !== undefined && /[, ]/.test(frac)) return refuse(raw, THOUSANDS_REASON)
   let digits = int
   if (/[, ]/.test(int)) {

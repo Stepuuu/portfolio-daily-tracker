@@ -42,6 +42,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -53,43 +54,46 @@ OFFICIAL_KEY_ENV = {'api.openai.com': 'OPENAI_API_KEY', 'api.anthropic.com': 'AN
 # Names each service lists as current (checked 2026-12-24). They retire: look again before a release.
 PRESETS: List[Dict[str, Any]] = [
     {'id': 'deepseek', 'label': 'DeepSeek', 'group': 'deepseek', 'name': 'DeepSeek',
-     'description': 'DeepSeek 官方 API（OpenAI 兼容）', 'provider_type': 'openai',
+     'description': msg('DeepSeek 官方 API（OpenAI 兼容）'), 'provider_type': 'openai',
      'base_url': 'https://api.deepseek.com/v1', 'base_url_editable': False,
      'models': [{'id': 'deepseek-flash', 'name': 'DeepSeek Flash', 'supports_vision': True},
                 {'id': 'deepseek-v4-pro', 'name': 'DeepSeek V4 Pro', 'supports_vision': False}]},
-    {'id': 'openai', 'label': 'OpenAI', 'group': 'openai_official', 'name': 'OpenAI 官方',
-     'description': 'GPT 官方 API', 'provider_type': 'openai',
+    {'id': 'openai', 'label': 'OpenAI', 'group': 'openai_official', 'name': msg('OpenAI 官方'),
+     'description': msg('GPT 官方 API'), 'provider_type': 'openai',
      'base_url': 'https://api.openai.com/v1', 'base_url_editable': False,
      'models': [{'id': 'gpt-6-luna', 'name': 'GPT-6 Luna', 'supports_vision': True},
                 {'id': 'gpt-5.4', 'name': 'GPT-5.4', 'supports_vision': True}]},
-    {'id': 'anthropic', 'label': 'Anthropic', 'group': 'anthropic_official', 'name': 'Anthropic 官方',
-     'description': 'Claude 官方 API', 'provider_type': 'claude',
+    {'id': 'anthropic', 'label': 'Anthropic', 'group': 'anthropic_official', 'name': msg('Anthropic 官方'),
+     'description': msg('Claude 官方 API'), 'provider_type': 'claude',
      'base_url': 'https://api.anthropic.com/v1', 'base_url_editable': False,
      'models': [{'id': 'claude-opus-5-6', 'name': 'Claude Opus 5.6', 'supports_vision': True},
                 {'id': 'claude-sonnet-5-6', 'name': 'Claude Sonnet 5.6', 'supports_vision': True},
                 {'id': 'claude-haiku-5-5', 'name': 'Claude Haiku 5.5', 'supports_vision': True}]},
-    {'id': 'compatible', 'label': '兼容接口', 'group': 'openai_compatible', 'name': 'OpenAI-Compatible API',
-     'description': '任何 OpenAI 兼容接口（Ollama、vLLM、LiteLLM 或第三方聚合服务）', 'provider_type': 'openai',
+    {'id': 'compatible', 'label': msg('兼容接口'), 'group': 'openai_compatible', 'name': 'OpenAI-Compatible API',
+     'description': msg('任何 OpenAI 兼容接口（Ollama、vLLM、LiteLLM 或第三方聚合服务）'), 'provider_type': 'openai',
      'base_url': 'http://localhost:11434/v1', 'base_url_editable': True, 'models': []},
 ]
+
+#: The names the presets write into the configuration; an English page shows them in English.
+_KNOWN_NAMES = {str(preset['name']): preset['name'] for preset in PRESETS}
 PRESET_BY_ID = {preset['id']: preset for preset in PRESETS}
 
 FAILURES = {
-    'auth': '密钥无效或已失效（服务返回 401）。请检查 API 密钥。',
-    'forbidden': '密钥没有调用这个模型的权限（服务返回 403）。',
-    'not_found': '找不到接口或模型（服务返回 404）。请检查 API 地址和模型名称。',
-    'rejected': '请求被拒绝：模型名称或参数可能不受支持（服务返回 400）。',
-    'rate_limited': '请求过多或额度不足（服务返回 429）。请稍后再试或检查账户余额。',
-    'upstream': '模型服务暂时不可用（服务返回 5xx）。请稍后再试。',
-    'http': '模型服务拒绝了请求（HTTP 状态异常）。',
-    'timeout': f'模型服务在 {TEST_TIMEOUT_SECONDS} 秒内没有回应。',
-    'connection': '无法连接到模型服务。请检查 API 地址、网络或代理。',
-    'parse': '模型服务的回应无法解析。API 地址可能不是兼容的接口。',
-    'provider': '模型服务调用失败。',
-    'not_configured': '还没有保存模型设置。',
-    'no_key': '还没有保存 API 密钥。',
-    'bad_url': 'API 地址必须是 HTTP(S) 地址，不能包含用户名、密码、查询或片段。',
-    'new_address': 'API 地址或服务商与保存密钥时不同：请为新地址填写 API 密钥。已保存的密钥只会发往保存它时的地址。',
+    'auth': msg('密钥无效或已失效（服务返回 401）。请检查 API 密钥。'),
+    'forbidden': msg('密钥没有调用这个模型的权限（服务返回 403）。'),
+    'not_found': msg('找不到接口或模型（服务返回 404）。请检查 API 地址和模型名称。'),
+    'rejected': msg('请求被拒绝：模型名称或参数可能不受支持（服务返回 400）。'),
+    'rate_limited': msg('请求过多或额度不足（服务返回 429）。请稍后再试或检查账户余额。'),
+    'upstream': msg('模型服务暂时不可用（服务返回 5xx）。请稍后再试。'),
+    'http': msg('模型服务拒绝了请求（HTTP 状态异常）。'),
+    'timeout': msg('模型服务在 {test_timeout_seconds} 秒内没有回应。', test_timeout_seconds=TEST_TIMEOUT_SECONDS),
+    'connection': msg('无法连接到模型服务。请检查 API 地址、网络或代理。'),
+    'parse': msg('模型服务的回应无法解析。API 地址可能不是兼容的接口。'),
+    'provider': msg('模型服务调用失败。'),
+    'not_configured': msg('还没有保存模型设置。'),
+    'no_key': msg('还没有保存 API 密钥。'),
+    'bad_url': msg('API 地址必须是 HTTP(S) 地址，不能包含用户名、密码、查询或片段。'),
+    'new_address': msg('API 地址或服务商与保存密钥时不同：请为新地址填写 API 密钥。已保存的密钥只会发往保存它时的地址。'),
 }
 
 
@@ -301,7 +305,7 @@ def view() -> dict:
         model = config.get_current_model()
         source = _key_source(stored, effective)
         current = {
-            'preset': _preset_of(group_id), 'group': group_id, 'group_name': stored.get('name') or group_id,
+            'preset': _preset_of(group_id), 'group': group_id, 'group_name': _KNOWN_NAMES.get(stored.get('name')) or stored.get('name') or group_id,
             'base_url': shown_url(effective.get('base_url')), 'model': model,
             'supports_vision': _vision(effective, model),
             'key': {'configured': source is not None, 'source': source,
@@ -317,14 +321,14 @@ def summary() -> dict:
     """For the checklist: ``{configured, text}`` (never the key)."""
     current = view()['current']
     if current is None:
-        return {'configured': False, 'text': '还没有模型设置'}
-    name = f'{current["group_name"]} / {current["model"]}'
+        return {'configured': False, 'text': msg('还没有模型设置')}
+    name = msg('{group} / {model}', group=current['group_name'], model=current['model'])
     if current['key']['configured']:
-        where = f'密钥来自环境变量 {current["key"]["env"]}' if current['key']['source'] == 'env' else '密钥已保存'
-        return {'configured': True, 'text': f'{name}（{where}）'}
+        where = msg('密钥来自环境变量 {env}', env=current["key"]["env"]) if current['key']['source'] == 'env' else msg('密钥已保存')
+        return {'configured': True, 'text': msg('{name}（{where}）', name=name, where=where)}
     if current['local']:
-        return {'configured': True, 'text': f'{name}（本机服务，未设置密钥）'}
-    return {'configured': False, 'text': f'{name}：还没有 API 密钥'}
+        return {'configured': True, 'text': msg('{name}（本机服务，未设置密钥）', name=name)}
+    return {'configured': False, 'text': msg('{name}：还没有 API 密钥', name=name)}
 
 
 # -- saving -----------------------------------------------------------------------
@@ -334,25 +338,25 @@ def _text(body: dict, name: str, maximum: int) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str) or len(value) > maximum:
-        raise SetupError({'preset': '请选择服务商。', 'model': '模型名称无效。', 'base_url': FAILURES['bad_url'],
-                          'api_key': f'API 密钥无效（最多 {MAX_KEY_LENGTH} 个字符）。'}.get(name, '请求内容无效。'))
+        raise SetupError({'preset': msg('请选择服务商。'), 'model': msg('模型名称无效。'), 'base_url': FAILURES['bad_url'],
+                          'api_key': msg('API 密钥无效（最多 {max_key_length} 个字符）。', max_key_length=MAX_KEY_LENGTH)}.get(name, msg('请求内容无效。')))
     return value.strip()
 
 
 def parse_request(body: Any) -> dict:
     """Check a save request without echoing any of it: ``{preset, model, base_url, api_key, supports_vision}``."""
     if not isinstance(body, dict):
-        raise SetupError('请求内容必须是 JSON 对象。')
+        raise SetupError(msg('请求内容必须是 JSON 对象。'))
     unknown = set(body) - {'preset', 'model', 'base_url', 'api_key', 'supports_vision'}
     if unknown:
-        raise SetupError('请求里有不认识的字段。')
+        raise SetupError(msg('请求里有不认识的字段。'))
     preset_id = _text(body, 'preset', 40)
     if preset_id not in PRESET_BY_ID:
-        raise SetupError('请选择服务商。')
+        raise SetupError(msg('请选择服务商。'))
     preset = PRESET_BY_ID[preset_id]
     model = _text(body, 'model', 160) or ''
     if not MODEL.fullmatch(model):
-        raise SetupError('请填写模型名称（字母、数字和 _ . / : + -）。')
+        raise SetupError(msg('请填写模型名称（字母、数字和 _ . / : + -）。'))
     base_url = _text(body, 'base_url', 500)
     if preset['base_url_editable']:
         problem = check_base_url(base_url)
@@ -360,15 +364,15 @@ def parse_request(body: Any) -> dict:
             raise SetupError(problem)
         base_url = base_url.rstrip('/')
     elif base_url not in (None, '', preset['base_url']):
-        raise SetupError('这个服务商的 API 地址是固定的；其他地址请选择“兼容接口”。')
+        raise SetupError(msg('这个服务商的 API 地址是固定的；其他地址请选择“兼容接口”。'))
     else:
         base_url = preset['base_url']
     api_key = _text(body, 'api_key', MAX_KEY_LENGTH) or ''
     if api_key and (any(ch.isspace() or ord(ch) < 32 for ch in api_key) or not api_key.isascii()):
-        raise SetupError('API 密钥里有空格或无法识别的字符，请检查是否复制完整。')
+        raise SetupError(msg('API 密钥里有空格或无法识别的字符，请检查是否复制完整。'))
     vision = body.get('supports_vision')
     if vision is not None and not isinstance(vision, bool):
-        raise SetupError('“支持图片”只能是或否。')
+        raise SetupError(msg('“支持图片”只能是或否。'))
     return {'preset': preset_id, 'model': model, 'base_url': base_url, 'api_key': api_key, 'supports_vision': vision}
 
 
@@ -421,7 +425,7 @@ def save(request: dict) -> dict:
     if request['api_key']:
         group = _with_key(group, request['api_key'], preset['provider_type'])
     elif not _key_free(rules, group['base_url']):
-        raise SetupError(FAILURES['new_address'] if rules['saved_key'] else '请填写 API 密钥。')
+        raise SetupError(FAILURES['new_address'] if rules['saved_key'] else msg('请填写 API 密钥。'))
     group.setdefault('api_key', '')
     config.set(f'api_groups.{preset["group"]}', group)
     config.set('current_api_group', preset['group'])
@@ -496,5 +500,5 @@ async def test_connection(timeout: Optional[float] = None) -> dict:
         logger.warning('model connection test failed: %s (%s%s)', code, type(cause).__name__,
                        f', HTTP {status}' if status else '')
         return _failure(code, model=model, status=status)
-    return {'ok': True, 'code': 'ok', 'message': '连接成功：模型已回应。', 'model': model,
+    return {'ok': True, 'code': 'ok', 'message': msg('连接成功：模型已回应。'), 'model': model,
             'latency_ms': int((time.monotonic() - started) * 1000)}

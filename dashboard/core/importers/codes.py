@@ -52,6 +52,7 @@ from typing import Dict, Iterable, List, Optional
 from core.ledger import MARKETS, LedgerError, instrument
 from core.importers.values import clean
 from core.market.instruments import quote_key
+from core.texts import msg
 
 A_SHARE_PREFIXES = [
     ('60', 'SHA', 'stock'), ('68', 'SHA', 'stock'), ('50', 'SHA', 'fund'), ('51', 'SHA', 'etf'),
@@ -65,8 +66,8 @@ REPO_PREFIXES = ('204', '1318')
 BSE_PREFIXES = ('92', '4', '8')
 B_SHARE_PREFIXES = ('900', '200', '201')
 
-EXCHANGE_NAMES = {'SHA': '上交所', 'SHE': '深交所', 'HKG': '港股', 'NASDAQ': 'NASDAQ', 'NYSE': 'NYSE'}
-MARKET_NAMES = {**EXCHANGE_NAMES, 'BSE': '北交所'}
+EXCHANGE_NAMES = {'SHA': msg('上交所'), 'SHE': msg('深交所'), 'HKG': msg('港股'), 'NASDAQ': 'NASDAQ', 'NYSE': 'NYSE'}
+MARKET_NAMES = {**EXCHANGE_NAMES, 'BSE': msg('北交所')}
 US_EXCHANGES = ('NASDAQ', 'NYSE')
 B_SHARE = ('B 股：账本暂不支持 B 股（沪市 B 股以美元、深市 B 股以港币交易，账本按人民币记录沪深证券）。')
 

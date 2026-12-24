@@ -29,6 +29,36 @@
         document.documentElement.setAttribute('data-theme', theme)
       })()
     </script>
+    <script>
+      // Language bootstrap: the same key as src/lib/i18n.ts, chosen before any module is read. A saved language wins. Else
+      // the browser's: Chinese for any kind of Chinese, English for the rest. Somebody who has used the app in this browser
+      // before keeps Chinese, and is told once that there is English now (components/shell/LanguageSwitch.tsx).
+      (function () {
+        var language = null
+        try { language = localStorage.getItem('pdt.language') } catch (error) {}
+        if (language !== 'zh' && language !== 'en') {
+          var follows = language === 'browser'
+          language = /^zh\b/i.test(navigator.language || '') ? 'zh' : 'en'
+          if (language === 'en' && !follows) {
+            try {
+              for (var i = 0, used = false; i < localStorage.length; i += 1) {
+                var key = localStorage.key(i) || ''
+                if (key.indexOf('pdt.') === 0 || key === 'portfolio-research-draft-v1') used = true
+              }
+              if (used) {
+                language = 'zh'
+                localStorage.setItem('pdt.language-note', 'show')
+              }
+              localStorage.setItem('pdt.language', used ? 'zh' : 'browser')
+            } catch (error) {}
+          }
+        }
+        if (language === 'en') {
+          document.documentElement.lang = 'en'
+          document.title = 'Portfolio Daily Tracker'
+        }
+      })()
+    </script>
   </head>
   <body class="bg-bg text-fg">
     <div id="root"></div>

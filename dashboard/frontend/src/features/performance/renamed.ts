@@ -18,11 +18,11 @@ function browser(): Store | null {
   }
 }
 
-/** Called once at the start (main.tsx), before anything is stored. */
+/** Called once at the start (main.tsx), before anything is stored but the language (index.html). */
 export function noteRename(store: Store | null = browser()): void {
   try {
     if (!store || store.getItem(KEY) !== null) return
-    const used = Array.from({ length: store.length }, (_, index) => store.key(index)).some((key) => key === WORKBENCH || key?.startsWith('pdt.'))
+    const used = Array.from({ length: store.length }, (_, index) => store.key(index)).some((key) => key === WORKBENCH || (key?.startsWith('pdt.') && !key.startsWith('pdt.language')))
     store.setItem(KEY, used ? 'show' : 'seen')
   } catch {
     // No storage: nobody is told, rather than everybody on every visit.

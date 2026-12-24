@@ -15,7 +15,10 @@ from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import PlainTextResponse
+
+from backend.language import Answer
+from core.texts import msg
 
 
 # Loopback names, and the Compose service name other containers use.
@@ -116,7 +119,7 @@ class SameSiteWrites:
     (``Sec-Fetch-Site``, which no page can set): behind a gateway with its own name, ``Host`` may have been rewritten.
     """
 
-    REFUSED = "只接受本应用页面发来的请求。用其他地址打开时，请把那个域名或 IP 加入 TRACKER_ALLOWED_HOSTS。"
+    REFUSED = msg('只接受本应用页面发来的请求。用其他地址打开时，请把那个域名或 IP 加入 TRACKER_ALLOWED_HOSTS。')
 
     def __init__(self, app, allowed_hosts=None):
         self.app = app
@@ -138,4 +141,4 @@ class SameSiteWrites:
         if scope["type"] != "http" or self.permitted(scope["method"], Headers(scope=scope)):
             await self.app(scope, receive, send)
         else:
-            await JSONResponse({"detail": self.REFUSED}, status_code=403)(scope, receive, send)
+            await Answer({"detail": self.REFUSED}, status_code=403)(scope, receive, send)

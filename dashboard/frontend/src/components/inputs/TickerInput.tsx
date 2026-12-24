@@ -15,6 +15,7 @@
 import { forwardRef, useState } from 'react'
 import type { InstrumentResult } from '@/services/instruments'
 import { InstrumentCombobox } from './InstrumentCombobox'
+import { t } from '@/lib/i18n'
 
 export interface TickerInputProps {
   /** The text in the field: a ledger ticker (SHA:600519) once chosen, otherwise what the user typed. */
@@ -41,7 +42,7 @@ export interface TickerInputProps {
 
 export const TickerInput = forwardRef<HTMLInputElement, TickerInputProps>(function TickerInput(
   {
-    value, onChange, onSelect, filter, resolveOnBlur = true, placeholder = '代码或名称，如 600519 / 茅台', id, disabled, invalid,
+    value, onChange, onSelect, filter, resolveOnBlur = true, placeholder = t('代码或名称，如 600519 / 茅台'), id, disabled, invalid,
     autoFocus, showName = false, 'aria-label': ariaLabel, size, className,
   },
   ref,

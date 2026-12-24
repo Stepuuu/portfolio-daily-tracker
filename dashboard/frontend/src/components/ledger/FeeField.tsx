@@ -9,6 +9,7 @@ import { Badge, Field, MoneyInput, numeric } from '@/components/ui'
 import { fmtNumber } from '@/lib/format'
 import { feeHint } from '@/features/ledger/fees'
 import type { FeeEstimate } from '@/features/ledger/types'
+import { t } from '@/lib/i18n'
 
 export interface FeeFieldProps {
   currency: string
@@ -26,28 +27,28 @@ export function FeeField({ currency, value, onChange, estimate, loading = false,
   const total = estimate?.total ?? null
   const required = !loading && total === null
   let hint: ReactNode
-  if (loading && !estimate) hint = '正在按账户费率估算…'
-  else if (failed) hint = '暂时无法估算费用，请按成交单填写'
-  else if (!estimate) hint = '填写数量和价格后按账户费率估算'
-  else if (total === null) hint = `${feeHint(estimate)}，请按成交单填写`
+  if (loading && !estimate) hint = t('正在按账户费率估算…')
+  else if (failed) hint = t('暂时无法估算费用，请按成交单填写')
+  else if (!estimate) hint = t('填写数量和价格后按账户费率估算')
+  else if (total === null) hint = t('{feeHint}，请按成交单填写', { feeHint: feeHint(estimate) })
   else {
     hint = (
       <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        {!value && <Badge tone="warn" title="按费率计算，不是成交单上的费用">估算</Badge>}
+        {!value && <Badge tone="warn" title={t('按费率计算，不是成交单上的费用')}>{t('估算')}</Badge>}
         <span className={numeric}>
           {feeHint(estimate)}
-          <span className="text-fg-3">{value ? '；已改为手动填写' : '；留空按估算入账（预览时重算）'}</span>
+          <span className="text-fg-3">{value ? t('；已改为手动填写') : t('；留空按估算入账（预览时重算）')}</span>
         </span>
       </span>
     )
   }
   return (
-    <Field label="费用" required={required} hint={hint} error={error}>
+    <Field label={t('费用')} required={required} hint={hint} error={error}>
       <MoneyInput
         currency={currency}
         value={value}
         onValueChange={onChange}
-        placeholder={total !== null ? fmtNumber(total, { exact: true }) : '按成交单填写'}
+        placeholder={total !== null ? fmtNumber(total, { exact: true }) : t('按成交单填写')}
       />
     </Field>
   )

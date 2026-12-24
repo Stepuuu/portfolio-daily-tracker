@@ -26,6 +26,8 @@ import { IndexStrip } from '@/components/market/IndexStrip'
 import { WatchlistTable } from '@/components/market/WatchlistTable'
 import { errorText, useAlertRules, useSession, useWatchlist } from '@/components/market/hooks'
 import { addToWatchlist, removeFromWatchlist, updateWatchlistItem, WATCHLIST_KEY } from '@/services/watchlist'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const QUOTES_KEY = [...WATCHLIST_KEY, 'quotes']
 
@@ -38,7 +40,7 @@ function Freshness({ payload, receivedAt, failed }: { payload: WatchlistPayload 
   })
   const time = fmtTime(payload.as_of, { timeZone: DISPLAY_ZONE })
   if (state !== 'ok') {
-    return <Badge tone="warn" title={`显示的是 ${time} 的行情`}>{state === 'failed' ? '连接中断' : '行情未更新'} · {time}</Badge>
+    return <Badge tone="warn" title={t('显示的是 {time} 的行情', { time })}>{state === 'failed' ? t('连接中断') : t('行情未更新')} · {time}</Badge>
   }
   return <span className={numeric}>{sourceLabel(payload.source)} {fmtRelative(receivedAt || payload.as_of, now)}</span>
 }
@@ -85,17 +87,17 @@ export default function Watchlist() {
   const add = useMutation({
     mutationFn: (choice: { ticker: string; name?: string | null }) => addToWatchlist(choice.ticker),
     onSuccess: (item, choice) => {
-      toast.success(`已加入自选：${choice.name ?? item.name ?? item.ticker}`)
+      toast.success(t('已加入自选：{name}', { name: choice.name ?? item.name ?? item.ticker }))
       setAdding('')
       void refresh()
     },
-    onError: (exc) => toast.warn(`没有加入：${errorText(exc)}`),
+    onError: (exc) => toast.warn(t('没有加入：{errorText}', { errorText: errorText(exc) })),
   })
 
   const move = useMutation({
     mutationFn: ({ ticker, order }: { ticker: string; order: number }) => updateWatchlistItem(ticker, { order }),
     onError: (exc) => {
-      toast.warn(`顺序没有保存：${errorText(exc)}`)
+      toast.warn(t('顺序没有保存：{errorText}', { errorText: errorText(exc) }))
       void refresh()
     },
   })
@@ -111,21 +113,21 @@ export default function Watchlist() {
     onSuccess: (_result, item, context) => {
       clearInstrumentCache()
       const position = context?.position ?? item.order
-      toast.info(`已移出自选：${displayName(item)}`, {
+      toast.info(t('已移出自选：{displayName}', { displayName: displayName(item) }), {
         action: {
-          label: '撤销',
+          label: t('撤销'),
           onClick: () => {
             setItems((list) => restoreItem(list, { ...item, order: position }, position))
             void addToWatchlist(item.ticker, item.note)
               .then(() => updateWatchlistItem(item.ticker, { order: position }))
-              .catch((exc) => toast.warn(`撤销失败：${errorText(exc)}`))
+              .catch((exc) => toast.warn(t('撤销失败：{errorText}', { errorText: errorText(exc) })))
               .finally(() => void refresh())
           },
         },
       })
     },
     onError: (exc) => {
-      toast.warn(`没有移出：${errorText(exc)}`)
+      toast.warn(t('没有移出：{errorText}', { errorText: errorText(exc) }))
       void refresh()
     },
   })
@@ -141,9 +143,9 @@ export default function Watchlist() {
     try {
       const item = await updateWatchlistItem(ticker, { note })
       setItems((list) => list.map((entry) => (entry.ticker === ticker ? { ...entry, note: item.note } : entry)))
-      toast.success(note ? '备注已保存' : '备注已清除')
+      toast.success(note ? t('备注已保存') : t('备注已清除'))
     } catch (exc) {
-      toast.warn(`备注没有保存：${errorText(exc)}`)
+      toast.warn(t('备注没有保存：{errorText}', { errorText: errorText(exc) }))
       throw exc
     }
   }
@@ -154,7 +156,7 @@ export default function Watchlist() {
   }
 
   const addField = readOnly ? (
-    <Button size="sm" disabledReason={readOnly} tipAlign="end">添加自选</Button>
+    <Button size="sm" disabledReason={readOnly} tipAlign="end">{t('添加自选')}</Button>
   ) : (
     <TickerInput
       value={adding}
@@ -163,28 +165,28 @@ export default function Watchlist() {
       resolveOnBlur={false}
       onSelect={(choice) => {
         if (choice.in_watchlist) {
-          toast.info(`${choice.name ?? choice.ticker} 已在自选中`)
+          toast.info(t('{name} 已在自选中', { name: choice.name ?? choice.ticker }))
           setAdding('')
           return
         }
         add.mutate({ ticker: choice.ticker!, name: choice.name })
       }}
-      placeholder="添加自选：代码或名称"
-      aria-label="添加自选"
+      placeholder={t('添加自选：代码或名称')}
+      aria-label={t('添加自选')}
       size="sm"
       disabled={add.isPending}
       className="w-full sm:w-64"
     />
   )
   const orderControl = items.length > 1 && (
-    <SegmentedControl ariaLabel="自选的排列" size="sm" value={order} onChange={(value) => setOrder(value as WatchOrder)} options={WATCH_ORDERS} />
+    <SegmentedControl ariaLabel={t('自选的排列')} size="sm" value={order} onChange={(value) => setOrder(value as WatchOrder)} options={WATCH_ORDERS} />
   )
   const none = Boolean(data) && items.length === 0
   const suggested = held.filter((stock) => !watched?.has(stock.key))
 
   return (
     <Page>
-      <h1 className="sr-only">行情</h1>
+      <h1 className="sr-only">{t('行情')}</h1>
       <IndexStrip />
 
       <HoldingQuotes
@@ -196,17 +198,17 @@ export default function Watchlist() {
       />
 
       {watch.isError && !data && (
-        <InlineAlert tone="warn" title="无法读取自选" action={<Button size="sm" onClick={() => void watch.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('无法读取自选')} action={<Button size="sm" onClick={() => void watch.refetch()}>{t('重试')}</Button>}>
           {errorText(watch.error)}
         </InlineAlert>
       )}
 
       <Panel
         padding="none"
-        title="自选"
+        title={t('自选')}
         description={data && !none ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={numeric}>{data.count} 只</span>
+            <span className={numeric}>{tx('{count} 只', { count: data.count })}</span>
             <Freshness payload={data} receivedAt={watch.dataUpdatedAt} failed={watch.isError} />
           </span>
         ) : undefined}
@@ -215,13 +217,13 @@ export default function Watchlist() {
       >
         {none ? (
           <div className="flex flex-col gap-3 px-4 pb-4">
-            <p className="text-table text-fg-3">自选是空的：搜索一只加进来{suggested.length > 0 && !readOnly ? '，或从持仓里挑' : ''}。没买的也可以放，行情会自动刷新。</p>
+            <p className="text-table text-fg-3">{tx('自选是空的：搜索一只加进来{countPart}。没买的也可以放，行情会自动刷新。', { countPart: suggested.length > 0 && !readOnly ? t('，或从持仓里挑') : '' })}</p>
             {suggested.length > 0 && (
-              <ul aria-label="持仓中可以加入自选的" className="flex flex-wrap gap-2">
+              <ul aria-label={t('持仓中可以加入自选的')} className="flex flex-wrap gap-2">
                 {suggested.map((stock) => (
                   <li key={stock.key}>
                     <Button
-                      size="sm" icon={Plus} disabledReason={readOnly} disabled={add.isPending} aria-label={`把 ${stock.name} 加入自选`}
+                      size="sm" icon={Plus} disabledReason={readOnly} disabled={add.isPending} aria-label={t('把 {name} 加入自选', { name: stock.name })}
                       onClick={() => add.mutate({ ticker: stock.ticker, name: stock.name })}
                     >
                       {stock.name}
@@ -237,7 +239,7 @@ export default function Watchlist() {
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
                 {orderControl}
                 {!readOnly && (
-                  <Button size="sm" variant="ghost" className="ml-auto" aria-pressed={arranging} onClick={() => setArranging((on) => !on)}>{arranging ? '完成' : '整理'}</Button>
+                  <Button size="sm" variant="ghost" className="ml-auto" aria-pressed={arranging} onClick={() => setArranging((on) => !on)}>{arranging ? t('完成') : t('整理')}</Button>
                 )}
               </div>
             )}

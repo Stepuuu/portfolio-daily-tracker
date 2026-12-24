@@ -3,11 +3,12 @@
 // server works every figure out; numbers appear here only to place marks on the chart. Pure TypeScript.
 import { fmtAmount, fmtRatio, type Shown } from '../../lib/format.ts'
 import type { PerformancePayload, PerformancePoint, PeriodResult } from '../performance/types.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type CurveRange = '1m' | '3m' | '1y' | 'all'
 
 export const CURVE_RANGES: { value: CurveRange; label: string }[] = [
-  { value: '1m', label: '1月' }, { value: '3m', label: '3月' }, { value: '1y', label: '1年' }, { value: 'all', label: '全部' },
+  { value: '1m', label: t('1月') }, { value: '3m', label: t('3月') }, { value: '1y', label: t('1年') }, { value: 'all', label: t('全部') },
 ]
 
 /** A line needs two saved days. */
@@ -63,7 +64,7 @@ function period(label: string, result: PeriodResult | undefined): RecordFigure {
     label,
     value: result?.return ? fmtRatio(result.return, { signed: true }) : null,
     detail: result?.pnl ? fmtAmount(result.pnl, 'CNY', { signed: true }).text : null,
-    reason: result ? null : '这段时间没有记录',
+    reason: result ? null : t('这段时间没有记录'),
     signed: true,
   }
 }
@@ -82,13 +83,13 @@ export function recordLine(payload: PerformancePayload | undefined, today: strin
   return {
     date: last.source_date,
     figures: [
-      period(today?.slice(0, 7) === last.date.slice(0, 7) ? '本月' : `${month.replace(/^0/, '')}月`,
+      period(today?.slice(0, 7) === last.date.slice(0, 7) ? t('本月') : t('{month}月', { month: month.replace(/^0/, '') }),
         payload.months.find((item) => inYear(item) && inMonth(item))),
-      period(today?.slice(0, 4) === year ? '今年' : `${year}年`, payload.years.find(inYear)),
+      period(today?.slice(0, 4) === year ? t('今年') : t('{year}年', { year }), payload.years.find(inYear)),
       {
-        label: '当前回撤',
+        label: t('当前回撤'),
         value: drop.value === null ? null : fmtRatio(drop.value),
-        detail: drop.value !== null && drop.peak_date && drop.days_since_peak ? `自 ${drop.peak_date} 高点，${drop.days_since_peak} 天` : null,
+        detail: drop.value !== null && drop.peak_date && drop.days_since_peak ? t('自 {peak_date} 高点，{days_since_peak} 天', { peak_date: drop.peak_date, days_since_peak: drop.days_since_peak }) : null,
         reason: drop.reason,
         signed: true,
       },

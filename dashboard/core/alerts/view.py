@@ -51,6 +51,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence
 from core.market.quotes import CLOSED, DELAYED, LIVE, LiveQuote
 from core.market.today import moment, money, plain
 from core.market.valuation import value_portfolio
+from core.texts import msg
 
 from . import engine, holdings, monitor, rules
 from .engine import MAX_FIRES_PER_DAY, PERCENT_KINDS, POSITION_WEIGHT_MAX, Context
@@ -58,7 +59,7 @@ from .engine import MAX_FIRES_PER_DAY, PERCENT_KINDS, POSITION_WEIGHT_MAX, Conte
 TRUSTED = (LIVE, DELAYED, CLOSED)
 # The read-only demo never starts the monitor (core.alerts.monitor): no rule there is being checked.
 DEMO_SKIP = 'demo'
-DEMO_REASON = '演示模式不检查提醒'
+DEMO_REASON = msg('演示模式不检查提醒')
 # ``with_market(ledger=...)``: read the portfolio's own ledger, read-only, when a weight needs it.
 PORTFOLIO_LEDGER = object()
 
@@ -113,7 +114,7 @@ def with_market(items: Sequence[dict], runtime, ledger=PORTFOLIO_LEDGER, *, quot
         return result
     if not quotes:
         for item in result:
-            item['market'] = _empty('未请求行情')
+            item['market'] = _empty(msg('未请求行情'))
         return result
 
     beat = monitor.heartbeat()

@@ -1,4 +1,5 @@
 import api from "./api";
+import { t } from '../lib/i18n.ts';
 
 export type LabMode = "manual" | "agent";
 export type JsonValue =
@@ -169,7 +170,7 @@ export function strictJson(value: unknown): void {
     Object.values(value).forEach(strictJson);
     return;
   }
-  throw new Error("实验参数必须是有效 JSON，数值需要为有限数。");
+  throw new Error(t('实验参数必须是有效 JSON，数值需要为有限数。'));
 }
 export const isBuiltinTemplate = (id: string) =>
   ["momentum", "mean_reversion", "volatility"].includes(id);
@@ -201,7 +202,7 @@ function list<T>(data: unknown, key: string): T[] {
     const items = value.items ?? value[key];
     if (Array.isArray(items)) return items as T[];
   }
-  throw new Error("服务返回了无法识别的列表，请刷新后重试");
+  throw new Error(t('服务返回了无法识别的列表，请刷新后重试'));
 }
 function item<T>(data: unknown): T {
   if (data && typeof data === "object" && "item" in data)

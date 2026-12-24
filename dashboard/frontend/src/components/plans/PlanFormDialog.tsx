@@ -26,6 +26,8 @@ import type { Plan, PlanBody, PlanDetail } from '@/features/plans/types'
 import { isMidday } from '@/features/market/watchlist'
 import { quoteLine } from '@/features/today/quoteStatus'
 import { DISPLAY_ZONE } from '@/features/today/session'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const TICKER_SHAPE = /^[A-Za-z]{2,6}:[A-Za-z0-9.\-]{1,12}$/
 
@@ -108,7 +110,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
     const find = (sent: PlanBody) => async () => storedPlan((await fetchPlans('all')).items, sent, known)
     if (before) {
       const found = await look(find(before.sent), [0])
-      if (found.state === 'unreadable') throw new UnknownOutcome(notConfirmed(found.state, '个计划', '保存草稿'))
+      if (found.state === 'unreadable') throw new UnknownOutcome(notConfirmed(found.state, t('个计划'), t('保存草稿')))
       if (found.state === 'stored') {
         lost.current = null
         setSaved(found.record)
@@ -121,7 +123,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
       if (!lostAnswer(httpStatus(exc))) throw exc
       lost.current = { sent: body, known }
       const found = await look(find(body))
-      if (found.state !== 'stored') throw new UnknownOutcome(notConfirmed(found.state, '个计划', '保存草稿'))
+      if (found.state !== 'stored') throw new UnknownOutcome(notConfirmed(found.state, t('个计划'), t('保存草稿')))
       lost.current = null
       return found.record
     }
@@ -141,7 +143,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
         return planHolds(now, body) ? now : undefined
       }, unanswered ? undefined : [0])
       if (found.state === 'stored') return found.record
-      throw unanswered ? new UnknownOutcome(notConfirmed(found.state, '次修改', base.status === 'draft' ? '保存草稿' : '保存')) : exc
+      throw unanswered ? new UnknownOutcome(notConfirmed(found.state, t('次修改'), base.status === 'draft' ? t('保存草稿') : t('保存'))) : exc
     }
   }
 
@@ -168,13 +170,13 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
           changes = undefined
         }
       }
-      setApiError({ title: exc instanceof UnknownOutcome ? '结果未知' : '没有保存', message: getApiErrorMessage(exc), saved: false, changes })
+      setApiError({ title: exc instanceof UnknownOutcome ? t('结果未知') : t('没有保存'), message: getApiErrorMessage(exc), saved: false, changes })
       setBusy(null)
       return
     }
     if (!activate) {
       setBusy(null)
-      toast.success(plan ? '计划已保存' : '计划已保存为草稿')
+      toast.success(plan ? t('计划已保存') : t('计划已保存为草稿'))
       close()
       openPlan(current.id)
       return
@@ -192,7 +194,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
             const now = await fetchPlan(id)
             return now.status === 'active' ? now : undefined
           })
-          if (found.state !== 'stored') throw new UnknownOutcome('没有收到后端的回答，还不知道计划有没有启用。')
+          if (found.state !== 'stored') throw new UnknownOutcome(t('没有收到后端的回答，还不知道计划有没有启用。'))
           activated = found.record
         }
       }
@@ -200,7 +202,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
       setResult(activated)
     } catch (exc) {
       setApiError({
-        title: exc instanceof UnknownOutcome ? '已保存为草稿，是否启用未知' : '已保存为草稿，但没有启用', message: getApiErrorMessage(exc), saved: true,
+        title: exc instanceof UnknownOutcome ? t('已保存为草稿，是否启用未知') : t('已保存为草稿，但没有启用'), message: getApiErrorMessage(exc), saved: true,
       })
     } finally {
       setBusy(null)
@@ -215,14 +217,14 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
         open
         onClose={() => { close(); openPlan(result.id) }}
         size="md"
-        title="计划已启用"
-        description={rules.length ? `已创建 ${rules.length} 条提醒规则；触发时会通知你，不会自动下单。` : '没有创建新的提醒规则。'}
-        footer={<Button variant="primary" data-autofocus onClick={() => { close(); openPlan(result.id) }}>查看计划</Button>}
+        title={t('计划已启用')}
+        description={rules.length ? t('已创建 {count} 条提醒规则；触发时会通知你，不会自动下单。', { count: rules.length }) : t('没有创建新的提醒规则。')}
+        footer={<Button variant="primary" data-autofocus onClick={() => { close(); openPlan(result.id) }}>{t('查看计划')}</Button>}
       >
         <div className="flex flex-col gap-3">
-          {result.alerts === null && <InlineAlert tone="warn">{result.alerts_error ?? '提醒规则暂时无法读取（不可用）。'}</InlineAlert>}
+          {result.alerts === null && <InlineAlert tone="warn">{result.alerts_error ?? t('提醒规则暂时无法读取（不可用）。')}</InlineAlert>}
           {rules.length > 0 && (
-            <ul aria-label="提醒规则" className="flex flex-col gap-1 text-body">
+            <ul aria-label={t('提醒规则')} className="flex flex-col gap-1 text-body">
               {rules.map((rule) => <li key={rule.id}>{alertRuleText(rule)}</li>)}
             </ul>
           )}
@@ -232,12 +234,12 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
     )
   }
 
-  const sizeLabel = form.sizeMode === 'weight' ? '计划仓位（占组合）' : '计划股数'
+  const sizeLabel = form.sizeMode === 'weight' ? t('计划仓位（占组合）') : t('计划股数')
   // The backend's digits, its source and time, and amber when the quote is not verified (stale, 昨收价 ...).
   const line = quoted ? quoteLine(quoted.quote, todayDate, quoted.estimated, quoted.estimated_reason, isMidday(ticker, quoted.quote, today?.session)) : null
   const priceHint = price && quoted ? (
     <span title={line?.chip?.title ?? undefined}>
-      现价 {fmtPrice(price, currency ?? 'CNY', 'stock', { symbol: (currency ?? 'CNY') !== 'CNY', exact: true })}
+      {tx('现价 {price}', { price: fmtPrice(price, currency ?? 'CNY', 'stock', { symbol: (currency ?? 'CNY') !== 'CNY', exact: true }) })}
       {line?.meta && <span className="ml-1 text-fg-3">{line.meta}</span>}
       {line?.chip && <span className={cx('ml-1', line.chip.tone === 'warn' ? 'text-warn' : 'text-fg-3')}>{line.chip.label}</span>}
     </span>
@@ -257,14 +259,14 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
       size="md"
       closeOnBackdrop={false}
       askBeforeDiscard
-      title={plan ? '编辑交易计划' : '新建交易计划'}
-      description="写下为什么买、什么情况说明判断错了；价格和仓位可以之后再补。计划只用于记录和提醒，不会下单。"
+      title={plan ? t('编辑交易计划') : t('新建交易计划')}
+      description={t('写下为什么买、什么情况说明判断错了；价格和仓位可以之后再补。计划只用于记录和提醒，不会下单。')}
       footer={(
         <>
-          <Button variant="ghost" onClick={close}>取消</Button>
-          <Button loading={busy === 'draft'} disabledReason={reason ?? (busy ? '正在保存' : undefined)} onClick={() => void submit(false)}>{editing && status !== 'draft' ? '保存' : '保存草稿'}</Button>
+          <Button variant="ghost" onClick={close}>{t('取消')}</Button>
+          <Button loading={busy === 'draft'} disabledReason={reason ?? (busy ? t('正在保存') : undefined)} onClick={() => void submit(false)}>{editing && status !== 'draft' ? t('保存') : t('保存草稿')}</Button>
           {status !== 'active' && (
-            <Button variant="primary" loading={busy === 'activate'} disabledReason={reason ?? (busy ? '正在保存' : undefined)} onClick={() => void submit(true)}>保存并启用</Button>
+            <Button variant="primary" loading={busy === 'activate'} disabledReason={reason ?? (busy ? t('正在保存') : undefined)} onClick={() => void submit(true)}>{t('保存并启用')}</Button>
           )}
         </>
       )}
@@ -274,27 +276,27 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
         noValidate
         onSubmit={(event) => { event.preventDefault(); void submit(false) }}
       >
-        {checking && <p role="status" className="text-table text-fg-2">没有收到后端的回答，正在核对是否已经存入…</p>}
+        {checking && <p role="status" className="text-table text-fg-2">{t('没有收到后端的回答，正在核对是否已经存入…')}</p>}
         {apiError && (
           <InlineAlert tone="warn" title={apiError.title}>
             {apiError.message}
             {apiError.changes && apiError.changes.length > 0 && (
               <div className="mt-1">
-                期间的修改：
-                <ul aria-label="期间的修改" className="mt-0.5 list-disc pl-5">
+                {t('期间的修改：')}
+                <ul aria-label={t('期间的修改')} className="mt-0.5 list-disc pl-5">
                   {apiError.changes.map((change) => <li key={change}>{change}</li>)}
                 </ul>
-                关闭后重新打开可以看到最新内容；你这次的修改没有保存。
+                {t('关闭后重新打开可以看到最新内容；你这次的修改没有保存。')}
               </div>
             )}
-            {apiError.saved && <span className="mt-1 block">计划已保存为草稿。处理后可再次点击“保存并启用”，不会重复创建。</span>}
+            {apiError.saved && <span className="mt-1 block">{t('计划已保存为草稿。处理后可再次点击“保存并启用”，不会重复创建。')}</span>}
           </InlineAlert>
         )}
         {locked && (
-          <p className="text-table text-fg-2">这是启用中的计划：保存后，它的提醒规则会立即按新的止损、目标和计划仓位更新。</p>
+          <p className="text-table text-fg-2">{t('这是启用中的计划：保存后，它的提醒规则会立即按新的止损、目标和计划仓位更新。')}</p>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="标的" required error={errors.ticker} hint={locked ? '启用中的计划不能改标的' : priceHint}>
+          <Field label={t('标的')} required error={errors.ticker} hint={locked ? t('启用中的计划不能改标的') : priceHint}>
             <TickerInput
               value={form.ticker}
               onChange={changeTicker}
@@ -303,52 +305,52 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
               invalid={Boolean(errors.ticker)}
             />
           </Field>
-          <Field label="账户" hint={locked ? '启用中的计划不能改账户' : '不选则对所有账户生效'}>
+          <Field label={t('账户')} hint={locked ? t('启用中的计划不能改账户') : t('不选则对所有账户生效')}>
             <Select
               value={form.account}
               disabled={locked || saved !== null}
               onChange={(event) => { setAccountTouched(true); set('account', event.target.value) }}
-              options={[{ value: '', label: '全部账户' }, ...accounts.map((name) => ({ value: name, label: name })),
+              options={[{ value: '', label: t('全部账户') }, ...accounts.map((name) => ({ value: name, label: name })),
                 ...(form.account && !accounts.includes(form.account) ? [{ value: form.account, label: form.account }] : [])]}
             />
           </Field>
         </div>
         {heldIn.length > 1 && !form.account && !locked && (
-          <p className="-mt-2 text-table text-fg-3">这只标的在 {heldIn.join('、')} 都有持仓，可以选定一个账户。</p>
+          <p className="-mt-2 text-table text-fg-3">{tx('这只标的在 {list} 都有持仓，可以选定一个账户。', { list: heldIn.join(t('、')) })}</p>
         )}
         {beside.length > 0 && (
           <p className="-mt-2 text-table text-fg-2">
-            {`已有${beside.map((item) => `${item.status_label}的计划 #${item.id}`).join('、')}；同一账户同一标的只能启用一个，也可以关闭后去修改它。`}
+            {t('已有{list}；同一账户同一标的只能启用一个，也可以关闭后去修改它。', { list: beside.map((item) => t('{status_label}的计划 #{id}', { status_label: item.status_label, id: item.id })).join(t('、')) })}
           </p>
         )}
-        <Field label="为什么买" required error={errors.thesis}>
+        <Field label={t('为什么买')} required error={errors.thesis}>
           <Textarea rows={2} value={form.thesis} onChange={(event) => { set('thesis', event.target.value); setErrors((c) => ({ ...c, thesis: undefined })) }} />
         </Field>
-        <Field label="什么情况说明我错了" required error={errors.invalidation}>
+        <Field label={t('什么情况说明我错了')} required error={errors.invalidation}>
           <Textarea rows={2} value={form.invalidation} onChange={(event) => { set('invalidation', event.target.value); setErrors((c) => ({ ...c, invalidation: undefined })) }} />
         </Field>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {money('入场下限', 'entryLow')}
-          {money('入场上限', 'entryHigh')}
-          {money('止损', 'stop')}
-          {money('目标', 'target')}
+          {money(t('入场下限'), 'entryLow')}
+          {money(t('入场上限'), 'entryHigh')}
+          {money(t('止损'), 'stop')}
+          {money(t('目标'), 'target')}
         </div>
         <div className="flex flex-col gap-2">
           <SegmentedControl<SizeMode>
-            ariaLabel="计划仓位的填写方式"
-            options={[{ value: 'weight', label: '计划仓位 %' }, { value: 'quantity', label: '计划股数' }]}
+            ariaLabel={t('计划仓位的填写方式')}
+            options={[{ value: 'weight', label: t('计划仓位 %') }, { value: 'quantity', label: t('计划股数') }]}
             value={form.sizeMode}
             onChange={(value) => set('sizeMode', value)}
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={sizeLabel} hint={form.sizeMode === 'weight' ? '占整个组合（含现金和基金）的比例' : '填股数后可估算最大亏损'}>
+            <Field label={sizeLabel} hint={form.sizeMode === 'weight' ? t('占整个组合（含现金和基金）的比例') : t('填股数后可估算最大亏损')}>
               <NumberInput
                 value={form.size}
                 onValueChange={(value) => set('size', value)}
-                suffix={form.sizeMode === 'weight' ? '%' : '股'}
+                suffix={form.sizeMode === 'weight' ? '%' : t('股')}
               />
             </Field>
-            <Field label="复查日" hint="启用后，到期时会列在今日页的「今日事项」里">
+            <Field label={t('复查日')} hint={t('启用后，到期时会列在今日页的「今日事项」里')}>
               <DateInput value={form.reviewOn} onChange={(event) => set('reviewOn', event.target.value)} />
             </Field>
           </div>
@@ -356,17 +358,17 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
         <p className={cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-table', estimate ? 'text-fg-2' : 'text-fg-3')} aria-live="polite">
           {estimate ? (
             <>
-              <Badge tone="warn">估算</Badge>
-              <span>最大亏损约 {fmtNumber(estimate.amount)} {estimate.currency}：{estimate.formula}。</span>
-              {estimate.currency !== 'CNY' && <span className="text-fg-3">保存后按当前汇率折算人民币。</span>}
+              <Badge tone="warn">{t('估算')}</Badge>
+              <span>{tx('最大亏损约 {amount} {currency}：{formula}。', { amount: fmtNumber(estimate.amount), currency: estimate.currency, formula: estimate.formula })}</span>
+              {estimate.currency !== 'CNY' && <span className="text-fg-3">{t('保存后按当前汇率折算人民币。')}</span>}
             </>
           ) : form.sizeMode === 'weight' ? (
-            '用股数填写仓位，并填上入场价和止损，这里会估算最大亏损。'
+            t('用股数填写仓位，并填上入场价和止损，这里会估算最大亏损。')
           ) : (
-            '填上入场价、止损和股数，这里会估算最大亏损；保存后以系统计算为准。'
+            t('填上入场价、止损和股数，这里会估算最大亏损；保存后以系统计算为准。')
           )}
         </p>
-        <button type="submit" className="sr-only" tabIndex={-1}>保存</button>
+        <button type="submit" className="sr-only" tabIndex={-1}>{t('保存')}</button>
       </form>
     </Dialog>
   )

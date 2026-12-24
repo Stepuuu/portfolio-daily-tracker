@@ -2,7 +2,7 @@
 
 The backend sources are parsed and every place an exception is turned into text is found: ``str(exc)``,
 ``repr(exc)``, ``format(exc)``, ``type(exc).__name__``, ``exc.__class__.__name__``, ``exc.args``, ``'%s' % exc``
-and ``{exc}`` / ``{exc!r}`` in f-strings, for every name bound by ``except ... as`` and every parameter that
+``{exc}`` / ``{exc!r}`` in f-strings and ``msg('…{exc}', exc=exc)`` (core/texts.py), for every name bound by ``except ... as`` and every parameter that
 holds an exception. Each must be
 
 * inside a logging call (``logger.*``, ``logging.*``, ``log_failure``, ``print`` / the engine's ``log``: the
@@ -68,9 +68,9 @@ ALLOWED = {
         "kept only for DataQualityError (the check's own text) and where the whole text is one of the loader's own "
         'sentences (_LOADER_TEXT); anything else is logged and replaced by log_failure',
     # -- validators whose ValueErrors are the application's text by contract --
-    ('dashboard/core/proposals.py', 'raise ApplyFailed(str(exc) or "这项方案未能应用。", True) from None'):
+    ('dashboard/core/proposals.py', 'raise ApplyFailed(str(exc) or msg(\'这项方案未能应用。\'), True) from None'):
         "a kind's apply refuses with a ValueError subclass carrying its own Chinese text (register_kind)",
-    ('dashboard/core/proposals.py', 'raise InvalidProposal(str(exc) or "方案内容未通过校验。") from None'):
+    ('dashboard/core/proposals.py', 'raise InvalidProposal(str(exc) or msg(\'方案内容未通过校验。\')) from None'):
         "a kind's validate refuses with a ValueError subclass carrying its own Chinese text (register_kind)",
     ('dashboard/core/importers/holdings.py', 'row.parse_errors[name] = str(exc)'):
         'the cell parsers (importers.values, mapping.apply_unit) raise ValueError with their own Chinese text '
@@ -156,6 +156,11 @@ class _Finder(ast.NodeVisitor):
         if isinstance(function, ast.Name) and function.id in ('str', 'repr', 'format') and node.args \
                 and isinstance(node.args[0], ast.Name):
             self._found(node, node.args[0].id)
+        # msg('…{exc}', exc=exc) and '…{exc}'.format(exc=exc) put it in as an f-string would.
+        if isinstance(function, ast.Name) and function.id == 'msg' or isinstance(function, ast.Attribute) and function.attr == 'format':
+            for argument in [*node.args, *(keyword.value for keyword in node.keywords)]:
+                if isinstance(argument, ast.Name):
+                    self._found(node, argument.id)
         self.calls.append(node)
         self.generic_visit(node)
         self.calls.pop()

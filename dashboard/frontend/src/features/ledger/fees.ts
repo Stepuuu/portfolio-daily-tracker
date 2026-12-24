@@ -18,6 +18,7 @@ function places(value: string): number {
   return fraction.replace(/0+$/, '').length
 }
 import type { FeeEstimate, FeeProfile, FeeSide } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 /** "佣金 5.00 · 过户费 0.06". */
 export function feeBreakdown(estimate: Pick<FeeEstimate, 'parts'>): string {
@@ -30,9 +31,9 @@ export function feeBreakdown(estimate: Pick<FeeEstimate, 'parts'>): string {
  */
 export function feeHint(estimate: FeeEstimate | null | undefined): string | null {
   if (!estimate) return null
-  if (estimate.total === null) return estimate.reason ?? '没有可用的费率估算'
+  if (estimate.total === null) return estimate.reason ?? t('没有可用的费率估算')
   const parts = feeBreakdown(estimate)
-  return parts ? `${estimate.basis}：${parts}` : estimate.basis
+  return parts ? t('{basis}：{parts}', { basis: estimate.basis, parts }) : estimate.basis
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -99,15 +100,15 @@ function nonNegative(value: string): boolean {
 
 /** What is wrong with a rate in 万分之 that is a non-negative number; null when the server accepts it. */
 function rateProblem(wan: string, name: string): string | null {
-  if (decCmp(wan, MAX_RATE_WAN) === 1) return `${name}最高 100‱（成交额的 1%）`
-  if (places(wan) > RATE_WAN_PLACES) return `${name}最多 ${RATE_WAN_PLACES} 位小数（万分之）`
+  if (decCmp(wan, MAX_RATE_WAN) === 1) return t('{name}最高 100‱（成交额的 1%）', { name })
+  if (places(wan) > RATE_WAN_PLACES) return t('{name}最多 {RATE_WAN_PLACES} 位小数（万分之）', { name, RATE_WAN_PLACES })
   return null
 }
 
 /** What is wrong with a minimum or fixed fee that is a non-negative number; null when the server accepts it. */
 function amountProblem(value: string): string | null {
-  if (places(value) > AMOUNT_PLACES) return `最多 ${AMOUNT_PLACES} 位小数`
-  if (decCmp(value, MAX_AMOUNT) === 1) return '最多 100,000'
+  if (places(value) > AMOUNT_PLACES) return t('最多 {AMOUNT_PLACES} 位小数', { AMOUNT_PLACES })
+  if (decCmp(value, MAX_AMOUNT) === 1) return t('最多 100,000')
   return null
 }
 
@@ -115,9 +116,9 @@ function readSide(side: SideForm, prefix: string, errors: ProfileErrors): FeeSid
   const blank = !side.rate && !side.min && !side.fixed
   if (blank) return null
   for (const key of ['rate', 'min', 'fixed'] as const) {
-    const problem = side[key] && nonNegative(side[key]) ? (key === 'rate' ? rateProblem(side[key], '费率') : amountProblem(side[key])) : null
-    if (!side[key]) errors[`${prefix}.${key}`] = '请填写（不收的项填 0）'
-    else if (!nonNegative(side[key])) errors[`${prefix}.${key}`] = '请输入不小于 0 的数字'
+    const problem = side[key] && nonNegative(side[key]) ? (key === 'rate' ? rateProblem(side[key], t('费率')) : amountProblem(side[key])) : null
+    if (!side[key]) errors[`${prefix}.${key}`] = t('请填写（不收的项填 0）')
+    else if (!nonNegative(side[key])) errors[`${prefix}.${key}`] = t('请输入不小于 0 的数字')
     else if (problem) errors[`${prefix}.${key}`] = problem
   }
   const rate = fromWan(side.rate)
@@ -127,16 +128,16 @@ function readSide(side: SideForm, prefix: string, errors: ProfileErrors): FeeSid
 /** The profile to save (`PUT /api/accounts/profile`), or the errors by field. */
 export function formToProfile(form: ProfileForm): { profile: Omit<FeeProfile, 'is_default' | 'account' | 'updated_at'> | null; errors: ProfileErrors } {
   const errors: ProfileErrors = {}
-  if (form.broker.length > 40) errors.broker = '券商名称最多 40 个字'
-  if (!form.commissionRate) errors.commissionRate = '请填写佣金率'
-  else if (!nonNegative(form.commissionRate)) errors.commissionRate = '请输入不小于 0 的数字'
-  else if (rateProblem(form.commissionRate, '佣金率')) errors.commissionRate = rateProblem(form.commissionRate, '佣金率')!
+  if (form.broker.length > 40) errors.broker = t('券商名称最多 40 个字')
+  if (!form.commissionRate) errors.commissionRate = t('请填写佣金率')
+  else if (!nonNegative(form.commissionRate)) errors.commissionRate = t('请输入不小于 0 的数字')
+  else if (rateProblem(form.commissionRate, t('佣金率'))) errors.commissionRate = rateProblem(form.commissionRate, t('佣金率'))!
   if (!form.waiveMinimum) {
-    if (!form.commissionMin) errors.commissionMin = '请填写最低佣金（免五时可不填）'
-    else if (!nonNegative(form.commissionMin)) errors.commissionMin = '请输入不小于 0 的数字'
+    if (!form.commissionMin) errors.commissionMin = t('请填写最低佣金（免五时可不填）')
+    else if (!nonNegative(form.commissionMin)) errors.commissionMin = t('请输入不小于 0 的数字')
     else if (amountProblem(form.commissionMin)) errors.commissionMin = amountProblem(form.commissionMin)!
   } else if (form.commissionMin && !nonNegative(form.commissionMin)) {
-    errors.commissionMin = '请输入不小于 0 的数字'
+    errors.commissionMin = t('请输入不小于 0 的数字')
   } else if (form.commissionMin && amountProblem(form.commissionMin)) {
     errors.commissionMin = amountProblem(form.commissionMin)!
   }
@@ -145,7 +146,7 @@ export function formToProfile(form: ProfileForm): { profile: Omit<FeeProfile, 'i
     const buy = readSide(value.buy, `${prefix}.buy`, errors)
     const sell = readSide(value.sell, `${prefix}.sell`, errors)
     if (!buy && !sell) {
-      errors[`${prefix}.buy.rate`] = '至少填写买入或卖出一边，或关闭这个市场'
+      errors[`${prefix}.buy.rate`] = t('至少填写买入或卖出一边，或关闭这个市场')
       return null
     }
     return { buy, sell }
@@ -170,8 +171,8 @@ export function formToProfile(form: ProfileForm): { profile: Omit<FeeProfile, 'i
 
 /** "万2.5 · 最低 ¥5" / "万1 · 免五": a profile in a few words. */
 export function profileSummary(profile: FeeProfile): string {
-  const rate = `万${toWan(profile.a_share.commission_rate) || '0'}`
-  const minimum = profile.a_share.waive_minimum ? '免五' : `最低 ¥${fmtNumber(profile.a_share.commission_min, { exact: true })}`
-  const markets = [profile.hk ? '港股已设置' : '', profile.us ? '美股已设置' : ''].filter(Boolean)
+  const rate = t('万{toWan}', { toWan: toWan(profile.a_share.commission_rate) || '0' })
+  const minimum = profile.a_share.waive_minimum ? t('免五') : t('最低 ¥{commission_min}', { commission_min: fmtNumber(profile.a_share.commission_min, { exact: true }) })
+  const markets = [profile.hk ? t('港股已设置') : '', profile.us ? t('美股已设置') : ''].filter(Boolean)
   return [rate, minimum, ...markets].join(' · ')
 }

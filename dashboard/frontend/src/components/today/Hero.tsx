@@ -14,6 +14,7 @@ import type { Agenda } from './TodayAgenda'
 import type { AlertsFeed } from './TodayAlerts'
 import { TotalsBar, TotalsSkeleton } from './TotalsBar'
 import { exactly, useLastHeight } from './useLastHeight'
+import { t } from '@/lib/i18n'
 
 export interface HeroProps {
   data: TodayPayload | undefined
@@ -33,7 +34,7 @@ export function Hero({ data, today, day, agenda, alerts, history }: HeroProps) {
   const [record, recordHeight] = useLastHeight('record', history.line !== null)
   const moving = marketStates(data).some((state) => state.moving)
   return (
-    <section aria-label="总览" className="min-w-0 rounded-lg border border-line bg-surface [container-type:inline-size]">
+    <section aria-label={t('总览')} className="min-w-0 rounded-lg border border-line bg-surface [container-type:inline-size]">
       <div
         className={cx(
           'grid gap-x-6 gap-y-5 p-4 cq-md:grid-cols-2',

@@ -5,6 +5,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { Button, Panel } from '@/components/ui'
 import { claimReload, isChunkError } from './pageError'
+import { t } from '@/lib/i18n'
 
 interface PageBoundaryProps {
   /** The address shown: another one gives the page a new start. */
@@ -30,7 +31,7 @@ function sessionStore(): Storage | undefined {
 }
 
 /** A dialog is open, or the assistant's input holds text: a reload would throw it away. */
-function writing(): boolean {
+export function writing(): boolean {
   if (document.querySelector('dialog[open]')) return true
   return Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('aside input[type="text"], aside textarea')).some((field) => field.value.trim() !== '')
 }
@@ -64,26 +65,26 @@ export class PageBoundary extends Component<PageBoundaryProps, State> {
   render() {
     const { error, failed, reloading } = this.state
     if (!failed) return this.props.children
-    if (reloading) return <p role="status" className="text-body text-fg-3">已有新版本，正在刷新…</p>
+    if (reloading) return <p role="status" className="text-body text-fg-3">{t('已有新版本，正在刷新…')}</p>
     const outdated = isChunkError(error)
-    const part = this.props.part ?? '这一页'
-    const others = this.props.part ? '页面' : '其他页面和助手'
+    const part = this.props.part ?? t('这一页')
+    const others = this.props.part ? t('页面') : t('其他页面和助手')
     // Beside a page that has its own heading, and inside a frame without room around it.
     const Heading = this.props.part ? 'h2' : 'h1'
-    const reload = <Button variant="primary" icon={RefreshCw} onClick={() => window.location.reload()}>刷新</Button>
+    const reload = <Button variant="primary" icon={RefreshCw} onClick={() => window.location.reload()}>{t('刷新')}</Button>
     const message = (
-      <Panel aria-label={`${part}没有显示`} className="max-w-[640px]">
+      <Panel aria-label={t('{part}没有显示', { part })} className="max-w-[640px]">
         <div role="alert" className="flex items-start gap-3 text-body">
           <AlertTriangle size={18} aria-hidden className="mt-0.5 shrink-0 text-warn" />
           <div className="min-w-0 flex-1">
-            <Heading className="text-title text-fg">{outdated ? '已有新版本，请刷新' : `${part}没能显示`}</Heading>
+            <Heading className="text-title text-fg">{outdated ? t('已有新版本，请刷新') : t('{part}没能显示', { part })}</Heading>
             <p className="mt-1 text-fg-2">
               {outdated
-                ? `${part}的文件没有读到：多半是程序刚更新过，也可能是网络中断。${others}可以继续用；刷新前请先保存正在填写的内容。`
-                : `显示时出错了。${others}可以继续用。再试一次；问题持续时，把下面的错误信息附在问题反馈里。`}
+                ? t('{part}的文件没有读到：多半是程序刚更新过，也可能是网络中断。{others}可以继续用；刷新前请先保存正在填写的内容。', { part, others })
+                : t('显示时出错了。{others}可以继续用。再试一次；问题持续时，把下面的错误信息附在问题反馈里。', { others })}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              {!outdated && <Button onClick={() => this.setState({ error: null, failed: false })}>再试一次</Button>}
+              {!outdated && <Button onClick={() => this.setState({ error: null, failed: false })}>{t('再试一次')}</Button>}
               {reload}
             </div>
             {!outdated && (

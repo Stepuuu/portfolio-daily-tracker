@@ -9,6 +9,7 @@ import { InlineAlert, buttonClass } from '@/components/ui'
 import { SETUP_STATUS_KEY, fetchSetupStatus } from '@/services/setup'
 import { alreadyRedirected, rememberRedirect, sessionStore, shouldRedirect } from '@/features/setup/steps'
 import { useAppMode } from '@/components/shell/useAppMode'
+import { t } from '@/lib/i18n'
 
 export function SetupHint() {
   const { mode, unknown } = useAppMode()
@@ -32,9 +33,9 @@ export function SetupHint() {
   const legacy = data?.items.find((item) => item.id === 'legacy')
   if (!legacy || legacy.state !== 'todo') return null
   return (
-    <InlineAlert tone="info" title="发现旧版持仓记录">
+    <InlineAlert tone="info" title={t('发现旧版持仓记录')}>
       <p className="break-words">{legacy.detail}</p>
-      <Link to="/setup?step=account&start=legacy" className={`${buttonClass({ size: 'sm' })} mt-2`}>迁移到账本</Link>
+      <Link to="/setup?step=account&start=legacy" className={`${buttonClass({ size: 'sm' })} mt-2`}>{t('迁移到账本')}</Link>
     </InlineAlert>
   )
 }

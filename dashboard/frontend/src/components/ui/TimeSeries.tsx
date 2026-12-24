@@ -13,6 +13,8 @@ import { ChartTip, ChartTipRow, dayLabel } from './ChartTip'
 import { useCrosshair, useWidth } from './chartHooks'
 import { cx, numeric } from './cx'
 import { useMediaQuery } from './hooks'
+import { t, tc } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export interface SeriesLine {
   id: string
@@ -82,7 +84,7 @@ export interface TimeSeriesProps {
   className?: string
 }
 
-const MARKER_NAME: Record<SeriesMarker['kind'], string> = { flow: '资金进出', estimated: '估算', event: '事件' }
+const MARKER_NAME: Record<SeriesMarker['kind'], string> = { flow: t('资金进出'), estimated: t('估算'), event: t('事件') }
 const KINDS: SeriesMarker['kind'][] = ['flow', 'event', 'estimated']
 
 /** Room after the last saved day for the ring of the live value. */
@@ -185,7 +187,7 @@ export function TimeSeries({
 
   // ------------------------------------------------------------------ words
   const summary = useMemo(() => {
-    if (!count) return `${label}：没有数据。`
+    if (!count) return t('{label}：没有数据。', { label })
     const parts = lines.map((line) => {
       let low = -1
       let high = -1
@@ -194,12 +196,12 @@ export function TimeSeries({
         if (low < 0 || value < (line.values[low] as number)) low = index
         if (high < 0 || value > (line.values[high] as number)) high = index
       })
-      if (low < 0) return `${line.label} 没有数据`
-      return `${line.label} 期末 ${text(line, count - 1)}，最高 ${text(line, high)}（${stepName(high)}），最低 ${text(line, low)}（${stepName(low)}）`
+      if (low < 0) return t('{label} 没有数据', { label: line.label })
+      return t('{label} 期末 {text}，最高 {text2}（{stepName}），最低 {text3}（{stepName2}）', { label: line.label, text: text(line, count - 1), text2: text(line, high), stepName: stepName(high), text3: text(line, low), stepName2: stepName(low) })
     })
-    if (under && extreme !== null) parts.push(`${under.label} ${hanging ? '最深' : '最高'} ${underText(extreme)}（${stepName(extreme)}）`)
+    if (under && extreme !== null) parts.push(t('{label} {hangingPart} {underText}（{stepName}）', { label: under.label, hangingPart: hanging ? t('最深') : tc('peak', '最高'), underText: underText(extreme), stepName: stepName(extreme) }))
     if (live) parts.push(`${live.label} ${live.display}`)
-    return `${label}，${stepName(0)} 至 ${stepName(count - 1)}：${parts.join('；')}。`
+    return t('{label}，{stepName} 至 {stepName2}：{list}。', { label, stepName: stepName(0), stepName2: stepName(count - 1), list: parts.join(t('；')) })
   }, [label, dates, lines, live, under, extreme, formatStep]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const shownMarkers = (markers ?? []).filter((marker) => marker.index >= 0 && marker.index < count)
@@ -208,7 +210,7 @@ export function TimeSeries({
   if (!count || (width > 0 && !axis)) {
     return (
       <div ref={box} className={cx('flex min-w-0 items-center justify-center text-table text-fg-3', className)} style={{ height: total }}>
-        这段时间没有数据。
+        {t('这段时间没有数据。')}
       </div>
     )
   }
@@ -234,13 +236,13 @@ export function TimeSeries({
   // The day in words: for the readout, and for a screen reader on every step.
   const markersOn = (index: number) => shownMarkers.filter((marker) => marker.index === index)
   const spoken = (index: number): string => {
-    if (live && index === count) return `${live.label}：${own.label} ${live.display}`
-    return `${formatStep ? stepName(index) : dayLabel(dates[index])}：${[
+    if (live && index === count) return t('{label}：{label2} {display}', { label: live.label, label2: own.label, display: live.display })
+    return t('{formatStepPart}：{list}', { formatStepPart: formatStep ? stepName(index) : dayLabel(dates[index]), list: [
       ...lines.map((line) => `${line.label} ${text(line, index)}`),
       ...(under ? [`${under.label} ${underText(index)}`] : []),
       ...(details?.(index) ?? []).map((row) => `${row.label} ${row.value}`),
       ...markersOn(index).map((marker) => marker.label),
-    ].join('，')}`
+    ].join(t('，')) })
   }
   const readout = (at: number) => {
     if (!drawn) return null
@@ -408,7 +410,7 @@ export function TimeSeries({
                 <text x={0} y={stripTop - 9} className="fill-fg-3 text-caption">{under.label}</text>
                 {extreme !== null && (
                   <text x={plotWidth} y={stripTop - 9} textAnchor="end" className={cx('fill-fg-3 text-caption', numeric)}>
-                    {hanging ? '最深' : '最高'} {underText(extreme)}
+                    {hanging ? t('最深') : tc('peak', '最高')} {underText(extreme)}
                   </text>
                 )}
                 {hanging && (
@@ -420,7 +422,7 @@ export function TimeSeries({
                         <path d={drop.line} fill="none" stroke="currentColor" strokeWidth={1} strokeLinejoin="round" />
                       </g>
                     ) : (
-                      <text x={0} y={18} className="fill-fg-3 text-caption">没有{under.label}</text>
+                      <text x={0} y={18} className="fill-fg-3 text-caption">{tx('没有{label}', { label: under.label })}</text>
                     )}
                   </g>
                 )}
@@ -443,12 +445,12 @@ export function TimeSeries({
           </svg>
         )}
         {drawn && (
-          <div {...bind} aria-label={`${label}，左右方向键逐日查看`} aria-valuetext={spoken(now)} className={cx(bind.className, onSelect && 'cursor-pointer')} />
+          <div {...bind} aria-label={t('{label}，左右方向键逐日查看', { label })} aria-valuetext={spoken(now)} className={cx(bind.className, onSelect && 'cursor-pointer')} />
         )}
         {!phone && at !== null && readout(at)}
       </div>
       {kinds.length > 0 && (
-        <ul aria-label="标记" className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-caption text-fg-3">
+        <ul aria-label={t('标记')} className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-caption text-fg-3">
           {kinds.map((kind) => (
             <li key={kind} className="inline-flex items-center gap-1.5"><MarkerKey kind={kind} />{markerNames?.[kind] ?? MARKER_NAME[kind]}</li>
           ))}

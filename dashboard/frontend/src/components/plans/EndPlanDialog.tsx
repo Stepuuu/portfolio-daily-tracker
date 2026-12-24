@@ -6,6 +6,7 @@ import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { cancelPlan, closePlan, fetchPlan } from '@/services/plans'
 import { useRefreshPlans } from '@/features/plans/hooks'
 import { lostAnswer, readBack } from '@/features/plans/readBack'
+import { t } from '@/lib/i18n'
 
 export interface EndPlanDialogProps {
   open: boolean
@@ -24,7 +25,7 @@ export function EndPlanDialog({ open, mode, planId, onClose, onDone }: EndPlanDi
 
   const submit = async () => {
     if (closing && !reason.trim()) {
-      setError('请写明结束原因，例如“已到目标价卖出”或“跌破止损已离场”。')
+      setError(t('请写明结束原因，例如“已到目标价卖出”或“跌破止损已离场”。'))
       return
     }
     setBusy(true)
@@ -37,10 +38,10 @@ export function EndPlanDialog({ open, mode, planId, onClose, onDone }: EndPlanDi
         const wanted = closing ? 'closed' : 'cancelled'
         const found = lostAnswer(httpStatus(exc)) ? await readBack(async () => ((await fetchPlan(planId)).status === wanted ? true : undefined)) : null
         if (!found) throw exc
-        if (found.state !== 'stored') throw new Error('没有收到后端的回答，还不知道计划有没有结束。请刷新后再看它的状态。')
+        if (found.state !== 'stored') throw new Error(t('没有收到后端的回答，还不知道计划有没有结束。请刷新后再看它的状态。'))
       }
       await refresh()
-      toast.success(closing ? '计划已结束，相关提醒已停用' : '计划已取消，相关提醒已停用')
+      toast.success(closing ? t('计划已结束，相关提醒已停用') : t('计划已取消，相关提醒已停用'))
       setReason('')
       onDone()
     } catch (exc) {
@@ -56,20 +57,20 @@ export function EndPlanDialog({ open, mode, planId, onClose, onDone }: EndPlanDi
       onClose={onClose}
       size="sm"
       askBeforeDiscard
-      title={closing ? '结束计划' : '取消计划'}
-      description={closing ? '计划结束后不能再修改，它的提醒会停用。' : '取消后不能再启用，它的提醒会停用。需要时请新建计划。'}
+      title={closing ? t('结束计划') : t('取消计划')}
+      description={closing ? t('计划结束后不能再修改，它的提醒会停用。') : t('取消后不能再启用，它的提醒会停用。需要时请新建计划。')}
       footer={(
         <>
-          <Button variant="ghost" onClick={onClose}>返回</Button>
-          <Button variant="primary" loading={busy} onClick={() => void submit()}>{closing ? '结束计划' : '取消计划'}</Button>
+          <Button variant="ghost" onClick={onClose}>{t('返回')}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void submit()}>{closing ? t('结束计划') : t('取消计划')}</Button>
         </>
       )}
     >
       <div className="flex flex-col gap-3">
-        <Field label={closing ? '结束原因' : '取消原因（可不填）'} required={closing} error={error ?? undefined}>
-          <Textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder={closing ? '例如：已到目标价卖出' : '例如：不再看好'} />
+        <Field label={closing ? t('结束原因') : t('取消原因（可不填）')} required={closing} error={error ?? undefined}>
+          <Textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder={closing ? t('例如：已到目标价卖出') : t('例如：不再看好')} />
         </Field>
-        {!closing && <InlineAlert tone="info">取消只改变这个计划，不会改动账本里的任何交易。</InlineAlert>}
+        {!closing && <InlineAlert tone="info">{t('取消只改变这个计划，不会改动账本里的任何交易。')}</InlineAlert>}
       </div>
     </Dialog>
   )

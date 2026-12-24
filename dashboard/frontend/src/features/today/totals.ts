@@ -5,6 +5,7 @@ import { UNAVAILABLE, fmtNumber, type Shown } from '../../lib/format.ts'
 import { decCmp } from '../ledger/decimal.ts'
 import { estimateStatusLabel } from './quoteStatus.ts'
 import type { EstimatedEntry, TodayPayload, TodayTotals, UnavailableEntry } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type FigureField = 'value' | 'day_pnl'
 
@@ -24,11 +25,11 @@ export function missingSummary(unavailable: UnavailableEntry[] | undefined, fiel
   }
   for (const ticker of prices) days.delete(ticker)
   const parts = [
-    prices.size ? `${prices.size} 项缺价` : '',
-    days.size ? `${days.size} 项无法计算当日盈亏` : '',
-    rates.size ? `${rates.size} 种货币缺汇率` : '',
+    prices.size ? t('{count} 项缺价', { count: prices.size }) : '',
+    days.size ? t('{count} 项无法计算当日盈亏', { count: days.size }) : '',
+    rates.size ? t('{count} 种货币缺汇率', { count: rates.size }) : '',
   ].filter(Boolean)
-  return parts.length ? parts.join('、') : null
+  return parts.length ? parts.join(t('、')) : null
 }
 
 export interface EstimateItem {
@@ -39,14 +40,14 @@ export interface EstimateItem {
   reason: string
 }
 
-const CURRENCY_NAME: Record<string, string> = { USD: '美元', HKD: '港币', CNY: '人民币' }
+const CURRENCY_NAME: Record<string, string> = { USD: t('美元'), HKD: t('港币'), CNY: t('人民币') }
 
 /** `estimated[]` as lines for the popover next to an estimated total. */
 export function estimateItems(entries: EstimatedEntry[] | undefined, names: Map<string, string> = new Map()): EstimateItem[] {
   return (entries ?? []).map((entry, index) => {
     const subject = entry.ticker
       ? [names.get(entry.ticker), entry.ticker].filter(Boolean).join(' ')
-      : `${CURRENCY_NAME[entry.currency ?? ''] ?? entry.currency ?? ''}汇率`
+      : t('{CURRENCY_NAME}汇率', { CURRENCY_NAME: CURRENCY_NAME[entry.currency ?? ''] ?? entry.currency ?? '' })
     return { key: `${entry.ticker ?? entry.currency ?? ''}:${entry.status}:${index}`, subject, status: estimateStatusLabel(entry.status), reason: entry.reason }
   })
 }
@@ -101,8 +102,8 @@ export function isZeroAmount(value: string | null | undefined): boolean {
 export function leverageText(leverage: string | null | undefined): Shown | null {
   const short = fmtNumber(leverage)
   if (short === UNAVAILABLE) return null
-  const full = `${leverage} 倍`
-  return decCmp(short, leverage) === 0 ? { text: `${short} 倍` } : { text: `${short} 倍`, full, label: full }
+  const full = t('{leverage} 倍', { leverage })
+  return decCmp(short, leverage) === 0 ? { text: t('{short} 倍', { short }) } : { text: t('{short} 倍', { short }), full, label: full }
 }
 
 /** Cash balances per currency, CNY first; zero balances of foreign currencies are left out. */

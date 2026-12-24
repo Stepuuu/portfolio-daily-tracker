@@ -65,19 +65,20 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .instruments import InstrumentError, parse
 from .quotes import CLOSE_NOT_FINAL, CLOSED, DELAYED, LIVE, UNAVAILABLE, FxRate, LiveQuote, to_decimal
+from core.texts import msg
 
 ZERO = Decimal(0)
 HUNDRED = Decimal(100)
 CENT = Decimal('0.01')
 
-NO_PREVIOUS_STATE = '无法重建上一交易日的持仓，当日盈亏不可用'
-SPLIT_TODAY = '当日有拆股或合股，当日盈亏不可用'
-OPENING_TODAY = '账户期初余额建于当日，当日盈亏从下一交易日开始计算'
-ADJUSTED_TODAY = '当日账本有买卖以外的持仓变动（期初、拆股或冲销），当日盈亏不可用'
-NO_PREV_CLOSE = '行情缺少昨收价，当日盈亏不可用'
-UNVERIFIED_QUOTE = '行情未经核实为最新价格'
-UNVERIFIED_CLOSE = '未收录该市场该年的节假日表，收盘价未经核实'
-UNVERIFIED_RATE = '汇率未经核实为最新'
+NO_PREVIOUS_STATE = msg('无法重建上一交易日的持仓，当日盈亏不可用')
+SPLIT_TODAY = msg('当日有拆股或合股，当日盈亏不可用')
+OPENING_TODAY = msg('账户期初余额建于当日，当日盈亏从下一交易日开始计算')
+ADJUSTED_TODAY = msg('当日账本有买卖以外的持仓变动（期初、拆股或冲销），当日盈亏不可用')
+NO_PREV_CLOSE = msg('行情缺少昨收价，当日盈亏不可用')
+UNVERIFIED_QUOTE = msg('行情未经核实为最新价格')
+UNVERIFIED_CLOSE = msg('未收录该市场该年的节假日表，收盘价未经核实')
+UNVERIFIED_RATE = msg('汇率未经核实为最新')
 COMPLETE, ESTIMATED = 'complete', 'estimated'
 
 
@@ -272,11 +273,11 @@ def _rate(fx: Mapping[str, object], currency: str) -> Tuple[Optional[Decimal], O
     if isinstance(entry, FxRate):
         if entry.rate is not None and entry.rate > 0 and entry.status != UNAVAILABLE:
             return entry.rate, None
-        return None, entry.reason or '汇率不可用'
+        return None, entry.reason or msg('汇率不可用')
     rate = to_decimal(entry)
     if rate is not None and rate > 0:
         return rate, None
-    return None, '汇率不可用'
+    return None, msg('汇率不可用')
 
 
 def booking_problem(ticker: str, currency: Optional[str], quote: Optional[LiveQuote]) -> Optional[str]:
@@ -296,15 +297,15 @@ def booking_problem(ticker: str, currency: Optional[str], quote: Optional[LiveQu
     if problem:
         return problem
     if quote is not None and quote.currency and quote.currency != currency:
-        return f'行情以 {quote.currency} 计价，账本按 {currency} 记录该持仓，币种不一致，不能估值'
+        return msg('行情以 {currency} 计价，账本按 {currency2} 记录该持仓，币种不一致，不能估值', currency=quote.currency, currency2=currency)
     return None
 
 
 def _price(quote: Optional[LiveQuote]) -> Tuple[Optional[Decimal], Optional[str]]:
     if quote is None:
-        return None, '没有行情'
+        return None, msg('没有行情')
     if quote.status == UNAVAILABLE or quote.price is None or quote.price <= 0:
-        return None, quote.reason or '没有有效价格'
+        return None, quote.reason or msg('没有有效价格')
     return quote.price, None
 
 
@@ -444,13 +445,13 @@ def value_portfolio(state: Mapping, quotes: Mapping[str, LiveQuote], fx: Mapping
             flagged_rate = rate_estimate(fx.get(currency) if fx else None)
             if flagged_rate:
                 notes.add('currency', currency, *flagged_rate)
-                reasons.append(f'汇率 {currency}：{flagged_rate[1]}')
+                reasons.append(msg('汇率 {currency}：{flagged_rate}', currency=currency, flagged_rate=flagged_rate[1]))
 
         return PositionValue(
             account=account, ticker=ticker, name=_display_name(position, quote, ticker), currency=currency, quantity=quantity, cost_price=cost_price, price=price, prev_close=prev_close,
             change_pct=change_pct, market_value=market_value, market_value_cny=market_value_cny,
             total_pnl=total_pnl, total_pnl_pct=total_pnl_pct, day_pnl=day_pnl, day_pnl_cny=day_pnl_cny,
-            weight_pct=None, quote=quote, estimated=bool(reasons), estimated_reason='；'.join(reasons) or None,
+            weight_pct=None, quote=quote, estimated=bool(reasons), estimated_reason=msg('；').join(reasons) or None,
             total_pnl_cny=total_pnl_cny, cost_cny=cost_cny)
 
     accounts: List[AccountValue] = []

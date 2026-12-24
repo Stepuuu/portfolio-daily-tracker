@@ -5,6 +5,7 @@
 import { fmtNumber } from '../../lib/format.ts'
 import { decMul, decPositive, decSub } from '../ledger/decimal.ts'
 import type { Plan, PlanBody, PlanEdit } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type SizeMode = 'weight' | 'quantity'
 
@@ -66,9 +67,9 @@ export type FormField = 'ticker' | 'thesis' | 'invalidation'
 /** What is missing before anything is sent: the three required fields. */
 export function missingFields(form: PlanForm): Partial<Record<FormField, string>> {
   const errors: Partial<Record<FormField, string>> = {}
-  if (!form.ticker.trim()) errors.ticker = '请从列表中选择标的（可输入代码或名称搜索）。'
-  if (!form.thesis.trim()) errors.thesis = '请写下为什么买'
-  if (!form.invalidation.trim()) errors.invalidation = '请写下什么情况说明你错了'
+  if (!form.ticker.trim()) errors.ticker = t('请从列表中选择标的（可输入代码或名称搜索）。')
+  if (!form.thesis.trim()) errors.thesis = t('请写下为什么买')
+  if (!form.invalidation.trim()) errors.invalidation = t('请写下什么情况说明你错了')
   return errors
 }
 
@@ -166,7 +167,7 @@ export function estimateMaxLoss(form: PlanForm): LossEstimate | null {
   if (!decPositive(entry) || !decPositive(stop) || !decPositive(quantity)) return null
   const gap = decSub(entry, stop)
   if (gap === null) return null
-  const label = high !== null ? '入场价上限' : '入场价下限'
+  const label = high !== null ? t('入场价上限') : t('入场价下限')
   if (!decPositive(gap)) {
     // An active plan's stop moved to breakeven or into profit: no loss (never a negative one), a locked-in gain.
     const rise = decSub(stop, entry)
@@ -177,7 +178,7 @@ export function estimateMaxLoss(form: PlanForm): LossEstimate | null {
       amount: '0',
       currency,
       lockedGain: gain,
-      formula: `止损价 ${shownStop} 不低于${label} ${shownEntry}：触及止损时不亏损，按计划股数 ${quantity} 锁定盈利 (${shownStop} − ${shownEntry}) × ${quantity} = ${fmtNumber(gain)} ${currency}`,
+      formula: t('止损价 {shownStop} 不低于{label} {shownEntry}：触及止损时不亏损，按计划股数 {quantity} 锁定盈利 ({shownStop2} − {shownEntry2}) × {quantity2} = {gain} {currency}', { shownStop, label, shownEntry, quantity, shownStop2: shownStop, shownEntry2: shownEntry, quantity2: quantity, gain: fmtNumber(gain), currency }),
     }
   }
   const amount = decMul(gap, quantity)
@@ -185,6 +186,6 @@ export function estimateMaxLoss(form: PlanForm): LossEstimate | null {
   return {
     amount,
     currency,
-    formula: `(${label} ${fmtNumber(entry, { exact: true })} − 止损价 ${fmtNumber(stop, { exact: true })}) × 计划股数 ${quantity} = ${fmtNumber(amount)} ${currency}`,
+    formula: t('({label} {entry} − 止损价 {stop}) × 计划股数 {quantity} = {amount} {currency}', { label, entry: fmtNumber(entry, { exact: true }), stop: fmtNumber(stop, { exact: true }), quantity, amount: fmtNumber(amount), currency }),
   }
 }

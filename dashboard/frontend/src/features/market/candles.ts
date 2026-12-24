@@ -4,6 +4,7 @@
 // wrote them. Pure TypeScript so node tests can load it.
 import { linePath, valueAxis, xScale, yScale, type Point, type ValueAxis } from '../../lib/chart.ts'
 import { percentChange } from './decimal.ts'
+import { language, t } from '../../lib/i18n.ts'
 
 export interface Bar {
   date: string
@@ -53,10 +54,10 @@ export type RangeKey = '3m' | '6m' | '1y' | '3y'
 
 /** `days` are trading days on screen. */
 export const CANDLE_RANGES: { value: RangeKey; label: string; days: number }[] = [
-  { value: '3m', label: '3月', days: 66 },
-  { value: '6m', label: '6月', days: 126 },
-  { value: '1y', label: '1年', days: 244 },
-  { value: '3y', label: '3年', days: 732 },
+  { value: '3m', label: t('3月'), days: 66 },
+  { value: '6m', label: t('6月'), days: 126 },
+  { value: '1y', label: t('1年'), days: 244 },
+  { value: '3y', label: t('3年'), days: 732 },
 ]
 
 export const AVERAGES = [5, 20, 60] as const
@@ -216,7 +217,7 @@ const lacksLatest = ({ coverage, data_date: day }: Pick<BarsPayload, 'coverage' 
 }
 
 /** What the backend writes when a source is slower than it lets a reader wait (`_answer` in core/market/bars.py). */
-const ON_ITS_WAY = '还没有返回'
+const ON_ITS_WAY = t('还没有返回')
 
 /** Old bars because the source is still answering: the new ones are ready a few seconds later. */
 export const isUpdating = (payload: Pick<BarsPayload, 'stale' | 'notes'>) =>
@@ -228,9 +229,9 @@ export const isUpdating = (payload: Pick<BarsPayload, 'stale' | 'notes'>) =>
  */
 export function coverageNote(payload: Pick<BarsPayload, 'coverage' | 'stale' | 'data_date' | 'notes'>, fetched: string): string | null {
   const last = payload.coverage.last ?? payload.data_date
-  if (isUpdating(payload)) return `正在更新，先显示 ${fetched} 取得的日线，截至 ${last}`
-  if (payload.stale) return `数据源暂时取不到，显示的是 ${fetched} 取得的日线，截至 ${last}`
-  return lacksLatest(payload) ? `日线截至 ${last}，最近交易日（${payload.coverage.latest_expected}）的数据还没有` : null
+  if (isUpdating(payload)) return t('正在更新，先显示 {fetched} 取得的日线，截至 {last}', { fetched, last })
+  if (payload.stale) return t('数据源暂时取不到，显示的是 {fetched} 取得的日线，截至 {last}', { fetched, last })
+  return lacksLatest(payload) ? t('日线截至 {last}，最近交易日（{latest_expected}）的数据还没有', { last, latest_expected: payload.coverage.latest_expected }) : null
 }
 
 /** How long an answer is good enough for the next reader: an old one is asked for again at once. */
@@ -249,7 +250,7 @@ export function barsRefreshMs(payload: Pick<BarsPayload, 'stale' | 'notes' | 'la
 
 /** "akshare.stock_zh_a_hist（东方财富）" → "东方财富"; other labels stay as they are. */
 export function shortSource(source: string): string {
-  return /（([^（）]+)）\s*$/.exec(source)?.[1] ?? source
+  return /（([^（）]+)）\s*$/.exec(source)?.[1] ?? (language() === 'en' ? / \(([^()]+)\)$/.exec(source)?.[1] : undefined) ?? source
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -7,16 +7,17 @@ import { decCmp, decSign, decSub, decSum } from '../ledger/decimal.ts'
 import { detailsOf, twoLines, type EstimateSummary } from '../performance/estimates.ts'
 import { instrumentKind } from '../today/rows.ts'
 import type { ReviewPoint, ReviewTrade, SellRow, TradeRange, TradeReviewPayload, TradeRow, TradeSummaryPayload } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 // ---------------------------------------------------------------------------------------------
 // The address of the overview
 
 export const RANGES: { value: TradeRange; label: string }[] = [
-  { value: '3m', label: '3月' },
-  { value: '6m', label: '6月' },
-  { value: 'ytd', label: '今年' },
-  { value: '1y', label: '1年' },
-  { value: 'all', label: '全部' },
+  { value: '3m', label: t('3月') },
+  { value: '6m', label: t('6月') },
+  { value: 'ytd', label: t('今年') },
+  { value: '1y', label: t('1年') },
+  { value: 'all', label: t('全部') },
 ]
 
 export interface TradesView {
@@ -67,18 +68,18 @@ function difference(actual: string | null, other: string | null, currency: strin
   const sign = decSign(gap)
   if (!gap || !sign) return null
   const lost = decSign(actual) === -1 && decSign(other) === -1
-  const word = sign > 0 ? (lost ? '少亏' : '多赚') : lost ? '多亏' : '少赚'
+  const word = sign > 0 ? (lost ? t('少亏') : t('多赚')) : lost ? t('多亏') : t('少赚')
   return [text(`${word} `), { kind: 'amount', shown: fmtAmount(absolute(gap), currency), sign }]
 }
 
 /** Did the trades help: the one sentence of the overview. null when there is nothing to compare. */
 export function summarySentence({ from, total }: TradeSummaryPayload, account: string | null = null): Part[] | null {
   if (!from || !total.trades || total.effect_cny === null) return null
-  const start = `从 ${from} 到现在，你${account ? `在「${account}」` : ''}的买卖让股票部分`
+  const start = t('从 {from} 到现在，你{accountPart}的买卖让股票部分', { from, accountPart: account ? t('在「{account}」', { account }) : '' })
   // The dividends here are those of the shares held at the start, so they belong to both sides.
   const untouched = decSum([total.untouched_cny, total.dividends_cny])
   const gap = difference(total.actual_cny, untouched, 'CNY')
-  return gap ? [text(`${start}比不动`), ...gap, text('。')] : [text(`${start}和不动一样。`)]
+  return gap ? [text(t('{start}比不动', { start })), ...gap, text(t('。'))] : [text(t('{start}和不动一样。', { start }))]
 }
 
 export interface Fact {
@@ -113,14 +114,14 @@ export function summaryFacts(data: TradeSummaryPayload): Fact[] {
   if (!total.trades) return []
   const { trades, sells, left } = countedTrades(data)
   const guessed = total.estimated_trades
-  const count = `${trades} 笔买卖（${sells ? `卖出 ${sells} 笔` : '还没有卖出'}）`
-  const estimated = `${guessed === trades ? '全部' : `其中 ${guessed} 笔`}来自账本之前的每日快照：按当日收盘价估算，没有手续费。`
+  const count = t('{trades} 笔买卖（{sellsPart}）', { trades, sellsPart: sells ? t('卖出 {sells} 笔', { sells }) : t('还没有卖出') })
+  const estimated = t('{guessedPart}来自账本之前的每日快照：按当日收盘价估算，没有手续费。', { guessedPart: guessed === trades ? t('全部') : t('其中 {guessed} 笔', { guessed }) })
   return [
-    total.sample === 'thin' ? { text: `只有 ${count}，样本太少，只供回看。`, warn: true } : { text: `共 ${count}。`, warn: false },
+    total.sample === 'thin' ? { text: t('只有 {count}，样本太少，只供回看。', { count }), warn: true } : { text: t('共 {count}。', { count }), warn: false },
     ...(guessed ? [{ text: estimated, warn: false }] : []),
     // With nothing to compare the sentence above says it already.
     ...(withheld && total.effect_cny !== null
-      ? [{ text: `另有 ${withheld} 只股票${left ? `（${left} 笔买卖）` : ''}不能可靠地比较，没有算进来，原因在下面。`, warn: true }] : []),
+      ? [{ text: t('另有 {withheld} 只股票{leftPart}不能可靠地比较，没有算进来，原因在下面。', { withheld, leftPart: left ? t('（{left} 笔买卖）', { left }) : '' }), warn: true }] : []),
   ]
 }
 
@@ -154,7 +155,7 @@ const effectRow = (marked: boolean) => (row: TradeRow): EffectRow => ({
   ticker: row.ticker,
   label: stockName(row.name, row.ticker),
   sub: [
-    row.buys && `买 ${row.buys} 次`, row.sells && `卖 ${row.sells} 次`, marked && row.estimated && '含估算', !row.still_held && '已清仓',
+    row.buys && t('买 {buys} 次', { buys: row.buys }), row.sells && t('卖 {sells} 次', { sells: row.sells }), marked && row.estimated && t('含估算'), !row.still_held && t('已清仓'),
   ].filter(Boolean).join(' · '),
   amount: row.effect_cny!,
 })
@@ -207,7 +208,7 @@ export function withheldGroups(rows: TradeRow[]): WithheldGroup[] {
 }
 
 /** The cause in a reason that carries a day or the minute of a quote: "起点 2026-11-12 的价格是估算", "现价或汇率未经核实：…". */
-const causeText = (reason: string) => (/^起点/.test(reason) ? '起点那天的价格是估算' : reason.replace(/：.*$/, ''))
+const causeText = (reason: string, original: string) => (/^起点/.test(original) ? t('起点那天的价格是估算') : reason.replace(/：.*$|: .*$/, '')) // zh-ok: the backend's Chinese text
 
 /**
  * Estimates other than trades read from snapshots (those are counted above the list), by cause: "3 只：现价或汇率未经核实",
@@ -218,13 +219,14 @@ export function effectEstimates(rows: TradeRow[]): EstimateSummary {
   const reasons: { reason: string; name: string }[] = []
   for (const row of rows) {
     const reason = row.withheld_reason === null && row.estimated ? row.estimated_reason : null
-    if (!reason || /笔成交按每日快照估算$/.test(reason)) continue
+    const original = row.estimated_reason_original ?? reason
+    if (!reason || !original || /笔成交按每日快照估算$/.test(original)) continue // zh-ok: the backend's Chinese text
     const name = stockName(row.name, row.ticker)
-    const text = causeText(reason)
+    const text = causeText(reason, original)
     groups.set(text, (groups.get(text) ?? new Set()).add(name))
     reasons.push({ reason: row.estimated_detail ?? reason, name })
   }
-  return { lines: twoLines([...groups].map(([text, names]) => ({ text, names })), (text, count) => `${count} 只：${text}`), details: detailsOf(reasons) }
+  return { lines: twoLines([...groups].map(([text, names]) => ({ text, names })), (text, count) => t('{count} 只：{text}', { count, text })), details: detailsOf(reasons) }
 }
 
 /** The name of a sale's stock: its own, else the one its row above has, else the code. */
@@ -245,7 +247,7 @@ export interface RealizedRow {
 }
 
 const CURRENCY_ORDER = ['CNY', 'HKD', 'USD']
-export const CURRENCY_NAME: Record<string, string> = { CNY: '人民币', HKD: '港元', USD: '美元' }
+export const CURRENCY_NAME: Record<string, string> = { CNY: t('人民币'), HKD: t('港元'), USD: t('美元') }
 
 /** One row for each currency; they are never added up. */
 export function realizedRows({ realized }: TradeSummaryPayload): RealizedRow[] {
@@ -271,12 +273,12 @@ export function reviewSentence(data: TradeReviewPayload): Part[] | null {
   if (!from || summary.actual_pnl === null) return null
   if (comparesSales(data)) {
     const gap = difference(summary.actual_pnl, summary.kept_pnl, currency)
-    return gap ? [text('你的卖出比一直没卖'), ...gap, text('。')] : [text('到现在为止，你的卖出和一直没卖结果一样。')]
+    return gap ? [text(t('你的卖出比一直没卖')), ...gap, text(t('。'))] : [text(t('到现在为止，你的卖出和一直没卖结果一样。'))]
   }
-  if (summary.index_pnl === null || !index) return [text('你没有卖过，指数日线也没有取到，还没有可以比较的。')]
+  if (summary.index_pnl === null || !index) return [text(t('你没有卖过，指数日线也没有取到，还没有可以比较的。'))]
   const gap = difference(summary.actual_pnl, summary.index_pnl, currency)
-  const against = `同样的钱买${index.name}`
-  return gap ? [text(`你没有卖过，比${against}`), ...gap, text('。')] : [text(`你没有卖过，和${against}结果一样。`)]
+  const against = t('同样的钱买{name}', { name: index.name })
+  return gap ? [text(t('你没有卖过，比{against}', { against })), ...gap, text(t('。'))] : [text(t('你没有卖过，和{against}结果一样。', { against }))]
 }
 
 export interface ReviewLine {
@@ -296,13 +298,13 @@ export function reviewLines(data: TradeReviewPayload): ReviewLine[] {
     id, label, values: points.map((point) => position(read(point))), display: points.map((point) => signed(read(point), currency)),
   })
   return [
-    line('actual', '实际', (point) => point.actual_pnl),
-    ...(comparesSales(data) ? [line('kept', '一直没卖', (point) => point.kept_pnl)] : []),
+    line('actual', t('实际'), (point) => point.actual_pnl),
+    ...(comparesSales(data) ? [line('kept', t('一直没卖'), (point) => point.kept_pnl)] : []),
     ...(index && points.some((point) => point.index_pnl !== null) ? [line('index', index.name, (point) => point.index_pnl)] : []),
   ]
 }
 
-const sideName = { buy: '买入', sell: '卖出' } as const
+const sideName = { buy: t('买入'), sell: t('卖出') } as const
 
 /** A recorded price keeps every digit, with its currency's sign; more than eight places are shown shorter. */
 export const priceText = (value: NumericInput, currency: string, ticker?: string): Shown =>
@@ -321,7 +323,7 @@ export const tradePrice = ({ price, estimated }: { price: string; estimated: boo
 
 /** "买入 1,000 股 @ ¥98.86" */
 export const tradeText = (trade: Pick<ReviewTrade, 'side' | 'quantity' | 'price' | 'estimated'>, currency: string, ticker?: string): Shown =>
-  longLine((pick) => `${sideName[trade.side]} ${pick(fmtLong(trade.quantity, fmtQty))} 股 @ ${pick(tradePrice(trade, currency, ticker))}`)
+  longLine((pick) => t('{sideName} {pick} 股 @ {pick2}', { sideName: sideName[trade.side], pick: pick(fmtLong(trade.quantity, fmtQty)), pick2: pick(tradePrice(trade, currency, ticker)) }))
 
 export interface TradeMark {
   index: number
@@ -335,7 +337,7 @@ export function tradeMarks({ points, trades, currency, ticker }: TradeReviewPayl
   return trades.flatMap((trade): TradeMark[] => {
     const index = at.get(trade.date)
     if (index === undefined) return []
-    return [{ index, kind: trade.estimated ? 'estimated' : 'event', label: `${tradeText(trade, currency, ticker).text}${trade.estimated ? '（估算）' : ''}` }]
+    return [{ index, kind: trade.estimated ? 'estimated' : 'event', label: `${tradeText(trade, currency, ticker).text}${trade.estimated ? t('（估算）') : ''}` }]
   })
 }
 

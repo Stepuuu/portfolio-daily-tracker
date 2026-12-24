@@ -169,5 +169,7 @@ export interface FeeEstimate {
   parts: { label: string; amount: string }[]
   /** "按账户费率估算" or "按默认费率估算". */
   basis: string
+  /** The Chinese text of `basis`, sent with an English answer: rules that read the text read this. */
+  basis_original?: string
   reason: string | null
 }

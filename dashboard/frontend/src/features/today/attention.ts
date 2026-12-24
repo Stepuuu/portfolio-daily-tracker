@@ -6,6 +6,7 @@ import { alertLine, type AlertEventLike } from './alerts.ts'
 import { estimateStatusLabel } from './quoteStatus.ts'
 import type { EstimatedEntry, TodayPayload, UnavailableEntry } from './types.ts'
 import { tickerNames } from './totals.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type AttentionKind = 'alert' | 'due' | 'pending' | 'quote'
 
@@ -33,11 +34,11 @@ export interface AttentionInput {
 /** Where the holdings table is, for a line about several of its rows. */
 export const HOLDINGS_ID = 'holdings'
 
-const CURRENCY_NAME: Record<string, string> = { USD: '美元', HKD: '港币' }
+const CURRENCY_NAME: Record<string, string> = { USD: t('美元'), HKD: t('港币') }
 
 /** "示例宽基", or "示例宽基、示例控股 等 5 项". */
 function named(subjects: string[]): string {
-  return subjects.length > 2 ? `${subjects.slice(0, 2).join('、')} 等 ${subjects.length} 项` : subjects.join('、')
+  return subjects.length > 2 ? t('{list} 等 {count} 项', { list: subjects.slice(0, 2).join(t('、')), count: subjects.length }) : subjects.join(t('、'))
 }
 
 function quoteItem(
@@ -51,7 +52,7 @@ function quoteItem(
   }
   const unique = [...seen.values()]
   if (!unique.length) return []
-  const subject = (entry: EstimatedEntry | UnavailableEntry) => (entry.ticker ? names.get(entry.ticker) ?? entry.ticker : `${CURRENCY_NAME[entry.currency ?? ''] ?? entry.currency ?? ''}汇率`)
+  const subject = (entry: EstimatedEntry | UnavailableEntry) => (entry.ticker ? names.get(entry.ticker) ?? entry.ticker : t('{CURRENCY_NAME}汇率', { CURRENCY_NAME: CURRENCY_NAME[entry.currency ?? ''] ?? entry.currency ?? '' }))
   const [only] = unique
   return [{
     key, kind: 'quote', warn: true,
@@ -72,17 +73,17 @@ export function attentionItems({ payload, fired, plans, notes, pending, stockHre
       return { key: `alert:${event.id}`, kind: 'alert', text: line.text, detail: line.time, href: stockHref(event.ticker), warn: true }
     }),
     ...pending.map((proposal): AttentionItem => ({
-      key: `pending:${proposal.id}`, kind: 'pending', text: proposal.text, detail: '尚未入账',
+      key: `pending:${proposal.id}`, kind: 'pending', text: proposal.text, detail: t('尚未入账'),
       href: `/ledger?proposal=${encodeURIComponent(proposal.id)}`, warn: false,
     })),
     ...plans.map((plan): AttentionItem => ({
-      key: `plan:${plan.id}`, kind: 'due', text: `${names.get(plan.ticker) ?? plan.ticker} 的计划到了复查日`, detail: plan.review_on ?? undefined,
+      key: `plan:${plan.id}`, kind: 'due', text: t('{get} 的计划到了复查日', { get: names.get(plan.ticker) ?? plan.ticker }), detail: plan.review_on ?? undefined,
       href: `/plans?plan=${plan.id}`, warn: false,
     })),
     ...notes.map((note): AttentionItem => ({
-      key: `note:${note.id}`, kind: 'due', text: `${names.get(note.ticker) ?? note.ticker} 的笔记到了复查日`, detail: note.review_on, href: '/notes', warn: false,
+      key: `note:${note.id}`, kind: 'due', text: t('{get} 的笔记到了复查日', { get: names.get(note.ticker) ?? note.ticker }), detail: note.review_on, href: '/notes', warn: false,
     })),
-    ...quoteItem('quote:missing', missing, names, (entry) => (entry.currency && !entry.ticker ? '不可用' : (entry as UnavailableEntry).field === 'day_pnl' ? '算不出今日盈亏' : '没有价格'), '缺价格或汇率', stockHref),
-    ...quoteItem('quote:estimated', estimated, names, (entry) => estimateStatusLabel((entry as EstimatedEntry).status), '不是最新行情，按估算显示', stockHref),
+    ...quoteItem('quote:missing', missing, names, (entry) => (entry.currency && !entry.ticker ? t('不可用') : (entry as UnavailableEntry).field === 'day_pnl' ? t('算不出今日盈亏') : t('没有价格')), t('缺价格或汇率'), stockHref),
+    ...quoteItem('quote:estimated', estimated, names, (entry) => estimateStatusLabel((entry as EstimatedEntry).status), t('不是最新行情，按估算显示'), stockHref),
   ]
 }

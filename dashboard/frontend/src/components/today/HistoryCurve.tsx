@@ -9,6 +9,7 @@ import { keepOf, lastOf } from '@/features/today/firstScreen'
 import { CURVE_RANGES, MIN_DAYS, chartPosition, curveOf, recordLine, type CurveRange, type RecordLine } from '@/features/today/history'
 import { readPerformance, performanceKey } from '@/services/performance'
 import { getApiErrorMessage } from '@/services/api'
+import { t, tc } from '@/lib/i18n'
 
 /** Saved once a day after the close: no need to ask often. */
 const FRESH = 300_000
@@ -67,32 +68,32 @@ export function HistoryCurve({ now, moving, loading, className }: HistoryCurvePr
   const curve = useMemo(() => curveOf(query.data?.points ?? []), [query.data])
   const enough = curve.dates.length >= MIN_DAYS
   const live = useMemo(
-    () => (now === null ? undefined : { value: chartPosition(now), display: fmtAmount(now, 'CNY').text, label: moving ? '盘中' : '现在' }),
+    () => (now === null ? undefined : { value: chartPosition(now), display: fmtAmount(now, 'CNY').text, label: moving ? t('盘中') : t('现在') }),
     [now, moving],
   )
   return (
     <ChartFrame
       bare
       className={cx('[&_h2]:text-table [&_h2]:font-medium [&_h2]:text-fg-2', className)}
-      title="总资产走势"
+      title={t('总资产走势')}
       ranges={CURVE_RANGES}
       range={range}
       onRangeChange={(value) => setRange(value as CurveRange)}
-      legend={[{ id: 'value', label: '每日收盘后', tone: 'own' }, { id: 'contributed', label: '累计净投入', tone: 'basis' }]}
+      legend={[{ id: 'value', label: t('每日收盘后'), tone: 'own' }, { id: 'contributed', label: tc('curve', '累计净投入'), tone: 'basis' }]}
       height={180}
       readoutFigures={2}
       state={loading || query.isPending ? 'loading' : query.isError && !query.data ? 'error' : enough ? 'ready' : 'empty'}
-      message={query.isError && !query.data ? `这段时间的记录暂时读不到：${getApiErrorMessage(query.error)}` : '这段时间的记录还不够画线，换一个更长的范围。'}
+      message={query.isError && !query.data ? t('这段时间的记录暂时读不到：{getApiErrorMessage}', { getApiErrorMessage: getApiErrorMessage(query.error) }) : t('这段时间的记录还不够画线，换一个更长的范围。')}
       onRetry={() => void query.refetch()}
       busy={query.isPlaceholderData}
-      caption={<Link to="/tracker" className={cx('rounded-sm text-table text-accent underline-offset-4 hover:underline', focusRing)}>看收益与回撤</Link>}
+      caption={<Link to="/tracker" className={cx('rounded-sm text-table text-accent underline-offset-4 hover:underline', focusRing)}>{t('看收益与回撤')}</Link>}
     >
       <TimeSeries
-        label="总资产走势"
+        label={t('总资产走势')}
         dates={curve.dates}
         lines={[
-          { id: 'value', label: '总资产', tone: 'own', values: curve.values, display: curve.valueText },
-          { id: 'contributed', label: '累计净投入', tone: 'basis', values: curve.contributed, display: curve.contributedText },
+          { id: 'value', label: t('总资产'), tone: 'own', values: curve.values, display: curve.valueText },
+          { id: 'contributed', label: tc('curve', '累计净投入'), tone: 'basis', values: curve.contributed, display: curve.contributedText },
         ]}
         live={live}
         formatAxis={axisAmount}

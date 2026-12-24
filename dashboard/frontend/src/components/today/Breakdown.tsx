@@ -8,6 +8,7 @@ import { missingSummary } from '@/features/today/totals'
 import { decMul, decSum } from '@/features/ledger/decimal'
 import { stockHref } from '@/components/stock'
 import type { TodayPayload } from '@/services/today'
+import { t } from '@/lib/i18n'
 
 /** Shown before the rest is asked for: about what fits next to each other without scrolling, and less on a phone. */
 const useShown = () => (useMediaQuery('(max-width: 639px)') ? 6 : 10)
@@ -23,30 +24,30 @@ export function DayContribution({ day, data }: { day: DayParts; data: TodayPaylo
     label: part.name,
     display: fmtAmount(part.pnl, 'CNY', { signed: true }),
     size: barSize(part.pnl),
-    sub: part.pnl === null ? part.reason ?? undefined : part.closed ? '今日清仓' : undefined,
+    sub: part.pnl === null ? part.reason ?? undefined : part.closed ? t('今日清仓') : undefined,
     href: stockHref(part.ticker),
   }))
   if (rest.length) {
     const pnl = decSum(rest.map((part) => part.pnl))
     items.push({
-      key: 'rest', label: open ? '收起' : `其余 ${rest.length} 项`, display: open ? '' : fmtAmount(pnl, 'CNY', { signed: true }),
+      key: 'rest', label: open ? t('收起') : t('其余 {count} 项', { count: rest.length }), display: open ? '' : fmtAmount(pnl, 'CNY', { signed: true }),
       size: open ? null : barSize(pnl), onClick: () => setOpen((value) => !value), expanded: open, divider: true,
     })
   }
   if (day.unattributed !== null) {
     items.push({
-      key: 'unattributed', label: '未归到持仓', display: fmtAmount(day.unattributed, 'CNY', { signed: true }), size: barSize(day.unattributed),
+      key: 'unattributed', label: t('未归到持仓'), display: fmtAmount(day.unattributed, 'CNY', { signed: true }), size: barSize(day.unattributed),
       divider: true,
     })
   }
   return (
-    <Panel title="今日贡献" description="每项持仓今天的盈亏，折成人民币">
+    <Panel title={t('今日贡献')} description={t('每项持仓今天的盈亏，折成人民币')}>
       <BarList
-        caption="今日贡献"
+        caption={t('今日贡献')}
         mode="signed"
         items={items}
         total={{
-          label: day.total === null && missing ? `今日盈亏（${missing}）` : '今日盈亏',
+          label: day.total === null && missing ? t('今日盈亏（{missing}）', { missing }) : t('今日盈亏'),
           display: day.total === null ? UNAVAILABLE : fmtAmount(day.total, 'CNY', { signed: true }),
         }}
       />
@@ -69,7 +70,7 @@ export function Allocation({ shares, total }: { shares: Share[]; total: string |
     display: share(part.pct),
     size: barSize(part.pct),
     sub: part.kind === 'position' ? undefined
-      : part.owed ? part.owed.map(([currency, amount]) => fmtAmount(amount, currency).text).join('、')
+      : part.owed ? part.owed.map(([currency, amount]) => fmtAmount(amount, currency).text).join(t('、'))
         : fmtAmount(part.amount, 'CNY').text,
     href: part.ticker ? stockHref(part.ticker) : undefined,
   })
@@ -79,18 +80,18 @@ export function Allocation({ shares, total }: { shares: Share[]; total: string |
   if (rest.length) {
     const pct = decSum(rest.map((part) => part.pct))
     items.push({
-      key: 'rest', label: open ? '收起' : `其余 ${rest.length} 项`, display: open ? '' : share(pct), size: open ? null : barSize(pct),
+      key: 'rest', label: open ? t('收起') : t('其余 {count} 项', { count: rest.length }), display: open ? '' : share(pct), size: open ? null : barSize(pct),
       rest: true, onClick: () => setOpen((value) => !value), expanded: open, divider: true,
     })
   }
   return (
-    <Panel title="仓位" description="占总资产的比例，含现金和基金">
+    <Panel title={t('仓位')} description={t('占总资产的比例，含现金和基金')}>
       <BarList
-        caption="仓位"
+        caption={t('仓位')}
         mode="share"
         items={[...items, ...debts.map(item)]}
         max={max}
-        total={{ label: '总资产', display: total === null ? UNAVAILABLE : fmtAmount(total, 'CNY') }}
+        total={{ label: t('总资产'), display: total === null ? UNAVAILABLE : fmtAmount(total, 'CNY') }}
       />
     </Panel>
   )

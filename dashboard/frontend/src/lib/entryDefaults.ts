@@ -4,6 +4,7 @@
 // entries. What the dialog was opened with (a holdings row's 卖, an alert, a plan) always wins. Pure
 // TypeScript: storage and the calendar (`GET /api/ledger/calendar`) are passed in, so node tests drive them.
 import { isEntryKind, type EntryKind } from '../features/ledger/kinds.ts'
+import { t } from './i18n.ts'
 
 export const LAST_ACCOUNT_KEY = 'pdt.entry.account'
 export const LAST_KIND_KEY = 'pdt.entry.kind'
@@ -115,13 +116,13 @@ export function defaultDate(
   const today = calendar?.today && DATE.test(calendar.today) ? calendar.today : null
   if (options.trade) {
     const session = today ? calendar?.markets[options.market ?? 'CN']?.session : null
-    if (!session || !DATE.test(session) || session > today!) return { date: '', reason: '交易日历暂不可用，请选择成交日期' }
-    return { date: session, reason: session === today ? null : `默认最近一个交易日 ${session}` }
+    if (!session || !DATE.test(session) || session > today!) return { date: '', reason: t('交易日历暂不可用，请选择成交日期') }
+    return { date: session, reason: session === today ? null : t('默认最近一个交易日 {session}', { session }) }
   }
-  return today ? { date: today, reason: null } : { date: '', reason: '暂时无法确认今天的日期，请选择日期' }
+  return today ? { date: today, reason: null } : { date: '', reason: t('暂时无法确认今天的日期，请选择日期') }
 }
 
 /** "今天" only for the backend's today; null otherwise (and while today is not known). */
 export function dateLabel(date: string, calendar: LedgerCalendar | null | undefined): string | null {
-  return calendar?.today && date === calendar.today ? '今天' : null
+  return calendar?.today && date === calendar.today ? t('今天') : null
 }

@@ -7,6 +7,8 @@ import { IconButton, Skeleton, cx, useMediaQuery } from '@/components/ui'
 import { firstFocusable, focusables } from '@/components/ui/hooks'
 import { PageBoundary } from './PageBoundary'
 import { useShell } from './shellStore'
+import { ChineseOnlyNote } from './LanguageSwitch'
+import { language, t } from '@/lib/i18n'
 
 // Loaded when the dock first opens: the chat panel brings the Markdown renderer with it.
 const ChatPanel = lazy(() => import('@/components/ChatPanel'))
@@ -66,7 +68,7 @@ export function AssistantDock() {
     let timer = 0
     const start = () => {
       if (root.current?.contains(document.activeElement)) return
-      const button = focusables(root.current).find((element) => element.getAttribute('aria-label') === '关闭助手')
+      const button = focusables(root.current).find((element) => element.getAttribute('aria-label') === t('关闭助手'))
       ;(button ?? root.current)?.focus()
     }
     const tryFill = () => {
@@ -75,7 +77,7 @@ export function AssistantDock() {
         if (prefill(root.current, text)) return
       } else {
         const input = chatInput(root.current)
-        const parked = !root.current.contains(document.activeElement) || document.activeElement?.getAttribute('aria-label') === '关闭助手'
+        const parked = !root.current.contains(document.activeElement) || document.activeElement?.getAttribute('aria-label') === t('关闭助手')
         if (input) {
           if (parked) input.focus()
           return
@@ -142,7 +144,7 @@ export function AssistantDock() {
   return (
     <aside
       ref={root}
-      aria-label="助手"
+      aria-label={t('助手')}
       // A target for focus while the panel loads.
       tabIndex={-1}
       hidden={!open}
@@ -155,15 +157,16 @@ export function AssistantDock() {
       )}
     >
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-4 pr-2 md:hidden">
-        <h2 className="text-title">助手</h2>
-        <IconButton icon={X} label="关闭助手" onClick={close} tipAlign="end" tipSide="bottom" />
+        <h2 className="text-title">{t('助手')}</h2>
+        <IconButton icon={X} label={t('关闭助手')} onClick={close} tipAlign="end" tipSide="bottom" />
       </div>
       <div className="hidden h-10 shrink-0 items-center justify-between border-b border-line pl-4 pr-2 md:flex">
-        <h2 className="text-table font-medium text-fg-2">助手</h2>
-        <IconButton icon={X} label="关闭助手" size="sm" onClick={close} tipAlign="end" tipSide="bottom" />
+        <h2 className="text-table font-medium text-fg-2">{t('助手')}</h2>
+        <IconButton icon={X} label={t('关闭助手')} size="sm" onClick={close} tipAlign="end" tipSide="bottom" />
       </div>
+      {language() === 'en' && <ChineseOnlyNote>The assistant is in Chinese only for now.</ChineseOnlyNote>}
       <div className="min-h-0 flex-1">
-        <PageBoundary place="assistant" part="助手">
+        <PageBoundary place="assistant" part={t('助手')}>
           <Suspense fallback={<div className="p-4" aria-busy="true"><Skeleton lines={3} /></div>}>
             <ChatPanel />
           </Suspense>

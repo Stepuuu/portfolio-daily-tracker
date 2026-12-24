@@ -4,6 +4,8 @@ import { Button, LongValue, MethodNote, Skeleton, cx, numeric } from '@/componen
 import { UNAVAILABLE, toneOf } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { daysBetween, type RecordLine } from '@/features/today/history'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** Over a weekend and a day off the last row is three days old; after that it is worth a word. */
 const OLD = 3
@@ -22,8 +24,8 @@ export function RecordFigures({ line, today, error, onRetry }: { line: RecordLin
   if (error) {
     return (
       <p className="flex flex-wrap items-center gap-x-3 text-table text-warn">
-        <span className="min-w-0">收益记录暂时读不到：{error}</span>
-        <Button size="sm" variant="ghost" onClick={onRetry}>重试</Button>
+        <span className="min-w-0">{tx('收益记录暂时读不到：{error}', { error })}</span>
+        <Button size="sm" variant="ghost" onClick={onRetry}>{t('重试')}</Button>
       </p>
     )
   }
@@ -45,11 +47,11 @@ export function RecordFigures({ line, today, error, onRetry }: { line: RecordLin
         ))}
       </dl>
       <span className={cx('flex items-baseline gap-x-3', numeric)}>
-        <span className={age !== null && age > OLD ? 'text-warn' : 'text-fg-3'}>记录到 {line.date}{age !== null && age > OLD ? `，${age} 天前` : ''}</span>
+        <span className={age !== null && age > OLD ? 'text-warn' : 'text-fg-3'}>{tx('记录到 {date}{agePart}', { date: line.date, agePart: age !== null && age > OLD ? t('，{age} 天前', { age }) : '' })}</span>
         <MethodNote>
-          <p>来自每个交易日收盘后保存的记录，到最后一条为止，不含盘中的变动，也不随图上选的时间范围变化。</p>
-          <p>收益率是时间加权的，去掉了入金出金的影响；金额是这段时间总资产的变化减去净投入。</p>
-          <p>当前回撤：最后一条记录比此前的最高点低多少。</p>
+          <p>{t('来自每个交易日收盘后保存的记录，到最后一条为止，不含盘中的变动，也不随图上选的时间范围变化。')}</p>
+          <p>{t('收益率是时间加权的，去掉了入金出金的影响；金额是这段时间总资产的变化减去净投入。')}</p>
+          <p>{t('当前回撤：最后一条记录比此前的最高点低多少。')}</p>
         </MethodNote>
       </span>
     </div>

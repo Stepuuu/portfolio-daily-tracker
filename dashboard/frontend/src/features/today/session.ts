@@ -2,6 +2,7 @@
 // `.ts` imports only) so node tests can load it.
 import { fmtDate, fmtTime } from '../../lib/format.ts'
 import type { Market, MarketSession, TodayPayload, TodaySession } from './types.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 /** Times on the page are Beijing time, as the backend sends them. */
 export const DISPLAY_ZONE = 'Asia/Shanghai'
@@ -22,7 +23,7 @@ export function snapshotDate(payload: Pick<TodayPayload, 'as_of'> | undefined): 
 }
 
 export const MARKETS: Market[] = ['CN', 'HK', 'US']
-export const MARKET_LABEL: Record<Market, string> = { CN: 'A股', HK: '港股', US: '美股' }
+export const MARKET_LABEL: Record<Market, string> = { CN: t('A股'), HK: t('港股'), US: t('美股') }
 const MARKET_ZONE: Record<Market, string> = { CN: 'Asia/Shanghai', HK: 'Asia/Hong_Kong', US: 'America/New_York' }
 const EXCHANGE_MARKET: Record<string, Market> = { SHA: 'CN', SHE: 'CN', HKG: 'HK', NASDAQ: 'US', NYSE: 'US' }
 
@@ -103,20 +104,20 @@ export function isMorningPrice(market: Market, quote: Timed | null | undefined, 
 
 /** "盘中", "午间休市", "已收盘", "休市" (not a trading day) … for one market. */
 export function phaseLabel(session: MarketSession, market: Market): string {
-  if (!session.is_trading_day) return '休市'
-  if (atMidday(session, market)) return '午间休市'
+  if (!session.is_trading_day) return t('休市')
+  if (atMidday(session, market)) return t('午间休市')
   switch (session.phase) {
-    case 'pre_open': return '未开盘'
-    case 'call_auction': return '集合竞价'
+    case 'pre_open': return t('未开盘')
+    case 'call_auction': return t('集合竞价')
     case 'morning':
     case 'afternoon':
-    case 'open': return '盘中'
+    case 'open': return tc('session', '盘中')
     default: {
       // HK and US say only "closed": before the open when the next open is on this trading day.
       if (market !== 'CN' && session.next_open && fmtDate(session.next_open, { timeZone: MARKET_ZONE[market] }) === session.trading_day) {
-        return '未开盘'
+        return t('未开盘')
       }
-      return '已收盘'
+      return t('已收盘')
     }
   }
 }
@@ -133,10 +134,10 @@ export interface MarketState {
 }
 
 /** The amber qualifier after a phase decided by weekday alone. */
-export const WEEKDAY_ONLY_QUALIFIER = '按工作日推算'
+export const WEEKDAY_ONLY_QUALIFIER = t('按工作日推算')
 
 function uncertaintyReason(label: string): string {
-  return `没有${label}这一年的交易所假期表，开市与否按工作日推算，可能遇到休市`
+  return t('没有{label}这一年的交易所假期表，开市与否按工作日推算，可能遇到休市', { label })
 }
 
 /** One entry per relevant market, for the session line and the header chip. */
@@ -168,7 +169,7 @@ function chip(text: string, moving: boolean, named: MarketState[]): SessionChip 
   return {
     text, moving, uncertain: unsure.length > 0,
     qualifier: unsure.length ? WEEKDAY_ONLY_QUALIFIER : null,
-    title: unsure.length ? unsure.map((state) => state.reason).join('；') : null,
+    title: unsure.length ? unsure.map((state) => state.reason).join(t('；')) : null,
   }
 }
 
@@ -188,7 +189,7 @@ export function sessionChip(payload: Pick<TodayPayload, 'accounts' | 'session'> 
   return chip(`${states[0].label} ${states[0].phase}`, false, [states[0]])
 }
 
-const SOURCE_LABEL: Record<string, string> = { eastmoney: '东财', tencent: '腾讯', yahoo: '雅虎', fake: '模拟行情', none: '无行情源' }
+const SOURCE_LABEL: Record<string, string> = { eastmoney: t('东财'), tencent: t('腾讯'), yahoo: t('雅虎'), fake: t('模拟行情'), none: t('无行情源') }
 
 /** "东财", "东财+腾讯+雅虎", "模拟行情": a quote source name as the page shows it. */
 export function sourceLabel(source: string | null | undefined): string {

@@ -21,6 +21,8 @@ import { errorText, nameOf, useAlertRules, useNames } from '@/components/market/
 import {
   ALERTS_KEY, STATUS_KEY, deleteAlertRule, fetchDayEvents, fetchEvents, fetchMonitorStatus, updateAlertRule,
 } from '@/services/alerts'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const EVENTS_KEY = [...ALERTS_KEY, 'events', 'history']
 const DAY_KEY = [...ALERTS_KEY, 'events', 'day']
@@ -34,24 +36,24 @@ function MonitorBar({ today, onNew, readOnly, demo }: { today: string | null; on
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
         <p className={cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-2', numeric)}>
-          <span className="font-medium text-fg">监控</span>
+          <span className="font-medium text-fg">{t('监控')}</span>
           {status.isError ? (
-            <Badge tone="warn" title={errorText(status.error)}>状态未知</Badge>
+            <Badge tone="warn" title={errorText(status.error)}>{t('状态未知')}</Badge>
           ) : line ? (
             line.warn ? <Badge tone="warn" title={line.message}>{line.label}</Badge> : <span title={line.message}>{line.label}</span>
           ) : (
-            <span className="text-fg-3">读取中…</span>
+            <span className="text-fg-3">{t('读取中…')}</span>
           )}
           {line?.checked && <><span aria-hidden className="text-fg-3">·</span><span>{line.checked}</span></>}
         </p>
         {/* Why nobody (or nobody verified) checks: the line's own words; skipped rules are on their rows. */}
-        {line && line.warn && line.message && !line.label.startsWith('运行中') && (
+        {line && line.warn && line.message && !line.label.startsWith(t('运行中')) && (
           <p className="mt-0.5 max-w-[60rem] text-caption text-warn">{line.message}</p>
         )}
         {line?.notes.map((note) => <p key={note} className="mt-0.5 max-w-[60rem] text-caption text-warn">{note}</p>)}
         <p className="mt-0.5 text-caption text-fg-3" title={status.data?.notice}>{MONITOR_CAVEAT}</p>
       </div>
-      <Button variant="primary" icon={BellPlus} disabledReason={readOnly} tipAlign="end" onClick={onNew}>新建提醒</Button>
+      <Button variant="primary" icon={BellPlus} disabledReason={readOnly} tipAlign="end" onClick={onNew}>{t('新建提醒')}</Button>
     </div>
   )
 }
@@ -107,7 +109,7 @@ export default function Alerts() {
     mutationFn: (rule: AlertRule) => updateAlertRule(rule.id, { enabled: !rule.enabled }),
     onMutate: (rule) => mark(rule.id, true),
     onSuccess: (rule) => {
-      toast.success(`${rule.enabled ? '已启用' : '已停用'}：${nameFor(rule.ticker) ?? rule.ticker} ${kindLabel(rule.kind)} ${conditionText(rule)}`)
+      toast.success(t('{enabledPart}：{nameFor} {kindLabel} {conditionText}', { enabledPart: rule.enabled ? t('已启用') : t('已停用'), nameFor: nameFor(rule.ticker) ?? rule.ticker, kindLabel: kindLabel(rule.kind), conditionText: conditionText(rule) }))
       void refresh()
     },
     onError: (exc) => toast.warn(errorText(exc)),
@@ -118,7 +120,7 @@ export default function Alerts() {
     mutationFn: (rule: AlertRule) => deleteAlertRule(rule.id),
     onSuccess: ({ rule }) => {
       setDeleting(null)
-      toast.success(`已删除提醒：${nameFor(rule.ticker) ?? rule.ticker} ${kindLabel(rule.kind)} ${conditionText(rule)}`)
+      toast.success(t('已删除提醒：{nameFor} {kindLabel} {conditionText}', { nameFor: nameFor(rule.ticker) ?? rule.ticker, kindLabel: kindLabel(rule.kind), conditionText: conditionText(rule) }))
       void refresh()
     },
     onError: (exc) => toast.warn(errorText(exc)),
@@ -127,21 +129,21 @@ export default function Alerts() {
 
   return (
     <Page>
-      <h1 className="sr-only">提醒</h1>
+      <h1 className="sr-only">{t('提醒')}</h1>
       <MonitorBar today={today} onNew={() => openNewAlert()} readOnly={readOnly} demo={demo} />
 
       {rules.isError && !rules.data ? (
-        <InlineAlert tone="warn" title="无法读取提醒规则" action={<Button size="sm" onClick={() => void rules.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('无法读取提醒规则')} action={<Button size="sm" onClick={() => void rules.refetch()}>{t('重试')}</Button>}>
           {errorText(rules.error)}
         </InlineAlert>
       ) : !rules.isPending && items.length === 0 ? (
         // One line; the step it asks for is the button above it.
-        <Panel title="规则"><EmptyState inline title="还没有提醒。" description="用「新建提醒」设一个止损或目标价，到价时会通知你；只通知，不会下单。" /></Panel>
+        <Panel title={t('规则')}><EmptyState inline title={t('还没有提醒。')} description={t('用「新建提醒」设一个止损或目标价，到价时会通知你；只通知，不会下单。')} /></Panel>
       ) : (
         <Panel
           padding="none"
-          title="规则"
-          description={items.length ? <span className={numeric}>{items.length} 条 · 启用 {enabled} 条</span> : undefined}
+          title={t('规则')}
+          description={items.length ? <span className={numeric}>{tx('{count} 条 · 启用 {enabled} 条', { count: items.length, enabled })}</span> : undefined}
         >
           <RulesTable
             rules={items}
@@ -156,17 +158,17 @@ export default function Alerts() {
             onToggle={(rule) => toggle.mutate(rule)}
             onDelete={setDeleting}
           />
-          {planRules && <p className="border-t border-line px-4 py-2 text-table text-fg-3">来自交易计划的规则在这里只读，在计划中修改。</p>}
+          {planRules && <p className="border-t border-line px-4 py-2 text-table text-fg-3">{t('来自交易计划的规则在这里只读，在计划中修改。')}</p>}
         </Panel>
       )}
 
       {/* Nothing set and nothing fired yet: the rules panel's next step is all there is to show. */}
       {(items.length > 0 || allEvents.length > 0 || firedList.length > 0 || events.isError || day.isError) && (
-        <Panel padding="none" title="今日触发" description={firedList.length && dayFailure === null ? <span className={numeric}>{firedList.length} 次</span> : undefined}>
+        <Panel padding="none" title={t('今日触发')} description={firedList.length && dayFailure === null ? <span className={numeric}>{tx('{count} 次', { count: firedList.length })}</span> : undefined}>
           {day.isError && !day.data ? (
-            <p className="px-4 pb-4 text-table text-warn">今天的触发记录暂时无法读取（{errorText(day.error)}），今天是否触发过提醒现在无法确认。</p>
+            <p className="px-4 pb-4 text-table text-warn">{tx('今天的触发记录暂时无法读取（{errorText}），今天是否触发过提醒现在无法确认。', { errorText: errorText(day.error) })}</p>
           ) : day.isPending ? (
-            <p className="px-4 pb-4 text-table text-fg-3">正在读取今天的触发记录…</p>
+            <p className="px-4 pb-4 text-table text-fg-3">{t('正在读取今天的触发记录…')}</p>
           ) : (
             <>
               {dayFailure !== null && <p className="px-4 pb-2 text-table text-warn">{staleDayNote(dayFailure)}</p>}
@@ -177,10 +179,10 @@ export default function Alerts() {
       )}
 
       {events.isError && !events.data && (
-        <p className="text-table text-warn">提醒历史暂时无法读取：{errorText(events.error)}</p>
+        <p className="text-table text-warn">{tx('提醒历史暂时无法读取：{errorText}', { errorText: errorText(events.error) })}</p>
       )}
       {allEvents.length > 0 && (
-        <Panel padding="none" title="历史">
+        <Panel padding="none" title={t('历史')}>
           <AlertHistory
             events={allEvents}
             loading={events.isPending}
@@ -195,18 +197,17 @@ export default function Alerts() {
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         size="sm"
-        title="删除这条提醒？"
+        title={t('删除这条提醒？')}
         footer={(
           <>
-            <Button variant="ghost" data-autofocus onClick={() => setDeleting(null)}>取消</Button>
-            <Button loading={remove.isPending} onClick={() => deleting && remove.mutate(deleting)}>删除</Button>
+            <Button variant="ghost" data-autofocus onClick={() => setDeleting(null)}>{t('取消')}</Button>
+            <Button loading={remove.isPending} onClick={() => deleting && remove.mutate(deleting)}>{t('删除')}</Button>
           </>
         )}
       >
         {deleting && (
           <p className="text-body text-fg-2">
-            {nameFor(deleting.ticker) ?? deleting.ticker} {kindLabel(deleting.kind)} <span className={numeric}>{conditionText(deleting)}</span>。
-            删除后不再检查；已触发的记录会保留。
+            {nameFor(deleting.ticker) ?? deleting.ticker} {kindLabel(deleting.kind)} <span className={numeric}>{conditionText(deleting)}</span>{t('。 删除后不再检查；已触发的记录会保留。')}
           </p>
         )}
       </Dialog>

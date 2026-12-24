@@ -45,6 +45,7 @@ from core import desk_store, watchlist
 from core.importers import aliases
 from core.market import search as instrument_search
 from core.market.instruments import InstrumentError
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -56,10 +57,10 @@ ALIAS_LEDGER_SECONDS = 5.0       # the ledger read behind remembering a choice (
 MAX_ALIAS_NAME = 40
 
 # ``omitted[].source`` and what the person is told about it.
-OMITTED_LABELS = {'holdings': '持仓', 'watchlist': '自选', 'aliases': '记住的代码选择'}
-BUSY_REASON = '{label}暂时读取不到（正在写入或读取较慢，超过了本次搜索的等待时间），本次结果中没有{label}'
-BROKEN_REASON = '{label}读取出错，本次结果中没有{label}'
-LEDGER_REASON = '{label}读取出错：{reason}。本次结果中没有{label}'
+OMITTED_LABELS = {'holdings': msg('持仓'), 'watchlist': msg('自选'), 'aliases': msg('记住的代码选择')}
+BUSY_REASON = msg('{label}暂时读取不到（正在写入或读取较慢，超过了本次搜索的等待时间），本次结果中没有{label}')
+BROKEN_REASON = msg('{label}读取出错，本次结果中没有{label}')
+LEDGER_REASON = msg('{label}读取出错：{reason}。本次结果中没有{label}')
 
 
 def _busy(exc: BaseException) -> bool:
@@ -136,39 +137,39 @@ def search(q: str = Query('', max_length=instrument_search.MAX_QUERY),
 @router.post('/aliases')
 def remember(payload: Any = Body(None)):
     if not isinstance(payload, dict):
-        raise HTTPException(422, '请求内容必须是 JSON 对象：{"ticker": "NASDAQ:EXAMPLE", "symbol": "EXAMPLE"}')
+        raise HTTPException(422, msg('请求内容必须是 JSON 对象：{"ticker": "NASDAQ:EXAMPLE", "symbol": "EXAMPLE"}'))
     unknown = sorted(set(payload) - {'ticker', 'symbol', 'name'})
     if unknown:
-        raise HTTPException(422, f'不支持的字段：{"、".join(map(str, unknown))}。')
+        raise HTTPException(422, msg('不支持的字段：{list}。', list=msg('、').join(map(str, unknown))))
     ticker_text, symbol, name = payload.get('ticker'), payload.get('symbol'), payload.get('name')
     if not isinstance(ticker_text, str):
-        raise HTTPException(422, '请提供 ticker，例如 NASDAQ:EXAMPLE。')
+        raise HTTPException(422, msg('请提供 ticker，例如 NASDAQ:EXAMPLE。'))
     try:
         qualified = instrument_search.watchable(ticker_text, [*_held(), *_read('watchlist', watchlist.tickers, [], [])])
     except InstrumentError as exc:
         raise HTTPException(422, str(exc)) from None
     if not qualified.supported or qualified.ticker is None:
-        raise HTTPException(422, qualified.reason or '这个代码不能使用。')
+        raise HTTPException(422, qualified.reason or msg('这个代码不能使用。'))
     ticker = qualified.ticker
     stored = []
     if symbol is not None:
         if not isinstance(symbol, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9.\-]{0,14}', symbol.strip()):
-            raise HTTPException(422, 'symbol 必须是美股代码，例如 AAPL。')
+            raise HTTPException(422, msg('symbol 必须是美股代码，例如 AAPL。'))
         symbol = symbol.strip().upper()
         exchange, code = ticker.split(':', 1)
         if exchange not in ('NASDAQ', 'NYSE') or code.replace('-', '.') != symbol.replace('-', '.'):
-            raise HTTPException(422, f'symbol {symbol} 只能对应 NASDAQ:{symbol} 或 NYSE:{symbol}。')
+            raise HTTPException(422, msg('symbol {symbol} 只能对应 NASDAQ:{symbol} 或 NYSE:{symbol}。', symbol=symbol))
         stored.append((f'US:{code}', name if isinstance(name, str) else None))
     if name is not None:
         if not isinstance(name, str):
-            raise HTTPException(422, 'name 必须是文字。')
+            raise HTTPException(422, msg('name 必须是文字。'))
         clean = re.sub(r'\s+', '', unicodedata.normalize('NFKC', name))
         clean = ''.join(ch for ch in clean if unicodedata.category(ch)[0] != 'C')
         if not clean or len(clean) > MAX_ALIAS_NAME:
-            raise HTTPException(422, f'name 不能为空，最多 {MAX_ALIAS_NAME} 个字。')
+            raise HTTPException(422, msg('name 不能为空，最多 {max_alias_name} 个字。', max_alias_name=MAX_ALIAS_NAME))
         stored = [(alias, clean) for alias, _ in stored] + [(f'NAME:{clean}', clean)]
     if not stored:
-        raise HTTPException(422, '请提供 symbol（美股代码）或 name（名称），说明要记住哪个选择。')
+        raise HTTPException(422, msg('请提供 symbol（美股代码）或 name（名称），说明要记住哪个选择。'))
 
     def write():
         for alias, label in stored:

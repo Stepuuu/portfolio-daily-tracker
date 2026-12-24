@@ -3,6 +3,7 @@
 import { identityOf, stockName } from '../../lib/instrument.ts'
 import type { TodayRow } from '../today/types.ts'
 import { sum } from './decimal.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface HeldStock {
   /** The listing identity. */
@@ -45,9 +46,9 @@ export function heldStocks(accounts: { name: string; positions: TodayRow[] }[] |
 export type WatchOrder = 'own' | 'gainers' | 'losers'
 
 export const WATCH_ORDERS: { value: WatchOrder; label: string }[] = [
-  { value: 'own', label: '我的顺序' },
-  { value: 'gainers', label: '涨幅' },
-  { value: 'losers', label: '跌幅' },
+  { value: 'own', label: t('我的顺序') },
+  { value: 'gainers', label: t('涨幅') },
+  { value: 'losers', label: t('跌幅') },
 ]
 
 /** The list in that order; items without a known change come last, in their own order. */

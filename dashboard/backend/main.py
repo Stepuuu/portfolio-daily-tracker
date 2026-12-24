@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from backend.api import chat, portfolio, market, memory, suggestions, settings
 from backend.api import backtest, portfolio_tracker, ledger, lab
 from backend import extensions, features
+from backend.language import Answer, LanguageOfRequest
 from backend.services.agent_service import AgentService
 from backend.trusted_hosts import HostAllowList, SameSiteWrites, allowed_hosts
 from core import sqlite_guard
@@ -67,13 +68,22 @@ app = FastAPI(
     title="交易助手 API",
     description="智能股票交易辅助系统 API",
     version=VERSION,
-    lifespan=lifespan
+    lifespan=lifespan,
+    default_response_class=Answer,  # in the language the page asks for
 )
 
 # Never echo accidentally submitted credentials in research validation errors.
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+
+@app.exception_handler(StarletteHTTPException)
+async def refused(request, exc):
+    answer = await http_exception_handler(request, exc)
+    # An error without a body (204, 304) has none in English either.
+    return Answer({"detail": exc.detail}, exc.status_code, headers=exc.headers) if isinstance(answer, JSONResponse) else answer
 
 
 @app.exception_handler(RequestValidationError)
@@ -111,6 +121,9 @@ app.add_middleware(
 
 # No page of another site may change anything here (the browser sends its request even though it hides the answer).
 app.add_middleware(SameSiteWrites, allowed_hosts=allowed_hosts())
+
+# Around everything that answers a page in words: X-Tracker-Language says in which language.
+app.add_middleware(LanguageOfRequest)
 
 # The API has no authentication. Answer only for loopback names, the Compose
 # service name and TRACKER_ALLOWED_HOSTS (read here, once, at startup), so a

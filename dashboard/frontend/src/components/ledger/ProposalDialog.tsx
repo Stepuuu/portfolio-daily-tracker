@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '@/services/api'
 import { ledgerErrorText } from '@/features/ledger/review'
 import { NO_PROPOSAL, ProposalReview, ProposalReviewActions, useProposalReview } from './ProposalReview'
 import { useProposal } from './useLedger'
+import { t } from '@/lib/i18n'
 
 export interface ProposalDialogProps {
   proposalId: string | null
@@ -27,22 +28,22 @@ export function ProposalDialog({ proposalId, onClose }: ProposalDialogProps) {
   if (proposal) {
     footer = (
       <>
-        {review.done && <Button variant="ghost" onClick={onClose}>关闭</Button>}
-        <ProposalReviewActions ref={confirmRef} review={review} discardLabel="放弃预览" />
+        {review.done && <Button variant="ghost" onClick={onClose}>{t('关闭')}</Button>}
+        <ProposalReviewActions ref={confirmRef} review={review} discardLabel={t('放弃预览')} />
       </>
     )
   } else if (query.isError) {
-    footer = <Button variant="primary" data-autofocus onClick={onClose}>关闭</Button>
+    footer = <Button variant="primary" data-autofocus onClick={onClose}>{t('关闭')}</Button>
   }
 
   return (
-    <Dialog open={Boolean(proposalId)} onClose={onClose} title={review.done ? '已入账' : '核对入账'} size="lg" footer={footer}>
+    <Dialog open={Boolean(proposalId)} onClose={onClose} title={review.done ? t('已入账') : t('核对入账')} size="lg" footer={footer}>
       {proposal ? (
         <ProposalReview proposal={proposal} review={review} />
       ) : query.isError ? (
-        <InlineAlert tone="warn" title="打不开这份方案">{ledgerErrorText(getApiErrorMessage(query.error))}</InlineAlert>
+        <InlineAlert tone="warn" title={t('打不开这份方案')}>{ledgerErrorText(getApiErrorMessage(query.error))}</InlineAlert>
       ) : (
-        <div role="status" aria-label="正在读取方案" className="flex flex-col gap-3">
+        <div role="status" aria-label={t('正在读取方案')} className="flex flex-col gap-3">
           <Skeleton lines={2} />
           <Skeleton h={120} />
         </div>

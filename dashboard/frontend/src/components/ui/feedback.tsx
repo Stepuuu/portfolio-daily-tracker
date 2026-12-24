@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { AlertTriangle, Info, type LucideIcon } from 'lucide-react'
 import { cx } from './cx'
 import { wrapText } from './wrapText'
+import { t } from '@/lib/i18n'
 
 export interface EmptyStateProps {
   title: ReactNode
@@ -70,7 +71,7 @@ export function Skeleton({
 }
 
 /** A table-shaped placeholder for when even the columns are not known yet. */
-export function TableSkeleton({ rows = 5, cols = 4, label = '正在加载' }: { rows?: number; cols?: number; label?: string }) {
+export function TableSkeleton({ rows = 5, cols = 4, label = t('正在加载') }: { rows?: number; cols?: number; label?: string }) {
   return (
     <div role="status" aria-label={label} className="divide-y divide-line">
       {Array.from({ length: rows }, (_, row) => (

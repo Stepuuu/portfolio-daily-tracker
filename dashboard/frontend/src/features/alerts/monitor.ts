@@ -6,6 +6,7 @@
 import { fmtDate, fmtTime } from '../../lib/format.ts'
 import { DISPLAY_ZONE } from '../today/session.ts'
 import type { AlertEventLike } from '../today/alerts.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface SkippedRule {
   rule_id: number
@@ -57,25 +58,37 @@ export interface MonitorLine {
   notes: string[]
 }
 
-/** The checking monitor's state while it runs: label and whether it deserves amber. */
-const RUNNING: Record<string, [string, boolean]> = {
-  ok: ['运行中', false],
-  waiting: ['运行中 · 等待开盘', false],
-  no_rules: ['运行中 · 没有启用的规则', false],
-  rule_errors: ['运行中 · 部分规则无法检查', true],
-  degraded: ['行情不稳定', true],
-  paused: ['行情中断，已暂停', true],
-  error: ['检查出错', true],
-  superseded: ['运行中', false],
-  stale_cycle: ['运行中', false],
+/** The checking monitor's state while it runs. */
+interface Running {
+  label: string
+  /** Whether it deserves amber. */
+  warn: boolean
+  /** What the label says beyond 运行中, for a line that begins otherwise; empty when that is all. */
+  more: string
+}
+
+const PLAIN: Running = { label: t('运行中'), warn: false, more: '' }
+const runningBut = (more: string, warn: boolean): Running => ({ label: t('运行中 · {more}', { more }), warn, more })
+const instead = (label: string): Running => ({ label, warn: true, more: label })
+
+const RUNNING: Record<string, Running> = {
+  ok: PLAIN,
+  waiting: runningBut(t('等待开盘'), false),
+  no_rules: runningBut(t('没有启用的规则'), false),
+  rule_errors: runningBut(t('部分规则无法检查'), true),
+  degraded: instead(t('行情不稳定')),
+  paused: instead(t('行情中断，已暂停')),
+  error: instead(t('检查出错')),
+  superseded: PLAIN,
+  stale_cycle: PLAIN,
 }
 
 /** States in which nobody checks the rules. */
 const STOPPED: Record<string, string> = {
-  not_started: '未运行', stopped: '已停止', unresponsive: '没有响应', disabled: '已关闭',
+  not_started: t('未运行'), stopped: t('已停止'), unresponsive: t('没有响应'), disabled: t('已关闭'),
 }
 
-const DEMO_LINE = '演示模式不检查提醒'
+const DEMO_LINE = t('演示模式不检查提醒')
 
 function clockTime(iso: string | null, today: string | null): string | null {
   if (!iso) return null
@@ -85,15 +98,15 @@ function clockTime(iso: string | null, today: string | null): string | null {
 }
 
 /** "运行中 · 2 条规则无法检查 / 暂停检查" on top of the checking monitor's own state. */
-function runningLabel(status: MonitorStatus, state: string): [string, boolean] {
-  let [label, warn] = RUNNING[state] ?? ['运行中', false]
-  if (state === 'rule_errors' && status.rules_errored) label = `运行中 · ${status.rules_errored} 条规则无法检查`
+function runningLabel(status: MonitorStatus, state: string): Running {
+  let running = RUNNING[state] ?? PLAIN
+  if (state === 'rule_errors' && status.rules_errored) running = runningBut(t('{count} 条规则无法检查', { count: status.rules_errored }), true)
   const skipped = status.rules_skipped ?? status.skipped_rules?.length ?? 0
   if (skipped > 0) {
-    label = `${label} · ${skipped} 条规则暂停检查`
-    warn = true
+    const paused = t('{skipped} 条规则暂停检查', { skipped })
+    running = { label: `${running.label} · ${paused}`, warn: true, more: [running.more, paused].filter(Boolean).join(' · ') }
   }
-  return [label, warn]
+  return running
 }
 
 /**
@@ -104,23 +117,23 @@ export function monitorLine(status: MonitorStatus | undefined, today: string | n
   if (!status) return null
   const notes = status.clock_warning ? [status.clock_warning] : []
   const time = clockTime(status.last_cycle_at, today)
-  const line = (label: string, warn: boolean, message = status.message, checked = time ? `上次检查 ${time}` : null): MonitorLine => ({
+  const line = (label: string, warn: boolean, message = status.message, checked = time ? t('上次检查 {time}', { time }) : null): MonitorLine => ({
     label, warn: warn || notes.length > 0, checked, message, notes,
   })
   if (status.demo || status.status === 'demo' || (options.demo && !status.in_process)) {
-    return { label: DEMO_LINE, warn: false, checked: null, message: status.status === 'demo' ? status.message : '演示数据只读，提醒监控不会启动。', notes: [] }
+    return { label: DEMO_LINE, warn: false, checked: null, message: status.status === 'demo' ? status.message : t('演示数据只读，提醒监控不会启动。'), notes: [] }
   }
   const active = status.active_status ?? status.status
-  if (status.status === 'disabled' || active === 'disabled') return line('已关闭', true)
+  if (status.status === 'disabled' || active === 'disabled') return line(t('已关闭'), true)
 
   // An older backend (no lease_holder): its status word, and another process when none runs here.
   if (status.lease_holder === undefined) {
-    if (status.status === 'standby') return line('待命 · 另一个后端进程在检查', false)
-    if (STOPPED[status.status] || !status.running) return line(STOPPED[status.status] ?? '未运行', true)
+    if (status.status === 'standby') return line(t('待命 · 另一个后端进程在检查'), false)
+    if (STOPPED[status.status] || !status.running) return line(STOPPED[status.status] ?? t('未运行'), true)
     if (status.in_process === false) {
-      return line('另一个进程在检查', true, `本进程没有运行提醒监控；另一个进程${time ? `在 ${time} ` : ''}检查过，本页无法确认它此刻仍在运行。`, time ? `对方上次检查 ${time}` : null)
+      return line(t('另一个进程在检查'), true, t('本进程没有运行提醒监控；另一个进程{timePart}检查过，本页无法确认它此刻仍在运行。', { timePart: time ? t('在 {time} ', { time }) : '' }), time ? t('对方上次检查 {time}', { time }) : null)
     }
-    const [label, warn] = runningLabel(status, status.status)
+    const { label, warn } = runningLabel(status, status.status)
     return line(label, warn)
   }
 
@@ -128,33 +141,33 @@ export function monitorLine(status: MonitorStatus | undefined, today: string | n
   if (status.lease_holder === null || !status.running) {
     const stopped = STOPPED[active]
     if (status.role === 'standby') {
-      return line(`待命 · 检查方${stopped ?? '没有续期'}`, true, `${status.message} 现在没有进程在检查提醒。`)
+      return line(t('待命 · 检查方{stopped}', { stopped: stopped ?? t('没有续期') }), true, t('{message} 现在没有进程在检查提醒。', { message: status.message }))
     }
-    return line(stopped ?? '未运行', true, stopped ? status.message : '没有进程持有检查权，提醒现在没有被检查。')
+    return line(stopped ?? t('未运行'), true, stopped ? status.message : t('没有进程持有检查权，提醒现在没有被检查。'))
   }
   if (status.lease_holder === 'this_process') {
-    const [label, warn] = runningLabel(status, active)
+    const { label, warn } = runningLabel(status, active)
     return line(label, warn)
   }
   // Another process holds the lease.
-  const pid = status.lease_holder_pid ? `（pid ${status.lease_holder_pid}）` : ''
+  const pid = status.lease_holder_pid ? t('（pid {lease_holder_pid}）', { lease_holder_pid: status.lease_holder_pid }) : ''
   if (status.role === 'standby') {
     // This process stands by and takes over when the holder stops renewing.
-    const [label, warn] = runningLabel(status, active)
-    return line(label === '运行中' ? '待命 · 另一个后端进程在检查' : `待命 · 另一个后端进程在检查 · ${label.replace(/^运行中 · /, '')}`, warn)
+    const { more, warn } = runningLabel(status, active)
+    return line(more ? t('待命 · 另一个后端进程在检查 · {more}', { more }) : t('待命 · 另一个后端进程在检查'), warn)
   }
   // Amber: this backend cannot vouch that the other process still runs.
-  const [label] = runningLabel(status, active)
+  const { more } = runningLabel(status, active)
   return line(
-    label === '运行中' ? '另一个进程在检查' : `另一个进程在检查 · ${label.replace(/^运行中 · /, '')}`,
+    more ? t('另一个进程在检查 · {more}', { more }) : t('另一个进程在检查'),
     true,
-    `本进程没有运行提醒监控；另一个进程${pid}持有检查权${time ? `，${time} 检查过` : ''}。本页无法确认它此刻仍在运行。`,
-    time ? `对方上次检查 ${time}` : null,
+    t('本进程没有运行提醒监控；另一个进程{pid}持有检查权{timePart}。本页无法确认它此刻仍在运行。', { pid, timePart: time ? t('，{time} 检查过', { time }) : '' }),
+    time ? t('对方上次检查 {time}', { time }) : null,
   )
 }
 
 /** The caveat shown next to the monitor state, word for word in the wireframe. */
-export const MONITOR_CAVEAT = '仅交易时段运行，后端关闭时不会提醒；不是保证成交的止损'
+export const MONITOR_CAVEAT = t('仅交易时段运行，后端关闭时不会提醒；不是保证成交的止损')
 
 export interface AlertEvent extends AlertEventLike {
   rule_id: number
@@ -194,14 +207,14 @@ export function firesToday(events: Pick<AlertEvent, 'rule_id' | 'fired_at'>[] | 
  */
 export function dayCounts(events: Pick<AlertEvent, 'rule_id' | 'fired_at'>[] | undefined, failure: string | null, today: string | null):
   { state: 'loading' } | { state: 'unavailable'; reason: string } | { state: 'ok'; counts: Map<number, number> } {
-  if (failure !== null) return { state: 'unavailable', reason: `今天的触发记录暂时无法读取：${failure}` }
+  if (failure !== null) return { state: 'unavailable', reason: t('今天的触发记录暂时无法读取：{failure}', { failure }) }
   if (!events) return { state: 'loading' }
   return { state: 'ok', counts: firesToday(events, today) }
 }
 
 /** Above the 今日触发 list kept from an earlier read after a refresh failed. */
 export function staleDayNote(failure: string): string {
-  return `最近一次刷新失败（${failure}），下面是之前读到的记录，之后的触发可能没有列出。`
+  return t('最近一次刷新失败（{failure}），下面是之前读到的记录，之后的触发可能没有列出。', { failure })
 }
 
 /**
@@ -221,8 +234,8 @@ export function splitDay<E extends Pick<AlertEvent, 'fired_at'>>(items: E[], tod
  * (held back, no digest yet: also when the backend does not say) / 重复.
  */
 export function deliveryLabel(delivery: string, digestSent?: boolean | null): string {
-  if (delivery === 'suppressed') return digestSent ? '已汇总' : '已抑制（等待下一次汇总）'
-  if (delivery === 'notified') return '已通知'
-  if (delivery === 'duplicate') return '重复'
+  if (delivery === 'suppressed') return digestSent ? t('已汇总') : t('已抑制（等待下一次汇总）')
+  if (delivery === 'notified') return t('已通知')
+  if (delivery === 'duplicate') return t('重复')
   return delivery
 }

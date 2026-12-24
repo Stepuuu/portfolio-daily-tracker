@@ -11,6 +11,7 @@ import type {
   ApiRefusal, CacheStats, CachedSymbol, Defaults, DownloadAnswer, HistoryList, PresetList, ReflectionSnapshot, RunBody, RunSnapshot,
   StrategyInfo, StrategySource,
 } from '@/features/backtest/types'
+import { t } from '@/lib/i18n'
 
 export type * from '@/features/backtest/types'
 
@@ -36,7 +37,7 @@ export function refusal(error: unknown): ApiRefusal {
       .map((item) => ({ field: String(item.field ?? ''), message: item.message }))
     : []
   let message = getApiErrorMessage(error)
-  if (status === 403 && message === 'Demo mode is read-only') message = '演示模式只读：这个操作会改动保存的数据'
+  if (status === 403 && message === 'Demo mode is read-only') message = t('演示模式只读：这个操作会改动保存的数据')
   return { status, message, errors }
 }
 

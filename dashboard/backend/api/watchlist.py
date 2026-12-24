@@ -28,6 +28,7 @@ from fastapi import APIRouter, Body, HTTPException
 from backend.api.desk_errors import desk_call
 from core import watchlist
 from core.market.search import identity_key
+from core.texts import msg
 
 router = APIRouter()
 
@@ -56,10 +57,10 @@ def listing(quotes: bool = True):
 @router.post('', status_code=201)
 def add(payload: Any = Body(None)):
     if not isinstance(payload, dict):
-        raise HTTPException(422, '请求内容必须是 JSON 对象：{"ticker": "SHE:000001", "note": "可选备注"}')
+        raise HTTPException(422, msg('请求内容必须是 JSON 对象：{"ticker": "SHE:000001", "note": "可选备注"}'))
     unknown = sorted(set(payload) - {'ticker', 'note'})
     if unknown:
-        raise HTTPException(422, f'不支持的字段：{"、".join(map(str, unknown))}。只能提供 ticker 和 note。')
+        raise HTTPException(422, msg('不支持的字段：{list}。只能提供 ticker 和 note。', list=msg('、').join(map(str, unknown))))
     return attempt(lambda: watchlist.add(payload.get('ticker'), payload.get('note'), source='manual'))
 
 

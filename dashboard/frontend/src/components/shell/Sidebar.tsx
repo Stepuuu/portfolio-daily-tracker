@@ -8,6 +8,7 @@ import { listedPages } from '@/lib/navigation'
 import type { NavSection } from '@/routes'
 import { useAppMode } from './useAppMode'
 import { useNavModel, useWideNav, type NavModel } from './useNavModel'
+import { t, tc } from '@/lib/i18n'
 
 const MARKED = 'bg-accent/10 font-medium text-accent'
 const PLAIN = 'text-fg-2 hover:bg-fg/[.06] hover:text-fg'
@@ -93,15 +94,15 @@ export function Sidebar() {
   }, [entry, wide, ready])
   const main = sections.filter((section) => section.id !== 'settings')
   const settings = sections.find((section) => section.id === 'settings')
-  const modeLabel = lab ? '研究模式' : demo ? '演示模式' : unknown ? '运行模式未确认' : null
+  const modeLabel = lab ? t('研究模式') : demo ? t('演示模式') : unknown ? t('运行模式未确认') : null
   const item = (section: NavSection) => <SectionItem key={section.id} section={section} home={home(section)} current={current} wide={wide} />
   return (
     <aside className="hidden w-14 shrink-0 flex-col border-r border-line bg-surface text-fg md:flex xl:w-56">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4 max-xl:justify-center max-xl:px-0">
         <TrendingUp size={20} aria-hidden className="shrink-0 text-accent" />
-        <span className="text-title max-xl:sr-only">交易助手</span>
+        <span className="text-title max-xl:sr-only">{tc('sidebar', '交易助手')}</span>
       </div>
-      <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col">
+      <nav aria-label={t('主导航')} className="flex min-h-0 flex-1 flex-col">
         {/* On a low window the list scrolls. The room below its last row keeps that row clear of whatever a
             host page draws above the foot (its own account button). The rail has six icons and never scrolls,
             so that its tooltips can stand outside it. */}

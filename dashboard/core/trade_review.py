@@ -81,6 +81,7 @@ from core.market.quotes import FxRate, LiveQuote
 from core.market.today import effective_events, exact, moment, money, plain
 from core.market.valuation import booking_problem, quantized, quote_estimate, rate_estimate
 from core.portfolio_days import Change, Holding, RecordsUnreadable, Snapshot, identity_of
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -106,40 +107,40 @@ INDEX_WAIT = 12.0                        # seconds the index may take longer tha
 
 INDEX_OF = {'CN': 'IDX:000300', 'HK': 'IDX:HSI', 'US': 'IDX:SPX'}
 
-SPLIT_SUSPECTED = '可能有拆分，待核对'
-QUANTITY_DIFFERS = '买卖记录加起来和现在的持股数量对不上，待核对'
-CORRECTED_START = '起点那天的持仓后来在账本里更正过，数量对不上，待核对'
-ACCOUNT_ENDED = '账户「{account}」在 {day} 之后没有记录，不知道后来的情况'
-NO_START_PRICE = '起点 {day} 的快照没有这只股票的价格'
-NO_START_RATE = '起点 {day} 的快照没有 {currency} 汇率'
-NO_SNAPSHOT_START = '还没有每日快照，不知道期初那天的价格'
-EARLY_TRADES = '第一份快照之前就有买卖，不知道期初那天的价格'
-NO_TRADE_RATE = '{day} 的成交没有那几天的 {currency} 汇率'
-FAR_RATE, FAR_RATE_SHORT = '{day} 的成交按 {other} 的汇率折算', '有成交按别的日子的汇率折算'
-UNSURE_DAY = '快照的现金或持仓和账本对不上，有成交算在哪一天无法确定'
+SPLIT_SUSPECTED = msg('可能有拆分，待核对')
+QUANTITY_DIFFERS = msg('买卖记录加起来和现在的持股数量对不上，待核对')
+CORRECTED_START = msg('起点那天的持仓后来在账本里更正过，数量对不上，待核对')
+ACCOUNT_ENDED = msg('账户「{account}」在 {day} 之后没有记录，不知道后来的情况')
+NO_START_PRICE = msg('起点 {day} 的快照没有这只股票的价格')
+NO_START_RATE = msg('起点 {day} 的快照没有 {currency} 汇率')
+NO_SNAPSHOT_START = msg('还没有每日快照，不知道期初那天的价格')
+EARLY_TRADES = msg('第一份快照之前就有买卖，不知道期初那天的价格')
+NO_TRADE_RATE = msg('{day} 的成交没有那几天的 {currency} 汇率')
+FAR_RATE, FAR_RATE_SHORT = msg('{day} 的成交按 {other} 的汇率折算'), msg('有成交按别的日子的汇率折算')
+UNSURE_DAY = msg('快照的现金或持仓和账本对不上，有成交算在哪一天无法确定')
 UNTIL_NOW = '9999-12-31'
-UNVERIFIED_NOW = '现价或汇率未经核实'
-NO_QUOTE = '没有可用的现价：{reason}'
-NO_RATE = '没有可用的 {currency} 汇率'
-NOTHING_COMPARABLE = '没有一只股票可以比较，原因见各股票'
-NO_STOCKS = '这段时间没有股票持仓，也没有买卖'
-NO_RECORDS = '还没有账本记录或每日快照'
+UNVERIFIED_NOW = msg('现价或汇率未经核实')
+NO_QUOTE = msg('没有可用的现价：{reason}')
+NO_RATE = msg('没有可用的 {currency} 汇率')
+NOTHING_COMPARABLE = msg('没有一只股票可以比较，原因见各股票')
+NO_STOCKS = msg('这段时间没有股票持仓，也没有买卖')
+NO_RECORDS = msg('还没有账本记录或每日快照')
 
-NO_TRADES = '你的记录里没有这只股票'
-NO_BAR = '{day} 没有日线，无法核对那天的成交价'
-OUTSIDE = '{day} 的{what} {price} 不在当天日线的 {low} 至 {high} 之内'
-OUTSIDE_MORE = '，这样的快照有 {count} 天'
-OUTSIDE_WHY = '。可能是日期或价格记错、日线的复权口径不同，或账本少了一次拆分，先不给出比较'
-GAP = '{day} 的日线有跳空，账本没有对应的拆分记录，先不给出比较'
-SPLIT_UNSEEN = '账本在 {day} 记了 1 股变 {ratio} 股，那几天的日线没有相应的变化，先不给出比较'
-NO_START_BAR = '{day} 及之前没有日线，不知道起点那天的价格'
-NOT_READ_BEFORE = '{day} 之前的日线这次没有取到，请稍后重试'
-WAITING = '成交日的收盘价还没有，暂不计入比较'
-FIRST_WAITING = '第一次买入在 {day}，那天的收盘价还没有'
-SPLIT_BETWEEN = '卖出和买回之间有拆分，买回部分按卖出时的股数和价格折算'
-INDEX_LATE = '指数日线还在读取，稍后再看'
+NO_TRADES = msg('你的记录里没有这只股票')
+NO_BAR = msg('{day} 没有日线，无法核对那天的成交价')
+OUTSIDE = msg('{day} 的{what} {price} 不在当天日线的 {low} 至 {high} 之内')
+OUTSIDE_MORE = msg('，这样的快照有 {count} 天')
+OUTSIDE_WHY = msg('。可能是日期或价格记错、日线的复权口径不同，或账本少了一次拆分，先不给出比较')
+GAP = msg('{day} 的日线有跳空，账本没有对应的拆分记录，先不给出比较')
+SPLIT_UNSEEN = msg('账本在 {day} 记了 1 股变 {ratio} 股，那几天的日线没有相应的变化，先不给出比较')
+NO_START_BAR = msg('{day} 及之前没有日线，不知道起点那天的价格')
+NOT_READ_BEFORE = msg('{day} 之前的日线这次没有取到，请稍后重试')
+WAITING = msg('成交日的收盘价还没有，暂不计入比较')
+FIRST_WAITING = msg('第一次买入在 {day}，那天的收盘价还没有')
+SPLIT_BETWEEN = msg('卖出和买回之间有拆分，买回部分按卖出时的股数和价格折算')
+INDEX_LATE = msg('指数日线还在读取，稍后再看')
 
-FIRST_BUY, HELD_IN_SNAPSHOT, HELD_AT_OPENING = '第一次买入', '第一份持仓快照里已经有', '账本期初已经有'
+FIRST_BUY, HELD_IN_SNAPSHOT, HELD_AT_OPENING = msg('第一次买入'), msg('第一份持仓快照里已经有'), msg('账本期初已经有')
 
 
 class ReviewUnavailable(RuntimeError):
@@ -154,7 +155,7 @@ class UnknownAccount(ValueError):
     """No record names this account; ``reason`` is a fixed text to show."""
 
     def __init__(self, account: str):
-        self.reason = f'没有名为「{account[:40]}」的账户'
+        self.reason = msg('没有名为「{account}」的账户', account=account[:40])
         super().__init__(self.reason)
 
 
@@ -219,18 +220,19 @@ def load_records(today: str, directory=None) -> Records:
                 return _kept[1]
         snapshots = portfolio_days.load_snapshots(directory)
     except RecordsUnreadable as exc:
-        raise ReviewUnavailable(portfolio_days.UNREADABLE.format(what='每日快照')) from exc
+        raise ReviewUnavailable(portfolio_days.UNREADABLE.format(what=msg('每日快照'))) from exc
     except LedgerUnavailable as exc:
-        raise ReviewUnavailable(f'{exc.reason}，请稍后重试') from exc
+        raise ReviewUnavailable(msg('{reason}，请稍后重试', reason=exc.reason)) from exc
     if snapshots.unread:                 # a day that is missing now would turn into a trade on the wrong day
-        raise ReviewUnavailable(f'{snapshots.unread[0]} 等 {len(snapshots.unread)} 天的快照这次没有读出来，请稍后重试')
+        raise ReviewUnavailable(msg('{unread} 等 {count} 天的快照这次没有读出来，请稍后重试', unread=snapshots.unread[0],
+                                    count=len(snapshots.unread)))
     # A record dated later than today has not happened yet.
     events = [event for event in (ledger.history() if ledger is not None else []) if event['date'] <= today]
     try:
         found = _records(today, snapshots, events, portfolio_days.shared_changes(snapshots, events, ledger, directory))
     except LedgerError as exc:
         logger.warning('the ledger does not replay: %s', type(exc).__name__)
-        raise ReviewUnavailable('账本的记录无法重放，请先在流水页检查') from exc
+        raise ReviewUnavailable(msg('账本的记录无法重放，请先在流水页检查')) from exc
     named = {line.key: line.name for line in found.lines if line.name != line.ticker}      # another account may have the name
     found = replace(found, lines=tuple(replace(line, name=named.get(line.key, line.name)) if line.name == line.ticker else line
                                        for line in found.lines))
@@ -368,7 +370,7 @@ def _unexplained(line: Line, quantity: Decimal, steps: Sequence[Step]) -> Option
     """Why the steps from ``quantity`` shares on are not the whole story, or ``None``."""
     unmatched = next((step for step in steps if step.change.kind == 'unmatched'), None)
     if unmatched is not None:
-        return f'{unmatched.day}：{unmatched.change.reason}'
+        return msg('{day}：{reason}', day=unmatched.day, reason=unmatched.change.reason)
     if line.now is None:
         return ACCOUNT_ENDED.format(account=line.account, day=line.days[-1].date)
     factors, whole = _factors(steps)
@@ -457,7 +459,7 @@ def _now(line: Line, quotes: Mapping[str, LiveQuote], rates: Mapping[str, FxRate
     if problem:
         return _Now(None, rate, None, problem)
     if quote is None or not quote.usable or quote.price <= 0:
-        return _Now(None, rate, None, NO_QUOTE.format(reason=(quote.reason if quote is not None else None) or '没有行情'))
+        return _Now(None, rate, None, NO_QUOTE.format(reason=(quote.reason if quote is not None else None) or msg('没有行情')))
     marked = quote_estimate(quote)
     if line.currency == 'CNY':
         return _Now(quote.price, ONE, marked[1] if marked else None, None)
@@ -488,7 +490,8 @@ def _jump(line: Line, start: _Start, factors: Sequence[Decimal], price_now: Deci
     seen.sort(key=lambda entry: entry[:2])
     at = _first_jump(seen)
     if at is not None:
-        reason = f'{seen[at - 1][0]} 到 {seen[at][0]} 的价格相差太大，{SPLIT_SUSPECTED}'
+        reason = msg('{seen} 到 {seen2} 的价格相差太大，{split_suspected}', seen=seen[at - 1][0], seen2=seen[at][0],
+                     split_suspected=SPLIT_SUSPECTED)
         seen = _without_lone(seen, at, price_now if line.now else None)
         if _first_jump(seen) is not None:
             return reason
@@ -546,13 +549,14 @@ def _compare(line: Line, since: Optional[str], now: _Now) -> _Compared:
     priced = bool(start.quantity) or any(step.trade for step in start.steps)
     guessed = [step for step in start.steps if step.change.estimated]
     if guessed:
-        out.estimated = f'{len(guessed)} 笔成交按每日快照估算'
+        out.estimated = msg('{count} 笔成交按每日快照估算', count=len(guessed))
     elif start.quantity and start.estimated:
-        out.estimated = f'起点 {start.day} 的价格是估算'
+        out.estimated = msg('起点 {day} 的价格是估算', day=start.day)
     elif any(step.change.unsure_in(start.since, UNTIL_NOW) for step in line.steps):
         out.estimated = UNSURE_DAY
     elif priced and now.estimated:
-        out.estimated, out.detail = UNVERIFIED_NOW, f'{UNVERIFIED_NOW}：{now.estimated}'
+        out.estimated, out.detail = UNVERIFIED_NOW, msg('{unverified_now}：{estimated}', unverified_now=UNVERIFIED_NOW,
+                                                        estimated=now.estimated)
     factors, whole = _factors(start.steps)
     rates = {}
     for step in start.steps:
@@ -940,7 +944,7 @@ def _look_at_prices(line: Line, origin: _Origin, steps: Sequence[Step], bars: Se
                 continue
         if position is None:
             raise _Withheld(NO_BAR.format(day=step.day), step)
-        raise _outside(bars[position], '估算成交价' if step.change.estimated else '成交价', price, factor / own[position], step)
+        raise _outside(bars[position], msg('估算成交价') if step.change.estimated else msg('成交价'), price, factor / own[position], step)
     market = _market(line.key, line.currency)
     for snapshot in line.days:
         held = line.holding(snapshot)
@@ -988,7 +992,7 @@ def _judge(checks: Sequence[_Checked], bars: Sequence[_Bar]) -> _Snapshots:
         odd = outside.get(days[0])
         if odd is None:                              # an estimated trade on a day without a bar
             raise _Withheld(NO_BAR.format(day=days[0]))
-        raise _outside(at[days[0]], '快照价格', odd.price, odd.scale, more=OUTSIDE_MORE.format(count=len(days)) if len(days) > 1 else '')
+        raise _outside(at[days[0]], msg('快照价格'), odd.price, odd.scale, more=OUTSIDE_MORE.format(count=len(days)) if len(days) > 1 else '')
     if unplaced:
         busy = {checked[0], checked[-1]}.union(*(check.busy for check in checks))
         if len(unplaced) > 1 or unplaced[0] in busy or len(checked) < LONE_DAYS:
@@ -1170,7 +1174,7 @@ def _review(records: Records, ticker: str, account: Optional[str], closes: Optio
         out['reason'] = exc.reason
         for entry, (_, step) in zip(out['trades'], trades):
             if step is exc.step:
-                entry['reason'] = '这笔成交和日线对不上'
+                entry['reason'] = msg('这笔成交和日线对不上')
         return out
     _add_up(out, tracks, trades, bars, prices, origin.day)
     out['summary']['dividends'] = money(_dividends(lines, prices.last_date))
@@ -1291,38 +1295,42 @@ class _Caveats:
         guessed = sum(step.change.estimated for _, step in trades)
         sells = sum(step.change.delta < 0 for _, step in trades)
         if guessed:
-            self.add('estimated_trades', 'warn', f'{guessed} 笔成交来自账本之前的每日快照：按快照价估算，没有手续费，日期可能差一个交易日')
+            self.add('estimated_trades', 'warn', msg('{guessed} 笔成交来自账本之前的每日快照：按快照价估算，没有手续费，日期可能差一个交易日',
+                                                     guessed=guessed))
         held = [own for _, own in lines if own.quantity]
         if held:
-            self.add('start_held', 'info', f'{origin.day} 时已经持有，之前何时买入、花了多少没有记录，所以从当天收盘价算起，和持仓页的总盈亏不会相等')
+            self.add('start_held', 'info', msg('{day} 时已经持有，之前何时买入、花了多少没有记录，所以从当天收盘价算起，和持仓页的总盈亏不会相等', day=origin.day))
         if 0 < sells < FEW_SELLS:
-            self.add('few_sells', 'warn', f'只有 {sells} 次卖出，样本太少，只供回看')
+            self.add('few_sells', 'warn', msg('只有 {sells} 次卖出，样本太少，只供回看', sells=sells))
         if sells:
-            self.add('missed_dividends', 'info', '假如没卖，卖掉的股份还会收到的分红没有计入「一直没卖」')
+            self.add('missed_dividends', 'info', msg('假如没卖，卖掉的股份还会收到的分红没有计入「一直没卖」'))
 
     def about_snapshots(self, found: _Snapshots) -> None:
         """The snapshot prices that were let pass."""
         if found.offset:
-            used = f'其中 {found.trades} 笔估算成交用的是这样的价格' if found.trades else '不影响买卖价格'
-            self.add('snapshot_offset', 'info', f'有 {found.offset} 天的旧快照价格来自前后一个交易日，{used}')
+            used = msg('其中 {trades} 笔估算成交用的是这样的价格', trades=found.trades) if found.trades else msg('不影响买卖价格')
+            self.add('snapshot_offset', 'info', msg('有 {offset} 天的旧快照价格来自前后一个交易日，{used}', offset=found.offset,
+                                                    used=used))
         if found.lone is not None:
             day, price = found.lone
-            self.add('snapshot_price_off', 'warn', f'{day} 的快照价格 {plain(price, 4)} 和当天及前后一个交易日的日线都对不上，没有用它计算')
+            self.add('snapshot_price_off', 'warn', msg('{day} 的快照价格 {price} 和当天及前后一个交易日的日线都对不上，没有用它计算', day=day,
+                                                       price=plain(price, 4)))
 
     def about_prices(self, prices, bars, tracks, *, index_ok: bool, problem: Optional[str]) -> None:
         first = min(track.first for _, _, track in tracks)
         if len(bars) - first < SHORT_DAYS:
-            self.add('short_period', 'warn', f'只有 {len(bars) - first} 个交易日，时间太短，结果随时会变')
+            self.add('short_period', 'warn', msg('只有 {count} 个交易日，时间太短，结果随时会变', count=len(bars) - first))
         late = sum(step.trade and step.day > prices.last_date for _, own, _ in tracks for step in own.steps)
         if late:
-            self.add('waiting', 'info', f'{late} 笔成交在 {prices.last_date} 之后，等当天收盘价有了再计入')
+            self.add('waiting', 'info', msg('{late} 笔成交在 {last_date} 之后，等当天收盘价有了再计入', late=late,
+                                            last_date=prices.last_date))
         if index_ok:
-            self.add('index_excludes_dividends', 'info', '指数为价格指数，不含股息')
+            self.add('index_excludes_dividends', 'info', msg('指数为价格指数，不含股息'))
             if any(track.capped for _, _, track in tracks):
-                self.add('index_capped', 'info', '有的卖出金额超过了指数部分当时的市值，超出的部分没有从指数里取出')
+                self.add('index_capped', 'info', msg('有的卖出金额超过了指数部分当时的市值，超出的部分没有从指数里取出'))
         else:
-            self.add('index_missing', 'warn', f'没有指数的比较：{problem or "指数日线比股票的少几天"}')
+            self.add('index_missing', 'warn', msg('没有指数的比较：{problem}', problem=problem or msg('指数日线比股票的少几天')))
         if prices.demo:
-            self.add('demo_prices', 'info', '演示数据：日线为虚构')
+            self.add('demo_prices', 'info', msg('演示数据：日线为虚构'))
         elif prices.note:
             self.add('prices_note', 'info', prices.note)

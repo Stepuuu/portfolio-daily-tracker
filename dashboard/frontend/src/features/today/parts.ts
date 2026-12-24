@@ -5,6 +5,7 @@
 import { identityKey, stockName } from '../../lib/instrument.ts'
 import { decAdd, decCmp, decDiv, decMul, decNeg, decSign, decSub, decSum } from '../ledger/decimal.ts'
 import type { TodayPayload, TodayRow } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 type Payload = Pick<TodayPayload, 'accounts' | 'totals'>
 
@@ -50,7 +51,7 @@ export function dayParts(payload: Payload | undefined): DayParts {
       for (const row of rows) {
         const key = listing(row)
         const known = byListing.get(key)
-        const reason = row.day_pnl_cny === null ? row.quote?.reason ?? '没有可用行情' : null
+        const reason = row.day_pnl_cny === null ? row.quote?.reason ?? t('没有可用行情') : null
         if (!known) {
           byListing.set(key, {
             key, ticker: row.ticker, name: stockName(row.name, row.ticker), accounts: [account.name], pnl: row.day_pnl_cny,
@@ -202,11 +203,11 @@ export function allocation(payload: Payload | undefined): Share[] {
   const debts = payload.accounts.map(accountDebt)
   const cash = decSum(payload.accounts.map((account, index) => decAdd(account.cash_cny, debts[index])))
   const names = payload.accounts.map((account) => account.name)
-  add('cash', '现金', cash, names)
-  add('fund', '基金', decSum(payload.accounts.map((account) => account.fund_cny)), names)
+  add('cash', t('现金'), cash, names)
+  add('fund', t('基金'), decSum(payload.accounts.map((account) => account.fund_cny)), names)
   const owing = payload.accounts.filter((_, index) => debts[index] === null || decSign(debts[index]) === 1).map((account) => account.name)
   const owed = decSum(debts)
-  add('debt', '融资负债', owed === null ? null : decNeg(owed), owing)
+  add('debt', t('融资负债'), owed === null ? null : decNeg(owed), owing)
   if (owed === null && owing.length) shares[shares.length - 1].owed = cashSplit(payload.accounts).debt
   return shares.sort((a, b) => descending(a.pct, b.pct))
 }

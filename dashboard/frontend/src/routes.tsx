@@ -9,6 +9,7 @@ import { lazy as reactLazy, type ComponentType, type LazyExoticComponent } from 
 import { BookOpen, CalendarCheck, CandlestickChart, FlaskConical, Home, Settings, type LucideIcon } from 'lucide-react'
 import type { Mode } from './lib/navigation'
 import type { FeatureName } from './services/app'
+import { t } from '@/lib/i18n'
 
 export type { Mode }
 
@@ -29,6 +30,8 @@ export interface PageRoute {
   feature?: FeatureName
   /** Hidden pages: the navigation entry they are marked under (`lab`: in research-only mode). */
   under?: { default: string; lab?: string }
+  /** Not translated yet: an English page says so and shows it in Chinese. */
+  chineseOnly?: boolean
   /** Rendered without the app shell (full-screen pages such as the UI gallery or a setup wizard). */
   bare?: boolean
 }
@@ -50,43 +53,43 @@ const DESK: Mode[] = ['full', 'demo']
 
 export const sections: NavSection[] = [
   {
-    id: 'today', label: '今日', icon: Home, mobile: 'primary', pages: [
-      { path: '/', label: '今日', element: lazy(() => import('./pages/Today')), modes: DESK },
-      { path: '/tracker', label: '收益与回撤', element: lazy(() => import('./pages/PortfolioTracker')), modes: DESK },
+    id: 'today', label: t('今日'), icon: Home, mobile: 'primary', pages: [
+      { path: '/', label: t('今日'), element: lazy(() => import('./pages/Today')), modes: DESK },
+      { path: '/tracker', chineseOnly: true, label: t('收益与回撤'), element: lazy(() => import('./pages/PortfolioTracker')), modes: DESK },
     ],
   },
   {
-    id: 'market', label: '行情', icon: CandlestickChart, mobile: 'primary', pages: [
-      { path: '/market', label: '自选', element: lazy(() => import('./pages/market/Watchlist')), modes: DESK },
-      { path: '/alerts', label: '提醒', element: lazy(() => import('./pages/market/Alerts')), modes: DESK },
+    id: 'market', label: t('行情'), icon: CandlestickChart, mobile: 'primary', pages: [
+      { path: '/market', label: t('自选'), element: lazy(() => import('./pages/market/Watchlist')), modes: DESK },
+      { path: '/alerts', label: t('提醒'), element: lazy(() => import('./pages/market/Alerts')), modes: DESK },
     ],
   },
   {
-    id: 'ledger', label: '账本', icon: BookOpen, mobile: 'more', pages: [
-      { path: '/ledger', label: '流水', element: lazy(() => import('./pages/Ledger')), modes: DESK },
-      { path: '/ledger/positions', label: '持仓与成本', element: lazy(() => import('./pages/ledger/Positions')), modes: DESK },
-      { path: '/ledger/import', label: '导入', element: lazy(() => import('./pages/ledger/Import')), modes: DESK },
+    id: 'ledger', label: t('账本'), icon: BookOpen, mobile: 'more', pages: [
+      { path: '/ledger', label: t('流水'), element: lazy(() => import('./pages/Ledger')), modes: DESK },
+      { path: '/ledger/positions', label: t('持仓与成本'), element: lazy(() => import('./pages/ledger/Positions')), modes: DESK },
+      { path: '/ledger/import', label: t('导入'), element: lazy(() => import('./pages/ledger/Import')), modes: DESK, chineseOnly: true },
     ],
   },
   {
-    id: 'review', label: '计划与复盘', icon: CalendarCheck, mobile: 'more', pages: [
-      { path: '/review', label: '今日简报', element: lazy(() => import('./pages/review/Brief')), modes: DESK },
-      { path: '/plans', label: '计划', element: lazy(() => import('./pages/review/Plans')), modes: DESK },
-      { path: '/notes', label: '笔记', element: lazy(() => import('./pages/review/Notes')), modes: DESK },
+    id: 'review', label: t('计划与复盘'), icon: CalendarCheck, mobile: 'more', pages: [
+      { path: '/review', chineseOnly: true, label: t('今日简报'), element: lazy(() => import('./pages/review/Brief')), modes: DESK },
+      { path: '/plans', label: t('计划'), element: lazy(() => import('./pages/review/Plans')), modes: DESK },
+      { path: '/notes', chineseOnly: true, label: t('笔记'), element: lazy(() => import('./pages/review/Notes')), modes: DESK },
     ],
   },
   {
-    id: 'research', label: '研究', icon: FlaskConical, mobile: 'more', home: { lab: '/lab' }, pages: [
-      { path: '/backtest', label: '回测', element: lazy(() => import('./pages/research/Backtest')) },
-      { path: '/trades', label: '交易复盘', element: lazy(() => import('./pages/trades/Trades')), modes: DESK },
-      { path: '/reports', label: '公司研报', element: lazy(() => import('./pages/reports/Reports')), feature: 'research_reports' },
-      { path: '/lab', label: '工作台', element: lazy(() => import('./pages/ResearchLab')) },
+    id: 'research', label: t('研究'), icon: FlaskConical, mobile: 'more', home: { lab: '/lab' }, pages: [
+      { path: '/backtest', chineseOnly: true, label: t('回测'), element: lazy(() => import('./pages/research/Backtest')) },
+      { path: '/trades', chineseOnly: true, label: t('交易复盘'), element: lazy(() => import('./pages/trades/Trades')), modes: DESK },
+      { path: '/reports', chineseOnly: true, label: t('公司研报'), element: lazy(() => import('./pages/reports/Reports')), feature: 'research_reports' },
+      { path: '/lab', chineseOnly: true, label: t('工作台'), element: lazy(() => import('./pages/ResearchLab')) },
     ],
   },
   {
-    id: 'settings', label: '设置', icon: Settings, mobile: 'more', pages: [
+    id: 'settings', label: t('设置'), icon: Settings, mobile: 'more', pages: [
       // `/settings` opens the mode's first section; the sections themselves are the hidden route below.
-      { path: '/settings', label: '设置', element: lazy(() => import('./pages/settings/Settings')) },
+      { path: '/settings', chineseOnly: true, label: t('设置'), element: lazy(() => import('./pages/settings/Settings')) },
     ],
   },
 ]
@@ -105,13 +108,13 @@ export const redirects: { from: string; to: string }[] = [
 /** Routes outside the navigation. The UI gallery exists in development builds only. */
 export const hiddenRoutes: PageRoute[] = [
   // `/stock?ticker=EXCH:CODE` (components/stock `stockHref`): where every stock name leads, in every mode.
-  { path: '/stock', label: '股票', element: lazy(() => import('./pages/market/Stock')), under: { default: '/market', lab: '/backtest' } },
-  { path: '/reports/:id', label: '研报', element: lazy(() => import('./pages/reports/Report')), feature: 'research_reports', under: { default: '/reports' } },
-  { path: '/setup', label: '设置向导', element: lazy(() => import('./pages/setup/Setup')), under: { default: '/settings' } },
+  { path: '/stock', label: t('股票'), element: lazy(() => import('./pages/market/Stock')), under: { default: '/market', lab: '/backtest' } },
+  { path: '/reports/:id', chineseOnly: true, label: t('研报'), element: lazy(() => import('./pages/reports/Report')), feature: 'research_reports', under: { default: '/reports' } },
+  { path: '/setup', label: t('设置向导'), element: lazy(() => import('./pages/setup/Setup')), under: { default: '/settings' } },
   // A section of 设置 (features/settings/sections.ts); the navigation's entry is `/settings`.
-  { path: '/settings/:section', label: '设置', element: lazy(() => import('./pages/settings/Settings')), under: { default: '/settings' } },
+  { path: '/settings/:section', chineseOnly: true, label: t('设置'), element: lazy(() => import('./pages/settings/Settings')), under: { default: '/settings' } },
   ...(import.meta.env.DEV
-    ? [{ path: '/__ui/*', label: '组件库', element: lazy(() => import('./pages/dev/UiGallery')), bare: true }]
+    ? [{ path: '/__ui/*', label: t('组件库'), element: lazy(() => import('./pages/dev/UiGallery')), bare: true }]
     : []),
 ]
 

@@ -27,6 +27,8 @@ import { useShell } from '@/components/shell/shellStore'
 import { EntryForm } from './EntryForm'
 import { NO_PROPOSAL, ProposalReview, ProposalReviewActions, useProposalReview } from './ProposalReview'
 import { useLedgerEvents } from './useLedger'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /**
  * What the dialog opens with (plan `EntryPrefill`). Every field is optional; what is given wins over the
@@ -133,7 +135,7 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
     toastAction: () => {
       if (!values || corrects) return undefined
       const next = { account: values.account, date: values.date, kind: values.kind === 'opening' ? undefined : values.kind }
-      return { label: '再记一笔', onClick: () => useShell.getState().openEntry(next) }
+      return { label: t('再记一笔'), onClick: () => useShell.getState().openEntry(next) }
     },
   })
 
@@ -201,18 +203,18 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
     <ProposalReviewActions ref={confirmRef} review={review} onBack={back} />
   ) : (
     <>
-      <Button variant="ghost" onClick={close}>取消</Button>
+      <Button variant="ghost" onClick={close}>{t('取消')}</Button>
       <Button
         type="submit"
         form={formId}
         variant="primary"
         icon={Eye}
         loading={busy}
-        disabledReason={readOnlyReason ?? (corrects && !original ? '还没有读到要更正的记录' : undefined)}
+        disabledReason={readOnlyReason ?? (corrects && !original ? t('还没有读到要更正的记录') : undefined)}
         tipAlign="end"
         aria-keyshortcuts="Enter"
       >
-        预览入账
+        {t('预览入账')}
       </Button>
     </>
   )
@@ -221,15 +223,15 @@ export function EntryDialog({ open, onClose, draft }: EntryDialogProps) {
     <Dialog
       open={open}
       onClose={close}
-      title={reviewing ? '核对入账' : corrects ? correctionTitle({ kind: draft?.kind ?? '', date: draft?.date ?? '' }) : '记一笔'}
-      description={reviewing && values ? `${corrects ? '更正 · ' : ''}${subtitle(values)}` : corrects ? '原记录会被冲销，改好的记录按新的一笔入账；两步一起确认，要么都入账，要么都不入账。' : undefined}
+      title={reviewing ? t('核对入账') : corrects ? correctionTitle({ kind: draft?.kind ?? '', date: draft?.date ?? '' }) : t('记一笔')}
+      description={reviewing && values ? `${corrects ? t('更正 · ') : ''}${subtitle(values)}` : corrects ? t('原记录会被冲销，改好的记录按新的一笔入账；两步一起确认，要么都入账，要么都不入账。') : undefined}
       size="md"
       closeOnBackdrop={false}
       askBeforeDiscard
       footer={footer}
     >
       <div hidden={reviewing}>
-        {error && <InlineAlert tone="warn" title="无法预览" className="mb-4">{error}</InlineAlert>}
+        {error && <InlineAlert tone="warn" title={t('无法预览')} className="mb-4">{error}</InlineAlert>}
         {corrects && <Replaced event={original} loading={history.isPending} error={history.isError ? getApiErrorMessage(history.error) : null} events={history.data} />}
         {(!corrects || original) && (
         <EntryForm
@@ -256,14 +258,14 @@ function Replaced({ event, events, loading, error }: { event: LedgerEvent | unde
   if (event) {
     return (
       <p className="mb-4 rounded-md bg-surface-2 px-3 py-2 text-table text-fg-2">
-        <span className="mr-2 text-fg-3">原记录</span>
+        <span className="mr-2 text-fg-3">{t('原记录')}</span>
         <span className={numeric}><LongValue value={eventLineShown(event, undefined, tickerNames(events ?? []))} /></span>
-        <span className="text-fg-3"> · 来源 {sourceLabel(event.source)}</span>
+        <span className="text-fg-3">{' '}{tx('· 来源 {sourceLabel}', { sourceLabel: sourceLabel(event.source) })}</span>
       </p>
     )
   }
-  if (loading) return <div role="status" aria-label="正在读取原记录" className="mb-4"><Skeleton lines={3} /></div>
-  return <InlineAlert tone="warn" title="读不到要更正的记录" className="mb-4">{error ?? '流水里已经没有这笔记录，请关闭后重新打开流水。'}</InlineAlert>
+  if (loading) return <div role="status" aria-label={t('正在读取原记录')} className="mb-4"><Skeleton lines={3} /></div>
+  return <InlineAlert tone="warn" title={t('读不到要更正的记录')} className="mb-4">{error ?? t('流水里已经没有这笔记录，请关闭后重新打开流水。')}</InlineAlert>
 }
 
 function subtitle(values: EntryValues): string {

@@ -3,9 +3,10 @@
 // break the morning's last price (features/today/session.ts `isMorningPrice`) is 午间价: the day has no close yet. The
 // callers must say which it is (`midday`), so that none forgets it. Amber (`warn`)
 // marks every price the backend does not count as verified (the row is then estimated or unavailable).
-import { fmtDate, fmtTime } from '../../lib/format.ts'
+import { UNAVAILABLE, fmtDate, fmtTime } from '../../lib/format.ts'
 import { DISPLAY_ZONE, MARKETS, MARKET_LABEL, marketOf, sourceLabel } from './session.ts'
 import type { Market, Quote, QuoteStatus, TodayRow } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 export type ChipTone = 'neutral' | 'warn'
 
@@ -33,7 +34,7 @@ export function shortTime(iso: string | null | undefined, today: string | null, 
   if (!iso) return ''
   const day = fmtDate(iso, { timeZone: DISPLAY_ZONE })
   const time = fmtTime(iso, { timeZone: DISPLAY_ZONE, seconds })
-  if (day === '不可用' || time === '不可用') return ''
+  if (day === UNAVAILABLE || time === UNAVAILABLE) return ''
   return today && day !== today ? `${day.slice(5)} ${fmtTime(iso, { timeZone: DISPLAY_ZONE, seconds: false })}` : time
 }
 
@@ -44,32 +45,33 @@ export function statusChip(quote: Quote, today: string | null, estimated: boolea
     case 'live':
       return null
     case 'delayed':
-      return { label: '延迟', tone: 'neutral', title: reason ?? '行情延迟，非实时价格' }
+      return { label: t('延迟'), tone: 'neutral', title: reason ?? t('行情延迟，非实时价格') }
     case 'closed': {
       const when = shortTime(quote.quote_time, today)
-      const label = midday ? '午间价' : '收盘价'
+      const label = midday ? t('午间价') : t('收盘价')
       // A close from a market without a holiday table is not verified: the row is estimated.
       return {
         label: when ? `${label} ${when}` : label, tone: estimated ? 'warn' : 'neutral',
-        title: (estimated ? estimatedReason : null) ?? reason ?? (midday ? '上午最后的价格，下午开盘后继续变动' : undefined),
+        title: (estimated ? estimatedReason : null) ?? reason ?? (midday ? t('上午最后的价格，下午开盘后继续变动') : undefined),
       }
     }
     case 'stale': {
       const when = shortTime(quote.quote_time, today)
-      return { label: when ? `已过期 ${when}` : '已过期', tone: 'warn', title: estimatedReason ?? reason ?? '行情未及时更新，按最后一次价格估算' }
+      return { label: when ? t('已过期 {when}', { when }) : t('已过期'), tone: 'warn', title: estimatedReason ?? reason ?? t('行情未及时更新，按最后一次价格估算') }
     }
     case 'prev_close':
-      return { label: '昨收价', tone: 'warn', title: estimatedReason ?? reason ?? '今日尚无成交，按昨收价估算' }
+      return { label: t('昨收价'), tone: 'warn', title: estimatedReason ?? reason ?? t('今日尚无成交，按昨收价估算') }
     case 'time_unknown':
-      return { label: '时间未知', tone: 'warn', title: estimatedReason ?? reason ?? '行情缺少交易所时间，按此价格估算' }
+      return { label: t('时间未知'), tone: 'warn', title: estimatedReason ?? reason ?? t('行情缺少交易所时间，按此价格估算') }
     case 'unavailable':
     default:
-      return { label: '不可用', tone: 'warn', title: reason ?? '没有可用行情' }
+      return { label: t('不可用'), tone: 'warn', title: reason ?? t('没有可用行情') }
   }
 }
 
 /** Whether the source itself says the listing is suspended; "可能无成交、停牌" is only a guess at why a price is old. */
-export const isSuspended = (quote: Pick<Quote, 'reason'> | null | undefined): boolean => /(?:^|：|标记)停牌(?:，|$)/.test(quote?.reason ?? '')
+export const isSuspended = (quote: Pick<Quote, 'reason' | 'reason_original'> | null | undefined): boolean =>
+  /(?:^|：|标记)停牌(?:，|$)/.test(quote?.reason_original ?? quote?.reason ?? '') // zh-ok: the backend's Chinese text
 
 /** Everything the quote line under a holding's name shows. */
 export function quoteLine(
@@ -82,7 +84,7 @@ export function quoteLine(
   // The status chip already says "estimated" for the quote's own reasons; a verified quote on an
   // estimated row means another input (the currency rate) is not verified.
   const estimate = estimated && VERIFIED.includes(quote.status) && chip?.tone !== 'warn'
-    ? { label: '估算', tone: 'warn' as const, title: estimatedReason ?? '汇率未经核实，按最近汇率估算' }
+    ? { label: t('估算'), tone: 'warn' as const, title: estimatedReason ?? t('汇率未经核实，按最近汇率估算') }
     : null
   return { meta: [source, time].filter(Boolean).join(' '), chip, estimate }
 }
@@ -96,7 +98,7 @@ export interface SharedQuotes {
   covers: (row: QuotedRow) => boolean
 }
 
-const STATE_TEXT: Record<string, string> = { live: '实时', delayed: '延迟', closed: '收盘价', midday: '午间价' }
+const STATE_TEXT: Record<string, string> = { live: t('实时'), delayed: t('延迟'), closed: t('收盘价'), midday: t('午间价') }
 
 /** Source and state of a verified quote, as one text to compare; null for anything a row must say itself. */
 function quoteState(row: QuotedRow, midday: boolean): string | null {
@@ -127,7 +129,7 @@ export function sharedQuotes(rows: QuotedRow[], midday: (row: QuotedRow) => bool
   const parts = [...markets].map(([state, held]) => {
     const [source, status, day] = state.split('|')
     return [
-      held.map((market) => MARKET_LABEL[market]).join('、'), oneSource ? '' : sourceLabel(source),
+      held.map((market) => MARKET_LABEL[market]).join(t('、')), oneSource ? '' : sourceLabel(source),
       STATE_TEXT[status], day.slice(5),
     ].filter(Boolean).join(' ')
   })
@@ -142,7 +144,7 @@ export function sharedQuotes(rows: QuotedRow[], midday: (row: QuotedRow) => bool
 }
 
 const ESTIMATE_STATUS: Record<string, string> = {
-  stale: '已过期', prev_close: '昨收价', time_unknown: '时间未知', closed: '收盘价未核实', delayed: '延迟',
+  stale: t('已过期'), prev_close: t('昨收价'), time_unknown: t('时间未知'), closed: t('收盘价未核实'), delayed: t('延迟'),
 }
 
 /** "已过期" for an `estimated[]` entry's status. */

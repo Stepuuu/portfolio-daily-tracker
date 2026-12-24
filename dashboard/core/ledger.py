@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Context, Decimal, InvalidOperation
 from pathlib import Path
+from core.texts import msg
 
 CURRENCIES = {"CNY", "HKD", "USD"}
 MARKETS = {"SHA": "CNY", "SHE": "CNY", "HKG": "HKD", "NASDAQ": "USD", "NYSE": "USD"}
@@ -103,7 +104,7 @@ def instrument(value):
 # B shares (SHA:900xxx in USD, SHE:200xxx/201xxx in HKD) trade in foreign currency, while the ledger books every
 # SHA/SHE listing in CNY, so a new event cannot record one honestly. Rows booked before this rule still replay
 # (``replay`` uses ``instrument``); valuation marks them as a booking problem.
-B_SHARE_REFUSAL = '{ticker} 是 B 股，以 {currency} 交易；账本按人民币记录沪深标的，暂不支持记入 B 股。'
+B_SHARE_REFUSAL = msg('{ticker} 是 B 股，以 {currency} 交易；账本按人民币记录沪深标的，暂不支持记入 B 股。')
 
 
 def bookable(value):
@@ -590,14 +591,11 @@ def replay_for_entry(events, as_of):
 _BINDING_CHECKS = {}
 BOUND_SOURCES = {'import:': 'import_session'}
 # Bound proposals are the import page's 入账预览: the refusals use its words.
-WITHDRAWN = ('这份入账预览已作废（导入的内容在生成它之后修改、删除或过期，或账本已有变化），不能确认。'
-             '请重新生成入账预览。')
-UNBOUND_IMPORT = ('这份入账预览来自旧版本的交割单导入，没有和导入记录绑定，无法核对它是否仍与导入的内容一致，'
-                  '入账预览已作废，不能确认。请重新生成入账预览。')
-LEDGER_CHANGED = '账本在生成这份入账预览之后有了变化，这份入账预览已作废，不能确认。请重新生成入账预览。'
+WITHDRAWN = (msg('这份入账预览已作废（导入的内容在生成它之后修改、删除或过期，或账本已有变化），不能确认。请重新生成入账预览。'))
+UNBOUND_IMPORT = (msg('这份入账预览来自旧版本的交割单导入，没有和导入记录绑定，无法核对它是否仍与导入的内容一致，入账预览已作废，不能确认。请重新生成入账预览。'))
+LEDGER_CHANGED = msg('账本在生成这份入账预览之后有了变化，这份入账预览已作废，不能确认。请重新生成入账预览。')
 LEGACY_CSV_SCOPE = 'csv-import-3.2'
-LEGACY_CSV = ('这份入账预览是旧版本的 CSV 导入生成的，升级后已作废，不能确认。请重新导入：在“导入券商文件”里上传这个 CSV '
-              '文件，按新的导入规则生成入账预览。')
+LEGACY_CSV = (msg('这份入账预览是旧版本的 CSV 导入生成的，升级后已作废，不能确认。请重新导入：在“导入券商文件”里上传这个 CSV 文件，按新的导入规则生成入账预览。'))
 _BINDINGS_SCHEMA = (
     'CREATE TABLE IF NOT EXISTS proposal_bindings (proposal_id TEXT PRIMARY KEY, scope TEXT NOT NULL, '
     'subject TEXT NOT NULL, token TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL, info TEXT NOT NULL, '
@@ -607,7 +605,7 @@ _BINDINGS_SCHEMA = (
 )
 
 
-MORE_BORROWED = '融资增加：'               # how the second kind of warning starts (the Feishu card says it in its own words)
+MORE_BORROWED = msg('融资增加：')               # how the second kind of warning starts (the Feishu card says it in its own words)
 _SIGNS = {'CNY': '¥', 'HKD': 'HK$', 'USD': '$'}
 
 
@@ -626,7 +624,9 @@ def _borrowing(before, after):
             if now >= 0 or now >= was:
                 continue
             found.append(f'{name} {unit}: negative cash {text}' if was >= 0 else
-                         f'{MORE_BORROWED}{name} 的 {unit} 融资负债从 {_SIGNS[unit]}{shown(was)} 增加到 {_SIGNS[unit]}{shown(now)}')
+                         msg('{more_borrowed}{name} 的 {unit} 融资负债从 {signs}{was} 增加到 {signs}{now}',
+                             more_borrowed=MORE_BORROWED, name=name, unit=unit, signs=_SIGNS[unit], was=shown(was),
+                             now=shown(now)))
     return found
 
 
@@ -652,11 +652,11 @@ def _binding_problem(scope, subject, token):
     """(reason, definitive): reason is None when the binding holds; definitive is False when it could not be checked."""
     check = _BINDING_CHECKS.get(scope)
     if check is None:
-        return '这个提案来自本程序现在没有加载的功能，无法核对，不能确认。', False
+        return msg('这个提案来自本程序现在没有加载的功能，无法核对，不能确认。'), False
     try:
         reason = check(subject, token)
     except Exception:
-        return '暂时无法核对这个提案的来源，不能确认。请稍后重试。', False
+        return msg('暂时无法核对这个提案的来源，不能确认。请稍后重试。'), False
     return reason, True
 
 
@@ -826,7 +826,7 @@ class Ledger:
         proposed = [normalize(raw) for raw in raw_events]
         owner = _bound_source(proposed)
         if owner is not None and (binding is None or binding.get('scope') != owner):
-            raise LedgerError('来源以 import: 开头的记录只能由交割单导入生成（并与导入记录绑定）。请换一个来源名称。')
+            raise LedgerError(msg('来源以 import: 开头的记录只能由交割单导入生成（并与导入记录绑定）。请换一个来源名称。'))
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             self._bindings_table(db)
@@ -866,9 +866,9 @@ class Ledger:
             events = [{key: value for key, value in event.items() if key != '_sequence'} for event in placed]
             warnings = _borrowing(before, after)
             if any(e['kind'] == 'opening' for e in events) and not before['accounts']:
-                warnings.append('确认期初余额将启用交易账本。请先停用自动修改旧持仓文件的定时任务。')
+                warnings.append(msg('确认期初余额将启用交易账本。请先停用自动修改旧持仓文件的定时任务。'))
             if any(e['kind'] in {'fund_buy', 'fund_sell', 'fund_value'} for e in events):
-                warnings.append('基金按人民币合计估值记账，不记录单只基金份额或自动更新净值。请使用已核对的基金合计金额。')
+                warnings.append(msg('基金按人民币合计估值记账，不记录单只基金份额或自动更新净值。请使用已核对的基金合计金额。'))
             payload = {'events': events, 'before': before, 'after': after, 'duplicates': duplicates, 'warnings': warnings}
             proposal_id = uuid.uuid4().hex
             created = _stamp()
@@ -1009,7 +1009,7 @@ ACTIVE_LEDGER_WAIT = 15.0   # seconds; as long as ``Ledger.connect`` waits for a
 class LedgerUnavailable(Exception):
     """The ledger file is there but cannot be read now; ``reason`` is a fixed Chinese text for the person."""
 
-    reason = '账本暂时无法读取'
+    reason = msg('账本暂时无法读取')
 
     def __init__(self, reason=None):
         super().__init__(reason or self.reason)
@@ -1020,20 +1020,19 @@ class LedgerUnavailable(Exception):
 class LedgerBusy(LedgerUnavailable):
     """A lock wait (a commit in progress), or reading and replaying, ran past the time allowed."""
 
-    reason = '账本正在写入或读取较慢，超过了本次读取的等待时间'
+    reason = msg('账本正在写入或读取较慢，超过了本次读取的等待时间')
 
 
 class LedgerDamaged(LedgerUnavailable):
     """The file is not a readable ledger: a damaged schema, or an interrupted write that needs recovery."""
 
-    reason = '账本文件结构损坏（缺少必要的表或版本记录），需要检查或从备份恢复；不能当作空账本'
+    reason = msg('账本文件结构损坏（缺少必要的表或版本记录），需要检查或从备份恢复；不能当作空账本')
 
 
-RECOVERY_NEEDED = ('账本上次写入中断，需要由应用以可写方式打开一次完成恢复（只读读取不会修复它）；'
-                   '在此之前读不到持仓')
-CORRUPT_FILE = '账本文件已损坏，无法读取；需要检查或从备份恢复，不能当作空账本'
-OPEN_FAILED = '账本文件无法打开'
-READ_FAILED = '账本文件无法读取'
+RECOVERY_NEEDED = (msg('账本上次写入中断，需要由应用以可写方式打开一次完成恢复（只读读取不会修复它）；在此之前读不到持仓'))
+CORRUPT_FILE = msg('账本文件已损坏，无法读取；需要检查或从备份恢复，不能当作空账本')
+OPEN_FAILED = msg('账本文件无法打开')
+READ_FAILED = msg('账本文件无法读取')
 # Every reason a reader is given (LedgerUnavailable.reason): fixed texts, nothing an exception said.
 UNAVAILABLE_REASONS = (LedgerUnavailable.reason, LedgerBusy.reason, LedgerDamaged.reason, RECOVERY_NEEDED, CORRUPT_FILE,
                        OPEN_FAILED, READ_FAILED)
@@ -1310,8 +1309,7 @@ def confirmed_state(directory=None, *, timeout, as_of=None):
     return None if snapshot is None else snapshot.state(as_of)
 
 
-MISSING_CONTRIBUTION = ('旧持仓文件没有记录部分账户的累计净投入（cost_basis）。请填写这些账户历年转入减转出的本金合计'
-                        '（人民币）后再预览；不会按 0 记账。')
+MISSING_CONTRIBUTION = (msg('旧持仓文件没有记录部分账户的累计净投入（cost_basis）。请填写这些账户历年转入减转出的本金合计（人民币）后再预览；不会按 0 记账。'))
 
 
 class MissingContribution(LedgerError):
@@ -1344,14 +1342,14 @@ def opening_events(directory, as_of, contributions=None):
     try:
         data = json.loads(selected.read_text(encoding='utf-8'), parse_float=Decimal)
     except (ValueError, UnicodeDecodeError):
-        raise LedgerError(f'旧持仓文件 {selected.name} 不是有效的 JSON，请修正后再预览。') from None
+        raise LedgerError(msg('旧持仓文件 {name} 不是有效的 JSON，请修正后再预览。', name=selected.name)) from None
     groups = data.get('groups', {}) if isinstance(data, dict) else None
     shaped = isinstance(groups, dict) and all(
         isinstance(group, dict) and isinstance(group.get('cash_balances', {}), dict)
         and isinstance(group.get('positions', []), list) and all(isinstance(p, dict) for p in group.get('positions', []))
         for group in groups.values())
     if not shaped:
-        raise LedgerError(f'旧持仓文件 {selected.name} 的格式不对：需要 groups 对象。')
+        raise LedgerError(msg('旧持仓文件 {name} 的格式不对：需要 groups 对象。', name=selected.name))
     given = contributions or {}
     recorded = {name: group.get('cost_basis') for name, group in groups.items()}
     missing = [name for name, value in recorded.items()

@@ -9,6 +9,7 @@ it happens exactly once.
 from __future__ import annotations
 
 from core import proposals
+from core.texts import msg
 
 from . import messages, rules
 
@@ -22,7 +23,7 @@ def validate(payload: dict) -> dict:
             if (item['kind'], item['threshold'], item['account']) == (rule['kind'], rule['threshold'], rule['account'])
             and not rules.reconciled_duplicate(item)]
     if same:
-        raise rules.RuleConflict(f'已有相同的提醒规则（#{same[0]}），无需再添加。')
+        raise rules.RuleConflict(msg('已有相同的提醒规则（#{same}），无需再添加。', same=same[0]))
     return rule
 
 

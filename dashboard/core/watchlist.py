@@ -35,6 +35,7 @@ from typing import Any, List, Mapping, Optional
 from core import desk_store, proposals
 from core.market.instruments import InstrumentError
 from core.market.search import identity_key, watchable
+from core.texts import msg
 
 SCHEMA = 'watchlist'
 MIGRATIONS = [[
@@ -55,8 +56,8 @@ PROPOSAL_KIND = 'watchlist_add'
 _SOURCE = re.compile(r'[a-z][a-z0-9_.:\-]{0,63}')
 LEDGER_READ_SECONDS = 1.0      # a list (a GET) waits at most this long for the ledger
 LEDGER_CHECK_SECONDS = 5.0     # adding an item (a write) may wait longer
-HOLDINGS_UNKNOWN = '持仓暂时读不到（{reason}），“是否持有”不可用'
-LEDGER_UNREADABLE = '持仓暂时读不到（{reason}），无法核对代码的写法，请稍后再试。'
+HOLDINGS_UNKNOWN = msg('持仓暂时读不到（{reason}），“是否持有”不可用')
+LEDGER_UNREADABLE = msg('持仓暂时读不到（{reason}），无法核对代码的写法，请稍后再试。')
 
 
 class WatchlistError(ValueError):
@@ -94,13 +95,13 @@ def _known_tickers(timeout: float = LEDGER_CHECK_SECONDS) -> List[str]:
 
 def _unreadable_reason(exc: Exception) -> str:
     from core.ledger import LedgerUnavailable
-    return exc.reason if isinstance(exc, LedgerUnavailable) else '账本无法回放'
+    return exc.reason if isinstance(exc, LedgerUnavailable) else msg('账本无法回放')
 
 
 def check_ticker(value, known: Optional[List[str]] = None) -> str:
     """The canonical ticker for ``value``; ``WatchlistError`` when it cannot be watched."""
     if not isinstance(value, str) or not value.strip():
-        raise WatchlistError('请填写代码，例如 SHA:600519、SHE:000001、HKG:00700、NASDAQ:AAPL 或 IDX:000300。')
+        raise WatchlistError(msg('请填写代码，例如 SHA:600519、SHE:000001、HKG:00700、NASDAQ:AAPL 或 IDX:000300。'))
     if known is None:
         from core.ledger import LedgerError, LedgerUnavailable
         try:
@@ -113,7 +114,7 @@ def check_ticker(value, known: Optional[List[str]] = None) -> str:
     except InstrumentError as exc:
         raise WatchlistError(str(exc)) from None
     if not qualified.supported or qualified.ticker is None:
-        raise WatchlistError(qualified.reason or '这个代码不能加入自选。')
+        raise WatchlistError(qualified.reason or msg('这个代码不能加入自选。'))
     return qualified.ticker
 
 
@@ -121,12 +122,12 @@ def check_note(value) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise WatchlistError('备注必须是文字。')
+        raise WatchlistError(msg('备注必须是文字。'))
     text = unicodedata.normalize('NFC', value)
     text = ''.join(' ' if ch in '\r\n\t' else ch for ch in text if unicodedata.category(ch)[0] != 'C' or ch in '\r\n\t')
     text = re.sub(r'\s+', ' ', text).strip()
     if len(text) > MAX_NOTE:
-        raise WatchlistError(f'备注最多 {MAX_NOTE} 个字。')
+        raise WatchlistError(msg('备注最多 {max_note} 个字。', max_note=MAX_NOTE))
     return text or None
 
 
@@ -201,7 +202,7 @@ def _find(db, ticker: str):
 def _require(db, ticker: str):
     row = _find(db, ticker)
     if row is None:
-        raise WatchlistNotFound('自选中没有这个代码。请刷新列表。')
+        raise WatchlistNotFound(msg('自选中没有这个代码。请刷新列表。'))
     return row
 
 
@@ -209,7 +210,7 @@ def _order_of(db, ticker: str) -> int:
     for order, row in enumerate(_rows(db)):
         if row['ticker'] == ticker:
             return order
-    raise WatchlistNotFound('自选中没有这个代码。请刷新列表。')
+    raise WatchlistNotFound(msg('自选中没有这个代码。请刷新列表。'))
 
 
 def _lookup_name(ticker: str) -> Optional[str]:
@@ -226,16 +227,16 @@ def add(ticker, note=None, *, source: str = 'manual', name: Optional[str] = None
     canonical = check_ticker(ticker)
     note = check_note(note)
     if not isinstance(source, str) or not _SOURCE.fullmatch(source):
-        raise WatchlistError('来源格式不正确。')
+        raise WatchlistError(msg('来源格式不正确。'))
     name = name or _lookup_name(canonical)
     desk_store.ensure_schema(SCHEMA, MIGRATIONS)
     with desk_store.transaction() as db:
         same = _find(db, canonical)
         if same is not None:
-            raise WatchlistConflict(f'{same["ticker"]} 已在自选中。')
+            raise WatchlistConflict(msg('{ticker} 已在自选中。', ticker=same["ticker"]))
         count, last = db.execute('SELECT COUNT(*), MAX(sort_order) FROM watchlist').fetchone()
         if count >= MAX_ITEMS:
-            raise WatchlistError(f'自选最多 {MAX_ITEMS} 个，请先删除不需要的。')
+            raise WatchlistError(msg('自选最多 {max_items} 个，请先删除不需要的。', max_items=MAX_ITEMS))
         stamp = desk_store.now()
         db.execute('INSERT INTO watchlist(ticker, name, note, sort_order, source, added_at, updated_at) '
                    'VALUES (?,?,?,?,?,?,?)', (canonical, name, note, (last + 1) if last is not None else 0,
@@ -246,18 +247,18 @@ def add(ticker, note=None, *, source: str = 'manual', name: Optional[str] = None
 def update(ticker, changes: Any) -> dict:
     """Change ``note`` and/or ``order`` (the new 0-based position). Returns the item."""
     if not isinstance(changes, Mapping):
-        raise WatchlistError('修改内容必须是一个 JSON 对象。')
+        raise WatchlistError(msg('修改内容必须是一个 JSON 对象。'))
     unknown = sorted(set(changes) - {'note', 'order'})
     if unknown:
-        raise WatchlistError(f'不能修改：{"、".join(map(str, unknown))}。只能修改 note（备注）和 order（顺序）。')
+        raise WatchlistError(msg('不能修改：{list}。只能修改 note（备注）和 order（顺序）。', list=msg('、').join(map(str, unknown))))
     if not changes:
-        raise WatchlistError('没有要修改的内容。')
+        raise WatchlistError(msg('没有要修改的内容。'))
     note = check_note(changes['note']) if 'note' in changes else None
     order = changes.get('order')
     if 'order' in changes and (isinstance(order, bool) or not isinstance(order, int) or order < 0):
-        raise WatchlistError('order 必须是不小于 0 的整数（在列表中的位置，从 0 开始）。')
+        raise WatchlistError(msg('order 必须是不小于 0 的整数（在列表中的位置，从 0 开始）。'))
     if not available():
-        raise WatchlistNotFound('自选中没有这个代码。请刷新列表。')
+        raise WatchlistNotFound(msg('自选中没有这个代码。请刷新列表。'))
     desk_store.ensure_schema(SCHEMA, MIGRATIONS)
     with desk_store.transaction() as db:
         row = _require(db, ticker)
@@ -276,7 +277,7 @@ def update(ticker, changes: Any) -> dict:
 def remove(ticker) -> dict:
     """Delete an item and return what was removed."""
     if not available():
-        raise WatchlistNotFound('自选中没有这个代码。请刷新列表。')
+        raise WatchlistNotFound(msg('自选中没有这个代码。请刷新列表。'))
     desk_store.ensure_schema(SCHEMA, MIGRATIONS)
     with desk_store.transaction() as db:
         row = _require(db, ticker)
@@ -293,27 +294,28 @@ def remove(ticker) -> dict:
 def _validate_proposal(payload: dict) -> dict:
     unknown = sorted(set(payload) - {'ticker', 'note', 'name'})
     if unknown:
-        raise WatchlistError(f'方案包含不支持的字段：{"、".join(map(str, unknown))}')
+        raise WatchlistError(msg('方案包含不支持的字段：{list}', list=msg('、').join(map(str, unknown))))
     ticker = check_ticker(payload.get('ticker'))
     if available():
         with desk_store.connect() as db:
             same = _find(db, ticker)
         if same is not None:
-            raise WatchlistConflict(f'{same["ticker"]} 已在自选中，无需再添加。')
+            raise WatchlistConflict(msg('{ticker} 已在自选中，无需再添加。', ticker=same["ticker"]))
     result = {'ticker': ticker, 'note': check_note(payload.get('note'))}
     name = payload.get('name') if isinstance(payload.get('name'), str) else None
     name = name or _lookup_name(ticker)
     if name:
-        result['name'] = re.sub(r'\s+', '', name)[:40]
+        # Spaces only separate the words of a name in Latin letters.
+        result['name'] = re.sub(r'(?<=[^\x00-\x7f])\s+|\s+(?=[^\x00-\x7f])', '', ' '.join(name.split()))[:40]
     return result
 
 
 def _describe_proposal(payload: dict) -> str:
-    label = f"{payload['name']}（{payload['ticker']}）" if payload.get('name') else payload['ticker']
-    text = f'把 {label} 加入自选'
+    label = msg('{name}（{ticker}）', name=payload['name'], ticker=payload['ticker']) if payload.get('name') else payload['ticker']
+    text = msg('把 {label} 加入自选', label=label)
     if payload.get('note'):
-        text += f'，备注：{payload["note"]}'
-    return text + '。只是关注，不会下单。'
+        text += msg('，备注：{note}', note=payload["note"])
+    return text + msg('。只是关注，不会下单。')
 
 
 def _apply_proposal(payload: dict, proposal: dict) -> dict:

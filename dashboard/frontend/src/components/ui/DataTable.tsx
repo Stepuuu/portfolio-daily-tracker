@@ -6,6 +6,8 @@ import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from 'lucide-react'
 import { cx, focusRing, focusRingInset, numeric } from './cx'
 import { EmptyState, Skeleton } from './feedback'
 import { useMediaQuery } from './hooks'
+import { locale, t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export interface Column<T> {
   key: string
@@ -99,9 +101,9 @@ function CardFields<T>({ columns, values }: { columns: Column<T>[]; values: Reac
   return (
     <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 font-normal">
       {fields.map(({ column, value }) => (
-        <div key={column.key} className="flex min-w-0 items-baseline justify-between gap-2">
+        <div key={column.key} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
           <dt className="shrink-0 text-caption text-fg-3">{columnLabel(column)}</dt>
-          <dd className={cx('min-w-0 truncate text-right text-table', column.numeric && numeric)}>{value}</dd>
+          <dd className={cx('ml-auto min-w-0 truncate text-right text-table', column.numeric && numeric)}>{value}</dd>
         </div>
       ))}
     </dl>
@@ -115,7 +117,7 @@ const INTERACTIVE = 'a,button,input,select,textarea,label,summary,[role="button"
 
 function compareValues(a: number | string, b: number | string): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b
-  return String(a).localeCompare(String(b), 'zh-CN', { numeric: true })
+  return String(a).localeCompare(String(b), locale(), { numeric: true })
 }
 
 function columnLabel<T>(column: Column<T>): string {
@@ -325,8 +327,8 @@ export function DataTable<T>({
   const isEmpty = rows.length === 0 && !loading
   // Not under the placeholder rows: the real ones would push it away.
   const note = loading && rows.length === 0 ? null : footer
-  const emptyContent = empty ?? <EmptyState title="暂无记录" />
-  const busyText = loading ? <span role="status" className="sr-only">正在加载{caption}</span> : null
+  const emptyContent = empty ?? <EmptyState title={t('暂无记录')} />
+  const busyText = loading ? <span role="status" className="sr-only">{tx('正在加载{caption}', { caption })}</span> : null
 
   // ---------------------------------------------------------------- cards (phones)
   if (cards) {
@@ -482,7 +484,7 @@ export function DataTable<T>({
       ref={wrapper}
       onScroll={overflowing ? atEnd : undefined}
       // While there is something to scroll to, the keyboard can reach the table: it has no other way to scroll it.
-      {...(overflowing || tall ? { tabIndex: 0, role: 'group', 'aria-label': `滚动查看${caption}` } : {})}
+      {...(overflowing || tall ? { tabIndex: 0, role: 'group', 'aria-label': t('滚动查看{caption}', { caption }) } : {})}
       // relative: absolutely positioned descendants (sr-only text, tooltips) stay inside the scroll box.
       className={cx('relative min-w-0', (overflowing || capped) && 'overflow-auto', (overflowing || tall) && focusRingInset)}
       style={maxHeight !== undefined ? { maxHeight } : undefined}
@@ -531,7 +533,7 @@ export function DataTable<T>({
               )
             })}
             {actionColumn && (
-              <th scope="col" className={headCell()}><span className="sr-only">操作</span></th>
+              <th scope="col" className={headCell()}><span className="sr-only">{t('操作')}</span></th>
             )}
           </tr>
         </thead>

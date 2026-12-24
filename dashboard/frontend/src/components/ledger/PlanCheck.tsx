@@ -5,13 +5,15 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { cx, numeric } from '@/components/ui'
 import { planCheckLines } from '@/features/ledger/review'
 import type { PlanCheckItem } from '@/features/ledger/types'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export function PlanCheck({ items, error, className }: { items?: PlanCheckItem[]; error?: string; className?: string }) {
   const lines = planCheckLines(items)
   if (!lines.length && !error) return null
   return (
-    <section aria-label="对照交易计划" className={cx('flex flex-col gap-2', className)}>
-      <h3 className="text-table font-medium text-fg-2">对照交易计划</h3>
+    <section aria-label={t('对照交易计划')} className={cx('flex flex-col gap-2', className)}>
+      <h3 className="text-table font-medium text-fg-2">{t('对照交易计划')}</h3>
       {error && <p className="text-table text-fg-3">{error}</p>}
       <ul className="flex flex-col gap-2">
         {lines.map((line) => (
@@ -30,10 +32,10 @@ export function PlanCheck({ items, error, className }: { items?: PlanCheckItem[]
                     {deviation.level === 'warning'
                       ? <AlertTriangle size={14} aria-hidden className="mt-[3px] shrink-0" />
                       : <Info size={14} aria-hidden className="mt-[3px] shrink-0" />}
-                    <span className="sr-only">{deviation.level === 'warning' ? '提示：' : '说明：'}</span>
+                    <span className="sr-only">{deviation.level === 'warning' ? t('提示：') : t('说明：')}</span>
                     <span className="min-w-0 break-words">
                       {deviation.message}
-                      {deviation.asOf && <span className={cx('ml-1 text-fg-3', numeric)}>（{deviation.asOf}）</span>}
+                      {deviation.asOf && <span className={cx('ml-1 text-fg-3', numeric)}>{tx('（{asOf}）', { asOf: deviation.asOf })}</span>}
                     </span>
                   </li>
                 ))}

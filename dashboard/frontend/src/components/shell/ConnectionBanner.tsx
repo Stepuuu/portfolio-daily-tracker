@@ -11,6 +11,7 @@ import { TODAY_KEY } from '@/services/today'
 import { getApiErrorMessage } from '@/services/api'
 import { useNow } from './useNow'
 import { snapshotReceivedAt, useTodayFeed } from './useTodayFeed'
+import { t } from '@/lib/i18n'
 
 export function ConnectionBanner() {
   const query = useTodayFeed()
@@ -30,11 +31,11 @@ export function ConnectionBanner() {
       {visible && (
         <div className={cx('flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 border-b border-warn/30 bg-warn/10 px-4 py-1 text-table text-warn md:px-6', numeric)}>
           <WifiOff size={14} aria-hidden className="shrink-0" />
-          <span className="font-medium">{state === 'failed' ? '连接中断' : '数据未更新'}</span>
+          <span className="font-medium">{state === 'failed' ? t('连接中断') : t('数据未更新')}</span>
           <span className="text-fg-2">
             {query.data
-              ? `显示的是 ${fmtTime(query.data.as_of, { timeZone: DISPLAY_ZONE })} 的数据（${receivedAt === null ? '接收时间不可用' : fmtRelative(receivedAt, now)}）`
-              : '还没有取得今日数据'}
+              ? t('显示的是 {as_of} 的数据（{receivedAtPart}）', { as_of: fmtTime(query.data.as_of, { timeZone: DISPLAY_ZONE }), receivedAtPart: receivedAt === null ? t('接收时间不可用') : fmtRelative(receivedAt, now) })
+              : t('还没有取得今日数据')}
             {state === 'failed' && query.error ? ` · ${getApiErrorMessage(query.error)}` : ''}
           </span>
           <Button
@@ -44,7 +45,7 @@ export function ConnectionBanner() {
             loading={query.isFetching}
             onClick={() => void client.refetchQueries({ queryKey: TODAY_KEY })}
           >
-            重试
+            {t('重试')}
           </Button>
         </div>
       )}

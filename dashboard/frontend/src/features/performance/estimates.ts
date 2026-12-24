@@ -2,6 +2,7 @@
 // of the quote ("行情时间 12-22 15:01（北京时间）"): twenty holdings give twenty of them for one cause. Here the reasons are put
 // into causes; the page prints a cause once and keeps every reason behind 详情. Pure TypeScript for node tests.
 import { marketOf } from '../today/session.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface Cause {
   key: string
@@ -28,18 +29,18 @@ export interface EstimateSummary {
 export const NO_ESTIMATES: EstimateSummary = { lines: [], details: [] }
 
 const CAUSES = {
-  after: { key: 'after', text: '价格取自收盘后的行情，不是交易所公布的最终价', mark: '收盘后行情' },
-  quote: { key: 'quote', text: '价格取自保存快照时的行情，不是交易所公布的收盘价', mark: '当时行情' },
-  earlier: { key: 'earlier', text: '价格来自更早一个交易日，当天没有新的成交价', mark: '更早的价格' },
-  carried: { key: 'carried', text: '价格沿用更早的快照，当时没有取到行情', mark: '沿用旧价' },
-  last: { key: 'last', text: '价格是当天最后一笔成交，收盘竞价没有新的成交', mark: '最后成交' },
-  rate: { key: 'rate', text: '汇率取自保存快照时的行情，未经核实', mark: '汇率估算' },
-  trades: { key: 'trades', text: '账本以前的买卖按快照价估算，没有手续费', mark: '买卖估算' },
+  after: { key: 'after', text: t('价格取自收盘后的行情，不是交易所公布的最终价'), mark: t('收盘后行情') },
+  quote: { key: 'quote', text: t('价格取自保存快照时的行情，不是交易所公布的收盘价'), mark: t('当时行情') },
+  earlier: { key: 'earlier', text: t('价格来自更早一个交易日，当天没有新的成交价'), mark: t('更早的价格') },
+  carried: { key: 'carried', text: t('价格沿用更早的快照，当时没有取到行情'), mark: t('沿用旧价') },
+  last: { key: 'last', text: t('价格是当天最后一笔成交，收盘竞价没有新的成交'), mark: t('最后成交') },
+  rate: { key: 'rate', text: t('汇率取自保存快照时的行情，未经核实'), mark: t('汇率估算') },
+  trades: { key: 'trades', text: t('账本以前的买卖按快照价估算，没有手续费'), mark: t('买卖估算') },
 } as const satisfies Record<string, Cause>
 
-const QUOTE_TIME = /^行情时间 (\d{2})-(\d{2}) (\d{2}):(\d{2})/
+const QUOTE_TIME = /^行情时间 (\d{2})-(\d{2}) (\d{2}):(\d{2})/ // zh-ok: the backend's Chinese text
 /** A day, a minute, or how long ago something was: what makes two reasons of one cause differ. */
-const TIMES = /(?:行情时间为?)?(?:当地)? ?(?:\d{4}-)?\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?(?:（北京时间）)?|\d{2}:\d{2}(?::\d{2})?(?:（北京时间）)?|\d+ 分钟/g
+const TIMES = /(?:行情时间为?)?(?:当地)? ?(?:\d{4}-)?\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?(?:（北京时间）)?|\d{2}:\d{2}(?::\d{2})?(?:（北京时间）)?|\d+ 分钟/g // zh-ok: the backend's Chinese text
 
 const NEW_YORK = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
@@ -81,26 +82,29 @@ export interface PlacedCause {
   at: End | null
 }
 
-/** The causes in one reason. A rate is only a cause when nothing is wrong with the price beside it. */
-export function causesOf(reason: string, about: About): PlacedCause[] {
+/**
+ * The causes in one reason. A rate is only a cause when nothing is wrong with the price beside it. `reason` is the
+ * backend's Chinese text; `words` is the same in the language of the page, for a cause that is none of those above.
+ */
+export function causesOf(reason: string, about: About, words = reason): PlacedCause[] {
   const out: PlacedCause[] = []
   let at: PlacedCause['at'] = null
-  for (const part of reason.split('；').map((text) => text.trim()).filter(Boolean)) {
+  for (const part of reason.split('；').map((text) => text.trim()).filter(Boolean)) { // zh-ok: the backend's Chinese text
     // "区间终点的价格或汇率是估算：行情时间 …" (the full text), "区间起止日的价格取自…" (the short one).
-    const end = /^区间(起|终)点的价格或汇率是估算：?(.*)$/.exec(part) ?? /^区间(起止)日的?(.*)$/.exec(part)
-    if (end) at = end[1] === '起' ? 'start' : end[1] === '终' ? 'end' : 'ends'
+    const end = /^区间(起|终)点的价格或汇率是估算：?(.*)$/.exec(part) ?? /^区间(起止)日的?(.*)$/.exec(part) // zh-ok: the backend's Chinese text
+    if (end) at = end[1] === '起' ? 'start' : end[1] === '终' ? 'end' : 'ends' // zh-ok: the backend's Chinese text
     const text = end ? end[2] : part
     const quoted = QUOTE_TIME.exec(text)
-    const found = /^账本.*估算/.test(text) ? CAUSES.trades
-      : /^汇率/.test(text) ? CAUSES.rate
+    const found = /^账本.*估算/.test(text) ? CAUSES.trades // zh-ok: the backend's Chinese text
+      : /^汇率/.test(text) ? CAUSES.rate // zh-ok: the backend's Chinese text
         : quoted ? quoteCause(quoted, about)
-          : /^价格取自保存快照时的行情/.test(text) ? CAUSES.quote
-            : /^沿用/.test(text) ? CAUSES.carried
-              : /没有新的成交价/.test(text) ? CAUSES.earlier
-                : /收盘竞价/.test(text) ? CAUSES.last
+          : /^价格取自保存快照时的行情/.test(text) ? CAUSES.quote // zh-ok: the backend's Chinese text
+            : /^沿用/.test(text) ? CAUSES.carried // zh-ok: the backend's Chinese text
+              : /没有新的成交价/.test(text) ? CAUSES.earlier // zh-ok: the backend's Chinese text
+                : /收盘竞价/.test(text) ? CAUSES.last // zh-ok: the backend's Chinese text
                   : null
     const plain = text.replace(TIMES, '').replace(/^[，：\s]+|[，：\s]+$/g, '').replace(/（）/g, '')
-    const cause: Cause = found ?? { key: `other:${plain}`, text: plain || '价格或汇率未经核实', mark: '估算' }
+    const cause: Cause = found ?? { key: `other:${plain}`, text: (words === reason ? plain : words) || t('价格或汇率未经核实'), mark: t('估算') }
     out.push({ cause, at: found === CAUSES.trades ? null : at })
   }
   const priced = out.some(({ cause }) => cause !== CAUSES.rate && cause !== CAUSES.trades)
@@ -122,7 +126,7 @@ export function twoLines(groups: { text: string; names: Set<string> }[], write: 
   const sorted = groups.filter(({ names }) => names.size).sort((a, b) => b.names.size - a.names.size)
   if (sorted.length <= 2) return sorted.map(({ text, names }) => write(text, names.size))
   const rest = new Set(sorted.slice(1).flatMap(({ names }) => [...names]))
-  return [write(sorted[0].text, sorted[0].names.size), `${rest.size} 只股票有别的原因，见详情`]
+  return [write(sorted[0].text, sorted[0].names.size), t('{count} 只股票有别的原因，见详情', { count: rest.size })]
 }
 
 export interface PeriodEstimate {
@@ -142,7 +146,7 @@ export function periodEstimates(rows: PeriodEstimate[], { from, to, stocks }: { 
   const prices = { names: new Set<string>(), causes: new Map<string, Cause>(), ends: new Set<End>() }
   const others = new Map<string, Set<string>>()
   for (const row of rows) {
-    for (const { cause, at } of causesOf(row.reason, { ticker: row.ticker, day: /起点/.test(row.reason) && !/终点/.test(row.reason) ? from : to })) {
+    for (const { cause, at } of causesOf(row.reason, { ticker: row.ticker, day: /起点/.test(row.reason) && !/终点/.test(row.reason) ? from : to })) { // zh-ok: the backend's Chinese text
       if (cause === CAUSES.trades) trades.add(row.listing)
       else if (at === null && cause.key.startsWith('other:')) others.set(cause.text, (others.get(cause.text) ?? new Set()).add(row.listing))
       else {
@@ -152,18 +156,18 @@ export function periodEstimates(rows: PeriodEstimate[], { from, to, stocks }: { 
       }
     }
   }
-  const where = prices.ends.has('ends') ? '期初或期末' : [prices.ends.has('start') && '期初', prices.ends.has('end') && '期末'].filter(Boolean).join('和')
-  const single = prices.causes.size === 1 ? [...prices.causes.values()][0].text : '价格或汇率不是交易所公布的收盘价'
+  const where = prices.ends.has('ends') ? t('期初或期末') : [prices.ends.has('start') && t('期初'), prices.ends.has('end') && t('期末')].filter(Boolean).join(t('和'))
+  const single = prices.causes.size === 1 ? [...prices.causes.values()][0].text : t('价格或汇率不是交易所公布的收盘价')
   const all = new Set(rows.map((row) => row.listing)).size === stocks && stocks > 1
   return {
     lines: twoLines(
       [
         { text: CAUSES.trades.text, names: trades },
-        { text: `${where ? `${where}的` : ''}${single}`, names: prices.names },
+        { text: `${where ? t('{where}的', { where }) : ''}${single}`, names: prices.names },
         ...[...others].map(([text, names]) => ({ text, names })),
       ],
       // Where every stock is an estimate the panel says so above; the line then only says of how many this is true.
-      (text, count) => (all ? `${text}${count === stocks ? '' : `（${count} 只）`}` : `含估算 ${count} 只：${text}`),
+      (text, count) => (all ? `${text}${count === stocks ? '' : t('（{count} 只）', { count })}` : t('含估算 {count} 只：{text}', { count, text })),
     ),
     details: detailsOf(rows.map(({ name, detail }) => ({ name, reason: detail }))),
   }
@@ -196,7 +200,7 @@ export function dayEstimates(rows: DayRow[], general: string[], session: string)
     if (row.estimated === null) return null
     const found = causesOf(row.estimated, { ticker: row.ticker, day: session, session })
     // The price of the day itself first; a reason about the day before is about the result only.
-    return found.find(({ at }) => at !== 'start')?.cause ?? (found.length ? { key: 'before', text: '前一天的价格是估算，当日盈亏按它计算', mark: '估算' } : null)
+    return found.find(({ at }) => at !== 'start')?.cause ?? (found.length ? { key: 'before', text: t('前一天的价格是估算，当日盈亏按它计算'), mark: t('估算') } : null)
   })
   const count = new Map<string, number>()
   for (const cause of causes) count.set(cause?.key ?? '', (count.get(cause?.key ?? '') ?? 0) + 1)
@@ -208,15 +212,15 @@ export function dayEstimates(rows: DayRow[], general: string[], session: string)
     if (cause && cause.key !== usual) marks.set(row.key, { label: cause.mark, title: row.estimated! })
   })
   const main = causes.find((cause) => cause?.key === usual)
-  const said = main && (count.get(usual) === rows.length ? main.text : `${count.get(usual)} 只的${main.text}`)
-  const marked = marks.size > 0 && (said ? `另有 ${marks.size} 只不同，表里已标出` : `${marks.size} 只的数字含估算，表里已标出`)
+  const said = main && (count.get(usual) === rows.length ? main.text : t('{get} 只的{text}', { get: count.get(usual), text: main.text }))
+  const marked = marks.size > 0 && (said ? t('另有 {count} 只不同，表里已标出', { count: marks.size }) : t('{count} 只的数字含估算，表里已标出', { count: marks.size }))
   const others = [...new Set(general.map((reason) => reason.replace(TIMES, '').trim()))]
   const own = said || marked
-    ? [[said, marked].filter(Boolean).join('；')]
-    : others.some((reason) => /^汇率/.test(reason)) ? [CAUSES.rate.text] : []
-  const rest = others.filter((reason) => !/^汇率/.test(reason))
+    ? [[said, marked].filter(Boolean).join(t('；'))]
+    : others.some((reason) => /^汇率/.test(reason)) ? [CAUSES.rate.text] : [] // zh-ok: the backend's Chinese text
+  const rest = others.filter((reason) => !/^汇率/.test(reason)) // zh-ok: the backend's Chinese text
   return {
-    lines: [...own, ...(rest.length > 1 ? ['另有别的原因，见详情'] : rest)].slice(0, 2),
+    lines: [...own, ...(rest.length > 1 ? [t('另有别的原因，见详情')] : rest)].slice(0, 2),
     details: [
       ...detailsOf(rows.flatMap((row) => (row.estimated === null ? [] : [{ reason: row.estimated, name: row.name }]))),
       // The day's own list repeats the rate that the rows name.

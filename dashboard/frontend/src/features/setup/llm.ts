@@ -2,10 +2,11 @@
 // and how the key's state reads. The key is write-only: the form starts empty, is never prefilled from the
 // server (which never sends it) and the page clears it after saving. Pure TypeScript (node tests).
 import type { LlmCurrent, LlmPreset, LlmSaveBody, LlmSettings, LlmTestResult } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
-export const LLM_FEATURES = '对话助手、简报的模型点评和截图识别（需要支持图片的模型）'
+export const LLM_FEATURES = t('对话助手、简报的模型点评和截图识别（需要支持图片的模型）')
 /** A saved key belongs to the address it was saved for (the backend refuses to send it anywhere else). */
-export const NEW_ADDRESS_KEY = '换了 API 地址：请填写新地址的 API 密钥'
+export const NEW_ADDRESS_KEY = t('换了 API 地址：请填写新地址的 API 密钥')
 const MODEL = /^[A-Za-z0-9_./:+-]{1,160}$/
 const MAX_KEY = 400
 const DEFAULT_PORT: Record<string, string> = { 'http:': '80', 'https:': '443' }
@@ -57,7 +58,7 @@ export function visionOf(preset: LlmPreset | undefined, form: LlmForm): boolean 
 /** The backend's rule (core/llm_setup.py `check_base_url`): http(s), a host, no user, password, query or fragment. */
 export function baseUrlProblem(text: string): string | null {
   const value = text.trim()
-  const message = 'API 地址必须是 http:// 或 https:// 开头的地址，不能包含用户名、密码、查询或片段'
+  const message = t('API 地址必须是 http:// 或 https:// 开头的地址，不能包含用户名、密码、查询或片段')
   if (!value || /\s/.test(value)) return message
   let url: URL
   try {
@@ -142,17 +143,17 @@ export function keyInPlace(current: LlmCurrent | null | undefined, form: LlmForm
 export function formErrors(form: LlmForm, settings: LlmSettings | undefined): Record<string, string> {
   const errors: Record<string, string> = {}
   const preset = presetOf(settings, form.preset)
-  if (!preset) errors.preset = '请选择服务商'
-  if (!MODEL.test(form.model.trim())) errors.model = '请填写模型名称（字母、数字和 _ . / : + -）'
+  if (!preset) errors.preset = t('请选择服务商')
+  if (!MODEL.test(form.model.trim())) errors.model = t('请填写模型名称（字母、数字和 _ . / : + -）')
   if (preset?.base_url_editable) {
     const problem = baseUrlProblem(form.baseUrl)
     if (problem) errors.baseUrl = problem
   }
   const key = form.apiKey.trim()
-  if (key.length > MAX_KEY) errors.apiKey = `密钥最多 ${MAX_KEY} 个字符`
-  else if (key && (/\s/.test(key) || !/^[\x21-\x7e]+$/.test(key))) errors.apiKey = '密钥里有空格或无法识别的字符，请检查是否复制完整'
+  if (key.length > MAX_KEY) errors.apiKey = t('密钥最多 {MAX_KEY} 个字符', { MAX_KEY })
+  else if (key && (/\s/.test(key) || !/^[\x21-\x7e]+$/.test(key))) errors.apiKey = t('密钥里有空格或无法识别的字符，请检查是否复制完整')
   else if (!key && !keyInPlace(settings?.current, form, preset)) {
-    errors.apiKey = keyForAnotherAddress(settings?.current, form, preset) ? NEW_ADDRESS_KEY : '请填写 API 密钥'
+    errors.apiKey = keyForAnotherAddress(settings?.current, form, preset) ? NEW_ADDRESS_KEY : t('请填写 API 密钥')
   }
   return errors
 }
@@ -169,16 +170,16 @@ export function saveBody(form: LlmForm, preset: LlmPreset): LlmSaveBody {
 /** How the key field's hint reads (for the preset and the form, when given). Never shows any part of a key. */
 export function keyStatus(current: LlmCurrent | null | undefined, presetId: string, preset?: LlmPreset, form?: LlmForm): string {
   const env = preset?.keyless && form ? preset.keyless.env.find((entry) => entry.host === hostname(saved(form, preset))) : undefined
-  if (env) return `使用环境变量 ${env.name} 中的密钥；在这里填写的不会覆盖它`
-  if (preset?.env_key?.available) return `使用环境变量 ${preset.env_key.name} 中的密钥；在这里填写的不会覆盖它`
-  if (!current || current.preset !== presetId) return '还没有保存这个服务商的密钥'
-  if (current.key.source === 'env' && current.key.env) return `使用环境变量 ${current.key.env} 中的密钥；在这里填写的不会覆盖它`
+  if (env) return t('使用环境变量 {name} 中的密钥；在这里填写的不会覆盖它', { name: env.name })
+  if (preset?.env_key?.available) return t('使用环境变量 {name} 中的密钥；在这里填写的不会覆盖它', { name: preset.env_key.name })
+  if (!current || current.preset !== presetId) return t('还没有保存这个服务商的密钥')
+  if (current.key.source === 'env' && current.key.env) return t('使用环境变量 {env} 中的密钥；在这里填写的不会覆盖它', { env: current.key.env })
   if (form && keyForAnotherAddress(current, form, preset)) {
-    return loopback(form.baseUrl) ? '本机服务可以不填；已保存的密钥不会发往新地址' : NEW_ADDRESS_KEY
+    return loopback(form.baseUrl) ? t('本机服务可以不填；已保存的密钥不会发往新地址') : NEW_ADDRESS_KEY
   }
-  if (current.key.configured) return '已保存（不显示）；留空则继续使用'
-  if (current.local) return '本机服务可以不填'
-  return '还没有保存密钥'
+  if (current.key.configured) return t('已保存（不显示）；留空则继续使用')
+  if (current.local) return t('本机服务可以不填')
+  return t('还没有保存密钥')
 }
 
 /**
@@ -197,7 +198,7 @@ export function testTone(result: LlmTestResult): 'info' | 'warn' {
 /** "连接成功：模型已回应。（DeepSeek Chat，0.8 秒）". */
 export function testText(result: LlmTestResult): string {
   if (!result.ok) return result.message
-  const seconds = typeof result.latency_ms === 'number' ? `${(result.latency_ms / 1000).toFixed(1)} 秒` : null
-  const extra = [result.model, seconds].filter(Boolean).join('，')
-  return extra ? `${result.message}（${extra}）` : result.message
+  const seconds = typeof result.latency_ms === 'number' ? t('{latency_ms} 秒', { latency_ms: (result.latency_ms / 1000).toFixed(1) }) : null
+  const extra = [result.model, seconds].filter(Boolean).join(t('，'))
+  return extra ? t('{message}（{extra}）', { message: result.message, extra }) : result.message
 }

@@ -48,6 +48,8 @@ import { KindPicker } from './KindPicker'
 import { OpeningFields } from './OpeningFields'
 import { QuoteHint } from './QuoteHint'
 import { useLedger, useLedgerAsOf, useLedgerCalendar } from './useLedger'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export interface EntryFormProps {
   /** The form's id; the dialog's 预览入账 button submits it from the footer. */
@@ -74,7 +76,7 @@ const feeKey = (params: FeeParams | null) => ['accounts', 'fee-estimate', params
 /** Events from these origins keep it as their `source`; the rest were typed here (`manual`). */
 const KEPT_SOURCES = new Set(['import', 'screenshot', 'assistant'])
 
-const MARGIN_TEXT = '现金不足：勾选“允许融资”可记为负余额，或减少数量'
+const MARGIN_TEXT = t('现金不足：勾选“允许融资”可记为负余额，或减少数量')
 
 function useDebounced(value: string, delay: number): string {
   const [current, setCurrent] = useState(value)
@@ -173,7 +175,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
     if (!touched.date) setValues((current) => (current.date === dated.date ? current : { ...current, date: dated.date }))
   }, [dated.date, touched.date])
   const setDate = (date: string) => {
-    setTouched((t) => ({ ...t, date: true }))
+    setTouched((was) => ({ ...was, date: true }))
     patch({ date })
   }
 
@@ -248,7 +250,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
   const estimateLoading = Boolean(currentParams) && !estimate && !estimateFailed
 
   const context: EntryContext = {
-    accounts, ticker, held: heldQty, feeEstimate: estimate?.total ?? null, feeBasis: estimate?.basis ?? null,
+    accounts, ticker, held: heldQty, feeEstimate: estimate?.total ?? null, feeBasis: estimate?.basis_original ?? estimate?.basis ?? null,
     source: draft.source && KEPT_SOURCES.has(draft.source) ? draft.source : undefined,
     corrects: original,
   }
@@ -300,7 +302,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
         ...context,
         held: account === undefined ? undefined : heldQuantity(account ?? undefined, ticker),
         feeEstimate: fields.trade && !values.fee ? fresh?.total ?? null : context.feeEstimate,
-        feeBasis: fields.trade && !values.fee ? fresh?.basis ?? null : context.feeBasis,
+        feeBasis: fields.trade && !values.fee ? fresh?.basis_original ?? fresh?.basis ?? null : context.feeBasis,
       }
       const found = validateEntry(ready, check)
       const after = cashEffect(ready, ticker, account === undefined ? undefined : account?.cash_balances ?? {},
@@ -309,7 +311,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
       const problems = Object.values(found).filter(Boolean)
       if (problems.length) {
         // The focused field reads its own message (aria-describedby); this says how many there are.
-        setAnnouncement(`有 ${problems.length} 处需要修改，请查看标出的字段`)
+        setAnnouncement(t('有 {count} 处需要修改，请查看标出的字段', { count: problems.length }))
         window.requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
         return
       }
@@ -339,7 +341,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
   }
 
   // -- 标的 ------------------------------------------------------------------------------------------
-  let tickerHint: ReactNode = fields.ticker === 'optional' ? '分红、费用可关联一只标的，也可留空' : TICKER_HINT
+  let tickerHint: ReactNode = fields.ticker === 'optional' ? t('分红、费用可关联一只标的，也可留空') : TICKER_HINT
   if (ticker) {
     const parts = [name, ticker, fields.trade || values.kind === 'split' ? tradeCurrency : null].filter(Boolean)
     tickerHint = <span className={cx('text-fg-2', numeric)}>{parts.join(' · ')}</span>
@@ -353,14 +355,14 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
 
   // -- 数量: what can be sold is what was held on the entry's date ------------------------------------
   const all = heldQty && values.kind === 'sell' ? (
-    <Button size="sm" variant="ghost" className="-my-1 ml-1 text-accent hover:text-accent" onClick={() => patch({ quantity: heldQty })}>全部</Button>
+    <Button size="sm" variant="ghost" className="-my-1 ml-1 text-accent hover:text-accent" onClick={() => patch({ quantity: heldQty })}>{t('全部')}</Button>
   ) : null
-  let quantityHint: ReactNode = lot ? 'A 股按 100 股一手' : undefined
-  if (values.kind === 'sell' && ticker && dateOk && original) quantityHint = '够不够卖以预览结果为准'
+  let quantityHint: ReactNode = lot ? t('A 股按 100 股一手') : undefined
+  if (values.kind === 'sell' && ticker && dateOk && original) quantityHint = t('够不够卖以预览结果为准')
   else if (values.kind === 'sell' && ticker && dateOk) {
-    if (heldQty) quantityHint = <span className={numeric}>可卖 {fmtQty(heldQty)} 股{backdated ? `（${values.date} 日终）` : ''}{all}</span>
-    else if (asOf.isError) quantityHint = '暂时读不到该日的持仓，以预览结果为准'
-    else if (heldQty === undefined) quantityHint = '正在读取该日的持仓…'
+    if (heldQty) quantityHint = <span className={numeric}>{tx('可卖 {heldQty} 股{backdatedPart}{all}', { heldQty: fmtQty(heldQty), backdatedPart: backdated ? t('（{date} 日终）', { date: values.date }) : '', all })}</span>
+    else if (asOf.isError) quantityHint = t('暂时读不到该日的持仓，以预览结果为准')
+    else if (heldQty === undefined) quantityHint = t('正在读取该日的持仓…')
   }
   const quantityError = errors.quantity && all ? <>{errors.quantity}{all}</> : errors.quantity
 
@@ -369,9 +371,9 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
   const priceHint = fill ? (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
       <span className={numeric}>
-        按{PRICE_BASIS[fill.basis]}填入{fill.source ? ` · ${fill.source}` : ''}{fill.time ? ` ${shortTime(fill.time, today)}` : ''}
+        {tx('按{PRICE_BASIS}填入{sourcePart}{timePart}', { PRICE_BASIS: PRICE_BASIS[fill.basis], sourcePart: fill.source ? ` · ${fill.source}` : '', timePart: fill.time ? ` ${shortTime(fill.time, today)}` : '' })}
       </span>
-      {fill.estimated && <Badge tone="warn" title="行情未经核实，请按成交回报核对">估算</Badge>}
+      {fill.estimated && <Badge tone="warn" title={t('行情未经核实，请按成交回报核对')}>{t('估算')}</Badge>}
     </span>
   ) : undefined
 
@@ -384,7 +386,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
       <span>
         {dated.reason}
         {today && today !== values.date && (
-          <Button size="sm" variant="ghost" className="-my-1 ml-1 text-accent hover:text-accent" onClick={() => setDate(today)}>改为今天</Button>
+          <Button size="sm" variant="ghost" className="-my-1 ml-1 text-accent hover:text-accent" onClick={() => setDate(today)}>{t('改为今天')}</Button>
         )}
       </span>
     )
@@ -403,7 +405,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
     >
       <p role="alert" className="sr-only">{announcement}</p>
       {ledger.isError && !known && (
-        <InlineAlert tone="warn" title="读不到账户" action={<Button size="sm" onClick={() => void ledger.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('读不到账户')} action={<Button size="sm" onClick={() => void ledger.refetch()}>{t('重试')}</Button>}>
           {getApiErrorMessage(ledger.error)}
         </InlineAlert>
       )}
@@ -415,27 +417,27 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
 
       <div className="grid gap-4 sm:grid-cols-2">
         {fields.opening ? (
-          <Field label="新账户名称" required error={errors.account} hint={noAccounts ? '账本还没有账户：先记下期初的现金和持仓' : undefined}>
-            <Input value={values.account} onChange={(event) => patch({ account: event.target.value })} maxLength={240} placeholder="如：长期账户" data-autofocus />
+          <Field label={t('新账户名称')} required error={errors.account} hint={noAccounts ? t('账本还没有账户：先记下期初的现金和持仓') : undefined}>
+            <Input value={values.account} onChange={(event) => patch({ account: event.target.value })} maxLength={240} placeholder={t('如：长期账户')} data-autofocus />
           </Field>
         ) : (
-          <Field label="账户" required error={errors.account}>
+          <Field label={t('账户')} required error={errors.account}>
             <Select
               value={values.account}
               onChange={(event) => patch({ account: event.target.value })}
-              placeholder={ledger.isPending ? '正在读取账户…' : '选择账户'}
+              placeholder={ledger.isPending ? t('正在读取账户…') : t('选择账户')}
               options={accounts.map((account) => ({ value: account, label: account }))}
             />
           </Field>
         )}
-        <Field label="日期" required error={errors.date} hint={dateHint}>
+        <Field label={t('日期')} required error={errors.date} hint={dateHint}>
           <DateInput value={values.date} onChange={(event) => setDate(event.target.value)} />
         </Field>
       </div>
 
       {fields.ticker && (
         <div className="flex flex-col gap-1">
-          <Field label={fields.ticker === 'optional' ? '标的（选填）' : '标的'} required={fields.ticker === 'required'} error={errors.ticker} hint={tickerHint}>
+          <Field label={fields.ticker === 'optional' ? t('标的（选填）') : t('标的')} required={fields.ticker === 'required'} error={errors.ticker} hint={tickerHint}>
             <TickerInput
               value={values.ticker}
               onChange={(text) => {
@@ -468,17 +470,17 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
       {fields.trade && (
         <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="数量" required error={quantityError} hint={quantityHint}>
+            <Field label={t('数量')} required error={quantityError} hint={quantityHint}>
               <NumberInput
                 value={values.quantity}
                 onValueChange={(quantity) => patch({ quantity })}
                 step={lot ?? undefined}
                 stepButtons={Boolean(lot)}
-                suffix="股"
+                suffix={t('股')}
                 {...(!autofocusTicker ? { 'data-autofocus': true } : {})}
               />
             </Field>
-            <Field label="价格" required error={errors.price} hint={priceHint}>
+            <Field label={t('价格')} required error={errors.price} hint={priceHint}>
               <MoneyInput currency={tradeCurrency} value={values.price} onValueChange={(price) => patch({ price, priceFill: null })} />
             </Field>
           </div>
@@ -505,11 +507,11 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
             />
           </Field>
           {fields.currency === 'choose' && (
-            <Field label={values.kind === 'fx' ? '换出币种' : '币种'}>
+            <Field label={values.kind === 'fx' ? t('换出币种') : t('币种')}>
               <Select
                 value={values.currency}
                 onChange={(event) => {
-                  setTouched((t) => ({ ...t, currency: true }))
+                  setTouched((was) => ({ ...was, currency: true }))
                   setValues((current) => withCurrency(current, event.target.value as Currency))
                 }}
                 options={CURRENCIES.map((unit) => ({ value: unit, label: unit }))}
@@ -517,7 +519,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
             </Field>
           )}
           {fields.fundFee && (
-            <Field label="费用" hint="申购或赎回手续费，没有可留空" error={errors.fee}>
+            <Field label={t('费用')} hint={t('申购或赎回手续费，没有可留空')} error={errors.fee}>
               <MoneyInput currency="CNY" value={values.fee} onValueChange={(fee) => patch({ fee })} placeholder="0" />
             </Field>
           )}
@@ -539,11 +541,11 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
       )}
 
       {fields.toAccount && (
-        <Field label="转入账户" required error={errors.toAccount}>
+        <Field label={t('转入账户')} required error={errors.toAccount}>
           <Select
             value={values.toAccount}
             onChange={(event) => patch({ toAccount: event.target.value })}
-            placeholder="选择账户"
+            placeholder={t('选择账户')}
             options={accounts.filter((account) => account !== values.account).map((account) => ({ value: account, label: account }))}
           />
         </Field>
@@ -551,7 +553,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
 
       {fields.exchange && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="换入币种" error={errors.toCurrency}>
+          <Field label={t('换入币种')} error={errors.toCurrency}>
             <Select
               value={values.toCurrency}
               onChange={(event) => patch({ toCurrency: event.target.value as Currency })}
@@ -559,12 +561,12 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
             />
           </Field>
           <Field
-            label="实际到账金额"
+            label={t('实际到账金额')}
             required
             error={errors.receivedAmount}
             hint={(() => {
               const foreign = values.toCurrency !== 'CNY' ? values.toCurrency : values.currency !== 'CNY' ? values.currency : null
-              return foreign ? <ReferenceRate currency={foreign} fx={feed.data?.fx?.[foreign]} today={today} /> : '扣除换汇费用后实际到账的金额'
+              return foreign ? <ReferenceRate currency={foreign} fx={feed.data?.fx?.[foreign]} today={today} /> : t('扣除换汇费用后实际到账的金额')
             })()}
           >
             <MoneyInput currency={values.toCurrency} value={values.receivedAmount} onValueChange={(receivedAmount) => patch({ receivedAmount })} />
@@ -574,12 +576,12 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
 
       {fields.ratio && (
         <Field
-          label="比例（新股数 ÷ 原股数）"
+          label={t('比例（新股数 ÷ 原股数）')}
           required
           error={errors.ratio}
           hint={heldQty && positive(values.ratio)
-            ? <span className={numeric}>持有 {fmtQty(heldQty)} 股，送转后 {fmtQty(decMul(heldQty, values.ratio))} 股</span>
-            : '如 10 送 5 填 1.5，1 拆 2 填 2'}
+            ? <span className={numeric}>{tx('持有 {heldQty} 股，送转后 {decMul} 股', { heldQty: fmtQty(heldQty), decMul: fmtQty(decMul(heldQty, values.ratio)) })}</span>
+            : t('如 10 送 5 填 1.5，1 拆 2 填 2')}
         >
           <NumberInput value={values.ratio} onValueChange={(ratio) => patch({ ratio })} />
         </Field>
@@ -595,8 +597,8 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
           <Checkbox
             checked={values.allowMargin}
             onChange={(event) => patch({ allowMargin: event.target.checked })}
-            label="允许融资"
-            description="现金不足时记为负余额"
+            label={t('允许融资')}
+            description={t('现金不足时记为负余额')}
             aria-invalid={errors.margin ? true : undefined}
             aria-describedby={errors.margin ? `${id}-margin-error` : undefined}
           />
@@ -604,19 +606,19 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
         </div>
       )}
 
-      <Field label="备注" error={errors.note}>
-        <Input value={values.note} onChange={(event) => patch({ note: event.target.value })} maxLength={240} placeholder="选填：为什么做这笔交易" />
+      <Field label={t('备注')} error={errors.note}>
+        <Input value={values.note} onChange={(event) => patch({ note: event.target.value })} maxLength={240} placeholder={t('选填：为什么做这笔交易')} />
       </Field>
       {draft.planId !== undefined && draft.planId !== null && draft.planId !== '' && (
-        <p className="-mt-2 text-table text-fg-3">来自交易计划 #{draft.planId}；确认前会对照计划检查。</p>
+        <p className="-mt-2 text-table text-fg-3">{tx('来自交易计划 #{planId}；确认前会对照计划检查。', { planId: draft.planId })}</p>
       )}
 
       {/* Next to the button that was pressed. */}
-      {unchanged && <div role="alert"><InlineAlert tone="warn">和原记录一样，没有要更正的内容。</InlineAlert></div>}
-      {overtaken && <div role="alert"><InlineAlert tone="warn">生成预览时内容又改过，那份预览没有采用。请再预览一次。</InlineAlert></div>}
+      {unchanged && <div role="alert"><InlineAlert tone="warn">{t('和原记录一样，没有要更正的内容。')}</InlineAlert></div>}
+      {overtaken && <div role="alert"><InlineAlert tone="warn">{t('生成预览时内容又改过，那份预览没有采用。请再预览一次。')}</InlineAlert></div>}
 
       <p className={cx('flex-wrap items-center gap-x-1 text-table text-fg-3', original ? 'hidden' : 'flex')}>
-        也可以：
+        {t('也可以：')}
         <Button
           size="sm"
           variant="ghost"
@@ -624,14 +626,14 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
           className="text-accent hover:text-accent"
           onClick={() => {
             onClose()
-            useShell.getState().openAssistant('帮我记一笔：')
+            useShell.getState().openAssistant(t('帮我记一笔：'))
           }}
         >
-          用一句话描述 → 助手
+          {t('用一句话描述 → 助手')}
         </Button>
       </p>
       {/* Enter in any field submits (the visible button is in the dialog footer); `submit` guards both. */}
-      <button type="submit" tabIndex={-1} aria-hidden className="sr-only">预览入账</button>
+      <button type="submit" tabIndex={-1} aria-hidden className="sr-only">{t('预览入账')}</button>
     </form>
   )
 }
@@ -639,22 +641,22 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
 /** 成交金额 … · CNY 现金 before → after (on the entry's date), with 现金不足 below zero. For display only. */
 function CashLine({ effect, on }: { effect: NonNullable<ReturnType<typeof cashEffect>>; on: string | null }) {
   const money = (value: string | null, unit: string) => fmtMoney(value, unit, { exact: true })
-  const when = on ? `（${on} 日终）` : ''
+  const when = on ? t('（{on} 日终）', { on }) : ''
   return (
     <div aria-live="polite" className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-table text-fg-2', numeric)}>
-      {effect.turnover && <span>成交金额 <span className="text-fg">{money(effect.turnover, effect.currency)}</span></span>}
+      {effect.turnover && <span>{t('成交金额')}{' '}<span className="text-fg">{money(effect.turnover, effect.currency)}</span></span>}
       {effect.after !== null && (
         <span>
-          {effect.currency} 现金{when} {money(effect.before, effect.currency)} → <span className={effect.short ? 'text-warn' : 'text-fg'}>{money(effect.after, effect.currency)}</span>
-          {effect.feeUnknown && effect.turnover && <span className="text-fg-3">（未含费用）</span>}
+          {tx('{currency} 现金{when} {money} →', { currency: effect.currency, when, money: money(effect.before, effect.currency) })}{' '}<span className={effect.short ? 'text-warn' : 'text-fg'}>{money(effect.after, effect.currency)}</span>
+          {effect.feeUnknown && effect.turnover && <span className="text-fg-3">{t('（未含费用）')}</span>}
         </span>
       )}
       {effect.received && effect.received.after !== null && (
         <span>
-          {effect.received.currency} 现金{when} {money(effect.received.before, effect.received.currency)} → <span className="text-fg">{money(effect.received.after, effect.received.currency)}</span>
+          {tx('{currency} 现金{when} {money} →', { currency: effect.received.currency, when, money: money(effect.received.before, effect.received.currency) })}{' '}<span className="text-fg">{money(effect.received.after, effect.received.currency)}</span>
         </span>
       )}
-      {effect.short && <Badge tone="warn" icon={AlertTriangle}>现金不足</Badge>}
+      {effect.short && <Badge tone="warn" icon={AlertTriangle}>{t('现金不足')}</Badge>}
     </div>
   )
 }

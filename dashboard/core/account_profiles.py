@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from core import desk_store, fees
+from core.texts import msg
 
 SCHEMA = "account_profiles"
 MIGRATIONS = [[
@@ -56,7 +57,7 @@ def preset() -> dict:
 def check_account(account) -> str:
     if not isinstance(account, str) or not account.strip() or len(account.strip()) > 240 \
             or any(ord(c) < 32 for c in account):
-        raise ProfileError("账户名不能为空，且不超过 240 个字符。")
+        raise ProfileError(msg('账户名不能为空，且不超过 240 个字符。'))
     return account.strip()
 
 
@@ -67,7 +68,7 @@ def _dec(value, name: str, maximum: Decimal, scale: int) -> str:
     rounded, so what is stored is always exactly what was sent.
     """
     if isinstance(value, bool) or not isinstance(value, (str, int)):
-        raise ProfileError(f"{name}必须是数字字符串。")
+        raise ProfileError(msg('{name}必须是数字字符串。', name=name))
     try:
         return format(fees.bounded_decimal(value, name, maximum, scale), "f")
     except fees.FeeInputError as exc:
@@ -79,13 +80,13 @@ SIDE_FIELDS = ("rate", "min", "fixed")
 
 def _side(raw, market: str) -> dict:
     if not isinstance(raw, dict) or set(raw) - set(SIDE_FIELDS):
-        raise ProfileError(f"{market}费率只能包含 rate、min、fixed。")
+        raise ProfileError(msg('{market}费率只能包含 rate、min、fixed。', market=market))
     if any(raw.get(name) is None for name in SIDE_FIELDS):
-        raise ProfileError(f"{market}费率需要同时填写 rate、min、fixed（不收的项填 0）。")
+        raise ProfileError(msg('{market}费率需要同时填写 rate、min、fixed（不收的项填 0）。', market=market))
     return {
-        "rate": _dec(raw["rate"], f"{market}费率", MAX_RATE, RATE_SCALE),
-        "min": _dec(raw["min"], f"{market}最低收费", MAX_AMOUNT, AMOUNT_SCALE),
-        "fixed": _dec(raw["fixed"], f"{market}固定费用", MAX_AMOUNT, AMOUNT_SCALE),
+        "rate": _dec(raw["rate"], msg('{market}费率', market=market), MAX_RATE, RATE_SCALE),
+        "min": _dec(raw["min"], msg('{market}最低收费', market=market), MAX_AMOUNT, AMOUNT_SCALE),
+        "fixed": _dec(raw["fixed"], msg('{market}固定费用', market=market), MAX_AMOUNT, AMOUNT_SCALE),
     }
 
 
@@ -93,13 +94,13 @@ def _model(raw, market: str) -> Optional[dict]:
     if raw is None:
         return None
     if not isinstance(raw, dict) or not raw:
-        raise ProfileError(f"{market}费率模型格式不对。不设置该市场时请填 null。")
+        raise ProfileError(msg('{market}费率模型格式不对。不设置该市场时请填 null。', market=market))
     if set(raw) & {"buy", "sell"}:
         if set(raw) - {"buy", "sell"}:
-            raise ProfileError(f"{market}费率模型格式不对。")
+            raise ProfileError(msg('{market}费率模型格式不对。', market=market))
         sides = {s: None if raw.get(s) is None else _side(raw[s], market) for s in ("buy", "sell")}
         if sides["buy"] is None and sides["sell"] is None:
-            raise ProfileError(f"{market}费率模型至少要设置买入或卖出一边。不设置该市场时请填 null。")
+            raise ProfileError(msg('{market}费率模型至少要设置买入或卖出一边。不设置该市场时请填 null。', market=market))
         return sides
     shared = _side(raw, market)
     return {"buy": dict(shared), "sell": dict(shared)}
@@ -108,30 +109,30 @@ def _model(raw, market: str) -> Optional[dict]:
 def validate(profile) -> dict:
     """Return the normalised profile or raise ``ProfileError``."""
     if not isinstance(profile, dict):
-        raise ProfileError("费率设置必须是一个对象。")
+        raise ProfileError(msg('费率设置必须是一个对象。'))
     unknown = set(profile) - {"broker", "a_share", "hk", "us", "is_default", "account", "updated_at"}
     if unknown:
-        raise ProfileError("未知字段：" + "、".join(sorted(map(str, unknown))))
+        raise ProfileError(msg('未知字段：') + msg('、').join(sorted(map(str, unknown))))
     broker = profile.get("broker", "")
     if not isinstance(broker, str) or len(broker.strip()) > 40 or any(ord(c) < 32 for c in broker):
-        raise ProfileError("券商名称不超过 40 个字符。")
+        raise ProfileError(msg('券商名称不超过 40 个字符。'))
     a = profile.get("a_share", PRESET["a_share"])
     if not isinstance(a, dict) or set(a) - {"commission_rate", "commission_min", "waive_minimum"}:
-        raise ProfileError("A 股费率只能包含 commission_rate、commission_min、waive_minimum。")
+        raise ProfileError(msg('A 股费率只能包含 commission_rate、commission_min、waive_minimum。'))
     waive = a.get("waive_minimum", False)
     if not isinstance(waive, bool):
-        raise ProfileError("免五开关必须是 true 或 false。")
+        raise ProfileError(msg('免五开关必须是 true 或 false。'))
     return {
         "broker": broker.strip(),
         "a_share": {
-            "commission_rate": _dec(a.get("commission_rate", PRESET["a_share"]["commission_rate"]), "佣金率",
+            "commission_rate": _dec(a.get("commission_rate", PRESET["a_share"]["commission_rate"]), msg('佣金率'),
                                     MAX_RATE, RATE_SCALE),
-            "commission_min": _dec(a.get("commission_min", PRESET["a_share"]["commission_min"]), "最低佣金",
+            "commission_min": _dec(a.get("commission_min", PRESET["a_share"]["commission_min"]), msg('最低佣金'),
                                    MAX_AMOUNT, AMOUNT_SCALE),
             "waive_minimum": waive,
         },
-        "hk": _model(profile.get("hk"), "港股"),
-        "us": _model(profile.get("us"), "美股"),
+        "hk": _model(profile.get("hk"), msg('港股')),
+        "us": _model(profile.get("us"), msg('美股')),
     }
 
 

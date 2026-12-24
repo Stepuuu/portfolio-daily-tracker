@@ -36,6 +36,7 @@ import pandas as pd
 
 from core import portfolio_days
 from core.ledger import LedgerUnavailable, portfolio_directory, read_confirmed
+from core.texts import msg
 
 from .calendar import SessionClock, snapshot_session
 from .instruments import InstrumentError, parse
@@ -43,7 +44,7 @@ from .sources_fake import FakeQuoteSource
 
 logger = logging.getLogger(__name__)
 
-SOURCE = '演示数据（虚构）'
+SOURCE = msg('演示数据（虚构）')
 COLUMNS = ('open', 'high', 'low', 'close', 'volume', 'amount')
 # ticker -> the invented level it is given on INDEX_DAY. Not the real indices' levels.
 INDICES = {'IDX:000300': 3000.0, 'IDX:HSI': 15000.0, 'IDX:SPX': 2500.0,

@@ -21,6 +21,8 @@ import { fetchJournal } from '@/services/today'
 import { QuoteMeta } from './QuoteMeta'
 import { errorText } from './hooks'
 import type { StockData } from './useStock'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export const SECTION_LINK = cx('shrink-0 rounded-sm text-table text-accent underline-offset-4 hover:underline', touchArea, focusRing)
 
@@ -53,13 +55,13 @@ export function PositionPanel({ stock }: { stock: StockData }) {
   const { held, today, date, qualityReason, ownEvents } = stock
   const together = heldTogether(held)
   return (
-    <Panel title="持仓" padding="none">
+    <Panel title={t('持仓')} padding="none">
       {held.length === 0 ? (
         <div className="px-4 pb-3">
           {today.isPending ? <Skeleton lines={2} /> : today.isError && !today.data ? (
-            <p className="text-table text-warn">持仓暂时读不到：{errorText(today.error)}</p>
+            <p className="text-table text-warn">{tx('持仓暂时读不到：{errorText}', { errorText: errorText(today.error) })}</p>
           ) : (
-            <p className="text-table text-fg-3">{ownEvents.some((event) => event.kind === 'sell') ? '已经清仓，现在没有持有。' : '现在没有持有。'}</p>
+            <p className="text-table text-fg-3">{ownEvents.some((event) => event.kind === 'sell') ? t('已经清仓，现在没有持有。') : t('现在没有持有。')}</p>
           )}
         </div>
       ) : (
@@ -74,17 +76,17 @@ export function PositionPanel({ stock }: { stock: StockData }) {
                   <QuoteMeta ticker={row.ticker} quote={row as Parameters<typeof QuoteMeta>[0]['quote']} today={date} showTicker={false} />
                 </p>
                 <dl className={cx('mt-1.5 text-table text-fg', numeric)}>
-                  <Cell label="数量">{view.quantity}</Cell>
-                  <Cell label="成本"><LongValue value={view.cost} /></Cell>
-                  <Cell label="市值"><LongValue value={view.marketValue} /></Cell>
-                  <Cell label="占比">
+                  <Cell label={t('数量')}>{view.quantity}</Cell>
+                  <Cell label={t('成本')}><LongValue value={view.cost} /></Cell>
+                  <Cell label={t('市值')}><LongValue value={view.marketValue} /></Cell>
+                  <Cell label={t('占比')}>
                     <span className="flex flex-wrap items-center justify-end gap-1">
                       <span className={row.weight_pct === null ? 'text-fg-3' : undefined}>{view.weight}</span>
-                      {view.weightEstimated && <Badge tone="warn" title={view.weightTitle}>估算</Badge>}
+                      {view.weightEstimated && <Badge tone="warn" title={view.weightTitle}>{t('估算')}</Badge>}
                     </span>
                   </Cell>
-                  <Cell label="今日盈亏"><span className={tone(view.dayPnl.text)}><LongValue value={view.dayPnl} /></span></Cell>
-                  <Cell label="持仓盈亏">
+                  <Cell label={t('今日盈亏')}><span className={tone(view.dayPnl.text)}><LongValue value={view.dayPnl} /></span></Cell>
+                  <Cell label={t('持仓盈亏')}>
                     <span className={cx('font-medium', tone(view.totalPnl.text))}><LongValue value={view.totalPnl} /></span>
                     <span className={cx('ml-2', tone(view.totalPct))}>{view.totalPct}</span>
                   </Cell>
@@ -94,7 +96,7 @@ export function PositionPanel({ stock }: { stock: StockData }) {
           })}
           {together && (
             <li className={cx('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-table', numeric)}>
-              <span className="text-fg-2">{held.length} 个账户合计 {together.quantity} 股</span>
+              <span className="text-fg-2">{tx('{count} 个账户合计 {quantity} 股', { count: held.length, quantity: together.quantity })}</span>
               <span className={cx('font-medium', tone(together.totalPnl.text))}><LongValue value={together.totalPnl} /></span>
             </li>
           )}
@@ -112,14 +114,14 @@ export function AlertSection({ ticker, label, stock }: { ticker: string; label: 
   // One reason for all of them (the demo, a closed session, a source that is down) stands once under the list.
   const common = commonReason(states)
   return (
-    <SideSection title="提醒" action={<Link to="/alerts" className={SECTION_LINK}>全部提醒</Link>}>
+    <SideSection title={t('提醒')} action={<Link to="/alerts" className={SECTION_LINK}>{t('全部提醒')}</Link>}>
       {rules.isError ? (
-        <p className="text-table text-fg-3">提醒规则暂时无法读取：{errorText(rules.error)}</p>
+        <p className="text-table text-fg-3">{tx('提醒规则暂时无法读取：{errorText}', { errorText: errorText(rules.error) })}</p>
       ) : ownRules.length === 0 ? (
         rules.isPending ? <Skeleton lines={2} /> : (
           <p className="text-table text-fg-3">
-            还没有提醒。
-            {!reason && <button type="button" onClick={() => openNewAlert({ ticker, name: label })} className={cx(SECTION_LINK, 'ml-1')}>设一个到价提醒</button>}
+            {t('还没有提醒。')}
+            {!reason && <button type="button" onClick={() => openNewAlert({ ticker, name: label })} className={cx(SECTION_LINK, 'ml-1')}>{t('设一个到价提醒')}</button>}
           </p>
         )
       ) : (
@@ -139,12 +141,12 @@ export function AlertSection({ ticker, label, stock }: { ticker: string; label: 
                   <span className="mt-0.5 flex flex-wrap items-center gap-1">
                     <Badge>{source.label}</Badge>
                     {rule.account && <span className="text-caption text-fg-3">{rule.account}</span>}
-                    {state.label !== '启用' && <Badge tone={state.tone === 'warn' ? 'warn' : 'neutral'} title={state.detail ?? undefined}>{state.label}</Badge>}
+                    {state.label !== t('启用') && <Badge tone={state.tone === 'warn' ? 'warn' : 'neutral'} title={state.detail ?? undefined}>{state.label}</Badge>}
                   </span>
                   {common === null && state.tone === 'warn' && state.detail && <span className="mt-0.5 block text-caption text-warn">{state.detail}</span>}
                 </span>
                 {!source.readOnly && (
-                  <Button size="sm" variant="ghost" disabledReason={reason} tipAlign="end" className="-mr-2" onClick={() => openEditAlert(rule, label)}>编辑</Button>
+                  <Button size="sm" variant="ghost" disabledReason={reason} tipAlign="end" className="-mr-2" onClick={() => openEditAlert(rule, label)}>{t('编辑')}</Button>
                 )}
               </li>
             )
@@ -152,7 +154,7 @@ export function AlertSection({ ticker, label, stock }: { ticker: string; label: 
         </ul>
       )}
       {common !== null && <p className="text-caption text-warn">{common}</p>}
-      {ownRules.some((rule) => sourceInfo(rule.source).readOnly) && <p className="text-caption text-fg-3">来自交易计划的规则在计划中修改。</p>}
+      {ownRules.some((rule) => sourceInfo(rule.source).readOnly) && <p className="text-caption text-fg-3">{t('来自交易计划的规则在计划中修改。')}</p>}
     </SideSection>
   )
 }
@@ -162,13 +164,13 @@ export function BacktestSection({ ticker, href }: { ticker: string; href: string
   const query = useQuery({ queryKey: [...HISTORY_KEY, 'stock', ticker], queryFn: () => fetchHistory(3, 0, ticker), staleTime: 60_000 })
   const rows = (query.data?.runs ?? []).map(historyView)
   return (
-    <SideSection title="回测" action={<Link to={href} className={SECTION_LINK}>回测这只</Link>}>
+    <SideSection title={t('回测')} action={<Link to={href} className={SECTION_LINK}>{t('回测这只')}</Link>}>
       <QueryState
         query={query}
-        what="回测记录"
+        what={t('回测记录')}
         skeleton={<Skeleton lines={2} />}
         isEmpty={rows.length === 0}
-        empty={<p className="text-table text-fg-3">{query.data?.stats.kept === false ? '演示模式不保存回测记录。' : '还没有保存过这只的回测。'}</p>}
+        empty={<p className="text-table text-fg-3">{query.data?.stats.kept === false ? t('演示模式不保存回测记录。') : t('还没有保存过这只的回测。')}</p>}
       >
         <ul className="flex flex-col divide-y divide-line">
           {rows.map((row) => (
@@ -199,24 +201,24 @@ export function RecordPanel({ ticker, label, stock }: { ticker: string; label: s
     const listed = new Set((review.data?.trades ?? []).flatMap((trade) => trade.event_id ?? []))
     return recordsBesides(stockRecords(ownEvents, openings, notes.data?.entries, ticker, (event) => eventCash(event)), listed)
   }, [ownEvents, openings, notes.data, ticker, review.data])
-  const title = dropped > 0 && !rows.some((row) => row.kind === 'buy' || row.kind === 'sell') ? '分红、拆股与笔记' : '买卖与笔记'
+  const title = dropped > 0 && !rows.some((row) => row.kind === 'buy' || row.kind === 'sell') ? t('分红、拆股与笔记') : t('买卖与笔记')
   const about = [
-    rows.length ? `${rows.length} 条` : '', dropped > 0 ? '买卖列在上面的「每笔买卖」' : '', reversed > 0 ? `另有 ${reversed} 条已冲销，不列出` : '',
+    rows.length ? t('{count} 条', { count: rows.length }) : '', dropped > 0 ? t('买卖列在上面的「每笔买卖」') : '', reversed > 0 ? t('另有 {reversed} 条已冲销，不列出', { reversed }) : '',
   ].filter(Boolean).join(' · ')
   const columns: Column<RecordRow>[] = [
-    { key: 'date', header: '日期', width: 108, render: (row) => <span className={numeric}>{row.date}</span> },
-    { key: 'label', header: '类型', width: 92, render: (row) => row.label },
+    { key: 'date', header: t('日期'), width: 108, render: (row) => <span className={numeric}>{row.date}</span> },
+    { key: 'label', header: t('类型'), width: 92, render: (row) => row.label },
     {
-      key: 'detail', header: '明细', wrap: true, render: (row) => (
+      key: 'detail', header: t('明细'), wrap: true, render: (row) => (
         <div className="py-1.5">
           <span className={cx('text-fg [overflow-wrap:anywhere]', row.kind !== 'note' && numeric)}><LongValue value={row.detail} /></span>
           {row.more && <span className="mt-0.5 block text-caption text-fg-3">{row.more}</span>}
         </div>
       ),
     },
-    { key: 'account', header: '账户', hideUnder: 560, render: (row) => <span className="text-fg-2">{row.account ?? ''}</span> },
+    { key: 'account', header: t('账户'), hideUnder: 560, render: (row) => <span className="text-fg-2">{row.account ?? ''}</span> },
     {
-      key: 'amount', header: '现金变动', numeric: true,
+      key: 'amount', header: t('现金变动'), numeric: true,
       // Money in or out is neither a profit nor a price move: it has no colour.
       render: (row) => (row.amount === null || row.currency === null ? '' : <LongValue value={fmtAmount(row.amount, row.currency, { signed: true })} />),
     },
@@ -229,16 +231,16 @@ export function RecordPanel({ ticker, label, stock }: { ticker: string; label: s
       padding="none"
       title={title}
       description={about ? <span className={numeric}>{about}</span> : undefined}
-      actions={<Link to="/ledger" className={SECTION_LINK}>全部流水</Link>}
+      actions={<Link to="/ledger" className={SECTION_LINK}>{t('全部流水')}</Link>}
     >
-      {unread && <p className="px-4 pb-3 text-table text-warn">账本暂时读不到，下面只有笔记：{unread}</p>}
-      {notes.isError && !notes.data && <p className="px-4 pb-3 text-table text-warn">笔记暂时读不到：{errorText(notes.error)}</p>}
+      {unread && <p className="px-4 pb-3 text-table text-warn">{tx('账本暂时读不到，下面只有笔记：{unread}', { unread })}</p>}
+      {notes.isError && !notes.data && <p className="px-4 pb-3 text-table text-warn">{tx('笔记暂时读不到：{errorText}', { errorText: errorText(notes.error) })}</p>}
       {rows.length === 0 && !events.isPending ? (
         !unread && (
           <EmptyState
-            inline className="px-4 pb-3" title={dropped > 0 ? '没有分红、拆股或笔记。'
-              : review.data?.trades.length ? '账本里还没有这只的记录：上面的买卖来自账本开始以前的每日快照。' : '账本里没有这只的买卖、分红或笔记。'}
-            action={!reason && <button type="button" onClick={() => openEntry({ ticker, name: label })} className={SECTION_LINK}>记一笔</button>}
+            inline className="px-4 pb-3" title={dropped > 0 ? t('没有分红、拆股或笔记。')
+              : review.data?.trades.length ? t('账本里还没有这只的记录：上面的买卖来自账本开始以前的每日快照。') : t('账本里没有这只的买卖、分红或笔记。')}
+            action={!reason && <button type="button" onClick={() => openEntry({ ticker, name: label })} className={SECTION_LINK}>{t('记一笔')}</button>}
           />
         )
       ) : (
@@ -256,7 +258,7 @@ export function RecordPanel({ ticker, label, stock }: { ticker: string; label: s
               </div>
             )}
             footer={hidden > 0 || all ? (
-              <Button size="sm" variant="ghost" className="-ml-2" onClick={() => setAll((on) => !on)}>{all ? '收起' : `再显示 ${hidden} 条`}</Button>
+              <Button size="sm" variant="ghost" className="-ml-2" onClick={() => setAll((on) => !on)}>{all ? t('收起') : t('再显示 {hidden} 条', { hidden })}</Button>
             ) : undefined}
           />
         </div>

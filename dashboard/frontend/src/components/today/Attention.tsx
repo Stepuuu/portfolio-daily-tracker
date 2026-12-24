@@ -15,6 +15,8 @@ import type { TodayPayload } from '@/services/today'
 import type { Agenda } from './TodayAgenda'
 import type { AlertsFeed } from './TodayAlerts'
 import { atLeast, useLastHeight } from './useLastHeight'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const ICON: Record<AttentionKind, LucideIcon> = { alert: Bell, due: CalendarClock, pending: FileCheck, quote: AlertTriangle }
 const PENDING_SHOWN = 3
@@ -37,7 +39,7 @@ function Row({ item, action }: { item: AttentionItem; action?: string }) {
       {action ? (
         <>
           <span className="min-w-0 flex-1 break-words text-fg">{words}</span>
-          <Link to={item.href} aria-label={`${action}：${item.text}`} className={cx('shrink-0 rounded-sm font-medium text-accent after:absolute after:inset-0 after:content-[""]', focusRing)}>{action}</Link>
+          <Link to={item.href} aria-label={t('{action}：{text}', { action, text: item.text })} className={cx('shrink-0 rounded-sm font-medium text-accent after:absolute after:inset-0 after:content-[""]', focusRing)}>{action}</Link>
         </>
       ) : (
         <>
@@ -78,22 +80,22 @@ export function Attention({ data, today, agenda, alerts }: AttentionProps) {
   const more = count > current.length ? count - current.length : 0
   const loading = !data || agenda.loading || alerts.loading || ledger.isPending || generic.isPending
   const unread = [
-    ledger.isError || generic.isError ? '待确认的方案' : '',
-    alerts.failed ? '提醒' : '',
-    agenda.unavailable !== null ? '笔记' : '',
-    agenda.plansUnavailable !== null ? '计划' : '',
+    ledger.isError || generic.isError ? t('待确认的方案') : '',
+    alerts.failed ? t('提醒') : '',
+    agenda.unavailable !== null ? t('笔记') : '',
+    agenda.plansUnavailable !== null ? t('计划') : '',
   ].filter(Boolean)
   const shown = all ? others : others.slice(0, SHOWN)
   const [box, last] = useLastHeight('attention', !loading)
   return (
-    <section aria-label="需要处理" className="flex min-w-0 flex-col gap-1.5">
-      <h2 className="text-table font-medium text-fg-2">需要处理</h2>
+    <section aria-label={t('需要处理')} className="flex min-w-0 flex-col gap-1.5">
+      <h2 className="text-table font-medium text-fg-2">{t('需要处理')}</h2>
       <div ref={box} style={atLeast(last)} className="flex min-w-0 flex-col text-table">
         {waiting.length > 0 && (
-          <section aria-label="待确认账本方案">
-            <ul>{waiting.slice(0, PENDING_SHOWN).map((item) => <Row key={item.key} item={item} action="核对方案" />)}</ul>
+          <section aria-label={t('待确认账本方案')}>
+            <ul>{waiting.slice(0, PENDING_SHOWN).map((item) => <Row key={item.key} item={item} action={t('核对方案')} />)}</ul>
             {waiting.length > PENDING_SHOWN && (
-              <Button size="sm" variant="ghost" className="-ml-2" onClick={() => openTray(true)}>全部 {waiting.length} 个待确认方案</Button>
+              <Button size="sm" variant="ghost" className="-ml-2" onClick={() => openTray(true)}>{tx('全部 {count} 个待确认方案', { count: waiting.length })}</Button>
             )}
           </section>
         )}
@@ -102,7 +104,7 @@ export function Attention({ data, today, agenda, alerts }: AttentionProps) {
             <FileCheck size={14} aria-hidden className="mt-[3px] shrink-0 text-fg-3 coarse:mt-0" />
             <button type="button" onClick={() => openTray(true)}
               className={cx('min-w-0 flex-1 rounded-sm text-left text-fg after:absolute after:inset-0 after:content-[""]', focusRing)}>
-              {waiting.length > 0 ? '另有 ' : ''}{more} 个方案等你确认<span className="ml-1.5 text-fg-3">确认之前不会生效</span>
+              {tx('{countPart}{more} 个方案等你确认', { countPart: waiting.length > 0 ? t('另有 ') : '', more })}<span className="ml-1.5 text-fg-3">{t('确认之前不会生效')}</span>
             </button>
             <ChevronRight size={14} aria-hidden className="mt-[3px] shrink-0 text-fg-3 coarse:mt-0" />
           </div>
@@ -110,13 +112,13 @@ export function Attention({ data, today, agenda, alerts }: AttentionProps) {
         {shown.length > 0 && <ul>{shown.map((item) => <Row key={item.key} item={item} />)}</ul>}
         {others.length > SHOWN && (
           <Button size="sm" variant="ghost" className="-ml-2 self-start" aria-expanded={all} onClick={() => setAll((value) => !value)}>
-            {all ? '收起' : `还有 ${others.length - SHOWN} 项`}
+            {all ? t('收起') : t('还有 {count} 项', { count: others.length - SHOWN })}
           </Button>
         )}
-        {unread.length > 0 && <p className="py-1 text-warn">{unread.join('、')}暂时读不到，这里可能不全。</p>}
+        {unread.length > 0 && <p className="py-1 text-warn">{tx('{list}暂时读不到，这里可能不全。', { list: unread.join(t('、')) })}</p>}
         {items.length === 0 && more === 0 && unread.length === 0 && (loading
-          ? <p role="status" className="flex h-7 items-center text-fg-3"><span className="sr-only">正在读取需要处理的事</span><Skeleton w="60%" /></p>
-          : <p className="py-1 text-fg-3">今天没有需要处理的事。</p>)}
+          ? <p role="status" className="flex h-7 items-center text-fg-3"><span className="sr-only">{t('正在读取需要处理的事')}</span><Skeleton w="60%" /></p>
+          : <p className="py-1 text-fg-3">{t('今天没有需要处理的事。')}</p>)}
       </div>
     </section>
   )

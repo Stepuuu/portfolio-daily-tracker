@@ -68,6 +68,7 @@ from typing import Dict, List, Optional, Union
 from .calendar import ZONES
 from .instruments import CN, HK, US, Instrument
 from .quotes import PREV_CLOSE, LiveQuote, build_quote, positive, to_decimal, unavailable
+from core.texts import msg
 
 QUOTE_URL = 'https://qt.gtimg.cn/'
 HEADERS = {'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'}
@@ -81,12 +82,12 @@ CURRENCY = {CN: 82, HK: 75, US: 35}
 TIME_FORMATS = {CN: '%Y%m%d%H%M%S', HK: '%Y/%m/%d %H:%M:%S', US: '%Y-%m-%d %H:%M:%S'}
 
 TRADING, SUSPENDED, DELISTED, NOT_LISTED = '', 'S', 'D', 'U'
-STATUS_REASONS = {DELISTED: '数据源标记该证券已退市，不提供价格', NOT_LISTED: '数据源标记该证券尚未上市，不提供价格'}
-UNKNOWN_STATUS = '数据源标记了未识别的交易状态，不采用其价格'
-UNTRADED = '本交易日尚无成交（或停牌），按昨收价估值'
-SUSPENDED_REASON = '数据源标记停牌，本交易日没有成交，按昨收价估值'
-NO_DAY_RANGE = '数据源给出的最新价没有本交易日的开盘价和最高最低价，不能确认是成交价'
-MISMATCH = '数据源返回的数据与请求的代码不符'
+STATUS_REASONS = {DELISTED: msg('数据源标记该证券已退市，不提供价格'), NOT_LISTED: msg('数据源标记该证券尚未上市，不提供价格')}
+UNKNOWN_STATUS = msg('数据源标记了未识别的交易状态，不采用其价格')
+UNTRADED = msg('本交易日尚无成交（或停牌），按昨收价估值')
+SUSPENDED_REASON = msg('数据源标记停牌，本交易日没有成交，按昨收价估值')
+NO_DAY_RANGE = msg('数据源给出的最新价没有本交易日的开盘价和最高最低价，不能确认是成交价')
+MISMATCH = msg('数据源返回的数据与请求的代码不符')
 
 _STATEMENT = re.compile(r'v_([A-Za-z0-9_.]+)="([^"]*)"')
 
@@ -140,14 +141,14 @@ def quote_from_fields(instrument: Instrument, fields: Optional[List[str]], fetch
     ticker = instrument.ticker
     symbol = instrument.tencent_symbol or ''
     if fields is None:
-        return unavailable(ticker, source, fetched_at, '数据源没有这只证券', currency=instrument.currency)
+        return unavailable(ticker, source, fetched_at, msg('数据源没有这只证券'), currency=instrument.currency)
     market = instrument.market
     if len(fields) <= max(CURRENCY[market], STATUS) or not _same_listing(symbol, fields):
         logger.warning('tencent row for %s is not the listing asked for', ticker)
         return unavailable(ticker, source, fetched_at, MISMATCH, currency=instrument.currency)
     if fields[CURRENCY[market]].strip() != instrument.currency:
         # A listing in another currency (Hong Kong's USD counters) is not valued in the ledger's.
-        return unavailable(ticker, source, fetched_at, '数据源返回的币种与该交易所不符', currency=instrument.currency)
+        return unavailable(ticker, source, fetched_at, msg('数据源返回的币种与该交易所不符'), currency=instrument.currency)
     price, prev_close = positive(fields[PRICE]), positive(fields[PREV])
     volume = to_decimal(fields[VOLUME])
     if volume is not None and market == CN and instrument.kind == 'equity':
@@ -165,7 +166,7 @@ def quote_from_fields(instrument: Instrument, fields: Optional[List[str]], fetch
         quiet = market == US or _zero(volume)
         if quiet and (price is None or price == prev_close):
             if prev_close is None:
-                return build_quote(ticker, source, fetched_at, reason='数据源未给出最新价（本交易日尚无成交或停牌）',
+                return build_quote(ticker, source, fetched_at, reason=msg('数据源未给出最新价（本交易日尚无成交或停牌）'),
                                    **common)
             return build_quote(ticker, source, fetched_at, price=prev_close, price_basis=PREV_CLOSE,
                                reason=SUSPENDED_REASON if status == SUSPENDED else UNTRADED, **common)

@@ -16,6 +16,8 @@ import {
 } from '@/features/pending/proposals'
 import { useAppMode } from './useAppMode'
 import { usePending } from './usePending'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export interface LedgerReviewProps {
   proposalId: string
@@ -50,16 +52,16 @@ function LedgerItem({
         <div className="min-w-0">
           <p className="text-body text-fg">{describeLedgerProposal(proposal)}</p>
           <p className={cx('mt-0.5 text-caption text-fg-3', numeric)}>
-            {proposal.events.length} 笔待入账{proposal.created_at ? ` · ${fmtRelative(proposal.created_at)}` : ''}
-            {warnings > 0 && <span className="text-warn"> · {warnings} 条提示</span>}
+            {tx('{count} 笔待入账{created_atPart}', { count: proposal.events.length, created_atPart: proposal.created_at ? ` · ${fmtRelative(proposal.created_at)}` : '' })}
+            {warnings > 0 && <span className="text-warn">{' '}{tx('· {warnings} 条提示', { warnings })}</span>}
           </p>
         </div>
         {Review ? (
           <Button size="sm" variant="secondary" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
-            {expanded ? '收起' : '核对方案'}
+            {expanded ? t('收起') : t('核对方案')}
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" onClick={() => onOpen(proposal.id)}>核对方案</Button>
+          <Button size="sm" variant="secondary" onClick={() => onOpen(proposal.id)}>{t('核对方案')}</Button>
         )}
       </div>
       {Review && expanded && (
@@ -78,14 +80,14 @@ function GenericItem({ proposal, readOnlyReason }: { proposal: GenericProposal; 
   const confirm = useMutation({
     mutationFn: () => confirmProposal(proposal.id),
     onSuccess: () => {
-      toast.success(`已确认：${proposal.summary}`)
+      toast.success(t('已确认：{summary}', { summary: proposal.summary }))
       void done()
     },
   })
   const reject = useMutation({
     mutationFn: () => rejectProposal(proposal.id),
     onSuccess: () => {
-      toast.info(`已放弃：${proposal.summary}`)
+      toast.info(t('已放弃：{summary}', { summary: proposal.summary }))
       void done()
     },
   })
@@ -106,7 +108,7 @@ function GenericItem({ proposal, readOnlyReason }: { proposal: GenericProposal; 
         <span className="min-w-0">
           <span className="block text-body text-fg">{proposal.summary}</span>
           <span className="mt-0.5 block text-caption text-fg-3">
-            {sourceLabel(proposal.source)} · {fmtRelative(proposal.created_at)} · {fmtDateTime(proposal.expires_at)} 前有效
+            {tx('{sourceLabel} · {created_at} · {expires_at} 前有效', { sourceLabel: sourceLabel(proposal.source), created_at: fmtRelative(proposal.created_at), expires_at: fmtDateTime(proposal.expires_at) })}
           </span>
         </span>
       </button>
@@ -132,10 +134,10 @@ function GenericItem({ proposal, readOnlyReason }: { proposal: GenericProposal; 
           disabledReason={readOnlyReason}
           onClick={() => confirm.mutate()}
         >
-          确认
+          {t('确认')}
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} disabledReason={readOnlyReason} onClick={() => reject.mutate()}>
-          放弃
+          {t('放弃')}
         </Button>
       </div>
     </li>
@@ -161,20 +163,20 @@ export function PendingTray({ open, onClose, ledgerReview }: PendingTrayProps) {
     navigate(id ? `/ledger?proposal=${encodeURIComponent(id)}` : '/ledger')
   }
   return (
-    <Drawer open={open} onClose={onClose} title="待确认" description="确认之前不会写入任何数据。">
+    <Drawer open={open} onClose={onClose} title={t('待确认')} description={t('确认之前不会写入任何数据。')}>
       {view.unavailable.map((list) => (
         <p key={list} role="alert" className="mb-3 text-table text-warn">
-          {LIST_LABEL[list]} 不可用：{getApiErrorMessage(failure[list])}
-          <Button size="sm" variant="ghost" className="ml-2" onClick={() => void client.invalidateQueries({ queryKey: retry[list] })}>重试</Button>
+          {tx('{list} 不可用：{getApiErrorMessage}', { list: LIST_LABEL[list], getApiErrorMessage: getApiErrorMessage(failure[list]) })}
+          <Button size="sm" variant="ghost" className="ml-2" onClick={() => void client.invalidateQueries({ queryKey: retry[list] })}>{t('重试')}</Button>
         </p>
       ))}
-      {view.loading && <p role="status" className="mb-3 text-table text-fg-3">正在读取待确认的方案…</p>}
+      {view.loading && <p role="status" className="mb-3 text-table text-fg-3">{t('正在读取待确认的方案…')}</p>}
       {view.empty ? (
-        <EmptyState title="没有待确认的事项" description="助手或导入生成的方案会在这里等你核对。" />
+        <EmptyState title={t('没有待确认的事项')} description={t('助手或导入生成的方案会在这里等你核对。')} />
       ) : (
         <div className="flex flex-col gap-5">
           {current.length > 0 && (
-            <section aria-label="账本方案">
+            <section aria-label={t('账本方案')}>
               <GroupHeading count={current.length}>{GROUP_LABEL.ledger}</GroupHeading>
               <ul className="divide-y divide-line border-y border-line">
                 {current.map((proposal) => (
@@ -184,7 +186,7 @@ export function PendingTray({ open, onClose, ledgerReview }: PendingTrayProps) {
             </section>
           )}
           {groups.map(([group, items]) => (
-            <section key={group} aria-label={`${GROUP_LABEL[group]}方案`}>
+            <section key={group} aria-label={t('{group}方案', { group: GROUP_LABEL[group] })}>
               <GroupHeading count={items.length}>{GROUP_LABEL[group]}</GroupHeading>
               <ul className="divide-y divide-line border-y border-line">
                 {items.map((proposal) => <GenericItem key={proposal.id} proposal={proposal} readOnlyReason={readOnlyReason} />)}
@@ -195,9 +197,9 @@ export function PendingTray({ open, onClose, ledgerReview }: PendingTrayProps) {
       )}
       {outdated.length > 0 && (
         <p className="mt-5 flex flex-wrap items-center gap-2 text-table text-fg-3">
-          <Badge>已过期 {outdated.length}</Badge>
-          账本在预览之后有了变化，这些方案需要重新预览。
-          <Button size="sm" variant="ghost" onClick={() => openLedger()}>打开账本</Button>
+          <Badge>{tx('已过期 {count}', { count: outdated.length })}</Badge>
+          {t('账本在预览之后有了变化，这些方案需要重新预览。')}
+          <Button size="sm" variant="ghost" onClick={() => openLedger()}>{t('打开账本')}</Button>
         </p>
       )}
     </Drawer>

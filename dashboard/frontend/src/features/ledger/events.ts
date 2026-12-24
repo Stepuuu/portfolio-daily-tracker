@@ -5,6 +5,7 @@ import { identityKey } from '../../lib/instrument.ts'
 import { decAdd, decCmp, decMul, decNeg, decSub } from './decimal.ts'
 import { fmtLong, fmtQty, longLine, type Shown } from '../../lib/format.ts'
 import type { LedgerAccount, LedgerEvent, LedgerPosition } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 /** The change an event made to its account's cash, in that cash's currency (signed). */
 export interface EventCash {
@@ -59,18 +60,18 @@ export function reversedIds(events: LedgerEvent[]): Set<string> {
 }
 
 const SOURCE_LABEL: Record<string, string> = {
-  manual: '手工', demo: '演示', 'legacy-opening': '旧持仓迁移', agent: '助手', 'agent:chat': '助手',
-  'corporate-action': '公司行为', screenshot: '截图', today: '手工', alert: '手工', plan: '手工', assistant: '助手',
-  'feishu-card': '飞书卡片',
+  manual: t('手工'), demo: t('演示'), 'legacy-opening': t('旧持仓迁移'), agent: t('助手'), 'agent:chat': t('助手'),
+  'corporate-action': t('公司行为'), screenshot: t('截图'), today: t('手工'), alert: t('手工'), plan: t('手工'), assistant: t('助手'),
+  'feishu-card': t('飞书卡片'),
 }
 
 /** "手工", "交割单导入", "CSV（broker-csv）": where an event came from. */
 export function sourceLabel(source: string | undefined): string {
-  if (!source) return '手工'
+  if (!source) return t('手工')
   if (SOURCE_LABEL[source]) return SOURCE_LABEL[source]
-  if (source.startsWith('import:')) return '交割单导入'
-  if (source.startsWith('agent')) return '助手'
-  return `CSV（${source}）`
+  if (source.startsWith('import:')) return t('交割单导入')
+  if (source.startsWith('agent')) return t('助手')
+  return t('CSV（{source}）', { source })
 }
 
 /**
@@ -79,22 +80,41 @@ export function sourceLabel(source: string | undefined): string {
  */
 export function cardLine(event: Pick<LedgerEvent, 'date' | 'account' | 'quantity' | 'source'>): Shown {
   return longLine((pick) => [
-    event.date, event.account, event.quantity ? `${pick(fmtLong(event.quantity, fmtQty))} 股` : '', sourceLabel(event.source),
+    event.date, event.account, event.quantity ? t('{pick} 股', { pick: pick(fmtLong(event.quantity, fmtQty)) }) : '', sourceLabel(event.source),
   ].filter(Boolean).join(' · '))
 }
 
-/** How the mark begins that names the event an entry replaced (correction.ts). */
-export const CORRECTION_MARK = '更正自'
+/**
+ * How the mark begins that names the event an entry replaced (correction.ts). Marks are part of the stored note, which
+ * the backend reads too: they are written in Chinese whatever the language, and `markText` says them in the shown one.
+ */
+export const CORRECTION_MARK = '更正自' // zh-ok: stored
 
 // The booking marks entry.ts (`provenanceMarks`) puts at the end of a note: an estimated fee, a price filled
 // from a quote, an accepted reference FX rate, the event a correction replaced.
-const MARK = `〔(?:费用为估算|价格取自|汇率取自|${CORRECTION_MARK})[^〔〕]*〕`
+export const FEE_MARK = '费用为估算' // zh-ok: stored
+export const PRICE_MARK = '价格取自' // zh-ok: stored
+export const RATE_MARK = '汇率取自' // zh-ok: stored
+const MARK = `〔(?:${FEE_MARK}|${PRICE_MARK}|${RATE_MARK}|${CORRECTION_MARK})[^〔〕]*〕`
 const TRAILING_MARKS = new RegExp(`\\s*((?:${MARK})+)$`)
 
 /** The note's booking marks, without brackets: ["费用为估算：按账户费率估算"]. */
 export function noteMarks(note: string | undefined): string[] {
   const found = note ? TRAILING_MARKS.exec(note) : null
   return found ? [...found[1].matchAll(new RegExp(MARK, 'g'))].map((match) => match[0].slice(1, -1)) : []
+}
+
+/** A mark in the shown language; one that reads otherwise than entry.ts and correction.ts write them stays as it is. */
+export function markText(mark: string): string {
+  const fee = /^费用为估算：(.*)$/.exec(mark) // zh-ok: stored
+  if (fee) return t('费用为估算：{basis}', { basis: t(fee[1]) })
+  const price = /^价格取自(现价|收盘价|昨收)：(.*?)(，估算)?$/.exec(mark) // zh-ok: stored
+  if (price) return t('价格取自{basis}：{origin}{estimated}', { basis: t(price[1]), origin: t(price[2]), estimated: price[3] ? t('，估算') : '' })
+  const rate = /^汇率取自参考汇率：(.*)$/.exec(mark) // zh-ok: stored
+  if (rate) return t('汇率取自参考汇率：{origin}', { origin: t(rate[1]) })
+  const corrected = /^更正自 (\S+) (\S+) · 记录 (\S+)$/.exec(mark) // zh-ok: stored
+  if (corrected) return t('更正自 {date} {kind} · 记录 {id}', { date: corrected[1], kind: t(corrected[2]), id: corrected[3] })
+  return mark
 }
 
 /** Whether a mark is a word of caution (a figure that was not on the broker's confirmation), not only a reference. */
@@ -104,7 +124,7 @@ export function markWarns(mark: string): boolean {
 
 /** Whether the fee of this event was the estimate, not a statement's figure. */
 export function feeEstimated(event: Pick<LedgerEvent, 'note'>): boolean {
-  return noteMarks(event.note).some((mark) => mark.startsWith('费用为估算'))
+  return noteMarks(event.note).some((mark) => mark.startsWith(FEE_MARK))
 }
 
 /** A note as shown: the person's words (booking marks apart), the legacy migration's English note in Chinese. */
@@ -112,7 +132,7 @@ export function noteText(note: string | undefined): string {
   if (!note) return ''
   const text = note.replace(TRAILING_MARKS, '').trim()
   const legacy = /^Opening balance from holdings dated (\d{4}-\d{2}-\d{2})$/.exec(text)
-  return legacy ? `期初余额取自 ${legacy[1]} 的持仓文件` : text
+  return legacy ? t('期初余额取自 {legacy} 的持仓文件', { legacy: legacy[1] }) : text
 }
 
 /** Newest (desc) or oldest (asc) first, by date then order of confirmation; sort before showing a page. */

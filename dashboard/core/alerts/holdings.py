@@ -17,13 +17,14 @@ import sqlite3
 from typing import Optional, Tuple
 
 from core.ledger import LedgerBusy, LedgerError, LedgerUnavailable, confirmed_state
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
 LEDGER_TIMEOUT = 2.0
-NO_HOLDINGS = '账本没有已确认的持仓'
-LEDGER_BUSY = '账本正忙（正在确认记录），暂时无法读取'
-LEDGER_UNREADABLE = '无法读取账本'
+NO_HOLDINGS = msg('账本没有已确认的持仓')
+LEDGER_BUSY = msg('账本正忙（正在确认记录），暂时无法读取')
+LEDGER_UNREADABLE = msg('无法读取账本')
 
 
 def as_of(clock) -> str:

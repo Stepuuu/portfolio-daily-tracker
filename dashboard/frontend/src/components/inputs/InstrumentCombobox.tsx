@@ -27,6 +27,8 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import { rememberInstrument } from '@/services/instruments'
 import { pickerNotices } from './pickerNotices'
 import { clearInstrumentCache, searchOnce, useInstrumentSearch } from './useInstrumentSearch'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export interface InstrumentComboboxProps {
   value: string
@@ -320,11 +322,11 @@ export function InstrumentCombobox({
       onMouseDown={(event) => event.preventDefault()}
       className="z-50 flex animate-pop-in flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg shadow-overlay motion-reduce:animate-none"
     >
-      {!shownQuery && options.length > 0 && <p className="px-3 pb-1 pt-2 text-caption text-fg-3">持仓和自选</p>}
+      {!shownQuery && options.length > 0 && <p className="px-3 pb-1 pt-2 text-caption text-fg-3">{t('持仓和自选')}</p>}
       {search.error && (
-        <p className="px-3 pt-2 text-caption text-warn">搜索暂时不可用：{search.error}{results.length ? '；按代码规则列出' : ''}</p>
+        <p className="px-3 pt-2 text-caption text-warn">{tx('搜索暂时不可用：{error}{countPart}', { error: search.error, countPart: results.length ? t('；按代码规则列出') : '' })}</p>
       )}
-      <ul id={listId} role="listbox" aria-label="代码搜索结果" className="min-h-0 flex-1 overflow-y-auto py-1">
+      <ul id={listId} role="listbox" aria-label={t('代码搜索结果')} className="min-h-0 flex-1 overflow-y-auto py-1">
         {items.map((item) => {
           if (item.type === 'heading') {
             return <li key={item.key} role="presentation" className="px-3 pb-0.5 pt-2 text-caption text-fg-3">{item.text}</li>
@@ -343,7 +345,7 @@ export function InstrumentCombobox({
             />
           )
         })}
-        {loadingFirst && <li role="presentation" className="px-3 py-2 text-table text-fg-3">正在搜索…</li>}
+        {loadingFirst && <li role="presentation" className="px-3 py-2 text-table text-fg-3">{t('正在搜索…')}</li>}
         {!loadingFirst && !search.loading && options.length === 0 && !search.error && (
           <li role="presentation" className="px-3 py-2 text-table text-fg-3">
             {notices.emptyText}
@@ -351,14 +353,14 @@ export function InstrumentCombobox({
         )}
       </ul>
       {notices.omitted.length > 0 && (
-        <div role="note" aria-label="未读到的来源" className="border-t border-line px-3 py-2 text-caption text-warn">
+        <div role="note" aria-label={t('未读到的来源')} className="border-t border-line px-3 py-2 text-caption text-warn">
           {notices.omitted.map((text) => <p key={text}>{text}</p>)}
         </div>
       )}
       {reason && (
         <p className="flex items-start gap-1.5 border-t border-line px-3 py-2 text-caption text-fg-3">
           <Info size={12} aria-hidden className="mt-0.5 shrink-0" />
-          <span>{reason}；按代码仍可查找。</span>
+          <span>{tx('{reason}；按代码仍可查找。', { reason })}</span>
         </p>
       )}
     </div>,
@@ -428,7 +430,7 @@ export function InstrumentCombobox({
       {/* A polite live region without role="status": it stays mounted (so the count is announced) and is
           not mistaken for the page's own status messages. */}
       <span aria-live="polite" aria-atomic="true" className="sr-only">
-        {open && !search.loading && query !== null ? (options.length ? `${options.length} 个结果` : '没有结果') : ''}
+        {open && !search.loading && query !== null ? (options.length ? t('{count} 个结果', { count: options.length }) : t('没有结果')) : ''}
       </span>
       {listbox}
     </div>

@@ -14,6 +14,8 @@ export interface Quote {
   fetched_at: string | null
   status: QuoteStatus
   reason: string | null
+  /** The Chinese text of `reason`, sent with an English answer: rules that read the text read this. */
+  reason_original?: string
   session_date: string | null
 }
 

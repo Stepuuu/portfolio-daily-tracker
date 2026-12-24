@@ -8,6 +8,7 @@ import type {
 } from '@/features/ledger/types'
 import type { LedgerCalendar } from '@/lib/entryDefaults'
 import { LEDGER_KEY } from './proposals'
+import { languageHeaders } from '@/lib/i18n'
 
 export { LEDGER_KEY }
 export const LEDGER_EVENTS_KEY = ['ledger-events'] as const
@@ -67,7 +68,7 @@ export async function discardLedgerProposal(id: string): Promise<void> {
  */
 export async function abandonLedgerProposal(id: string): Promise<boolean> {
   try {
-    const response = await fetch(`/api/ledger/proposals/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true })
+    const response = await fetch(`/api/ledger/proposals/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true, headers: languageHeaders() })
     return response.status < 500
   } catch {
     return false

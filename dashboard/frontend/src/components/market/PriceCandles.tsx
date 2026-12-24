@@ -11,6 +11,7 @@ import {
   type Average, type Candle, type CandleView, type ChartEvent, type ChartTrade, type PriceLevel, type Tone, type TradeMark,
 } from '@/features/market/candles'
 import { subtract } from '@/features/market/decimal'
+import { language, t } from '@/lib/i18n'
 
 /** Pixels: the plot, the strip of the volume and its distance, the dates, and the readout above. */
 export interface ChartSizes { plot: number; gap: number; strip: number }
@@ -79,9 +80,9 @@ export interface PriceCandlesProps {
 
 /** How a trade reads: "买入 1,200 股 @ 36.20 · 长持账户". Recorded figures keep their digits; a snapshot's price has the chart's. */
 export const tradeLine = (trade: ChartTrade, unit: string | null, digits: number): string =>
-  `${trade.side === 'buy' ? '买入' : '卖出'} ${fmtQty(trade.quantity)} ${unit ?? '股'} @ ${trade.estimated ? fmtNumber(trade.price, { digits }) : fmtNumber(trade.price, { exact: true })}`
+  `${trade.side === 'buy' ? t('买入') : t('卖出')} ${fmtQty(trade.quantity)} ${unit ?? t('股')} @ ${trade.estimated ? fmtNumber(trade.price, { digits }) : fmtNumber(trade.price, { exact: true })}`
 
-const spanLabel = (candle: Candle) => (candle.from === candle.date ? dayLabel(candle.date) : `${candle.from} 至 ${candle.date.slice(5)} 周线`)
+const spanLabel = (candle: Candle) => (candle.from === candle.date ? dayLabel(candle.date) : t('{from} 至 {date} 周线', { from: candle.from, date: candle.date.slice(5) }))
 
 interface Layer { view: CandleView; width: number; sizes: ChartSizes; phone: boolean; averages: boolean; levels: PriceLevel[]; trades: ChartTrade[]; events: ChartEvent[]; digits: number }
 
@@ -237,7 +238,7 @@ const Drawing = memo(function Drawing({ geometry, view, sizes, width, digits, av
       {paths.peak !== null && (
         <text x={plotWidth + 8} y={stripTop + 4} dy="0.35em" className={cx('fill-fg-3 text-caption', numeric)}>{fmtCompact(paths.peak).replace(/\.\d+/, '')}</text>
       )}
-      {paths.peak !== null && <text x={plotWidth + 8} y={floor - 4} className="fill-fg-3 text-caption">{volumeUnit ?? '量'}</text>}
+      {paths.peak !== null && <text x={plotWidth + 8} y={floor - 4} className="fill-fg-3 text-caption">{volumeUnit ?? t('量')}</text>}
 
       <g className={lastTone === 'flat' ? 'text-fg-2' : pnlTextClass(lastTone)}>
         <rect x={plotWidth + 2} y={lastY - TAG / 2} width={labelWidth(geometry.lastLabel) + 12} height={TAG} rx={2} fill="currentColor" />
@@ -279,7 +280,7 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
   const total = sizes.plot + sizes.gap + sizes.strip + DATES
 
   const price = (value: number) => fmtNumber(value, { digits })
-  const volume = (candle: Candle) => (candle.volume === null ? UNAVAILABLE : `${fmtCompact(candle.volume)}${volumeUnit ?? ''}`)
+  const volume = (candle: Candle) => (candle.volume === null ? UNAVAILABLE : [fmtCompact(candle.volume), volumeUnit].filter(Boolean).join(language() === 'en' ? ' ' : ''))
   const averageText = (length: Average, index: number) => {
     const value = view.averages[length][index]
     return value === null || value === undefined ? '—' : price(value)
@@ -289,9 +290,9 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
 
   const summary = useMemo(() => {
     const found = viewSummary(view)
-    if (!found) return `${label}：没有数据`
+    if (!found) return t('{label}：没有数据', { label })
     const { first, last, high, low, change } = found
-    return `${label}，${first.from} 至 ${last.date}${view.weekly ? '，每根为一周' : ''}：收盘 ${price(last.close)}，区间涨跌 ${change === null ? UNAVAILABLE : fmtPct(change, { signed: true })}；最高 ${price(candles[high].high)}（${candles[high].date}），最低 ${price(candles[low].low)}（${candles[low].date}）。`
+    return t('{label}，{from} 至 {date}{weeklyPart}：收盘 {price}，区间涨跌 {changePart}；最高 {price2}（{date2}），最低 {price3}（{date3}）。', { label, from: first.from, date: last.date, weeklyPart: view.weekly ? t('，每根为一周') : '', price: price(last.close), changePart: change === null ? UNAVAILABLE : fmtPct(change, { signed: true }), price2: price(candles[high].high), date2: candles[high].date, price3: price(candles[low].low), date3: candles[low].date })
   }, [view, label, digits]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const now = Math.min(at ?? candles.length - 1, candles.length - 1)
@@ -304,12 +305,12 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
   const dayEvents = eventsOn(now)
 
   const spoken = [
-    spanLabel(candle), `开 ${price(candle.open)}`, `高 ${price(candle.high)}`, `低 ${price(candle.low)}`, `收 ${price(candle.close)}`,
-    `涨跌幅 ${change === null ? UNAVAILABLE : fmtPct(change, { signed: true })}`, `成交量 ${volume(candle)}`,
+    spanLabel(candle), t('开 {price}', { price: price(candle.open) }), t('高 {price}', { price: price(candle.high) }), t('低 {price}', { price: price(candle.low) }), t('收 {price}', { price: price(candle.close) }),
+    t('涨跌幅 {changePart}', { changePart: change === null ? UNAVAILABLE : fmtPct(change, { signed: true }) }), t('成交量 {volume}', { volume: volume(candle) }),
     ...(averages ? averagesOf(view).map((length) => `MA${length} ${averageText(length, now)}`) : []),
-    ...dayTrades.map((trade) => `${tradeLine(trade, volumeUnit, digits)} ${trade.account}${trade.estimated ? '（估算）' : ''}`), ...dayEvents.map((event) => event.text),
-    ...(candle.provisional ? ['盘中，收盘前还会变化'] : []),
-  ].join('，')
+    ...dayTrades.map((trade) => `${tradeLine(trade, volumeUnit, digits)} ${trade.account}${trade.estimated ? t('（估算）') : ''}`), ...dayEvents.map((event) => event.text),
+    ...(candle.provisional ? [t('盘中，收盘前还会变化')] : []),
+  ].join(t('，'))
 
   const track = (event: PointerEvent<Element>) => {
     const top = event.clientY - event.currentTarget.getBoundingClientRect().top
@@ -328,33 +329,33 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
       {stacked ? (
         <dl className="grid grid-cols-4 gap-x-2 gap-y-1">
           <div className="col-span-4 flex items-baseline gap-2 whitespace-nowrap">
-            <dt className="sr-only">日期</dt>
+            <dt className="sr-only">{t('日期')}</dt>
             <dd className="text-fg-2">{spanLabel(candle)}</dd>
-            {candle.provisional && <dd className="text-warn">盘中</dd>}
+            {candle.provisional && <dd className="text-warn">{t('盘中')}</dd>}
             <dd className={cx('ml-auto text-table font-medium', tone)}>{price(candle.close)} {change === null ? '' : fmtPct(change, { signed: true })}</dd>
           </div>
-          <Cell stacked label="开">{price(candle.open)}</Cell>
-          <Cell stacked label="高">{price(candle.high)}</Cell>
-          <Cell stacked label="低">{price(candle.low)}</Cell>
-          <Cell stacked label="量">{volume(candle)}</Cell>
+          <Cell stacked label={t('开')}>{price(candle.open)}</Cell>
+          <Cell stacked label={t('高')}>{price(candle.high)}</Cell>
+          <Cell stacked label={t('低')}>{price(candle.low)}</Cell>
+          <Cell stacked label={t('量')}>{volume(candle)}</Cell>
           {averageCells}
         </dl>
       ) : (
         <div className={cx('flex gap-x-4 gap-y-1', width < LINE_FROM && 'flex-col')}>
           <dl className="flex items-baseline gap-x-4 whitespace-nowrap">
             <div className="flex items-baseline gap-2">
-              <dt className="sr-only">日期</dt>
+              <dt className="sr-only">{t('日期')}</dt>
               <dd className="text-fg-2">{spanLabel(candle)}</dd>
-              {candle.provisional && <dd className="text-warn">盘中</dd>}
+              {candle.provisional && <dd className="text-warn">{t('盘中')}</dd>}
             </div>
-            <Cell stacked={false} label="开">{price(candle.open)}</Cell>
-            <Cell stacked={false} label="高">{price(candle.high)}</Cell>
-            <Cell stacked={false} label="低">{price(candle.low)}</Cell>
-            <Cell stacked={false} label="收"><span className={tone}>{price(candle.close)}</span></Cell>
-            <Cell stacked={false} label="涨跌">
-              <span className={tone}>{move === null ? UNAVAILABLE : `${fmtNumber(move, { digits, signed: true })}（${fmtPct(change, { signed: true })}）`}</span>
+            <Cell stacked={false} label={t('开')}>{price(candle.open)}</Cell>
+            <Cell stacked={false} label={t('高')}>{price(candle.high)}</Cell>
+            <Cell stacked={false} label={t('低')}>{price(candle.low)}</Cell>
+            <Cell stacked={false} label={t('收')}><span className={tone}>{price(candle.close)}</span></Cell>
+            <Cell stacked={false} label={t('涨跌')}>
+              <span className={tone}>{move === null ? UNAVAILABLE : t('{move}（{change}）', { move: fmtNumber(move, { digits, signed: true }), change: fmtPct(change, { signed: true }) })}</span>
             </Cell>
-            <Cell stacked={false} label="量">{volume(candle)}</Cell>
+            <Cell stacked={false} label={t('量')}>{volume(candle)}</Cell>
           </dl>
           {averageCells && <dl className="flex items-baseline gap-x-4">{averageCells}</dl>}
         </div>
@@ -366,8 +367,8 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
     // One line is kept for the day's own trades, so the plot does not move while a finger reads it.
     <p className={cx('mb-1 h-4 truncate text-caption', at === null ? 'text-fg-3' : 'text-accent', numeric)}>
       {at === null
-        ? '点图或左右拖动，看某一天'
-        : [...dayTrades.map((trade) => `${tradeLine(trade, volumeUnit, digits)} · ${trade.account}`), ...dayEvents.map((event) => event.text)].join('；')}
+        ? t('点图或左右拖动，看某一天')
+        : [...dayTrades.map((trade) => `${tradeLine(trade, volumeUnit, digits)} · ${trade.account}`), ...dayEvents.map((event) => event.text)].join(t('；'))}
     </p>
   )
 
@@ -399,7 +400,7 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
             })()}
             <div
               {...bind}
-              aria-label={`${label}，左右方向键逐${view.weekly ? '周' : '日'}查看`}
+              aria-label={t('{label}，左右方向键逐{weeklyPart}查看', { label, weeklyPart: view.weekly ? t('周') : t('日') })}
               aria-valuetext={spoken}
               className={cx(bind.className, 'cursor-crosshair')}
               onPointerDown={(event) => { bind.onPointerDown(event); track(event) }}
@@ -412,7 +413,7 @@ export function PriceCandles({ label, view, digits, volumeUnit, averages, trades
                   <ChartTipRow
                     key={trade.id}
                     mark={<MarkKey kind={trade.side} estimated={trade.estimated} />}
-                    label={`${view.weekly ? `${trade.date.slice(5)} ` : ''}${trade.account}${trade.estimated ? ' · 估算' : ''}`}
+                    label={`${view.weekly ? `${trade.date.slice(5)} ` : ''}${trade.account}${trade.estimated ? t(' · 估算') : ''}`}
                     value={tradeLine(trade, volumeUnit, digits)}
                   />
                 ))}

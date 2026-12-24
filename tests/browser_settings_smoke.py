@@ -389,7 +389,7 @@ assert lessons.propose_profile('risk_tolerance', 'moderate')['status'] == 'pendi
         page.emulate_media(color_scheme=SCHEME)
         # No flash of the wrong theme: index.html sets it before any of the app's code runs (held back here).
         for system, saved, expected in (("light", None, "light"), ("dark", None, "dark"), ("light", "dark", "dark"), ("dark", "light", "light")):
-            probe = browser.new_page(color_scheme=system, viewport={"width": 1440, "height": 900})
+            probe = browser.new_page(color_scheme=system, viewport={"width": 1440, "height": 900}, locale="zh-CN")
             if saved:
                 probe.add_init_script(f"localStorage.setItem('pdt.theme', '{saved}')")
             probe.route("**/src/main.tsx*", lambda route: route.abort())

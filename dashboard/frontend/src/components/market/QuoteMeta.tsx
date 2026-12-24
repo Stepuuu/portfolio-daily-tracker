@@ -3,9 +3,10 @@ import { Badge, cx, numeric } from '@/components/ui'
 import { quoteLine } from '@/features/today/quoteStatus'
 import type { QuoteObject } from '@/features/today/types'
 import { useMidday } from './hooks'
+import { t } from '@/lib/i18n'
 
 /** "暂无行情" for a quote object the backend did not return. */
-const MISSING = { source: null, quote_time: null, fetched_at: null, status: 'unavailable' as const, reason: '没有取得行情', session_date: null }
+const MISSING = { source: null, quote_time: null, fetched_at: null, status: 'unavailable' as const, reason: t('没有取得行情'), session_date: null }
 
 /**
  * The line under a name: ticker, source and exchange time, a chip for any quote that is not live (amber

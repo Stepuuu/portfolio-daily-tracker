@@ -19,6 +19,7 @@ import { AccountLines } from '@/components/ledger/AccountLines'
 import { PendingList } from '@/components/ledger/PendingList'
 import { ProposalDialog } from '@/components/ledger/ProposalDialog'
 import { download, useLedger, useLedgerCalendar } from '@/components/ledger/useLedger'
+import { t } from '@/lib/i18n'
 
 /** Open and close the review of a proposal through the URL (`?proposal=<id>`), so a link or a reload shows it. */
 export function useProposalParam(): [string | null, (id: string | null) => void] {
@@ -65,32 +66,32 @@ function Start({ onPreview }: { onPreview: (id: string) => void }) {
       setBusy(false)
     }
   }
-  const blocked = readOnlyReason ?? (!date ? '请先选择期初日期' : unfilled ? '请填写每个账户的累计净投入' : undefined)
+  const blocked = readOnlyReason ?? (!date ? t('请先选择期初日期') : unfilled ? t('请填写每个账户的累计净投入') : undefined)
   return (
     <Panel>
       <EmptyState
         icon={BookOpen}
-        title="还没有账户"
-        description="先记下每个账户的期初现金、持仓和累计净投入；之后的买卖、分红和出入金都从这里记。"
+        title={t('还没有账户')}
+        description={t('先记下每个账户的期初现金、持仓和累计净投入；之后的买卖、分红和出入金都从这里记。')}
         action={(
           <Button variant="primary" icon={Plus} disabledReason={readOnlyReason} onClick={() => openEntry({ kind: 'opening' })}>
-            新建账户
+            {t('新建账户')}
           </Button>
         )}
       />
       <div className="mx-auto flex max-w-md flex-col gap-3 border-t border-line pt-4">
-        <p className="text-table text-fg-2">已有旧的持仓记录？按某一天的持仓文件生成期初余额，核对后再入账。</p>
+        <p className="text-table text-fg-2">{t('已有旧的持仓记录？按某一天的持仓文件生成期初余额，核对后再入账。')}</p>
         <div className="flex flex-wrap items-end gap-2">
-          <Field label="期初日期" className="w-44">
+          <Field label={t('期初日期')} className="w-44">
             <DateInput value={date} onChange={(event) => { setPicked(true); setDate(event.target.value); setError(null) }} />
           </Field>
-          <Button loading={busy} disabledReason={blocked} onClick={() => void preview()}>预览已有持仓</Button>
+          <Button loading={busy} disabledReason={blocked} onClick={() => void preview()}>{t('预览已有持仓')}</Button>
         </div>
         {error && <InlineAlert tone="warn">{error}</InlineAlert>}
         {asked.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-2">
             {asked.map((name) => (
-              <Field key={name} label={`${name} 累计净投入（CNY）`} required hint="历年转入减转出的本金合计">
+              <Field key={name} label={t('{name} 累计净投入（CNY）', { name })} required hint={t('历年转入减转出的本金合计')}>
                 <MoneyInput
                   currency="CNY"
                   allowNegative
@@ -107,14 +108,14 @@ function Start({ onPreview }: { onPreview: (id: string) => void }) {
 }
 
 const FILES: { label: string; detail: string; icon: LucideIcon; url: string }[] = [
-  { label: '备份', detail: '账本数据库 ledger-backup.sqlite3', icon: Download, url: BACKUP_URL },
-  { label: '导出 JSON', detail: '全部流水 transactions.json', icon: FileJson, url: EXPORT_URL },
+  { label: t('备份'), detail: t('账本数据库 ledger-backup.sqlite3'), icon: Download, url: BACKUP_URL },
+  { label: t('导出 JSON'), detail: t('全部流水 transactions.json'), icon: FileJson, url: EXPORT_URL },
 ]
 
 /** 备份 and 导出: rarely needed, one tap away. */
 function MoreFiles() {
   return (
-    <Popover align="end" label="更多" className="w-64 p-1" trigger={<Button icon={MoreHorizontal}>更多</Button>}>
+    <Popover align="end" label={t('更多')} className="w-64 p-1" trigger={<Button icon={MoreHorizontal}>{t('更多')}</Button>}>
       {(close) => (
         <div className="flex flex-col">
           {FILES.map(({ label, detail, icon: Icon, url }) => (
@@ -174,24 +175,24 @@ export function LedgerFrame({ title, actions, children }: LedgerFrameProps) {
               tipAlign="end"
               aria-keyshortcuts="N"
             >
-              记一笔
+              {t('记一笔')}
             </Button>
           </div>
         </div>
       )}
 
       {ledger.isError && !data && (
-        <InlineAlert tone="warn" title="账本读取失败" action={<Button size="sm" onClick={() => void ledger.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('账本读取失败')} action={<Button size="sm" onClick={() => void ledger.refetch()}>{t('重试')}</Button>}>
           {getApiErrorMessage(ledger.error)}
         </InlineAlert>
       )}
       {ledger.isError && data && (
-        <InlineAlert tone="warn" action={<Button size="sm" onClick={() => void ledger.refetch()}>重试</Button>}>
-          暂时无法刷新账本，显示的是上一次读取的内容。
+        <InlineAlert tone="warn" action={<Button size="sm" onClick={() => void ledger.refetch()}>{t('重试')}</Button>}>
+          {t('暂时无法刷新账本，显示的是上一次读取的内容。')}
         </InlineAlert>
       )}
 
-      {ledger.isPending && <Panel padding="none"><TableSkeleton rows={6} cols={6} label="正在读取账本" /></Panel>}
+      {ledger.isPending && <Panel padding="none"><TableSkeleton rows={6} cols={6} label={t('正在读取账本')} /></Panel>}
       {data && <PendingList ledger={data} onReview={setProposal} />}
       {empty && <Start onPreview={setProposal} />}
       {data && (!empty || history) && children(data, setProposal)}

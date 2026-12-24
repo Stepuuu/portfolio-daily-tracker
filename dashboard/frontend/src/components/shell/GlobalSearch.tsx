@@ -10,6 +10,7 @@ import { MarketOverlays } from '@/components/market/MarketOverlays'
 import { stockHref } from '@/components/stock'
 import { searchKeys } from '@/features/market/searchShortcut'
 import type { InstrumentResult } from '@/lib/instrument'
+import { t } from '@/lib/i18n'
 
 export const SEARCH_ID = 'global-search'
 
@@ -25,7 +26,7 @@ export function focusSearch() {
   }
 }
 
-const PLACEHOLDER = '搜索代码 / 名称'
+const PLACEHOLDER = t('搜索代码 / 名称')
 
 function Shortcut() {
   return <kbd className="rounded border border-line px-1 font-sans text-caption text-fg-3">{searchKeys(navigator.platform)}</kbd>
@@ -68,14 +69,14 @@ export function GlobalSearch() {
       <span className="lg:hidden">
         <IconButton id={`${SEARCH_ID}-icon`} icon={Search} label={PLACEHOLDER} tipSide="bottom" tipAlign="end" onClick={() => setSheet(true)} />
       </span>
-      <Dialog open={sheet} onClose={() => setSheet(false)} title="搜索代码 / 名称" description="选中后打开股票页">
+      <Dialog open={sheet} onClose={() => setSheet(false)} title={t('搜索代码 / 名称')} description={t('选中后打开股票页')}>
         <InstrumentCombobox
           value={sheetText}
           onValueChange={setSheetText}
           onPick={pick}
           pickFirstOnEnter
           ariaLabel={PLACEHOLDER}
-          placeholder="代码或名称，如 600519 / 茅台 / 00700"
+          placeholder={t('代码或名称，如 600519 / 茅台 / 00700')}
           prefix={<Search size={16} aria-hidden />}
         />
       </Dialog>

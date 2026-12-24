@@ -61,6 +61,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from core import desk_store, notify
 from core.market.instruments import InstrumentError, parse
+from core.texts import msg
 
 from . import engine, messages
 from .engine import DAY_CHANGE_PCT, KIND_LABELS, KINDS, POSITION_WEIGHT_MAX, PRICE_KINDS, Rule, RuleState
@@ -269,14 +270,13 @@ def _ticker(value) -> str:
     try:
         return parse(value).ticker
     except InstrumentError:
-        raise AlertRuleError('代码格式不正确。请使用“交易所:代码”，例如 SHA:600000、SHE:000001、HKG:00700、'
-                             'NASDAQ:AAPL；指数用 IDX:000300。') from None
+        raise AlertRuleError(msg('代码格式不正确。请使用“交易所:代码”，例如 SHA:600000、SHE:000001、HKG:00700、NASDAQ:AAPL；指数用 IDX:000300。')) from None
 
 
 def _kind(value) -> str:
     if value not in KINDS:
-        raise AlertRuleError('提醒类型必须是 stop_loss（止损）、target_price（目标价）、day_change_pct（涨跌幅）'
-                             '或 position_weight_max（仓位上限）。')
+        raise AlertRuleError(msg('提醒类型必须是 stop_loss（止损）、target_price（目标价）、day_change_pct（涨跌幅）或 '
+                                 'position_weight_max（仓位上限）。'))
     return value
 
 
@@ -288,9 +288,9 @@ def decimal_text(number: Decimal) -> str:
 # Plain or exponent notation in ASCII digits only. ``Decimal`` also takes
 # Unicode digits, underscores, NaN and Infinity, none of which is a threshold.
 _NUMBER = re.compile(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?')
-_NOT_A_NUMBER = '阈值必须是数字，例如 "9.5"。'
-_OUT_OF_RANGE = (f'阈值超出支持的范围：绝对值不超过 1 亿（{engine.MAX_THRESHOLD}），'
-                 f'最多 {engine.MAX_THRESHOLD_PLACES} 位小数。')
+_NOT_A_NUMBER = msg('阈值必须是数字，例如 "9.5"。')
+_OUT_OF_RANGE = (msg('阈值超出支持的范围：绝对值不超过 1 亿（{max_threshold}），最多 {max_threshold_places} 位小数。',
+                     max_threshold=engine.MAX_THRESHOLD, max_threshold_places=engine.MAX_THRESHOLD_PLACES))
 
 
 def _threshold(kind: str, value) -> str:
@@ -309,7 +309,8 @@ def _threshold(kind: str, value) -> str:
         raise AlertRuleError(_OUT_OF_RANGE)   # before str(): a huge int is slow to print, or refused
     text = str(value).strip()
     if len(text) > engine.MAX_THRESHOLD_TEXT:
-        raise AlertRuleError(f'阈值过长：最多 {engine.MAX_THRESHOLD_TEXT} 个字符，例如 "9.5"。')
+        raise AlertRuleError(msg('阈值过长：最多 {max_threshold_text} 个字符，例如 "9.5"。',
+                                 max_threshold_text=engine.MAX_THRESHOLD_TEXT))
     if not _NUMBER.fullmatch(text):
         raise AlertRuleError(_NOT_A_NUMBER)
     try:
@@ -317,16 +318,16 @@ def _threshold(kind: str, value) -> str:
     except (InvalidOperation, ValueError, ArithmeticError):
         raise AlertRuleError(_OUT_OF_RANGE) from None   # an exponent beyond what Decimal can represent
     if kind in PRICE_KINDS and number <= 0:
-        raise AlertRuleError('止损价和目标价必须大于 0。')
+        raise AlertRuleError(msg('止损价和目标价必须大于 0。'))
     if kind in PRICE_KINDS and number > engine.MAX_THRESHOLD:
-        raise AlertRuleError(f'阈值超出支持的范围：止损价和目标价不能超过 1 亿（{engine.MAX_THRESHOLD}）。')
+        raise AlertRuleError(msg('阈值超出支持的范围：止损价和目标价不能超过 1 亿（{max_threshold}）。', max_threshold=engine.MAX_THRESHOLD))
     if kind == DAY_CHANGE_PCT and (number == 0 or not Decimal(-100) < number <= Decimal(100)):
-        raise AlertRuleError('涨跌幅阈值是带符号的百分数：负数表示下跌（-5 即跌幅达到 5%），正数表示上涨；'
-                             '不能为 0，且须在 -100 到 100 之间。')
+        raise AlertRuleError(msg('涨跌幅阈值是带符号的百分数：负数表示下跌（-5 即跌幅达到 5%），正数表示上涨；不能为 0，且须在 -100 到 100 之间。'))
     if kind == POSITION_WEIGHT_MAX and not Decimal(0) < number <= Decimal(100):
-        raise AlertRuleError('仓位上限是占组合的百分比，必须大于 0 且不超过 100。')
+        raise AlertRuleError(msg('仓位上限是占组合的百分比，必须大于 0 且不超过 100。'))
     if engine.decimal_places(number) > engine.MAX_THRESHOLD_PLACES:
-        raise AlertRuleError(f'阈值最多保留 {engine.MAX_THRESHOLD_PLACES} 位小数。')
+        raise AlertRuleError(msg('阈值最多保留 {max_threshold_places} 位小数。',
+                                 max_threshold_places=engine.MAX_THRESHOLD_PLACES))
     if not engine.threshold_supported(number):
         raise AlertRuleError(_OUT_OF_RANGE)
     return engine.plain(number)
@@ -336,16 +337,16 @@ def _account(value) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise AlertRuleError('账户名称必须是文字。')
+        raise AlertRuleError(msg('账户名称必须是文字。'))
     value = value.strip()
     if len(value) > MAX_ACCOUNT:
-        raise AlertRuleError(f'账户名称最多 {MAX_ACCOUNT} 个字符。')
+        raise AlertRuleError(msg('账户名称最多 {max_account} 个字符。', max_account=MAX_ACCOUNT))
     return value or None
 
 
 def _cooldown(value) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_COOLDOWN:
-        raise AlertRuleError(f'冷却时间必须是 0 到 {MAX_COOLDOWN} 之间的整数秒。')
+        raise AlertRuleError(msg('冷却时间必须是 0 到 {max_cooldown} 之间的整数秒。', max_cooldown=MAX_COOLDOWN))
     return value
 
 
@@ -353,16 +354,16 @@ def _note(value) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise AlertRuleError('备注必须是文字。')
+        raise AlertRuleError(msg('备注必须是文字。'))
     value = value.strip()
     if len(value) > MAX_NOTE:
-        raise AlertRuleError(f'备注最多 {MAX_NOTE} 个字符。')
+        raise AlertRuleError(msg('备注最多 {max_note} 个字符。', max_note=MAX_NOTE))
     return value or None
 
 
 def _enabled(value) -> bool:
     if not isinstance(value, bool):
-        raise AlertRuleError('enabled 必须是 true 或 false。')
+        raise AlertRuleError(msg('enabled 必须是 true 或 false。'))
     return value
 
 
@@ -375,7 +376,7 @@ def _source(value) -> str:
 def _unknown(payload: Mapping, allowed: Iterable[str]) -> None:
     extra = sorted(str(key) for key in payload if key not in allowed)
     if extra:
-        raise AlertRuleError('不支持的字段：' + '、'.join(extra) + '。')
+        raise AlertRuleError(msg('不支持的字段：') + msg('、').join(extra) + msg('。'))
 
 
 def validate(payload: Any, *, stored: bool = False) -> dict:
@@ -388,17 +389,17 @@ def validate(payload: Any, *, stored: bool = False) -> dict:
     ticker, which cannot change, is not judged again, so it stays editable.
     """
     if not isinstance(payload, Mapping):
-        raise AlertRuleError('提醒规则必须是一个 JSON 对象。')
+        raise AlertRuleError(msg('提醒规则必须是一个 JSON 对象。'))
     _unknown(payload, FIELDS)
     for name in ('ticker', 'kind', 'threshold'):
         if payload.get(name) in (None, ''):
-            raise AlertRuleError({'ticker': '请填写代码。', 'kind': '请选择提醒类型。', 'threshold': '请填写阈值。'}[name])
+            raise AlertRuleError({'ticker': msg('请填写代码。'), 'kind': msg('请选择提醒类型。'), 'threshold': msg('请填写阈值。')}[name])
     ticker, kind = _ticker(payload['ticker']), _kind(payload['kind'])
     unquotable = None if stored else parse(ticker).symbol_problem
     if unquotable:
-        raise AlertRuleError(f'不能为这个代码设置提醒：{unquotable}。')
+        raise AlertRuleError(msg('不能为这个代码设置提醒：{unquotable}。', unquotable=unquotable))
     if kind == POSITION_WEIGHT_MAX and ticker.startswith('IDX:'):
-        raise AlertRuleError('指数不是持仓，不能设置仓位上限提醒。')
+        raise AlertRuleError(msg('指数不是持仓，不能设置仓位上限提醒。'))
     return {'ticker': ticker, 'kind': kind, 'threshold': _threshold(kind, payload['threshold']),
             'account': _account(payload.get('account')),
             'enabled': _enabled(payload.get('enabled', True)),
@@ -456,7 +457,7 @@ def _row(db, rule_id) -> Optional[dict]:
 def _require(db, rule_id) -> dict:
     item = _row(db, rule_id)
     if item is None:
-        raise RuleNotFound('提醒规则不存在或已被删除。请刷新列表。')
+        raise RuleNotFound(msg('提醒规则不存在或已被删除。请刷新列表。'))
     return item
 
 
@@ -485,10 +486,10 @@ def create(payload: Any, source: str = 'manual') -> dict:
     ensure()
     with desk_store.transaction() as db:
         if db.execute("SELECT COUNT(*) FROM alert_rules").fetchone()[0] >= MAX_RULES:
-            raise AlertRuleError(f'提醒规则已达上限 {MAX_RULES} 条，请先删除不需要的规则。')
+            raise AlertRuleError(msg('提醒规则已达上限 {max_rules} 条，请先删除不需要的规则。', max_rules=MAX_RULES))
         same = _duplicate(db, rule)
         if same is not None:
-            raise RuleConflict(f'已有相同的提醒规则（#{same}）。')
+            raise RuleConflict(msg('已有相同的提醒规则（#{same}）。', same=same))
         stamp = desk_store.now()
         cursor = db.execute(
             "INSERT INTO alert_rules(ticker, account, kind, threshold, enabled, cooldown_seconds, note, source, "
@@ -500,7 +501,7 @@ def create(payload: Any, source: str = 'manual') -> dict:
 
 def get(rule_id: int) -> dict:
     if not available():
-        raise RuleNotFound('提醒规则不存在或已被删除。请刷新列表。')
+        raise RuleNotFound(msg('提醒规则不存在或已被删除。请刷新列表。'))
     with desk_store.connect() as db:
         return _require(db, rule_id)
 
@@ -532,12 +533,12 @@ def update(rule_id: int, changes: Any) -> dict:
     ``disabled_reason``.
     """
     if not isinstance(changes, Mapping):
-        raise AlertRuleError('修改内容必须是一个 JSON 对象。')
+        raise AlertRuleError(msg('修改内容必须是一个 JSON 对象。'))
     if 'ticker' in changes or 'kind' in changes:
-        raise AlertRuleError('不能修改代码或提醒类型；请删除这条规则后重新创建。')
+        raise AlertRuleError(msg('不能修改代码或提醒类型；请删除这条规则后重新创建。'))
     _unknown(changes, EDITABLE)
     if not changes:
-        raise AlertRuleError('没有要修改的内容。')
+        raise AlertRuleError(msg('没有要修改的内容。'))
     ensure()
     with desk_store.transaction() as db:
         current = _require(db, rule_id)
@@ -546,7 +547,7 @@ def update(rule_id: int, changes: Any) -> dict:
         kept_aside = not merged['enabled'] and reconciled_duplicate(current)
         same = None if kept_aside else _duplicate(db, merged, exclude=rule_id)
         if same is not None:
-            raise RuleConflict(f'已有相同的提醒规则（#{same}）。')
+            raise RuleConflict(msg('已有相同的提醒规则（#{same}）。', same=same))
         db.execute("UPDATE alert_rules SET threshold=?, account=?, enabled=?, cooldown_seconds=?, note=?, "
                    "disabled_reason=?, updated_at=? WHERE id=?",
                    (merged['threshold'], merged['account'], int(merged['enabled']), merged['cooldown_seconds'],

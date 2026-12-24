@@ -14,6 +14,8 @@ import type { LedgerAccount, LedgerPosition } from '@/features/ledger/types'
 import { useShell } from '@/components/shell/shellStore'
 import { StockLink } from '@/components/stock'
 import { holdingLink } from '@/features/backtest/model'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 type Row = LedgerPosition & { account: string; basis: string | null }
 
@@ -24,7 +26,7 @@ function columns(rows: Row[]): Column<Row>[] {
   const rank = (ranks: (number | null)[]) => (row: Row) => ranks[index.get(row) ?? -1] ?? null
   return [
     {
-      key: 'name', header: '标的', sortValue: (row) => row.name,
+      key: 'name', header: t('标的'), sortValue: (row) => row.name,
       render: (row) => (
         <span className="flex min-w-60 items-baseline gap-1.5">
           <StockLink ticker={row.ticker} name={row.name} />
@@ -32,13 +34,13 @@ function columns(rows: Row[]): Column<Row>[] {
         </span>
       ),
     },
-    { key: 'quantity', header: '数量', numeric: true, render: (row) => <LongValue value={fmtLong(row.quantity, fmtQty)} />, sortValue: rank(quantityRank) },
+    { key: 'quantity', header: t('数量'), numeric: true, render: (row) => <LongValue value={fmtLong(row.quantity, fmtQty)} />, sortValue: rank(quantityRank) },
     {
-      key: 'cost', header: '成本', numeric: true,
+      key: 'cost', header: t('成本'), numeric: true,
       render: (row) => <LongValue value={fmtCost(row.cost_price, row.currency, instrumentKind(row.ticker))} />,
     },
-    { key: 'basis', header: '成本金额', numeric: true, render: (row) => <LongValue value={fmtAmount(row.basis, row.currency)} />, sortValue: rank(basisRank) },
-    { key: 'currency', header: '币种', hideBelow: 'sm', render: (row) => <span className="text-fg-2">{row.currency}</span> },
+    { key: 'basis', header: t('成本金额'), numeric: true, render: (row) => <LongValue value={fmtAmount(row.basis, row.currency)} />, sortValue: rank(basisRank) },
+    { key: 'currency', header: t('币种'), hideBelow: 'sm', render: (row) => <span className="text-fg-2">{row.currency}</span> },
   ]
 }
 
@@ -59,7 +61,7 @@ function Realized({ account }: { account: LedgerAccount }) {
   if (!entries.length) return null
   return (
     <span className={cx('ml-3 font-normal text-fg-2', numeric)}>
-      已实现盈亏 <RealizedList entries={entries} />
+      {t('已实现盈亏')}{' '}<RealizedList entries={entries} />
     </span>
   )
 }
@@ -80,7 +82,7 @@ export function PositionsTable({ accounts, loading = false, writeBlocked }: Posi
   return (
     <div className="flex flex-col">
       <DataTable
-        caption="持仓与成本"
+        caption={t('持仓与成本')}
         columns={table}
         rows={rows}
         rowKey={(row) => `${row.account}:${row.ticker}`}
@@ -91,7 +93,7 @@ export function PositionsTable({ accounts, loading = false, writeBlocked }: Posi
           header: (account, group) => (
             <span>
               {account}
-              <Badge className="ml-2">{group.length} 项</Badge>
+              <Badge className="ml-2">{tx('{count} 项', { count: group.length })}</Badge>
               {accounts[account] && <Realized account={accounts[account]} />}
             </span>
           ),
@@ -114,21 +116,21 @@ export function PositionsTable({ accounts, loading = false, writeBlocked }: Posi
           const draft = { ticker: row.ticker, name: row.name !== row.ticker ? row.name : undefined, account: row.account }
           return (
             <>
-              <Button size="sm" variant="ghost" disabledReason={writeBlocked} onClick={() => openEntry({ ...draft, kind: 'buy' })}>买</Button>
-              <Button size="sm" variant="ghost" disabledReason={writeBlocked} tipAlign="end" onClick={() => openEntry({ ...draft, kind: 'sell' })}>卖</Button>
-              <Link to={holdingLink(row.ticker, row.basis)} aria-label={`回测这只持仓：${row.name}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>回测</Link>
+              <Button size="sm" variant="ghost" disabledReason={writeBlocked} onClick={() => openEntry({ ...draft, kind: 'buy' })}>{t('买')}</Button>
+              <Button size="sm" variant="ghost" disabledReason={writeBlocked} tipAlign="end" onClick={() => openEntry({ ...draft, kind: 'sell' })}>{t('卖')}</Button>
+              <Link to={holdingLink(row.ticker, row.basis)} aria-label={t('回测这只持仓：{name}', { name: row.name })} className={buttonClass({ variant: 'ghost', size: 'sm' })}>{t('回测')}</Link>
             </>
           )
         }}
-        empty={<EmptyState title="没有持仓" description={closed.length ? '账户都已清仓；已实现盈亏见下方。' : '买入并确认后，持仓和加权成本会出现在这里。'} />}
+        empty={<EmptyState title={t('没有持仓')} description={closed.length ? t('账户都已清仓；已实现盈亏见下方。') : t('买入并确认后，持仓和加权成本会出现在这里。')} />}
       />
       {closed.length > 0 && (
-        <ul aria-label="已清仓账户的已实现盈亏" className="divide-y divide-line border-t border-line">
+        <ul aria-label={t('已清仓账户的已实现盈亏')} className="divide-y divide-line border-t border-line">
           {closed.map(([account, realized]) => (
             <li key={account} className={cx('flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-table text-fg-2', numeric)}>
               <span className="min-w-0 break-words font-medium text-fg">{account}</span>
-              <Badge>无持仓</Badge>
-              <span>已实现盈亏 <RealizedList entries={realized} /></span>
+              <Badge>{t('无持仓')}</Badge>
+              <span>{t('已实现盈亏')}{' '}<RealizedList entries={realized} /></span>
             </li>
           ))}
         </ul>

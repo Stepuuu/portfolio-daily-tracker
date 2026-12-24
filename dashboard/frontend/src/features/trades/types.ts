@@ -46,6 +46,8 @@ export interface TradeRow {
   estimated: boolean
   /** Why it is an estimate: "2 笔成交按每日快照估算". */
   estimated_reason?: string | null
+  /** The Chinese text of `estimated_reason`, sent with an English answer: rules that read the text read this. */
+  estimated_reason_original?: string
   /** The same with the days, the times of the quotes and the quantities; an older server leaves it out. */
   estimated_detail?: string | null
   withheld_reason: string | null
@@ -133,6 +135,8 @@ export interface ReviewTrade {
   reason: string | null
   /** Where an estimated trade comes from; `reason` is the same text unless there is more to say. */
   estimated_reason?: string | null
+  /** The Chinese text of `estimated_reason`, sent with an English answer: rules that read the text read this. */
+  estimated_reason_original?: string
   /** Sales: the average cost before it, and what it realised by that cost. */
   cost_price?: string | null
   realized?: string | null

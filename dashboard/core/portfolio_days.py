@@ -94,6 +94,7 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, 
 from core.ledger import portfolio_directory, valid_date
 from core.market.calendar import SHANGHAI, SessionClock, snapshot_session
 from core.market.instruments import InstrumentError, parse
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -116,18 +117,18 @@ MAX_BOOKINGS = 100000                    # entries tried against the snapshots o
 RATE_REASON = '汇率 '
 SEEN_REASON, OLDER_REASON, UNTRADED_REASON = '行情时间', '沿用快照', '没有新的成交价'
 
-EXIT_PRICE = '账本记账之前清仓：当日快照已没有该股价格，按前一次快照价估算，不含手续费'
-DAY_PRICE = '账本记账之前的变化：按当日快照价估算，不含手续费'
-OPENING_PRICE = '账本记账之前的变化：没有快照价格，按期初成本价估算，不含手续费'
-SPLIT_GUESS = '数量、成本和价格按同一比例变化，按拆股或送转处理'
-SPLIT_UNCLEAR = '数量和成本的变化像拆股，但价格没有相应变化，待核对'
-NO_PRICE = '数量有变化，但前后快照都没有该股价格，待核对'
-NO_EVENT = '快照数量变化了 {delta}，账本没有能对上的买卖记录，待核对'
-OTHER_EVENTS = '快照数量变化了 {delta}，与账本这段时间的买卖记录对不上，待核对'
-NEVER_SHOWN = '账本有这笔记录，之后的快照没有相应的数量变化，待核对'
-OPENING_DIFFERS = '账本期初的数量与最后一次快照不同，待核对'
-CORRECTED = '账本在 {day} 更正过这笔记录（原价格 {price}）：在那之前的快照，现金仍按更正前的金额'
-UNREADABLE = '{what}这次没有读出来（磁盘读取失败），请稍后重试'
+EXIT_PRICE = msg('账本记账之前清仓：当日快照已没有该股价格，按前一次快照价估算，不含手续费')
+DAY_PRICE = msg('账本记账之前的变化：按当日快照价估算，不含手续费')
+OPENING_PRICE = msg('账本记账之前的变化：没有快照价格，按期初成本价估算，不含手续费')
+SPLIT_GUESS = msg('数量、成本和价格按同一比例变化，按拆股或送转处理')
+SPLIT_UNCLEAR = msg('数量和成本的变化像拆股，但价格没有相应变化，待核对')
+NO_PRICE = msg('数量有变化，但前后快照都没有该股价格，待核对')
+NO_EVENT = msg('快照数量变化了 {delta}，账本没有能对上的买卖记录，待核对')
+OTHER_EVENTS = msg('快照数量变化了 {delta}，与账本这段时间的买卖记录对不上，待核对')
+NEVER_SHOWN = msg('账本有这笔记录，之后的快照没有相应的数量变化，待核对')
+OPENING_DIFFERS = msg('账本期初的数量与最后一次快照不同，待核对')
+CORRECTED = msg('账本在 {day} 更正过这笔记录（原价格 {price}）：在那之前的快照，现金仍按更正前的金额')
+UNREADABLE = msg('{what}这次没有读出来（磁盘读取失败），请稍后重试')
 
 
 class RecordsUnreadable(RuntimeError):
@@ -341,12 +342,12 @@ def load_history(directory=None) -> History:
                 return _own(cached[1])
         rows, skipped = _csv_rows(path) if signature[0] is not None else ({}, 0)
     except OSError as exc:
-        raise _unreadable('每日记录 history.csv ', exc) from exc
+        raise _unreadable(msg('每日记录 history.csv '), exc) from exc
     source, whole = 'history.csv', True
     if not rows:
         found = load_snapshots(root)
         if found.unread:                   # a history with a hole nobody would see
-            raise RecordsUnreadable(UNREADABLE.format(what=f'{found.unread[0]} 等快照' if len(found.unread) > 1 else f'{found.unread[0]} 的快照'))
+            raise RecordsUnreadable(UNREADABLE.format(what=msg('{unread} 等快照', unread=found.unread[0]) if len(found.unread) > 1 else msg('{unread} 的快照', unread=found.unread[0])))
         source, rows = 'snapshots', {
             day: (snapshot.total_value, snapshot.total_cost, snapshot.stored_flow) for day, snapshot in found.items()
             if snapshot.total_value is not None and snapshot.total_cost is not None}
@@ -484,7 +485,7 @@ def _snapshot_files(root: Path) -> Dict[str, Tuple[int, int, int]]:
     except _MISSING:
         return {}
     except OSError as exc:
-        raise _unreadable('快照目录 snapshots ', exc) from exc
+        raise _unreadable(msg('快照目录 snapshots '), exc) from exc
     return found
 
 

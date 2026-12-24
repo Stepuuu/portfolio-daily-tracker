@@ -8,9 +8,10 @@
 // (`noteText`, `noteMarks`) shows them apart from the person's own words.
 import { correctionMark } from './correction.ts'
 import { decAdd, decCmp, decMul, decNeg, decPositive, decSign, decSub, isDecimal } from './decimal.ts'
-import { noteMarks } from './events.ts'
+import { FEE_MARK, PRICE_MARK, RATE_MARK, noteMarks } from './events.ts'
 import type { EntryKind } from './kinds.ts'
 import type { LedgerEvent } from './types.ts'
+import { t, zh } from '../../lib/i18n.ts'
 
 export type Currency = 'CNY' | 'HKD' | 'USD'
 export const CURRENCIES: Currency[] = ['CNY', 'HKD', 'USD']
@@ -22,15 +23,15 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 const MAX_NOTE = 240
 
 /** The 标的 field searches (components/inputs/TickerInput): what it says until one listing is picked. */
-export const TICKER_HINT = '从列表中选择；可输入名称或代码搜索（如 茅台、600519、00700、AAPL）'
+export const TICKER_HINT = t('从列表中选择；可输入名称或代码搜索（如 茅台、600519、00700、AAPL）')
 /** A plain code field (the opening's positions) takes the ledger's form only. */
-export const QUALIFIED_TICKER_HINT = '代码需带交易所前缀，如 SHA:600519、HKG:00700、NASDAQ:AAPL'
+export const QUALIFIED_TICKER_HINT = t('代码需带交易所前缀，如 SHA:600519、HKG:00700、NASDAQ:AAPL')
 
 // B shares trade in USD (SHA:900xxx) or HKD (SHE:200xxx, SHE:201xxx); the ledger books every SHA/SHE listing in
 // CNY, so it refuses them (core/ledger.py `B_SHARE_REFUSAL`, prefixes as core/market/instruments.py).
 const B_SHARE_PREFIXES: Record<string, string[]> = { SHA: ['900'], SHE: ['200', '201'] }
 const B_SHARE_CURRENCY: Record<string, Currency> = { SHA: 'USD', SHE: 'HKD' }
-export const B_SHARE_REFUSAL = '{ticker} 是 B 股，以 {currency} 交易；账本按人民币记录沪深标的，暂不支持记入 B 股。'
+export const B_SHARE_REFUSAL = t('{ticker} 是 B 股，以 {currency} 交易；账本按人民币记录沪深标的，暂不支持记入 B 股。')
 
 /** The backend's refusal for a B share ("SHA:900901 是 B 股，以 USD 交易；…"); null for anything bookable. */
 export function bShareRefusal(ticker: string | null | undefined): string | null {
@@ -118,17 +119,17 @@ const NONE: KindFields = {
 export const KIND_FIELDS: Record<EntryKind, KindFields> = {
   buy: { ...NONE, ticker: 'required', trade: true, currency: 'ticker', margin: true },
   sell: { ...NONE, ticker: 'required', trade: true, currency: 'ticker' },
-  dividend: { ...NONE, ticker: 'optional', amount: '分红金额', currency: 'choose' },
-  deposit: { ...NONE, amount: '入金金额', currency: 'choose', fxRate: true },
-  withdrawal: { ...NONE, amount: '出金金额', currency: 'choose', fxRate: true },
-  fee: { ...NONE, ticker: 'optional', amount: '费用金额', currency: 'choose' },
-  interest: { ...NONE, amount: '利息金额', currency: 'choose' },
-  transfer: { ...NONE, amount: '转出金额', currency: 'choose', fxRate: true, toAccount: true },
-  fx: { ...NONE, amount: '换出金额', currency: 'choose', exchange: true },
+  dividend: { ...NONE, ticker: 'optional', amount: t('分红金额'), currency: 'choose' },
+  deposit: { ...NONE, amount: t('入金金额'), currency: 'choose', fxRate: true },
+  withdrawal: { ...NONE, amount: t('出金金额'), currency: 'choose', fxRate: true },
+  fee: { ...NONE, ticker: 'optional', amount: t('费用金额'), currency: 'choose' },
+  interest: { ...NONE, amount: t('利息金额'), currency: 'choose' },
+  transfer: { ...NONE, amount: t('转出金额'), currency: 'choose', fxRate: true, toAccount: true },
+  fx: { ...NONE, amount: t('换出金额'), currency: 'choose', exchange: true },
   split: { ...NONE, ticker: 'required', ratio: true },
-  fund_buy: { ...NONE, amount: '申购金额', currency: 'cny', fundFee: true, margin: true },
-  fund_sell: { ...NONE, amount: '赎回金额', currency: 'cny', fundFee: true },
-  fund_value: { ...NONE, amount: '调整后的基金合计', currency: 'cny' },
+  fund_buy: { ...NONE, amount: t('申购金额'), currency: 'cny', fundFee: true, margin: true },
+  fund_sell: { ...NONE, amount: t('赎回金额'), currency: 'cny', fundFee: true },
+  fund_value: { ...NONE, amount: t('调整后的基金合计'), currency: 'cny' },
   opening: { ...NONE, opening: true },
 }
 
@@ -284,88 +285,88 @@ export function validateEntry(values: EntryValues, context: EntryContext): Entry
   const fields = KIND_FIELDS[values.kind]
   const account = values.account.trim()
   if (fields.opening) {
-    if (!account) errors.account = '请填写新账户的名称'
-    else if (account.length > MAX_NOTE) errors.account = '账户名最多 240 个字符'
-    else if (context.accounts.includes(account)) errors.account = '已有同名账户，请换一个名称'
+    if (!account) errors.account = t('请填写新账户的名称')
+    else if (account.length > MAX_NOTE) errors.account = t('账户名最多 240 个字符')
+    else if (context.accounts.includes(account)) errors.account = t('已有同名账户，请换一个名称')
   } else if (!account) {
-    errors.account = context.accounts.length ? '请选择账户' : '还没有账户，请先建立期初余额'
+    errors.account = context.accounts.length ? t('请选择账户') : t('还没有账户，请先建立期初余额')
   }
-  if (!values.date) errors.date = '请填写日期'
-  else if (!validDate(values.date)) errors.date = '日期格式应为 YYYY-MM-DD'
+  if (!values.date) errors.date = t('请填写日期')
+  else if (!validDate(values.date)) errors.date = t('日期格式应为 YYYY-MM-DD')
 
   if (fields.ticker === 'required' || (fields.ticker === 'optional' && values.ticker.trim())) {
-    if (!values.ticker.trim()) errors.ticker = '请输入标的'
-    else if (!context.ticker) errors.ticker = '请从列表中选择标的（可输入代码或名称搜索）。'
+    if (!values.ticker.trim()) errors.ticker = t('请输入标的')
+    else if (!context.ticker) errors.ticker = t('请从列表中选择标的（可输入代码或名称搜索）。')
     else if (bShareRefusal(context.ticker)) errors.ticker = bShareRefusal(context.ticker)!
   }
   if (fields.trade) {
-    if (!values.quantity) errors.quantity = '请输入数量'
-    else if (!positive(values.quantity)) errors.quantity = '数量必须大于 0'
+    if (!values.quantity) errors.quantity = t('请输入数量')
+    else if (!positive(values.quantity)) errors.quantity = t('数量必须大于 0')
     else if (values.kind === 'sell' && typeof context.held === 'string' && decCmp(values.quantity, context.held) === 1) {
-      errors.quantity = `超过可卖数量 ${context.held}`
+      errors.quantity = t('超过可卖数量 {held}', { held: context.held })
     }
     if (values.kind === 'sell' && context.ticker && !errors.ticker && context.held === null) {
-      errors.ticker = '该账户没有这只标的的持仓'
+      errors.ticker = t('该账户没有这只标的的持仓')
     }
-    if (!values.price) errors.price = '请输入成交价格'
-    else if (!positive(values.price)) errors.price = '价格必须大于 0'
+    if (!values.price) errors.price = t('请输入成交价格')
+    else if (!positive(values.price)) errors.price = t('价格必须大于 0')
     if (values.fee) {
-      if (!nonNegative(values.fee)) errors.fee = '费用不能为负数'
+      if (!nonNegative(values.fee)) errors.fee = t('费用不能为负数')
     } else if (context.feeEstimate === null) {
-      errors.fee = '请填写成交单上的费用'
+      errors.fee = t('请填写成交单上的费用')
     }
   }
   if (fields.amount) {
     const ok = values.kind === 'fund_value' ? nonNegative(values.amount) : positive(values.amount)
-    if (!values.amount) errors.amount = `请填写${fields.amount}`
-    else if (!ok) errors.amount = values.kind === 'fund_value' ? '金额不能为负数' : '金额必须大于 0'
+    if (!values.amount) errors.amount = t('请填写{amount}', { amount: fields.amount })
+    else if (!ok) errors.amount = values.kind === 'fund_value' ? t('金额不能为负数') : t('金额必须大于 0')
   }
   if (needsFxRate(values)) {
-    if (!values.fxRate) errors.fxRate = `请填写汇率：1 ${values.currency} = ? CNY`
-    else if (!positive(values.fxRate)) errors.fxRate = '汇率必须大于 0'
+    if (!values.fxRate) errors.fxRate = t('请填写汇率：1 {currency} = ? CNY', { currency: values.currency })
+    else if (!positive(values.fxRate)) errors.fxRate = t('汇率必须大于 0')
   }
   if (fields.toAccount) {
     const target = values.toAccount.trim()
-    if (!target) errors.toAccount = '请选择转入账户'
-    else if (target === account) errors.toAccount = '转入账户不能是转出账户'
-    else if (!context.accounts.includes(target)) errors.toAccount = '转入账户不存在'
+    if (!target) errors.toAccount = t('请选择转入账户')
+    else if (target === account) errors.toAccount = t('转入账户不能是转出账户')
+    else if (!context.accounts.includes(target)) errors.toAccount = t('转入账户不存在')
   }
   if (fields.exchange) {
-    if (values.toCurrency === values.currency) errors.toCurrency = '换入币种不能与换出币种相同'
-    if (!values.receivedAmount) errors.receivedAmount = '请填写实际到账金额'
-    else if (!positive(values.receivedAmount)) errors.receivedAmount = '金额必须大于 0'
+    if (values.toCurrency === values.currency) errors.toCurrency = t('换入币种不能与换出币种相同')
+    if (!values.receivedAmount) errors.receivedAmount = t('请填写实际到账金额')
+    else if (!positive(values.receivedAmount)) errors.receivedAmount = t('金额必须大于 0')
   }
   if (fields.ratio) {
-    if (!values.ratio) errors.ratio = '请填写比例'
-    else if (!positive(values.ratio)) errors.ratio = '比例必须大于 0'
-    if (context.ticker && !errors.ticker && context.held === null) errors.ticker = '该账户没有这只标的的持仓'
+    if (!values.ratio) errors.ratio = t('请填写比例')
+    else if (!positive(values.ratio)) errors.ratio = t('比例必须大于 0')
+    if (context.ticker && !errors.ticker && context.held === null) errors.ticker = t('该账户没有这只标的的持仓')
   }
-  if (fields.fundFee && values.fee && !nonNegative(values.fee)) errors.fee = '费用不能为负数'
+  if (fields.fundFee && values.fee && !nonNegative(values.fee)) errors.fee = t('费用不能为负数')
   if (fields.opening) {
     for (const currency of CURRENCIES) {
       const value = values.openingCash[currency]
-      if (value && !isDecimal(value)) errors[`cash.${currency}`] = '请输入数字'
+      if (value && !isDecimal(value)) errors[`cash.${currency}`] = t('请输入数字')
     }
-    if (!values.contributed) errors.contributed = '请填写累计净投入'
-    else if (!isDecimal(values.contributed)) errors.contributed = '请输入数字'
-    if (values.fundValue && !nonNegative(values.fundValue)) errors.fundValue = '金额不能为负数'
+    if (!values.contributed) errors.contributed = t('请填写累计净投入')
+    else if (!isDecimal(values.contributed)) errors.contributed = t('请输入数字')
+    if (values.fundValue && !nonNegative(values.fundValue)) errors.fundValue = t('金额不能为负数')
     const seen = new Set<string>()
     values.positions.forEach((row, index) => {
       if (!row.ticker.trim() && !row.quantity && !row.cost) return
       const ticker = parseTicker(row.ticker)
       if (!ticker) errors[`positions.${index}.ticker`] = QUALIFIED_TICKER_HINT
       else if (bShareRefusal(ticker)) errors[`positions.${index}.ticker`] = bShareRefusal(ticker)!
-      else if (seen.has(ticker)) errors[`positions.${index}.ticker`] = '同一标的只能填写一行'
+      else if (seen.has(ticker)) errors[`positions.${index}.ticker`] = t('同一标的只能填写一行')
       else seen.add(ticker)
-      if (!positive(row.quantity)) errors[`positions.${index}.quantity`] = '数量必须大于 0'
-      if (!row.cost) errors[`positions.${index}.cost`] = '请填写单位成本'
-      else if (!nonNegative(row.cost)) errors[`positions.${index}.cost`] = '成本不能为负数'
+      if (!positive(row.quantity)) errors[`positions.${index}.quantity`] = t('数量必须大于 0')
+      if (!row.cost) errors[`positions.${index}.cost`] = t('请填写单位成本')
+      else if (!nonNegative(row.cost)) errors[`positions.${index}.cost`] = t('成本不能为负数')
     })
   }
   const marks = provenanceMarks(values, context).join('')
   const room = marks ? MAX_NOTE - marks.length - 1 : MAX_NOTE
   if (values.note.trim().length > room) {
-    errors.note = marks ? `备注最多 ${room} 个字（另有 ${marks.length + 1} 个字的记账依据）` : '备注最多 240 个字'
+    errors.note = marks ? t('备注最多 {room} 个字（另有 {count} 个字的记账依据）', { room, count: marks.length + 1 }) : t('备注最多 240 个字')
   }
   return errors
 }
@@ -394,18 +395,20 @@ function stamp(iso: string | null | undefined): string {
 }
 
 function origin(source: string | null, time: string | null): string {
-  return [source, stamp(time)].filter(Boolean).join(' ') || '来源不明'
+  return [source, stamp(time)].filter(Boolean).join(' ') || zh('来源不明')
 }
 
 /** What a filled price is called, in the field's hint and in the mark. */
-export const PRICE_BASIS: Record<PriceFill['basis'], string> = { price: '现价', close: '收盘价', prev_close: '昨收' }
+export const PRICE_BASIS: Record<PriceFill['basis'], string> = { price: t('现价'), close: t('收盘价'), prev_close: t('昨收') }
+/** The same in the mark, which is stored: always Chinese (`markText` in events.ts shows it). */
+const STORED_BASIS: Record<PriceFill['basis'], string> = { price: zh('现价'), close: zh('收盘价'), prev_close: zh('昨收') }
 
 /** Marks of the replaced event whose figure the correction leaves as it was. */
 function keptMarks(values: EntryValues, original: LedgerEvent): string[] {
   const same = (a: string, b: string | undefined) => isDecimal(a) && decCmp(a, b ?? null) === 0
   return noteMarks(original.note).filter((mark) => (
-    (mark.startsWith('价格取自') && KIND_FIELDS[values.kind].trade && !values.priceFill && parseTicker(values.ticker) === original.ticker && same(values.price, original.price))
-    || (mark.startsWith('汇率取自') && needsFxRate(values) && !values.rateFill && values.currency === original.currency && same(values.fxRate, original.fx_rate))
+    (mark.startsWith(PRICE_MARK) && KIND_FIELDS[values.kind].trade && !values.priceFill && parseTicker(values.ticker) === original.ticker && same(values.price, original.price))
+    || (mark.startsWith(RATE_MARK) && needsFxRate(values) && !values.rateFill && values.currency === original.currency && same(values.fxRate, original.fx_rate))
   )).map((mark) => `〔${mark}〕`)
 }
 
@@ -418,13 +421,13 @@ function keptMarks(values: EntryValues, original: LedgerEvent): string[] {
 export function provenanceMarks(values: EntryValues, context: Pick<EntryContext, 'feeEstimate' | 'feeBasis' | 'corrects'>): string[] {
   const fields = KIND_FIELDS[values.kind]
   const marks: string[] = []
-  if (fields.trade && !values.fee && context.feeEstimate !== null) marks.push(`〔费用为估算：${context.feeBasis || '按费率估算'}〕`)
+  if (fields.trade && !values.fee && context.feeEstimate !== null) marks.push(`〔${FEE_MARK}：${context.feeBasis || zh('按费率估算')}〕`)
   const price = values.priceFill
   if (fields.trade && price && price.value === values.price) {
-    marks.push(`〔价格取自${PRICE_BASIS[price.basis]}：${origin(price.source, price.time)}${price.estimated ? '，估算' : ''}〕`)
+    marks.push(`〔${PRICE_MARK}${STORED_BASIS[price.basis]}：${origin(price.source, price.time)}${price.estimated ? zh('，估算') : ''}〕`)
   }
   const rate = values.rateFill
-  if (needsFxRate(values) && rate && rate.value === values.fxRate) marks.push(`〔汇率取自参考汇率：${origin(rate.source, rate.time)}〕`)
+  if (needsFxRate(values) && rate && rate.value === values.fxRate) marks.push(`〔${RATE_MARK}参考汇率：${origin(rate.source, rate.time)}〕`) // zh-ok: stored
   if (context.corrects) marks.push(...keptMarks(values, context.corrects), correctionMark(context.corrects))
   return marks
 }

@@ -4,8 +4,9 @@ import { toneOf } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { cx, numeric } from './cx'
 import { useMediaQuery } from './hooks'
+import { language, t } from '@/lib/i18n'
 
-const WEEKDAY = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WEEKDAY = [t('周日'), t('周一'), t('周二'), t('周三'), t('周四'), t('周五'), t('周六')]
 
 /** "2026-03-12 周四" (the date itself, no time zone). */
 export function dayLabel(date: string): string {
@@ -98,7 +99,7 @@ export function ChartTipRow({ label, value, mark, tone = 'flat', divided = false
     >
       <dt className="flex min-w-0 items-center gap-2 text-fg-2 max-sm:max-w-full max-sm:gap-1.5">
         {mark}
-        <span className="truncate">{label}</span>
+        <span className={cx('truncate', language() === 'en' && 'max-sm:whitespace-normal max-sm:break-words')}>{label}</span>
       </dt>
       <dd className={cx('shrink-0 font-medium', tone === 'auto' && typeof value === 'string' ? pnlTextClass(toneOf(value)) : 'text-fg')}>{value}</dd>
     </div>

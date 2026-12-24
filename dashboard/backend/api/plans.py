@@ -67,17 +67,18 @@ from core.alerts import rules
 from core.market.runtime import get_market_runtime
 from core.market.search import identity_key
 from core.market.today import moment
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-NOT_FOUND = '交易计划不存在。请刷新列表。'
+NOT_FOUND = msg('交易计划不存在。请刷新列表。')
 # A plan id in a path: ASCII digits only. ``str.isdigit`` and ``int`` also take
 # '²', full-width and other scripts' digits, which are not plan numbers.
 _ID = re.compile(r'[0-9]{1,16}')
 
 
-NOT_JSON = '请求内容不是有效的 JSON。数字请直接写出，例如 {"stop_price": "9.5"}。'
+NOT_JSON = msg('请求内容不是有效的 JSON。数字请直接写出，例如 {"stop_price": "9.5"}。')
 
 
 def _constant(name):
@@ -127,8 +128,8 @@ def _ledger():
         return None
 
 
-ALERTS_UNAVAILABLE = '提醒规则暂时无法读取（不可用），不代表没有提醒。'
-LINKS_UNAVAILABLE = '关联成交暂时无法读取（不可用），不代表没有成交。'
+ALERTS_UNAVAILABLE = msg('提醒规则暂时无法读取（不可用），不代表没有提醒。')
+LINKS_UNAVAILABLE = msg('关联成交暂时无法读取（不可用），不代表没有成交。')
 
 
 def _alerts(plan: Mapping) -> dict:
@@ -160,13 +161,13 @@ def detail(plan: Mapping) -> dict:
 def _reason(payload: Any, required: bool) -> Optional[str]:
     if payload is None:
         if required:
-            raise plans.PlanError('请写明关闭原因，例如“已到目标价卖出”或“跌破止损已离场”。')
+            raise plans.PlanError(msg('请写明关闭原因，例如“已到目标价卖出”或“跌破止损已离场”。'))
         return None
     if not isinstance(payload, Mapping):
-        raise plans.PlanError('请求内容必须是一个 JSON 对象，例如 {"reason": "已到目标价卖出"}。')
+        raise plans.PlanError(msg('请求内容必须是一个 JSON 对象，例如 {"reason": "已到目标价卖出"}。'))
     extra = sorted(str(key) for key in payload if key != 'reason')
     if extra:
-        raise plans.PlanError('不支持的字段：' + '、'.join(extra) + '。')
+        raise plans.PlanError(msg('不支持的字段：') + msg('、').join(extra) + msg('。'))
     return payload.get('reason')
 
 
@@ -175,7 +176,7 @@ def _flag(value: Optional[str]) -> bool:
         return False
     if value in ('1', 'true'):
         return True
-    raise plans.PlanError('market 只能是 1 或 0。')
+    raise plans.PlanError(msg('market 只能是 1 或 0。'))
 
 
 @router.get('')

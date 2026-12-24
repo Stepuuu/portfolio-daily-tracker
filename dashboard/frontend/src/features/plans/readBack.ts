@@ -4,6 +4,7 @@ import { decCmp } from '../ledger/decimal.ts'
 import { confirmFailure } from '../ledger/review.ts'
 import type { Plan, PlanBody } from './types.ts'
 import { listingKey } from './view.ts'
+import { t } from '../../lib/i18n.ts'
 
 /** What a failed save means: refused (nothing was stored) or unknown (it may have been). */
 export const lostAnswer = (status: number | undefined) => confirmFailure(status) === 'unknown'
@@ -68,5 +69,5 @@ export function storedPlan<T extends Plan>(plans: T[], sent: PlanBody, known: Re
 export class UnknownOutcome extends Error {}
 
 export const notConfirmed = (state: 'absent' | 'unreadable', what: string, again: string) => (state === 'absent'
-  ? `没有收到后端的回答，目前也没有查到这${what}。再按「${again}」会先核对，已经存入就不会重复。`
-  : `没有收到后端的回答，也无法核对这${what}有没有存入。连接恢复后再按「${again}」：会先核对，已经存入就不会重复。`)
+  ? t('没有收到后端的回答，目前也没有查到这{what}。再按「{again}」会先核对，已经存入就不会重复。', { what, again })
+  : t('没有收到后端的回答，也无法核对这{what}有没有存入。连接恢复后再按「{again}」：会先核对，已经存入就不会重复。', { what, again }))

@@ -36,6 +36,7 @@ from typing import Callable, Dict, Optional, Sequence, Union
 
 from .instruments import InstrumentError, parse, quote_key
 from .quotes import FxRate, LiveQuote, build_fx, build_quote, to_decimal, unavailable, utc_now
+from core.texts import msg
 
 FILE_NAME = 'fake_quotes.json'
 MAX_BYTES = 2_000_000
@@ -72,17 +73,17 @@ class FakeQuoteSource:
         path = self.path
         try:
             if path.stat().st_size > MAX_BYTES:
-                return {}, f'{FILE_NAME} 过大'
+                return {}, msg('{file_name} 过大', file_name=FILE_NAME)
             script = json.loads(path.read_text(encoding='utf-8'))
         except FileNotFoundError:
-            return {}, f'未找到 {FILE_NAME}'
+            return {}, msg('未找到 {file_name}', file_name=FILE_NAME)
         except (OSError, ValueError):
-            return {}, f'{FILE_NAME} 无法读取'
+            return {}, msg('{file_name} 无法读取', file_name=FILE_NAME)
         if not isinstance(script, dict):
-            return {}, f'{FILE_NAME} 格式不正确'
+            return {}, msg('{file_name} 格式不正确', file_name=FILE_NAME)
         outage = script.get('outage')
         if outage:
-            return script, outage if isinstance(outage, str) else '模拟数据源中断'
+            return script, outage if isinstance(outage, str) else msg('模拟数据源中断')
         return script, None
 
     def now(self) -> datetime:
@@ -125,15 +126,16 @@ class FakeQuoteSource:
             try:
                 instrument = parse(ticker)
             except InstrumentError as exc:
-                results[ticker] = unavailable(ticker, self.name, now, f'无法识别的代码：{exc}')
+                results[ticker] = unavailable(ticker, self.name, now, msg('无法识别的代码：{exc}', exc=exc))
                 continue
             currency = instrument.currency
             entry = quotes.get(ticker, quotes.get(by_key.get(instrument.quote_key)))
             if problem or not isinstance(entry, dict):
-                results[ticker] = unavailable(ticker, self.name, now, problem or f'{FILE_NAME} 中没有该代码',
+                results[ticker] = unavailable(ticker, self.name, now, problem or msg('{file_name} 中没有该代码',
+                                                                                     file_name=FILE_NAME),
                                               currency=currency)
             elif entry.get('unavailable'):
-                reason = entry['unavailable'] if isinstance(entry['unavailable'], str) else '模拟行情不可用'
+                reason = entry['unavailable'] if isinstance(entry['unavailable'], str) else msg('模拟行情不可用')
                 results[ticker] = unavailable(ticker, self.name, now, reason, currency=currency,
                                               name=entry.get('name'), prev_close=entry.get('prev_close'))
             else:
@@ -153,9 +155,9 @@ class FakeQuoteSource:
             entry = rates.get(currency)
             if problem or not isinstance(entry, dict):
                 results[currency] = build_fx(currency, self.name, now,
-                                             reason=problem or f'{FILE_NAME} 中没有该币种')
+                                             reason=problem or msg('{file_name} 中没有该币种', file_name=FILE_NAME))
             elif entry.get('unavailable'):
-                reason = entry['unavailable'] if isinstance(entry['unavailable'], str) else '模拟汇率不可用'
+                reason = entry['unavailable'] if isinstance(entry['unavailable'], str) else msg('模拟汇率不可用')
                 results[currency] = build_fx(currency, self.name, now, reason=reason)
             else:
                 results[currency] = build_fx(currency, self.name, now, rate=entry.get('rate'),

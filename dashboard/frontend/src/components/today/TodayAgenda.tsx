@@ -10,6 +10,8 @@ import type { PlanItem } from '@/features/plans/types'
 import { duePlans } from '@/features/plans/view'
 import { isoDay } from '@/features/today/session'
 import { QuietPanel } from './QuietPanel'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** Notes whose review date has come; none while today's date is not known (a non-date never compares). */
 export function dueEntries(entries: JournalEntry[] | undefined, today: string | null): JournalEntry[] {
@@ -47,45 +49,45 @@ export function TodayAgenda({ agenda, className }: { agenda: Agenda; className?:
   const { due, unavailable, plans, plansUnavailable } = agenda
   if (!due.length && !unavailable && !plans.length && !plansUnavailable) {
     return (
-      <QuietPanel title="今日事项" busy={agenda.loading} className={className}>
-        {agenda.loading ? '正在读取笔记和计划的复查日…' : '没有到期要复查的笔记或计划。'}
+      <QuietPanel title={t('今日事项')} busy={agenda.loading} className={className}>
+        {agenda.loading ? t('正在读取笔记和计划的复查日…') : t('没有到期要复查的笔记或计划。')}
       </QuietPanel>
     )
   }
   return (
-    <Panel className={className} title="今日事项">
+    <Panel className={className} title={t('今日事项')}>
       {unavailable && (
         <p className="mb-2 text-table text-warn">
-          {due.length ? '列表可能不是最新：' : ''}研究笔记的复查日暂时读不到（{unavailable}），今天是否有到期的复查，现在无法确认。
+          {tx('{countPart}研究笔记的复查日暂时读不到（{unavailable}），今天是否有到期的复查，现在无法确认。', { countPart: due.length ? t('列表可能不是最新：') : '', unavailable })}
         </p>
       )}
       {plansUnavailable && (
         <p className="mb-2 text-table text-warn">
-          {plans.length ? '列表可能不是最新：' : ''}交易计划的复查日暂时读不到（{plansUnavailable}），今天是否有到期的计划，现在无法确认。
+          {tx('{countPart}交易计划的复查日暂时读不到（{plansUnavailable}），今天是否有到期的计划，现在无法确认。', { countPart: plans.length ? t('列表可能不是最新：') : '', plansUnavailable })}
         </p>
       )}
       {plans.length > 0 && (
-        <ul aria-label="到期的交易计划" className={cx('-my-2 divide-y divide-line text-body', due.length > 0 && 'mb-2')}>
+        <ul aria-label={t('到期的交易计划')} className={cx('-my-2 divide-y divide-line text-body', due.length > 0 && 'mb-2')}>
           {plans.map((plan) => (
             <li key={plan.id} className="flex items-center justify-between gap-3 py-2">
               <span className="min-w-0">
-                复查到期：{plan.ticker} 交易计划 #{plan.id}
+                {tx('复查到期：{ticker} 交易计划 #{id}', { ticker: plan.ticker, id: plan.id })}
                 <span className={cx('ml-2 text-table text-fg-3', numeric)}>{plan.review_on}</span>
               </span>
-              <Link to={`/plans?plan=${plan.id}`} className={cx('shrink-0 rounded-sm text-table text-accent underline-offset-4 hover:underline', touchArea, focusRing)}>打开</Link>
+              <Link to={`/plans?plan=${plan.id}`} className={cx('shrink-0 rounded-sm text-table text-accent underline-offset-4 hover:underline', touchArea, focusRing)}>{t('打开')}</Link>
             </li>
           ))}
         </ul>
       )}
       {due.length > 0 && (
-        <ul aria-label="到期的研究笔记" className="-my-2 divide-y divide-line text-body">
+        <ul aria-label={t('到期的研究笔记')} className="-my-2 divide-y divide-line text-body">
           {due.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-2">
               <span className="min-w-0">
-                复查到期：{entry.ticker} 研究笔记
+                {tx('复查到期：{ticker} 研究笔记', { ticker: entry.ticker })}
                 <span className={cx('ml-2 text-table text-fg-3', numeric)}>{entry.review_on}</span>
               </span>
-              <Link to="/notes" className={cx('shrink-0 rounded-sm text-table text-accent underline-offset-4 hover:underline', touchArea, focusRing)}>打开</Link>
+              <Link to="/notes" className={cx('shrink-0 rounded-sm text-table text-accent underline-offset-4 hover:underline', touchArea, focusRing)}>{t('打开')}</Link>
             </li>
           ))}
         </ul>

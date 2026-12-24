@@ -37,6 +37,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import httpx
 
 from core.provider_errors import log_failure
+from core.texts import msg
 
 from .http import open_client
 from .instruments import CN, Instrument, InstrumentError, parse
@@ -97,7 +98,7 @@ def untraded(row: dict) -> bool:
 def quote_from_row(instrument: Instrument, row: Optional[dict], fetched_at: datetime, *,
                    source: str = 'eastmoney', prev_close_when_untraded: bool = True) -> LiveQuote:
     if row is None:
-        return unavailable(instrument.ticker, source, fetched_at, '数据源没有这只证券', currency=instrument.currency)
+        return unavailable(instrument.ticker, source, fetched_at, msg('数据源没有这只证券'), currency=instrument.currency)
     price, prev_close = positive(row.get('f2')), positive(row.get('f18'))
     volume = to_decimal(row.get('f5'))
     if volume is not None and instrument.market == CN and instrument.kind == 'equity':
@@ -113,12 +114,12 @@ def quote_from_row(instrument: Instrument, row: Optional[dict], fetched_at: date
         # volume or a day range means the price is simply unknown.
         if not untraded(row):
             return build_quote(instrument.ticker, source, fetched_at,
-                               reason='数据源未给出最新价，但本交易日已有成交，无法确定当前价格', **common)
+                               reason=msg('数据源未给出最新价，但本交易日已有成交，无法确定当前价格'), **common)
         if prev_close is not None and prev_close_when_untraded:
             return build_quote(instrument.ticker, source, fetched_at, price=prev_close, price_basis=PREV_CLOSE,
-                               reason='本交易日尚无成交（或停牌），按昨收价估值', **common)
+                               reason=msg('本交易日尚无成交（或停牌），按昨收价估值'), **common)
         return build_quote(instrument.ticker, source, fetched_at,
-                           reason='数据源未给出最新价（本交易日尚无成交或停牌）', **common)
+                           reason=msg('数据源未给出最新价（本交易日尚无成交或停牌）'), **common)
     return build_quote(instrument.ticker, source, fetched_at, price=price, open=row.get('f17'),
                        high=row.get('f15'), low=row.get('f16'), volume=volume, **common)
 
@@ -160,14 +161,14 @@ class EastmoneySource:
             try:
                 instrument = parse(ticker)
             except InstrumentError as exc:
-                results[ticker] = unavailable(ticker, self.name, fetched_at, f'无法识别的代码：{exc}')
+                results[ticker] = unavailable(ticker, self.name, fetched_at, msg('无法识别的代码：{exc}', exc=exc))
                 continue
             secids = instrument.eastmoney_secids
             if secids:
                 wanted.append((instrument, secids))
             else:
                 results[ticker] = unavailable(ticker, self.name, fetched_at,
-                                              instrument.symbol_problem or '代码格式不属于该交易所',
+                                              instrument.symbol_problem or msg('代码格式不属于该交易所'),
                                               currency=instrument.currency)
         if not wanted:
             return results
@@ -200,5 +201,5 @@ class EastmoneySource:
 def fx_from_row(currency: str, row: Optional[dict], fetched_at: datetime, *, source: str = 'eastmoney') -> FxRate:
     label = f'{source}:{currency}CNH'
     if row is None:
-        return build_fx(currency, label, fetched_at, reason='数据源没有这个汇率')
+        return build_fx(currency, label, fetched_at, reason=msg('数据源没有这个汇率'))
     return build_fx(currency, label, fetched_at, rate=row.get('f2'), quote_time=from_epoch(row.get('f124')))

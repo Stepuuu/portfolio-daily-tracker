@@ -16,7 +16,7 @@ import {
 } from '@/components/ui'
 import { stockHref } from '@/components/stock'
 import { codeOf } from '@/lib/instrument'
-import { fmtDate, fmtTime, longLine, longLineOrNull, type Shown } from '@/lib/format'
+import { UNAVAILABLE, fmtDate, fmtTime, longLine, longLineOrNull, type Shown } from '@/lib/format'
 import { getApiErrorMessage } from '@/services/api'
 import { activatePlan } from '@/services/plans'
 import { useShell } from '@/components/shell/shellStore'
@@ -30,6 +30,7 @@ import { useOpenDetails, usePlanList, useRefreshPlans } from '@/features/plans/h
 import { usePlanUi } from '@/features/plans/store'
 import type { PlanDetail, PlanItem } from '@/features/plans/types'
 import {
+  isUnset,
   FILTERS, UNFILLED, buyDraft, defaultFilter, entryRange, heldQuantity, isEnded, marketState, matchesFilter, maxLossView, planName, plansOfListing,
   planSummary, planPrice, plannedSize, priceView, quantityLine, statusChip, stopDistance, targetDistance, type DistanceText,
   type PlanFilter, type PriceView,
@@ -37,15 +38,16 @@ import {
 import { useNames } from '@/components/market/hooks'
 import { isMidday } from '@/features/market/watchlist'
 import { DISPLAY_ZONE } from '@/features/today/session'
+import { t, tc } from '@/lib/i18n'
 
-const WHY = '写下理由、什么情况说明判断错了，以及入场区间、止损、目标和仓位；启用后会自动设提醒，并在账本里对照你的成交。'
+const WHY = t('写下理由、什么情况说明判断错了，以及入场区间、止损、目标和仓位；启用后会自动设提醒，并在账本里对照你的成交。')
 
-const Unavailable = ({ title }: { title?: string }) => <span title={title} className="text-fg-3">不可用</span>
+const Unavailable = ({ title }: { title?: string }) => <span title={title} className="text-fg-3">{t('不可用')}</span>
 const Unfilled = ({ title }: { title?: string }) => <span title={title} className="text-fg-3">{UNFILLED}</span>
 /** A plan figure through lib/format.ts `fmtLong` (every digit up to 8 places), or 未填写. */
 const shownOr = (value: Shown | null) => (value ? <LongValue value={value} /> : <Unfilled />)
 /** Market cells of an ended plan: it is no longer compared with the market. */
-const NotCompared = () => <span title="计划已结束，不再对照行情" className="text-fg-3">—</span>
+const NotCompared = () => <span title={t('计划已结束，不再对照行情')} className="text-fg-3">—</span>
 
 function LossCell({ plan }: { plan: PlanItem }) {
   const loss = maxLossView(plan)
@@ -53,18 +55,18 @@ function LossCell({ plan }: { plan: PlanItem }) {
   return (
     <span title={loss.note ?? undefined}>
       {loss.text}
-      {loss.estimated && <span className="ml-1 text-caption text-warn">估算</span>}
+      {loss.estimated && <span className="ml-1 text-caption text-warn">{t('估算')}</span>}
     </span>
   )
 }
 
 /** A distance; amber with the price's warning when the price it is measured from is not verified or may be old. */
 function DistanceCell({ value, price }: { value: DistanceText; price?: PriceView }) {
-  if (value.reason || value.text === '不可用') return <Unavailable title={value.reason ?? undefined} />
-  const doubtful = price?.tone === 'warn' && !value.text.startsWith('未设')
+  if (value.reason || value.text === UNAVAILABLE) return <Unavailable title={value.reason ?? undefined} />
+  const doubtful = price?.tone === 'warn' && !isUnset(value)
   return (
-    <span title={doubtful ? `按${price?.label ?? '未核实'}的现价计算：${price?.title ?? ''}` : undefined}
-      className={value.tone === 'warn' || doubtful ? 'text-warn' : value.text.startsWith('未设') ? 'text-fg-3' : undefined}>
+    <span title={doubtful ? t('按{label}的现价计算：{title}', { label: price?.label ?? t('未核实'), title: price?.title ?? '' }) : undefined}
+      className={value.tone === 'warn' || doubtful ? 'text-warn' : isUnset(value) ? 'text-fg-3' : undefined}>
       <LongValue value={value} />
     </span>
   )
@@ -72,7 +74,7 @@ function DistanceCell({ value, price }: { value: DistanceText; price?: PriceView
 
 /** The backend's price, its source and time on hover, and an amber 已过期 hh:mm / 可能不是最新 when it applies. */
 function PriceCell({ view }: { view: PriceView }) {
-  if (view.text === '不可用') return <Unavailable title={view.title} />
+  if (view.text === UNAVAILABLE) return <Unavailable title={view.title} />
   return (
     <span title={view.title}>
       {view.text}
@@ -134,15 +136,15 @@ export default function Plans() {
     next.delete('account')
     setParams(next, { replace: true })
     const preset = presetFromLink(params.get('new'), params.get('account'), feed.data)
-    if (!preset) toast.warn('链接里的代码不正确，没有打开计划表单。')
-    else if (readOnlyReason) toast.info(`${readOnlyReason}：不能新建计划。`)
+    if (!preset) toast.warn(t('链接里的代码不正确，没有打开计划表单。'))
+    else if (readOnlyReason) toast.info(t('{readOnlyReason}：不能新建计划。', { readOnlyReason }))
     else openForm({ mode: 'new', preset })
   }, [params, known, feed.data, readOnlyReason, openForm, setParams])
 
   const rows = useMemo(() => listed.filter((plan) => matchesFilter(plan, filter)), [listed, filter])
   const filterLabel = FILTERS.find((item) => item.value === filter)?.label ?? ''
-  const emptyTitle = !listing ? `没有${filterLabel}的计划`
-    : filter === 'all' ? `${listing} 还没有交易计划` : `${listing} 没有${filterLabel}的计划`
+  const emptyTitle = !listing ? t('没有{filterLabel}的计划', { filterLabel })
+    : filter === 'all' ? t('{listing} 还没有交易计划', { listing }) : t('{listing} 没有{filterLabel}的计划', { listing, filterLabel })
   const marketOf = (plan: PlanItem): { detail: PlanDetail | undefined; pending: boolean; failed: string | null } => {
     const detail = details.get(plan.id)
     const state = marketState(plan, detail, errors.get(plan.id))
@@ -157,7 +159,7 @@ export default function Plans() {
     try {
       const result = await activatePlan(plan.id)
       await refresh()
-      toast.success(result.alerts === null ? '计划已启用；提醒规则暂时无法读取' : `计划已启用，当前有 ${result.alerts.filter((rule) => rule.enabled).length} 条提醒`)
+      toast.success(result.alerts === null ? t('计划已启用；提醒规则暂时无法读取') : t('计划已启用，当前有 {count} 条提醒', { count: result.alerts.filter((rule) => rule.enabled).length }))
     } catch (exc) {
       toast.warn(getApiErrorMessage(exc))
     } finally {
@@ -167,24 +169,24 @@ export default function Plans() {
 
   const columns: Column<PlanItem>[] = [
     {
-      key: 'ticker', header: '标的', label: '标的',
+      key: 'ticker', header: t('标的'), label: t('标的'),
       render: (plan) => (
         <div className="flex min-w-0 max-w-[12.5rem] flex-col items-start py-1.5">
           <button
             type="button"
-            title={`打开计划：${nameOf(plan) ?? codeOf(plan.ticker)}`}
+            title={t('打开计划：{nameOf}', { nameOf: nameOf(plan) ?? codeOf(plan.ticker) })}
             onClick={() => openPlan(plan.id)}
             className={cx('max-w-full truncate rounded-sm text-left font-medium text-fg underline-offset-4 hover:text-accent hover:underline', focusRing)}
           >
             {nameOf(plan) ?? codeOf(plan.ticker)}
           </button>
           <span className="max-w-full truncate text-caption text-fg-3">
-            <Link to={stockHref(plan.ticker)} title="查看走势和持仓" className={cx('rounded-sm tabular-nums underline-offset-4 hover:text-accent hover:underline', focusRing)}>{plan.ticker}</Link>
-            {` · ${plan.account ?? '全部账户'}`}
+            <Link to={stockHref(plan.ticker)} title={t('查看走势和持仓')} className={cx('rounded-sm tabular-nums underline-offset-4 hover:text-accent hover:underline', focusRing)}>{plan.ticker}</Link>
+            {` · ${plan.account ?? t('全部账户')}`}
           </span>
           {plan.conflicts && plan.conflicts.length > 0 && (
-            <span className="text-caption text-warn" title="同一标的同一账户只能有一个启用中的计划；成交按最近启用的计划对照">
-              {`与计划 ${plan.conflicts.map((other) => `#${other}`).join('、')} 重复启用`}
+            <span className="text-caption text-warn" title={t('同一标的同一账户只能有一个启用中的计划；成交按最近启用的计划对照')}>
+              {t('与计划 {list} 重复启用', { list: plan.conflicts.map((other) => `#${other}`).join(t('、')) })}
             </span>
           )}
         </div>
@@ -192,17 +194,17 @@ export default function Plans() {
       sortValue: (plan) => plan.ticker,
     },
     {
-      key: 'status', header: '状态',
+      key: 'status', header: t('状态'),
       render: (plan) => { const chip = statusChip(plan); return <Badge tone={chip.tone}>{chip.label}</Badge> },
     },
     // The widths are what the columns need with a long name and five-digit prices: the list never scrolls sideways.
     // What a narrower table leaves out is in the plan's own drawer, the figures that are only planned first.
-    { key: 'entry', header: '入场区间', numeric: true, hideUnder: 1070, render: (plan) => shownOr(longLineOrNull((pick) => entryRange(plan, pick))) },
-    { key: 'stop', header: '止损', numeric: true, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.stop_price, plan.currency, pick, false))) },
-    { key: 'target', header: '目标', numeric: true, hideUnder: 740, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.target_price, plan.currency, pick, false))) },
-    { key: 'size', header: '计划仓位', numeric: true, hideUnder: 1150, render: (plan) => shownOr(longLineOrNull((pick) => plannedSize(plan, pick))) },
+    { key: 'entry', header: t('入场区间'), numeric: true, hideUnder: 1070, render: (plan) => shownOr(longLineOrNull((pick) => entryRange(plan, pick))) },
+    { key: 'stop', header: t('止损'), numeric: true, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.stop_price, plan.currency, pick, false))) },
+    { key: 'target', header: t('目标'), numeric: true, hideUnder: 740, render: (plan) => shownOr(longLineOrNull((pick) => planPrice(plan.target_price, plan.currency, pick, false))) },
+    { key: 'size', header: t('计划仓位'), numeric: true, hideUnder: 1150, render: (plan) => shownOr(longLineOrNull((pick) => plannedSize(plan, pick))) },
     {
-      key: 'price', header: '现价', numeric: true, hideBelow: 'md',
+      key: 'price', header: t('现价'), numeric: true, hideBelow: 'md',
       render: (plan) => {
         if (isEnded(plan.status)) return <NotCompared />
         const { detail, pending, failed } = marketOf(plan)
@@ -212,7 +214,7 @@ export default function Plans() {
       },
     },
     {
-      key: 'toStop', header: '距止损', numeric: true, hideBelow: 'md',
+      key: 'toStop', header: t('距止损'), numeric: true, hideBelow: 'md',
       render: (plan) => {
         if (isEnded(plan.status)) return <NotCompared />
         const { detail, pending, failed } = marketOf(plan)
@@ -221,7 +223,7 @@ export default function Plans() {
       },
     },
     {
-      key: 'toTarget', header: '距目标', numeric: true, hideUnder: 860,
+      key: 'toTarget', header: t('距目标'), numeric: true, hideUnder: 860,
       render: (plan) => {
         if (isEnded(plan.status)) return <NotCompared />
         const { detail, pending, failed } = marketOf(plan)
@@ -230,23 +232,23 @@ export default function Plans() {
       },
     },
     {
-      key: 'held', header: '持仓', numeric: true, hideUnder: 1230,
+      key: 'held', header: t('持仓'), numeric: true, hideUnder: 1230,
       render: (plan) => {
         if (isEnded(plan.status)) return <NotCompared />
         const { detail, pending, failed } = marketOf(plan)
         if (pending) return <Skeleton w={48} className="ml-auto" />
         if (failed) return <Unavailable title={failed} />
         const held = heldQuantity(detail?.market)
-        return held.text === '不可用' ? <Unavailable title={held.reason ?? undefined} /> : held.text
+        return held.text === UNAVAILABLE ? <Unavailable title={held.reason ?? undefined} /> : held.text
       },
     },
-    { key: 'loss', header: '最大亏损', numeric: true, hideUnder: 940, render: (plan) => <LossCell plan={plan} /> },
+    { key: 'loss', header: t('最大亏损'), numeric: true, hideUnder: 940, render: (plan) => <LossCell plan={plan} /> },
     {
-      key: 'review', header: '复查日', numeric: true, hideBelow: 'md',
+      key: 'review', header: t('复查日'), numeric: true, hideBelow: 'md',
       render: (plan) => {
         if (!plan.review_on) return <Unfilled />
         const due = plan.status === 'active' && plan.review_on <= today
-        return <span className={due ? 'text-warn' : undefined} title={due ? '已到复查日' : undefined}>{plan.review_on}</span>
+        return <span className={due ? 'text-warn' : undefined} title={due ? t('已到复查日') : undefined}>{plan.review_on}</span>
       },
       sortValue: (plan) => plan.review_on,
     },
@@ -256,7 +258,7 @@ export default function Plans() {
     const chip = statusChip(plan)
     const { detail, pending, failed } = marketOf(plan)
     const open = !isEnded(plan.status)
-    const unavailable: DistanceText = { text: '不可用', reason: failed, tone: 'neutral' }
+    const unavailable: DistanceText = { text: t('不可用'), reason: failed, tone: 'neutral' }
     const market = detail?.market
     const stop = failed ? unavailable : stopDistance(plan, market)
     const target = failed ? unavailable : targetDistance(plan, market)
@@ -271,23 +273,23 @@ export default function Plans() {
         </div>
         <p className="text-table text-fg-2"><LongValue value={longLine((pick) => planSummary(plan, pick))} /></p>
         <p className="text-table text-fg-3">
-          最大亏损 <span className={loss.muted ? undefined : 'text-fg-2'} title={loss.note ?? undefined}>{loss.text}</span>
-          {loss.estimated && <span className="ml-1 text-warn">估算</span>}
+          {t('最大亏损')}{' '}<span className={loss.muted ? undefined : 'text-fg-2'} title={loss.note ?? undefined}>{loss.text}</span>
+          {loss.estimated && <span className="ml-1 text-warn">{t('估算')}</span>}
         </p>
         {open && (
-          <div aria-label="当前行情" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-table text-fg-3">
+          <div aria-label={t('当前行情')} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-table text-fg-3">
             {pending ? <Skeleton w={160} /> : (
               <>
-                <span>现价 {failed ? <Unavailable title={failed} /> : <span className="text-fg-2"><PriceCell view={price} /></span>}</span>
-                <span className="inline-flex items-center gap-1">距止损 <DistanceCell value={stop} price={price} /></span>
-                <span className="inline-flex items-center gap-1">距目标 <DistanceCell value={target} price={price} /></span>
-                {!failed && held.text !== '不可用' && <span>{held.text}</span>}
+                <span>{t('现价')}{' '}{failed ? <Unavailable title={failed} /> : <span className="text-fg-2"><PriceCell view={price} /></span>}</span>
+                <span className="inline-flex items-center gap-1">{t('距止损')}{' '}<DistanceCell value={stop} price={price} /></span>
+                <span className="inline-flex items-center gap-1">{t('距目标')}{' '}<DistanceCell value={target} price={price} /></span>
+                {!failed && held.text !== UNAVAILABLE && <span>{held.text}</span>}
               </>
             )}
           </div>
         )}
         {plan.conflicts && plan.conflicts.length > 0 && (
-          <p className="text-table text-warn">{`与计划 ${plan.conflicts.map((other) => `#${other}`).join('、')} 重复启用`}</p>
+          <p className="text-table text-warn">{t('与计划 {list} 重复启用', { list: plan.conflicts.map((other) => `#${other}`).join(t('、')) })}</p>
         )}
       </div>
     )
@@ -295,40 +297,40 @@ export default function Plans() {
 
   const total = items?.length ?? 0
   // The rows on screen first, then what the filter leaves out.
-  const countLine = listing ? `${listing} 有 ${listed.length} 个计划${rows.length < listed.length ? `，显示${filterLabel}的 ${rows.length} 个` : ''}（全部标的共 ${total} 个）`
-    : rows.length < total ? `${filterLabel} ${rows.length} 个，全部 ${total} 个` : `共 ${total} 个计划`
+  const countLine = listing ? t('{listing} 有 {count} 个计划{countPart}（全部标的共 {total} 个）', { listing, count: listed.length, countPart: rows.length < listed.length ? t('，显示{filterLabel}的 {count} 个', { filterLabel, count: rows.length }) : '', total })
+    : rows.length < total ? t('{filterLabel} {count} 个，全部 {total} 个', { filterLabel, count: rows.length, total }) : t('共 {total} 个计划', { total })
   const noPlans = items !== undefined && total === 0
   // Without the plans or the holdings nobody knows which holding lacks a plan: nothing is listed then.
   const unplanned = useMemo(() => (items && feed.data ? unplannedHoldings(feed.data, items) : []), [items, feed.data])
 
   return (
     <Page className="gap-4 text-body text-fg">
-      <h1 className="sr-only">计划</h1>
+      <h1 className="sr-only">{t('计划')}</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
         {noPlans && unplanned.length > 0 ? (
           <div className="min-w-0 flex-1 basis-72">
-            <p className="text-title text-fg">还没有交易计划</p>
+            <p className="text-title text-fg">{t('还没有交易计划')}</p>
             <p className="max-w-[720px] text-table text-fg-3">{WHY}</p>
           </div>
         ) : <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl<PlanFilter> ariaLabel="计划筛选" options={FILTERS} value={filter} onChange={setChosen} />
+          <SegmentedControl<PlanFilter> ariaLabel={t('计划筛选')} options={FILTERS} value={filter} onChange={setChosen} />
           {listing && (
-            <Button size="sm" variant="secondary" icon={X} onClick={clearListing} title="显示所有标的的计划">
-              {`只看 ${listing}${listingAccount ? `（${listingAccount}）` : ''}`}
+            <Button size="sm" variant="secondary" icon={X} onClick={clearListing} title={t('显示所有标的的计划')}>
+              {t('只看 {listing}{listingAccountPart}', { listing, listingAccountPart: listingAccount ? t('（{listingAccount}）', { listingAccount }) : '' })}
             </Button>
           )}
         </div>}
-        <Button variant="primary" icon={Plus} disabledReason={reason} tipAlign="end" onClick={() => openForm({ mode: 'new' })}>新建计划</Button>
+        <Button variant="primary" icon={Plus} disabledReason={reason} tipAlign="end" onClick={() => openForm({ mode: 'new' })}>{t('新建计划')}</Button>
       </div>
 
       {list.isError && !items && (
-        <InlineAlert tone="warn" title="无法读取交易计划" action={<Button size="sm" variant="secondary" onClick={() => void list.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('无法读取交易计划')} action={<Button size="sm" variant="secondary" onClick={() => void list.refetch()}>{t('重试')}</Button>}>
           {getApiErrorMessage(list.error)}
         </InlineAlert>
       )}
       {list.isError && items && (
-        <InlineAlert tone="warn" title="计划列表可能不是最新" action={<Button size="sm" variant="secondary" onClick={() => void list.refetch()}>重试</Button>}>
-          {`显示的是 ${fmtTime(list.dataUpdatedAt, { timeZone: DISPLAY_ZONE, seconds: false })} 读到的列表，之后刷新失败：${getApiErrorMessage(list.error)}`}
+        <InlineAlert tone="warn" title={t('计划列表可能不是最新')} action={<Button size="sm" variant="secondary" onClick={() => void list.refetch()}>{t('重试')}</Button>}>
+          {t('显示的是 {dataUpdatedAt} 读到的列表，之后刷新失败：{getApiErrorMessage}', { dataUpdatedAt: fmtTime(list.dataUpdatedAt, { timeZone: DISPLAY_ZONE, seconds: false }), getApiErrorMessage: getApiErrorMessage(list.error) })}
         </InlineAlert>
       )}
 
@@ -336,15 +338,15 @@ export default function Plans() {
         <Panel>
           <EmptyState
             icon={ClipboardList}
-            title="还没有交易计划"
+            title={t('还没有交易计划')}
             description={WHY}
-            action={<Button variant="primary" icon={Plus} disabledReason={reason} onClick={() => openForm({ mode: 'new' })}>新建计划</Button>}
+            action={<Button variant="primary" icon={Plus} disabledReason={reason} onClick={() => openForm({ mode: 'new' })}>{t('新建计划')}</Button>}
           />
         </Panel>
       ) : !list.isError || items ? (
-        <Panel padding="none" title="交易计划" description="计划只用于记录和提醒，不会下单。">
+        <Panel padding="none" title={t('交易计划')} description={t('计划只用于记录和提醒，不会下单。')}>
           <DataTable
-            caption="交易计划"
+            caption={t('交易计划')}
             columns={columns}
             rows={rows}
             rowKey={(plan) => String(plan.id)}
@@ -356,7 +358,7 @@ export default function Plans() {
             rowActions={(plan) => (
               <>
                 {plan.status === 'draft' && (
-                  <Button size="sm" variant="ghost" loading={activating === plan.id} disabledReason={reason} onClick={() => void activate(plan)}>启用</Button>
+                  <Button size="sm" variant="ghost" loading={activating === plan.id} disabledReason={reason} onClick={() => void activate(plan)}>{tc('plan', '启用')}</Button>
                 )}
                 {plan.status === 'active' && (
                   <Button
@@ -365,21 +367,21 @@ export default function Plans() {
                     disabledReason={reason}
                     onClick={() => openEntry(buyDraft(plan, nameOf(plan)))}
                   >
-                    买入
+                    {t('买入')}
                   </Button>
                 )}
               </>
             )}
-            empty={<EmptyState title={emptyTitle} description={listing ? '换一个分类，或显示所有标的的计划。' : '换一个分类，或新建计划。'} />}
-            footer={items ? `${countLine}；距止损、距目标是价格要走多远才到，不是盈亏。` : undefined}
+            empty={<EmptyState title={emptyTitle} description={listing ? t('换一个分类，或显示所有标的的计划。') : t('换一个分类，或新建计划。')} />}
+            footer={items ? t('{countLine}；距止损、距目标是价格要走多远才到，不是盈亏。', { countLine }) : undefined}
           />
         </Panel>
       ) : null}
       {items && !listing && (unplanned.length > 0 || (noPlans && feed.isPending)) && (
         <Panel
           padding="none"
-          title={feed.data ? `${unplanned.length} 项持仓还没有计划` : '没有计划的持仓'}
-          description="按占比（占整个组合）从大到小；「写计划」会带入标的、账户和现有股数。"
+          title={feed.data ? t('{count} 项持仓还没有计划', { count: unplanned.length }) : t('没有计划的持仓')}
+          description={t('按占比（占整个组合）从大到小；「写计划」会带入标的、账户和现有股数。')}
         >
           <UnplannedHoldings holdings={unplanned} loading={feed.isPending} />
         </Panel>

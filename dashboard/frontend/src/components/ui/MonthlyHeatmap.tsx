@@ -4,6 +4,8 @@ import { pnlDirection, pnlHeatClass, pnlTextClass } from '@/lib/pnlColor'
 import { cx, focusRing, focusRingInset, numeric } from './cx'
 import { useWidth } from './chartHooks'
 import { useMediaQuery } from './hooks'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export interface HeatmapMonth {
   /** 1 to 12. */
@@ -32,7 +34,7 @@ export interface MonthlyHeatmapProps {
 }
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-const LEGEND = ['1% 以内', '1–3%', '3–6%', '6% 以上']
+const LEGEND = [t('1% 以内'), '1–3%', '3–6%', t('6% 以上')]
 
 /** Twelve months side by side need this many pixels; under it a year is rows of six, on a phone rows of four. */
 const TWELVE = 720
@@ -64,7 +66,7 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
 
   const cell = (year: number, month: HeatmapMonth, inset: boolean) => {
     const text = month.ratio === null ? '—' : fmtRatio(month.ratio, { signed: true }).text
-    const words = `${year} 年 ${month.month} 月 ${month.ratio === null ? '不可用' : text}${month.partial ? '（不是整月）' : ''}`
+    const words = t('{year} 年 {month} 月 {ratioPart}{partialPart}', { year, month: month.month, ratioPart: month.ratio === null ? t('不可用') : text, partialPart: month.partial ? t('（不是整月）') : '' })
     const look = cx(
       'relative flex h-9 w-full items-center justify-center rounded-md text-caption coarse:h-11', numeric,
       inset && 'h-12 flex-col leading-4 coarse:h-12',
@@ -74,12 +76,12 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
     )
     const content = (
       <>
-        {inset && <span>{month.month}月</span>}
+        {inset && <span>{tx('{month}月', { month: month.month })}</span>}
         <span className={inset ? 'font-medium' : undefined}>{text}</span>
       </>
     )
-    const title = [month.title, month.partial ? '不是整月' : ''].filter(Boolean).join(' · ') || undefined
-    if (!onSelect) return <span className={look} title={title}>{content}{month.partial && <span className="sr-only">（不是整月）</span>}</span>
+    const title = [month.title, month.partial ? t('不是整月') : ''].filter(Boolean).join(' · ') || undefined
+    if (!onSelect) return <span className={look} title={title}>{content}{month.partial && <span className="sr-only">{t('（不是整月）')}</span>}</span>
     return (
       <button
         type="button"
@@ -95,7 +97,7 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
 
   const key = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-fg-3">
-      <span>颜色深浅按涨跌幅度</span>
+      <span>{t('颜色深浅按涨跌幅度')}</span>
       <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {LEGEND.map((text, index) => (
           <li key={text} className="inline-flex items-center gap-1.5">
@@ -110,7 +112,7 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
       {partial && (
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="h-3 w-3 rounded-sm outline-dashed outline-1 -outline-offset-1 outline-line-input/60" />
-          不是整月
+          {t('不是整月')}
         </span>
       )}
     </div>
@@ -120,10 +122,10 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
     return (
       <div ref={box} role="group" aria-label={caption} className={cx('flex min-w-0 flex-col gap-4', className)}>
         {rows.map((row) => (
-          <section key={row.year} aria-label={`${row.year} 年`}>
+          <section key={row.year} aria-label={t('{year} 年', { year: row.year })}>
             <p className={cx('mb-1 flex items-baseline justify-between text-table', numeric)}>
               <span className="font-medium text-fg">{row.year}</span>
-              <span><span className="mr-2 text-fg-3">全年</span><Total value={row.total} /></span>
+              <span><span className="mr-2 text-fg-3">{t('全年')}</span><Total value={row.total} /></span>
             </p>
             <div className={cx('grid gap-0.5', across === 4 ? 'grid-cols-4' : 'grid-cols-6')}>
               {filled(row, across).map((month) => {
@@ -144,9 +146,9 @@ export function MonthlyHeatmap({ caption, rows, onSelect, className }: MonthlyHe
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="text-caption text-fg-3">
-            <th scope="col" className="w-14 pb-1 text-left font-medium">年份</th>
-            {MONTHS.map((month) => <th key={month} scope="col" className="pb-1 text-center font-medium">{month}月</th>)}
-            <th scope="col" className="w-20 pb-1 pr-1 text-right font-medium">全年</th>
+            <th scope="col" className="w-14 pb-1 text-left font-medium">{t('年份')}</th>
+            {MONTHS.map((month) => <th key={month} scope="col" className="pb-1 text-center font-medium">{tx('{month}月', { month })}</th>)}
+            <th scope="col" className="w-20 pb-1 pr-1 text-right font-medium">{t('全年')}</th>
           </tr>
         </thead>
         <tbody>

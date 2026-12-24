@@ -23,13 +23,15 @@ import {
   SHOWN_EVENTS, confirmElsewhere, confirmFailure, eventLineShown, isOutdated, ledgerErrorText, movedToDayEnd, proposalStatus, receiptMessage,
   shownEvents, warningText,
 } from '@/features/ledger/review'
-import { markWarns, noteMarks, tickerNames } from '@/features/ledger/events'
+import { markText, markWarns, noteMarks, tickerNames } from '@/features/ledger/events'
 import type { Proposal, Receipt } from '@/features/ledger/types'
 import { useAppMode } from '@/components/shell/useAppMode'
 import type { LedgerReviewProps } from '@/components/shell/PendingTray'
 import { ChangesTable } from './ChangesTable'
 import { PlanCheck } from './PlanCheck'
 import { invalidateLedger, useLedger, useLedgerEvents, useProposal } from './useLedger'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** Stands in while there is no proposal yet (the review hook needs one on every render); never shown or sent. */
 export const NO_PROPOSAL: Proposal = {
@@ -77,10 +79,10 @@ export interface ReviewState {
   unconfirmable?: boolean
 }
 
-const UNKNOWN_TEXT = '确认请求没有得到回应，无法确定是否已入账。请刷新后核对流水，不要重复提交。'
-const STILL_PENDING = '确认请求没有送达，这份预览仍未入账。可以再次确认：同一份预览不会重复入账。'
-const GONE = '这份预览已不存在（已放弃或已失效），没有入账。'
-const EXPIRED = '这份预览超过 2 小时没有确认，已失效，没有入账。请重新预览。'
+const UNKNOWN_TEXT = t('确认请求没有得到回应，无法确定是否已入账。请刷新后核对流水，不要重复提交。')
+const STILL_PENDING = t('确认请求没有送达，这份预览仍未入账。可以再次确认：同一份预览不会重复入账。')
+const GONE = t('这份预览已不存在（已放弃或已失效），没有入账。')
+const EXPIRED = t('这份预览超过 2 小时没有确认，已失效，没有入账。请重新预览。')
 
 /** Confirm and discard for one preview, shared by the review body and the buttons wherever they sit. */
 export function useProposalReview(proposal: Proposal, options: ReviewOptions = {}): ReviewState {
@@ -107,7 +109,7 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
     setReceipts((current) => ({ ...current, [id]: receipt }))
     const mine = shown.current === id
     if (how === 'confirmed') toast.success(receiptMessage(receipt), { action: mine ? latest.current.toastAction?.(receipt) : undefined })
-    else toast.info(`这份方案已经入账：${receiptMessage(receipt)}`)
+    else toast.info(t('这份方案已经入账：{receiptMessage}', { receiptMessage: receiptMessage(receipt) }))
     if (mine) {
       setOutcome(null)
       latest.current.onConfirmed?.(receipt)
@@ -150,7 +152,7 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
     networkMode: 'always',
     onSuccess: async (_, id) => {
       if (shown.current === id) {
-        toast.info('已放弃这份预览，没有入账')
+        toast.info(t('已放弃这份预览，没有入账'))
         latest.current.onDiscarded?.()
       }
       await invalidateLedger(client)
@@ -182,7 +184,7 @@ export function useProposalReview(proposal: Proposal, options: ReviewOptions = {
   const confirming = (confirm.isPending && confirm.variables === proposal.id) || own?.state === 'checking'
   const discarding = discard.isPending && discard.variables === proposal.id
   const discardError = discard.error && discard.variables === proposal.id
-    ? (httpStatus(discard.error) === 409 ? '这份方案已经入账，不能放弃。' : ledgerErrorText(getApiErrorMessage(discard.error)))
+    ? (httpStatus(discard.error) === 409 ? t('这份方案已经入账，不能放弃。') : ledgerErrorText(getApiErrorMessage(discard.error)))
     : null
   const outdated = !done && isOutdated(proposal.revision, ledger.data?.revision)
   const expired = !done && Boolean(proposal.expired)
@@ -254,7 +256,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
   const shown = shownEvents(proposal.events, expanded)
   const outcome = review.outcome
   return (
-    <section aria-label="核对入账" className={cx('flex min-w-0 flex-col gap-4 text-body', className)}>
+    <section aria-label={t('核对入账')} className={cx('flex min-w-0 flex-col gap-4 text-body', className)}>
       <div className="flex flex-col gap-1">
         <p className={cx('font-medium', review.done ? 'text-accent' : 'text-fg', numeric)}>
           {review.done && <Check size={16} aria-hidden className="mr-1 inline-block align-[-3px]" />}
@@ -269,7 +271,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
                   <LongValue value={eventLineShown(event, lookup, names)} />
                   {marks.length > 0 && (
                     <span className="mt-0.5 flex flex-wrap gap-1">
-                      {marks.map((mark) => <Badge key={mark} tone={markWarns(mark) ? 'warn' : 'neutral'}>{mark}</Badge>)}
+                      {marks.map((mark) => <Badge key={mark} tone={markWarns(mark) ? 'warn' : 'neutral'}>{markText(mark)}</Badge>)}
                     </span>
                   )}
                 </li>
@@ -279,7 +281,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
         )}
         {proposal.events.length > SHOWN_EVENTS && (
           <Button size="sm" variant="ghost" className="self-start text-accent hover:text-accent" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-            {expanded ? `只显示前 ${SHOWN_EVENTS} 笔` : `显示全部 ${proposal.events.length} 笔`}
+            {expanded ? t('只显示前 {SHOWN_EVENTS} 笔', { SHOWN_EVENTS }) : t('显示全部 {count} 笔', { count: proposal.events.length })}
           </Button>
         )}
       </div>
@@ -288,7 +290,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
       {moved && <p className={cx('text-table text-fg-2', numeric)}>{moved}</p>}
 
       {proposal.warnings.length > 0 && (
-        <ul aria-label="提示" className="flex flex-col gap-1 text-table text-warn">
+        <ul aria-label={t('提示')} className="flex flex-col gap-1 text-table text-warn">
           {proposal.warnings.map((warning) => (
             <li key={warning} className="flex items-start gap-1.5">
               <AlertTriangle size={14} aria-hidden className="mt-[3px] shrink-0" />
@@ -302,24 +304,24 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
       {extra}
 
       {review.outdated && (
-        <InlineAlert tone="warn" title="预览已过期">
-          账本在这次预览之后有了变化，确认前请{onBack ? '返回修改后' : ''}重新预览。
+        <InlineAlert tone="warn" title={t('预览已过期')}>
+          {tx('账本在这次预览之后有了变化，确认前请{onBackPart}重新预览。', { onBackPart: onBack ? t('返回修改后') : '' })}
         </InlineAlert>
       )}
       {outcome?.state === 'checking' && (
-        <p role="status" className="text-table text-fg-2">没有收到确认结果，正在向账本核对这份预览是否已入账…</p>
+        <p role="status" className="text-table text-fg-2">{t('没有收到确认结果，正在向账本核对这份预览是否已入账…')}</p>
       )}
       {outcome?.state === 'unknown' && (
         <InlineAlert
           tone="warn"
-          title="结果未知"
-          action={review.recheck ? <Button size="sm" variant="ghost" onClick={review.recheck}>重新核对</Button> : undefined}
+          title={t('结果未知')}
+          action={review.recheck ? <Button size="sm" variant="ghost" onClick={review.recheck}>{t('重新核对')}</Button> : undefined}
         >
           {UNKNOWN_TEXT}
         </InlineAlert>
       )}
       {review.error && (
-        <InlineAlert tone="warn" title={review.done ? undefined : outcome?.state === 'not_booked' ? '未入账' : '没有入账'}>{review.error}</InlineAlert>
+        <InlineAlert tone="warn" title={review.done ? undefined : outcome?.state === 'not_booked' ? t('未入账') : t('没有入账')}>{review.error}</InlineAlert>
       )}
       {actions && (
         <div className="flex flex-wrap justify-end gap-2">
@@ -384,7 +386,7 @@ function useFreshActivation(armKey: string) {
 
 /** 返回修改 or 放弃, then 确认入账 (已入账 once booked). Enter on the focused 确认入账 confirms. */
 export const ProposalReviewActions = forwardRef<HTMLButtonElement, ProposalReviewActionsProps>(function ProposalReviewActions(
-  { review, onBack, discardLabel = '放弃' }, ref,
+  { review, onBack, discardLabel = t('放弃') }, ref,
 ) {
   const busy = review.confirming || review.discarding
   const guard = useFreshActivation(review.proposal.id)
@@ -407,7 +409,7 @@ export const ProposalReviewActions = forwardRef<HTMLButtonElement, ProposalRevie
   return (
     <>
       {onBack ? (
-        <Button variant="ghost" disabled={busy} onClick={onBack}>返回修改</Button>
+        <Button variant="ghost" disabled={busy} onClick={onBack}>{t('返回修改')}</Button>
       ) : !review.done && (
         <Button
           variant="ghost"
@@ -420,7 +422,7 @@ export const ProposalReviewActions = forwardRef<HTMLButtonElement, ProposalRevie
         </Button>
       )}
       <Button ref={ref} {...confirmProps} aria-keyshortcuts="Enter">
-        {review.done ? '已入账' : '确认入账'}
+        {review.done ? t('已入账') : t('确认入账')}
       </Button>
     </>
   )
@@ -434,14 +436,14 @@ export function LedgerProposalReview({ proposalId, onDone }: LedgerReviewProps) 
   const query = useProposal(proposalId)
   if (query.isPending) {
     return (
-      <div role="status" aria-label="正在读取方案" className="flex flex-col gap-2 py-2">
+      <div role="status" aria-label={t('正在读取方案')} className="flex flex-col gap-2 py-2">
         <Skeleton lines={3} />
       </div>
     )
   }
   if (query.isError || !query.data) {
     return (
-      <InlineAlert tone="warn" action={<Button size="sm" variant="ghost" onClick={() => void query.refetch()}>重试</Button>}>
+      <InlineAlert tone="warn" action={<Button size="sm" variant="ghost" onClick={() => void query.refetch()}>{t('重试')}</Button>}>
         {ledgerErrorText(getApiErrorMessage(query.error))}
       </InlineAlert>
     )

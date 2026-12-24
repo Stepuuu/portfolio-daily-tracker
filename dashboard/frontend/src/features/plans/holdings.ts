@@ -6,6 +6,7 @@ import type { TodayPayload } from '../today/types.ts'
 import type { PlanForm } from './form.ts'
 import type { Plan } from './types.ts'
 import { isEnded, plansOfListing, sameListing } from './view.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface UnplannedHolding {
   ticker: string
@@ -36,7 +37,7 @@ export function unplannedHoldings(today: Accounts, plans: Pick<Plan, 'ticker' | 
       account: account.name,
       quantity: row.quantity,
       weight: row.weight_pct,
-      estimated: row.estimated ? row.estimated_reason ?? '价格或汇率未经核实' : null,
+      estimated: row.estimated ? row.estimated_reason ?? t('价格或汇率未经核实') : null,
       pnlPct: row.total_pnl_pct,
     })))
     .sort((a, b) => (a.weight === null || b.weight === null

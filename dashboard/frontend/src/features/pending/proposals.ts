@@ -4,6 +4,7 @@
 import { fmtMoney, fmtQty } from '../../lib/format.ts'
 import { CORRECTION_MARK } from '../ledger/events.ts'
 import { LEDGER_KIND_LABEL, kindLabel } from '../ledger/kinds.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface LedgerEvent {
   id?: string
@@ -74,13 +75,13 @@ export function describeLedgerEvent(event: LedgerEvent): string {
   switch (event.kind) {
     case 'buy':
     case 'sell':
-      text = [kind, subject, event.quantity ? `${fmtQty(event.quantity)} 股` : ''].filter(Boolean).join(' ')
+      text = [kind, subject, event.quantity ? t('{quantity} 股', { quantity: fmtQty(event.quantity) }) : ''].filter(Boolean).join(' ')
       break
     case 'opening':
       text = [kind, event.account].filter(Boolean).join(' ')
       break
     case 'reverse':
-      text = '冲销一笔记录'
+      text = t('冲销一笔记录')
       break
     default:
       text = [kind, subject, money].filter(Boolean).join(' ')
@@ -91,21 +92,21 @@ export function describeLedgerEvent(event: LedgerEvent): string {
 /** One line for a proposal: its first event, plus "等 3 笔" when there are more. */
 export function describeLedgerProposal(proposal: LedgerProposal): string {
   const [first] = proposal.events
-  if (!first) return '空方案'
+  if (!first) return t('空方案')
   const rest = proposal.events.length - 1
   // 流水 › 更正: the reversal and the entry that replaces it are one correction, not two bookings.
-  if (rest === 1 && first.kind === 'reverse' && proposal.events[1].note?.includes(`〔${CORRECTION_MARK} `)) return `更正 ${describeLedgerEvent(proposal.events[1])}`
+  if (rest === 1 && first.kind === 'reverse' && proposal.events[1].note?.includes(`〔${CORRECTION_MARK} `)) return t('更正 {describeLedgerEvent}', { describeLedgerEvent: describeLedgerEvent(proposal.events[1]) })
   if (first.kind === 'opening') {
     const accounts = new Set(proposal.events.filter((event) => event.kind === 'opening').map((event) => event.account))
-    if (accounts.size > 1 && rest + 1 === accounts.size) return `${first.date.slice(5)} 期初余额 · ${accounts.size} 个账户`
+    if (accounts.size > 1 && rest + 1 === accounts.size) return t('{date} 期初余额 · {count} 个账户', { date: first.date.slice(5), count: accounts.size })
   }
-  return rest > 0 ? `${describeLedgerEvent(first)} 等 ${proposal.events.length} 笔` : describeLedgerEvent(first)
+  return rest > 0 ? t('{describeLedgerEvent} 等 {count} 笔', { describeLedgerEvent: describeLedgerEvent(first), count: proposal.events.length }) : describeLedgerEvent(first)
 }
 
 export type PendingGroup = 'ledger' | 'alert' | 'plan' | 'lesson' | 'watchlist' | 'other'
 
 export const GROUP_LABEL: Record<PendingGroup, string> = {
-  ledger: '账本', alert: '提醒', plan: '计划', lesson: '教训', watchlist: '自选', other: '其他',
+  ledger: t('账本'), alert: t('提醒'), plan: t('计划'), lesson: t('教训'), watchlist: t('自选'), other: t('其他'),
 }
 
 const KIND_GROUP: [RegExp, PendingGroup][] = [
@@ -142,7 +143,7 @@ export interface ListRead {
 export type PendingList = 'ledger' | 'generic'
 
 /** How a list that could not be read is named in its 不可用 line. */
-export const LIST_LABEL: Record<PendingList, string> = { ledger: '账本方案', generic: '提醒、计划等方案' }
+export const LIST_LABEL: Record<PendingList, string> = { ledger: t('账本方案'), generic: t('提醒、计划等方案') }
 
 /**
  * What the tray may say. "Nothing waiting" only when both lists answered with nothing; while one is still
@@ -159,9 +160,9 @@ export function trayView(lists: Record<PendingList, ListRead>): { empty: boolean
 
 /** "助手", "例行任务", "手动": where a generic proposal came from (`source` is `agent:chat`, `routine:…`). */
 export function sourceLabel(source: string): string {
-  if (source.startsWith('agent')) return '助手'
-  if (source.startsWith('routine')) return '例行任务'
-  if (source.startsWith('import')) return '导入'
+  if (source.startsWith('agent')) return t('助手')
+  if (source.startsWith('routine')) return t('例行任务')
+  if (source.startsWith('import')) return t('导入')
   return source
 }
 

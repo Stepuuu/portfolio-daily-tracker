@@ -36,6 +36,7 @@ from core.alerts import events, monitor, rules, view
 from core.market.runtime import get_market_runtime
 from core.market.search import identity_key
 from core.market.today import moment
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -52,7 +53,7 @@ def attempt(operation):
     except sqlite3.OperationalError as exc:
         if 'locked' not in str(exc) and 'busy' not in str(exc):
             raise
-        raise HTTPException(503, '系统正忙，暂时无法处理。请稍后重试。') from None
+        raise HTTPException(503, msg('系统正忙，暂时无法处理。请稍后重试。')) from None
 
 
 def _with_market(items, quotes: bool = True):

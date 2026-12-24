@@ -16,13 +16,15 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import { OpeningFields } from '@/components/ledger/OpeningFields'
 import { ProposalReview } from '@/components/ledger/ProposalReview'
 import { useLedger } from '@/components/ledger/useLedger'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export function OpeningForm({ onConfirmed }: { onConfirmed: () => void }) {
   const { readOnlyReason } = useAppMode()
   const ledger = useLedger()
   const accounts = useMemo(() => Object.keys(ledger.data?.accounts ?? {}), [ledger.data])
   const [values, setValues] = useState<EntryValues>(() => emptyValues({
-    kind: 'opening', account: accounts.length ? '' : '主账户', date: zonedToday(),
+    kind: 'opening', account: accounts.length ? '' : t('主账户'), date: zonedToday(),
   }))
   const [errors, setErrors] = useState<EntryErrors>({})
   const [busy, setBusy] = useState(false)
@@ -59,7 +61,7 @@ export function OpeningForm({ onConfirmed }: { onConfirmed: () => void }) {
 
   if (proposal) {
     return (
-      <Panel title={booked ? '已入账' : '核对期初余额'} description={booked ? undefined : '确认后账本启用；之后的买卖、分红和出入金都从记一笔录入。'}>
+      <Panel title={booked ? t('已入账') : t('核对期初余额')} description={booked ? undefined : t('确认后账本启用；之后的买卖、分红和出入金都从记一笔录入。')}>
         <ProposalReview
           proposal={proposal}
           actions
@@ -74,28 +76,28 @@ export function OpeningForm({ onConfirmed }: { onConfirmed: () => void }) {
   }
 
   return (
-    <Panel title="新建账户" description="账户名、期初日期，以及那一天的现金、持仓和累计净投入。">
+    <Panel title={t('新建账户')} description={t('账户名、期初日期，以及那一天的现金、持仓和累计净投入。')}>
       <form onSubmit={(event) => void preview(event)} noValidate className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="账户名称" required error={errors.account}>
+          <Field label={t('账户名称')} required error={errors.account}>
             <Input value={values.account} maxLength={240} onChange={(event) => patch({ account: event.target.value })} />
           </Field>
-          <Field label="期初日期" required hint="之后的交易记在这一天之后" error={errors.date}>
+          <Field label={t('期初日期')} required hint={t('之后的交易记在这一天之后')} error={errors.date}>
             <DateInput value={values.date} onChange={(event) => patch({ date: event.target.value })} />
           </Field>
         </div>
         <OpeningFields values={values} onChange={patch} errors={errors} />
         {foreign ? (
-          <p className="text-table text-fg-2">有港币、美元现金或非人民币持仓时，累计净投入请按实际转入的人民币本金填写。</p>
+          <p className="text-table text-fg-2">{t('有港币、美元现金或非人民币持仓时，累计净投入请按实际转入的人民币本金填写。')}</p>
         ) : estimate !== null && decSign(estimate) !== 0 && (
           <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-table text-fg-2', numeric)}>
-            <span>累计净投入建议：<LongValue value={draftValueText('money', estimate)} />（{ESTIMATE_LABEL}）</span>
-            <Button size="sm" variant="ghost" onClick={() => patch({ contributed: estimate })}>填入建议值</Button>
+            <span>{tx('累计净投入建议：{longValue}（{ESTIMATE_LABEL}）', { longValue: <LongValue value={draftValueText('money', estimate)} />, ESTIMATE_LABEL })}</span>
+            <Button size="sm" variant="ghost" onClick={() => patch({ contributed: estimate })}>{t('填入建议值')}</Button>
           </div>
         )}
-        {failure && <InlineAlert tone="warn" title="无法预览">{failure}</InlineAlert>}
+        {failure && <InlineAlert tone="warn" title={t('无法预览')}>{failure}</InlineAlert>}
         <div>
-          <Button type="submit" variant="primary" icon={Eye} loading={busy} disabledReason={readOnlyReason}>预览入账</Button>
+          <Button type="submit" variant="primary" icon={Eye} loading={busy} disabledReason={readOnlyReason}>{t('预览入账')}</Button>
         </div>
       </form>
     </Panel>

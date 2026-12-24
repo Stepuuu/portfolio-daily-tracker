@@ -35,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Callable, Dict, List, Optional
 
 from core import desk_store
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
@@ -107,8 +108,8 @@ class _Ledger:
             self.state = confirmed_state(timeout=2)
         except Exception as exc:
             logger.warning('setup status could not read the ledger: %s', type(exc).__name__)
-            reason = exc.reason if isinstance(exc, LedgerUnavailable) else '请稍后重试'
-            self.error = f'暂时读不到账本：{reason}。'
+            reason = exc.reason if isinstance(exc, LedgerUnavailable) else msg('请稍后重试')
+            self.error = msg('暂时读不到账本：{reason}。', reason=reason)
 
     @property
     def accounts(self) -> List[str]:
@@ -116,24 +117,25 @@ class _Ledger:
 
 
 def opening_item(ledger: _Ledger) -> dict:
-    label = '账户与期初余额'
+    label = msg('账户与期初余额')
     if ledger.error:
         return item('opening', label, UNAVAILABLE, ledger.error)
     if ledger.accounts:
-        names = '、'.join(ledger.accounts[:3]) + (f' 等 {len(ledger.accounts)} 个' if len(ledger.accounts) > 3 else '')
-        return item('opening', label, DONE, f'已有期初余额：{names}（账本版本 {ledger.state["revision"]}）。',
-                    link('查看账本', '/ledger'))
-    return item('opening', label, TODO, '还没有期初余额：新建账户、导入券商文件或迁移旧版持仓后，今日页才会显示持仓。',
-                link('设置期初', '/setup?step=account'))
+        names = msg('、').join(ledger.accounts[:3]) + (msg(' 等 {count} 个', count=len(ledger.accounts)) if len(ledger.accounts) > 3 else '')
+        return item('opening', label, DONE, msg('已有期初余额：{names}（账本版本 {revision}）。', names=names,
+                                                revision=ledger.state["revision"]),
+                    link(msg('查看账本'), '/ledger'))
+    return item('opening', label, TODO, msg('还没有期初余额：新建账户、导入券商文件或迁移旧版持仓后，今日页才会显示持仓。'),
+                link(msg('设置期初'), '/setup?step=account'))
 
 
 def legacy_item(ledger: _Ledger) -> dict:
     from core import legacy_migration
-    label = '旧版持仓文件'
+    label = msg('旧版持仓文件')
     found = legacy_migration.find()
     if not found:
-        return item('legacy', label, DONE, '没有发现旧版持仓文件，无需迁移。')
-    files = '、'.join(f'{entry["file"]}' + (f'（共 {entry["count"]} 个日期）' if entry['count'] > 1 else '')
+        return item('legacy', label, DONE, msg('没有发现旧版持仓文件，无需迁移。'))
+    files = msg('、').join(f'{entry["file"]}' + (msg('（共 {count} 个日期）', count=entry["count"]) if entry['count'] > 1 else '')
                      for entry in found)
     try:
         if ledger.error:
@@ -142,36 +144,37 @@ def legacy_item(ledger: _Ledger) -> dict:
         left = legacy_migration.pending(set(ledger.accounts), moved)
     except Exception as exc:
         logger.warning('setup status could not read the ledger events: %s', type(exc).__name__)
-        return item('legacy', label, UNAVAILABLE, f'发现 {files}，暂时读不到账本，无法确认是否已迁移。')
+        return item('legacy', label, UNAVAILABLE, msg('发现 {files}，暂时读不到账本，无法确认是否已迁移。', files=files))
     if not left:
         if moved:
-            accounts = '、'.join(sorted({entry['account'] for entry in moved}))
-            return item('legacy', label, DONE, f'已迁移到账本（{accounts}，期初日期 {moved[0]["date"]}）；原文件保持不变，不再读取。',
-                        link('查看账本', '/ledger'))
-        return item('legacy', label, DONE, f'发现 {files}，其中的账户都已在账本中，无需迁移；原文件保持不变，不再读取。')
+            accounts = msg('、').join(sorted({entry['account'] for entry in moved}))
+            return item('legacy', label, DONE, msg('已迁移到账本（{accounts}，期初日期 {date}）；原文件保持不变，不再读取。', accounts=accounts,
+                                                   date=moved[0]["date"]),
+                        link(msg('查看账本'), '/ledger'))
+        return item('legacy', label, DONE, msg('发现 {files}，其中的账户都已在账本中，无需迁移；原文件保持不变，不再读取。', files=files))
     # Every source or account not migrated yet stays on offer, also after another one was opened or migrated.
-    rest = '；'.join(entry['file'] + (f'（{"、".join(entry["accounts"])}）' if entry['accounts'] else '') for entry in left)
+    rest = msg('；').join(entry['file'] + (msg('（{list}）', list=msg('、').join(entry["accounts"])) if entry['accounts'] else '') for entry in left)
     if ledger.accounts:
-        return item('legacy', label, OPTIONAL, f'还没有迁移：{rest}。账本已经启用，旧文件不会再被读取；需要时可以把这些账户迁移到账本。',
-                    link('迁移旧版持仓', '/setup?step=account&start=legacy'))
-    return item('legacy', label, TODO, f'发现 {files}，还没有迁移到账本。', link('预览迁移', '/setup?step=account&start=legacy'))
+        return item('legacy', label, OPTIONAL, msg('还没有迁移：{rest}。账本已经启用，旧文件不会再被读取；需要时可以把这些账户迁移到账本。', rest=rest),
+                    link(msg('迁移旧版持仓'), '/setup?step=account&start=legacy'))
+    return item('legacy', label, TODO, msg('发现 {files}，还没有迁移到账本。', files=files), link(msg('预览迁移'), '/setup?step=account&start=legacy'))
 
 
 def fees_item(ledger: _Ledger) -> dict:
     from core import account_profiles
-    label = '账户费率'
+    label = msg('账户费率')
     if ledger.error:
         return item('fees', label, UNAVAILABLE, ledger.error)
     if not ledger.accounts:
-        return item('fees', label, TODO, '建立账户后，核对它的费率：记一笔会按费率预填费用估算。',
-                    link('设置费率', '/setup?step=fees'))
+        return item('fees', label, TODO, msg('建立账户后，核对它的费率：记一笔会按费率预填费用估算。'),
+                    link(msg('设置费率'), '/setup?step=fees'))
     saved = {profile['account'] for profile in account_profiles.list()}
     missing = [name for name in ledger.accounts if name not in saved]
     if not missing:
-        return item('fees', label, DONE, f'{len(ledger.accounts)} 个账户的费率都已核对保存。', link('修改费率', '/setup?step=fees'))
-    return item('fees', label, TODO, f'还没有核对：{"、".join(missing[:3])}{" 等" if len(missing) > 3 else ""}。'
-                                     '未核对的账户按预设（佣金万2.5、最低 5 元）估算。',
-                link('核对费率', '/setup?step=fees'))
+        return item('fees', label, DONE, msg('{count} 个账户的费率都已核对保存。', count=len(ledger.accounts)), link(msg('修改费率'), '/setup?step=fees'))
+    return item('fees', label, TODO, msg('还没有核对：{list}{extra}。未核对的账户按预设（佣金万2.5、最低 5 元）估算。',
+                                         list=msg('、').join(missing[:3]), extra=msg(' 等') if len(missing) > 3 else ""),
+                link(msg('核对费率'), '/setup?step=fees'))
 
 
 def _quote_time(quote) -> str:
@@ -185,22 +188,22 @@ def _source_order(names) -> str:
     from core.market.quotes import SOURCE_NAMES
     shown = [SOURCE_NAMES.get(name, name) for name in names]
     if len(shown) == 1:
-        return f'只用{shown[0]}'
-    return f'依次使用{"、".join(shown)}，前一个取不到价格时问下一个'
+        return msg('只用{shown}', shown=shown[0])
+    return msg('依次使用{list}，前一个取不到价格时问下一个', list=msg('、').join(shown))
 
 
 def quotes_item(ledger: _Ledger, probe: bool) -> dict:
     from core.market.quotes import SOURCE_NAMES
     from core.market.runtime import fake_requested, get_market_runtime
-    label = '行情源'
+    label = msg('行情源')
     current = mode()
     if current == 'demo':
-        return item('quotes', label, DONE, '演示模式使用虚构行情（fake_quotes.json），不连接真实行情源。')
+        return item('quotes', label, DONE, msg('演示模式使用虚构行情（fake_quotes.json），不连接真实行情源。'))
     if fake_requested():
-        return item('quotes', label, DONE, '使用模拟行情（TRACKER_QUOTE_SOURCE=fake）：读取 fake_quotes.json，不连接真实行情源。',
-                    command('改用真实行情：去掉这一行后重启后端', 'TRACKER_QUOTE_SOURCE=fake'))
+        return item('quotes', label, DONE, msg('使用模拟行情（TRACKER_QUOTE_SOURCE=fake）：读取 fake_quotes.json，不连接真实行情源。'),
+                    command(msg('改用真实行情：去掉这一行后重启后端'), 'TRACKER_QUOTE_SOURCE=fake'))
     if not probe:
-        return item('quotes', label, UNAVAILABLE, '这次没有检查行情源。')
+        return item('quotes', label, UNAVAILABLE, msg('这次没有检查行情源。'))
     held = [ticker for account in (ledger.state or {}).get('accounts', {}).values() for ticker in account['positions']]
     ticker = held[0] if held else PROBE_TICKER
     runtime = get_market_runtime()
@@ -211,48 +214,52 @@ def quotes_item(ledger: _Ledger, probe: bool) -> dict:
         quote = future.result(timeout=QUOTE_PROBE_SECONDS)
     except FutureTimeout:
         # Eastmoney and Tencent are reached directly unless told otherwise; Yahoo through HTTPS_PROXY.
-        return item('quotes', label, TODO, f'行情源在 {QUOTE_PROBE_SECONDS} 秒内没有回应。检查网络或代理后刷新这一项。',
-                    command('东方财富或腾讯只能经代理访问时，写入需要的那一行', 'TRACKER_EASTMONEY_PROXY=1\nTRACKER_TENCENT_PROXY=1'))
+        return item('quotes', label, TODO, msg('行情源在 {quote_probe_seconds} 秒内没有回应。检查网络或代理后刷新这一项。',
+                                               quote_probe_seconds=QUOTE_PROBE_SECONDS),
+                    command(msg('东方财富或腾讯只能经代理访问时，写入需要的那一行'), 'TRACKER_EASTMONEY_PROXY=1\nTRACKER_TENCENT_PROXY=1'))
     except Exception as exc:
         logger.warning('setup quote probe failed: %s', type(exc).__name__)
-        return item('quotes', label, TODO, '行情源检查出错。请稍后刷新这一项。')
-    source = '、'.join(SOURCE_NAMES.get(part, part) for part in str(quote.source).split('+'))
+        return item('quotes', label, TODO, msg('行情源检查出错。请稍后刷新这一项。'))
+    source = msg('、').join(SOURCE_NAMES.get(part, part) for part in str(quote.source).split('+'))
     order = _source_order(runtime.quotes.source_names)
     if quote.usable:
-        return item('quotes', label, DONE, f'{source}可用：{ticker} 的行情时间 {_quote_time(quote)}（{order}）。')
-    return item('quotes', label, TODO, f'行情源暂时取不到 {ticker} 的价格：{quote.reason or "没有返回价格"}。'
-                                       f'今日页会把缺价的持仓标为不可用（{order}）。',
-                command('只用其中一个行情源时（eastmoney、tencent 或 yahoo，写一个）', 'TRACKER_QUOTE_SOURCE=tencent'))
+        return item('quotes', label, DONE, msg('{source}可用：{ticker} 的行情时间 {quote_time}（{order}）。', source=source,
+                                               ticker=ticker, quote_time=_quote_time(quote), order=order))
+    return item('quotes', label, TODO, msg('行情源暂时取不到 {ticker} 的价格：{reason}。今日页会把缺价的持仓标为不可用（{order}）。', ticker=ticker,
+                                           reason=quote.reason or msg('没有返回价格'), order=order),
+                command(msg('只用其中一个行情源时（eastmoney、tencent 或 yahoo，写一个）'), 'TRACKER_QUOTE_SOURCE=tencent'))
 
 
 def alerts_item() -> dict:
     from core.alerts import monitor
     from core.market.runtime import get_market_runtime
-    label = '价格提醒监控'
+    label = msg('价格提醒监控')
     current = mode()
     if current == 'demo':
-        return item('alerts', label, UNAVAILABLE, '演示模式不运行提醒监控。')
+        return item('alerts', label, UNAVAILABLE, msg('演示模式不运行提醒监控。'))
     if not monitor.enabled():
-        return item('alerts', label, TODO, f'已关闭（{monitor.ENV_ENABLED}=0）：提醒规则不会被检查。',
-                    command('打开监控：删掉这一行或改为 1，然后重启后端', f'{monitor.ENV_ENABLED}=1'))
+        return item('alerts', label, TODO, msg('已关闭（{env_enabled}=0）：提醒规则不会被检查。', env_enabled=monitor.ENV_ENABLED),
+                    command(msg('打开监控：删掉这一行或改为 1，然后重启后端'), f'{monitor.ENV_ENABLED}=1'))
     status = monitor.status(get_market_runtime())
     if status.get('running'):
-        return item('alerts', label, DONE, '运行中：只在交易时段检查已启用的规则；后端关闭时不会提醒。', link('查看提醒', '/alerts'))
-    return item('alerts', label, TODO, '没有运行：监控随后端启动，只在后端运行期间检查规则。',
-                command('启动后端（make start）后自动运行', 'make start'))
+        return item('alerts', label, DONE, msg('运行中：只在交易时段检查已启用的规则；后端关闭时不会提醒。'), link(msg('查看提醒'), '/alerts'))
+    return item('alerts', label, TODO, msg('没有运行：监控随后端启动，只在后端运行期间检查规则。'),
+                command(msg('启动后端（make start）后自动运行'), 'make start'))
 
 
 def routines_item() -> dict:
     from core.routines import briefs, scheduler
     from core.routines import close_snapshot
-    label = '每日例行任务'
+    label = msg('每日例行任务')
     snapshot_on = os.environ.get(close_snapshot.DISABLE_ENV, '').strip().lower() not in {'0', 'off', 'false', 'no'}
     times = briefs.settings()
-    parts = [f'收盘快照 {close_snapshot.DUE_TIME:%H:%M} {"开" if snapshot_on else "关"}']
+    parts = [msg('收盘快照 {due_time} {extra}', due_time=f'{close_snapshot.DUE_TIME:%H:%M}',
+                 extra=msg('开') if snapshot_on else msg('关'))]
     for kind in briefs.KINDS:
         entry = times[kind]
-        parts.append(f'{briefs.TITLES[kind]} {entry["time"]} {"开" if entry["enabled"] else "关"}')
-    summary = ' · '.join(parts)
+        parts.append(msg('{titles} {time} {extra}', titles=briefs.TITLES[kind], time=entry["time"],
+                         extra=msg('开') if entry["enabled"] else msg('关')))
+    summary = msg(' · ').join(parts)
     problems = [times[kind]['problem'] for kind in briefs.KINDS if times[kind].get('problem')]
     # One variable per line, as they go into .env.
     lines = '\n'.join([f'{close_snapshot.DISABLE_ENV}={"1" if snapshot_on else "0"}']
@@ -261,29 +268,28 @@ def routines_item() -> dict:
                           f'{times[kind]["env"]["time"]}={times[kind]["time"]}')])
     current = mode()
     if current == 'demo':
-        return item('routines', label, UNAVAILABLE, f'演示模式不运行例行任务。设置：{summary}。')
+        return item('routines', label, UNAVAILABLE, msg('演示模式不运行例行任务。设置：{summary}。', summary=summary))
     running = scheduler.current()
     if running is None or not running.alive():
-        return item('routines', label, TODO, f'后台调度器没有运行：例行任务只在后端运行期间执行。设置：{summary}。',
-                    command('启动后端（make start）；时间和开关写在仓库根目录的 .env', lines))
-    detail = f'调度器运行中。{summary}。' + (' ' + '；'.join(problems) if problems else '')
-    return item('routines', label, DONE, detail, command('修改时间或开关：写在仓库根目录的 .env，然后重启后端', lines))
+        return item('routines', label, TODO, msg('后台调度器没有运行：例行任务只在后端运行期间执行。设置：{summary}。', summary=summary),
+                    command(msg('启动后端（make start）；时间和开关写在仓库根目录的 .env'), lines))
+    detail = msg('调度器运行中。{summary}。', summary=summary) + (' ' + msg('；').join(problems) if problems else '')
+    return item('routines', label, DONE, detail, command(msg('修改时间或开关：写在仓库根目录的 .env，然后重启后端'), lines))
 
 
 def notifications_item() -> dict:
     from core import notify
-    label = '通知渠道'
+    label = msg('通知渠道')
     channels = list(notify.delivery_stats())
     feishu = _feishu_report_configured()
     pushed = []
     if channels:
-        pushed.append(f'推送渠道 {"、".join(channels)}')
+        pushed.append(msg('推送渠道 {list}', list=msg('、').join(channels)))
     if feishu:
-        pushed.append('收盘日报推送到飞书')
+        pushed.append(msg('收盘日报推送到飞书'))
     if pushed:
-        return item('notifications', label, DONE, f'站内通知（右上角铃铛）始终可用；另外已配置：{"；".join(pushed)}。')
-    return item('notifications', label, OPTIONAL, '站内通知（右上角铃铛）始终可用；没有配置外部推送（可选，'
-                                                  '飞书推送见 docs/FEISHU_WORKBENCH.md）。')
+        return item('notifications', label, DONE, msg('站内通知（右上角铃铛）始终可用；另外已配置：{list}。', list=msg('；').join(pushed)))
+    return item('notifications', label, OPTIONAL, msg('站内通知（右上角铃铛）始终可用；没有配置外部推送（可选，飞书推送见 docs/FEISHU_WORKBENCH.md）。'))
 
 
 def _feishu_report_configured() -> bool:
@@ -300,12 +306,12 @@ def _feishu_report_configured() -> bool:
 
 def llm_item() -> dict:
     from core import llm_setup
-    label = 'AI 助手（可选）'
+    label = msg('AI 助手（可选）')
     summary = llm_setup.summary()
-    needs = '对话助手、简报的模型点评和截图识别需要它；记账、行情和提醒不需要。'
+    needs = msg('对话助手、简报的模型点评和截图识别需要它；记账、行情和提醒不需要。')
     if summary['configured']:
-        return item('llm', label, DONE, f'{summary["text"]}。', link('修改模型', '/setup?step=ai'))
-    return item('llm', label, OPTIONAL, f'{summary["text"]}。{needs}', link('设置模型', '/setup?step=ai'))
+        return item('llm', label, DONE, msg('{text}。', text=summary["text"]), link(msg('修改模型'), '/setup?step=ai'))
+    return item('llm', label, OPTIONAL, msg('{text}。{needs}', text=summary["text"], needs=needs), link(msg('设置模型'), '/setup?step=ai'))
 
 
 def _safely(build: Callable[[], dict], id: str, label: str) -> dict:
@@ -313,12 +319,12 @@ def _safely(build: Callable[[], dict], id: str, label: str) -> dict:
         return build()
     except Exception as exc:
         logger.warning('setup status item %s failed: %s', id, type(exc).__name__)
-        return item(id, label, UNAVAILABLE, '暂时无法检查这一项，请稍后刷新。')
+        return item(id, label, UNAVAILABLE, msg('暂时无法检查这一项，请稍后刷新。'))
 
 
-LAB_REASON = '研究模式（TRACKER_LAB_ONLY=1）只有研究工作台和设置，不使用账本。'
-LABELS = {'opening': '账户与期初余额', 'legacy': '旧版持仓文件', 'fees': '账户费率', 'quotes': '行情源',
-          'alerts': '价格提醒监控', 'routines': '每日例行任务', 'notifications': '通知渠道', 'llm': 'AI 助手（可选）'}
+LAB_REASON = msg('研究模式（TRACKER_LAB_ONLY=1）只有研究工作台和设置，不使用账本。')
+LABELS = {'opening': msg('账户与期初余额'), 'legacy': msg('旧版持仓文件'), 'fees': msg('账户费率'), 'quotes': msg('行情源'),
+          'alerts': msg('价格提醒监控'), 'routines': msg('每日例行任务'), 'notifications': msg('通知渠道'), 'llm': msg('AI 助手（可选）')}
 
 
 def items(probe_quotes: bool = True) -> List[dict]:

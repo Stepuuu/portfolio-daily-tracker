@@ -36,6 +36,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.isolated_call import BUSY_TEXT, RESTART_TEXT, CallBusy, CallRestartRequired, CallTimeout, IsolatedCalls
 from core.provider_errors import ERR_TIMEOUT, log_failure
+from core.texts import msg
 
 from .calendar import SHANGHAI, SessionClock
 from .instruments import Instrument, InstrumentError, parse
@@ -52,18 +53,18 @@ PRICES = ('open', 'high', 'low', 'close')
 
 YAHOO, EASTMONEY_HK = 'yfinance', 'akshare.stock_hk_hist'
 SOURCE_NAMES = {
-    'akshare.stock_zh_a_hist': '东方财富', 'akshare.fund_etf_hist_em': '东方财富', 'akshare.index_zh_a_hist': '东方财富',
-    EASTMONEY_HK: '东方财富', 'akshare.stock_zh_a_hist_tx': '腾讯财经', 'tencent.newfqkline': '腾讯财经',
-    YAHOO: '雅虎财经',
+    'akshare.stock_zh_a_hist': msg('东方财富'), 'akshare.fund_etf_hist_em': msg('东方财富'), 'akshare.index_zh_a_hist': msg('东方财富'),
+    EASTMONEY_HK: msg('东方财富'), 'akshare.stock_zh_a_hist_tx': msg('腾讯财经'), 'tencent.newfqkline': msg('腾讯财经'),
+    YAHOO: msg('雅虎财经'),
 }
-INDEX_NAMES = {'IDX:000300': '沪深300', 'IDX:HSI': '恒生指数', 'IDX:SPX': '标普500'}
+INDEX_NAMES = {'IDX:000300': msg('沪深300'), 'IDX:HSI': msg('恒生指数'), 'IDX:SPX': msg('标普500')}
 
-NOTE_RAW = '不复权价格：分红、送转或拆股当天会跳空'
-NOTE_YAHOO = '收盘价已按拆股折算，未按分红调整'
-NOTE_INDEX = '指数点位，不含分红'
-NOTE_DEMO = '演示用的虚构日线，不是真实行情'
-DEMO_UNKNOWN = '演示数据里没有这个代码的行情'
-UNKNOWN_CODE = '代码无法识别，写法如 SHA:600519、HKG:00700、NASDAQ:AAPL 或 IDX:000300'
+NOTE_RAW = msg('不复权价格：分红、送转或拆股当天会跳空')
+NOTE_YAHOO = msg('收盘价已按拆股折算，未按分红调整')
+NOTE_INDEX = msg('指数点位，不含分红')
+NOTE_DEMO = msg('演示用的虚构日线，不是真实行情')
+DEMO_UNKNOWN = msg('演示数据里没有这个代码的行情')
+UNKNOWN_CODE = msg('代码无法识别，写法如 SHA:600519、HKG:00700、NASDAQ:AAPL 或 IDX:000300')
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,7 @@ _pools: Dict[str, IsolatedCalls] = {}
 def index_name(ticker: str) -> str:
     """The index's name to show; in demo mode it says that the series is invented."""
     name = INDEX_NAMES.get(ticker, ticker)
-    return f'{name}（虚构）' if fake_requested() else name
+    return msg('{name}（虚构）', name=name) if fake_requested() else name
 
 
 def forget() -> None:
@@ -139,7 +140,7 @@ def daily_closes(ticker: str, start=None, end=None, *, clock: Optional[SessionCl
     clock = clock or SessionClock()
     routes = _routes(instrument)
     if not routes:
-        return _without(f'{instrument.ticker} 没有可用的日线来源')
+        return _without(msg('{ticker} 没有可用的日线来源', ticker=instrument.ticker))
     expected = _last_over(clock, instrument.market)
     # A whole number of years, so that other ranges find the same bars.
     since = date(min((first or expected).year, expected.year - 1), 1, 1)
@@ -194,12 +195,13 @@ def _older(kept: Optional[_Kept], reason: str, since: date) -> _Whole:
     """What is left when the provider failed: the earlier bars, or the reason."""
     if kept is None:
         return _without(reason), None
-    note = f'最近一次更新没有成功（{reason}），以下是 {kept.result.fetched_at[:16].replace("T", " ")} 取得的日线'
+    note = msg('最近一次更新没有成功（{reason}），以下是 {fetched_at} 取得的日线', reason=reason,
+               fetched_at=kept.result.fetched_at[:16].replace("T", " "))
     return replace(kept.result, note=_notes(kept.result.note, note)), (kept.since, reason) if kept.since > since else None
 
 
 def _notes(*notes: Optional[str]) -> str:
-    return '；'.join(filter(None, notes))
+    return msg('；').join(filter(None, notes))
 
 
 def _called(provider: str, work: Callable[[], Any]) -> Any:
@@ -223,14 +225,17 @@ def _fetch(instrument: Instrument, routes, since: date, expected: date, clock: S
             frame = _called(provider, lambda: call(since.isoformat(), expected.isoformat()))
             result = _cleaned(instrument, frame, provider, expected, clock)
         except CallTimeout:
-            reasons.append(f'{SOURCE_NAMES[provider]}：{ERR_TIMEOUT}')
+            reasons.append(msg('{source_names}：{err_timeout}', source_names=SOURCE_NAMES[provider],
+                               err_timeout=ERR_TIMEOUT))
         except CallRestartRequired:
-            reasons.append(f'{SOURCE_NAMES[provider]}：{RESTART_TEXT}')
+            reasons.append(msg('{source_names}：{restart_text}', source_names=SOURCE_NAMES[provider],
+                               restart_text=RESTART_TEXT))
         except CallBusy:
             busy += 1
-            reasons.append(f'{SOURCE_NAMES[provider]}：{BUSY_TEXT}')
+            reasons.append(msg('{source_names}：{busy_text}', source_names=SOURCE_NAMES[provider], busy_text=BUSY_TEXT))
         except Exception as exc:               # whatever a provider library raises
-            reasons.append(f'{SOURCE_NAMES[provider]}：{log_failure(logger, "closes " + provider, exc)}')
+            reasons.append(msg('{source_names}：{log_failure}', source_names=SOURCE_NAMES[provider],
+                               log_failure=log_failure(logger, "closes " + provider, exc)))
         else:
             with _lock:
                 _failed.pop(key, None)
@@ -239,7 +244,7 @@ def _fetch(instrument: Instrument, routes, since: date, expected: date, clock: S
                 while len(_kept) > _KEPT:
                     _kept.popitem(last=False)
             return result, None
-    reason = _tried('；'.join(reasons), clock)
+    reason = _tried(msg('；').join(reasons), clock)
     with _lock:
         now = time.monotonic()
         for old in [name for name, entry in _failed.items() if entry.until <= now]:
@@ -353,14 +358,16 @@ def _part(whole: Closes, ticker: str, first: Optional[date], last: Optional[date
     unread = missing is not None and first is not None and first < missing[0]
     if unread:
         covered = missing[0].isoformat()
-        whole = replace(whole, missing_before=covered, note=_notes(whole.note, f'{covered} 之前的日线这次没有取到'))
+        whole = replace(whole, missing_before=covered, note=_notes(whole.note, msg('{covered} 之前的日线这次没有取到',
+                                                                                   covered=covered)))
     low, high = _stamp(first) if first else None, _stamp(last) if last else None
     frame = whole.frame.loc[low:high].copy()
     if frame.empty:
         if unread:                             # not "no bars": nobody could look
             return replace(_without(missing[1]), missing_before=whole.missing_before)
-        between = f'{first or "最早"} 至 {last or whole.last_date or "最近"}'
-        return replace(whole, frame=None, last_date=None, gaps=(), reason=f'{ticker} 在 {between} 没有日线')
+        between = msg('{first} 至 {last}', first=first or msg('最早'), last=last or whole.last_date or msg('最近'))
+        return replace(whole, frame=None, last_date=None, gaps=(), reason=msg('{ticker} 在 {between} 没有日线',
+                                                                              ticker=ticker, between=between))
     since, until = frame.index[0].strftime('%Y-%m-%d'), frame.index[-1].strftime('%Y-%m-%d')
     return replace(whole, frame=frame, last_date=until, gaps=tuple(day for day in whole.gaps if since <= day <= until))
 
@@ -370,7 +377,7 @@ def _without(reason: str) -> Closes:
 
 
 def _tried(what: str, clock: SessionClock) -> str:
-    return f'{what}（{clock.now().astimezone(SHANGHAI):%Y-%m-%d %H:%M} 尝试）'
+    return msg('{what}（{clock} 尝试）', what=what, clock=f'{clock.now().astimezone(SHANGHAI):%Y-%m-%d %H:%M}')
 
 
 def _text(moment: datetime) -> str:

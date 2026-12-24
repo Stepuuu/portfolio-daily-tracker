@@ -6,8 +6,10 @@
 import { identityKey } from '../../lib/instrument.ts'
 import { decCmp } from './decimal.ts'
 import { CORRECTION_MARK, feeEstimated, noteText } from './events.ts'
+import { LEDGER_KIND_STORED } from './kinds.ts'
 import { kindLabel, type EntryKind } from './kinds.ts'
 import type { LedgerEvent } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 /** What can be corrected in the form: trades and cash. An opening, a split or a fund entry is reversed and entered again. */
 export const CORRECTABLE: EntryKind[] = ['buy', 'sell', 'deposit', 'withdrawal', 'dividend', 'fee', 'interest', 'transfer', 'fx']
@@ -18,7 +20,7 @@ export function canCorrect(event: Pick<LedgerEvent, 'kind'>): boolean {
 
 /** "更正 2026-11-16 买入": the form's title. */
 export function correctionTitle(event: Pick<LedgerEvent, 'kind' | 'date'>): string {
-  return `更正 ${event.date} ${kindLabel(event.kind)}`
+  return t('更正 {date} {kindLabel}', { date: event.date, kindLabel: kindLabel(event.kind) })
 }
 
 /** What the entry form opens with. */
@@ -57,7 +59,8 @@ export function correctionDraft(event: LedgerEvent, names: Record<string, string
 
 /** "〔更正自 2026-11-16 买入 · 记录 3f2a9c01〕": the start of the replaced event's id tells two alike apart. */
 export function correctionMark(event: Pick<LedgerEvent, 'id' | 'kind' | 'date'>): string {
-  return `〔${CORRECTION_MARK} ${event.date} ${kindLabel(event.kind)} · 记录 ${event.id.slice(0, 8)}〕`
+  const kind = (LEDGER_KIND_STORED as Record<string, string>)[event.kind] ?? event.kind
+  return `〔${CORRECTION_MARK} ${event.date} ${kind} · 记录 ${event.id.slice(0, 8)}〕` // zh-ok: stored
 }
 
 const FIGURES = ['quantity', 'price', 'fee', 'amount', 'fx_rate', 'received_amount'] as const

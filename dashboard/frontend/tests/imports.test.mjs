@@ -496,7 +496,7 @@ test('the import page renders file text as text and never turns money into binar
 
 test('the legacy CSV dialog is gone and the routes list the import tab', () => {
   const routes = readFileSync(join(FRONTEND, 'src/routes.tsx'), 'utf8');
-  assert.match(routes, /path: '\/ledger\/import', label: '导入', element: lazy\(\(\) => import\('\.\/pages\/ledger\/Import'\)\), modes: DESK/);
+  assert.match(routes, /path: '\/ledger\/import', label: t\('导入'\), element: lazy\(\(\) => import\('\.\/pages\/ledger\/Import'\)\), modes: DESK/);
   const ledger = sources(join(FRONTEND, 'src'));
   assert.ok(!ledger.some((file) => file.endsWith('CsvImportDialog.tsx')));
   const migrated = JSON.parse(readFileSync(join(FRONTEND, 'tests/migrated.json'), 'utf8')).paths;

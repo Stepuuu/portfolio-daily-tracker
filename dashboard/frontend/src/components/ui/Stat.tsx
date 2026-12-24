@@ -5,6 +5,7 @@ import { UNAVAILABLE, toneOf, type Shown } from '@/lib/format'
 import { cx, numeric } from './cx'
 import { LongValue } from './LongValue'
 import { wrapText } from './wrapText'
+import { tx } from '@/lib/i18nRich'
 
 export type StatTone = 'auto' | 'up' | 'down' | 'flat'
 
@@ -59,12 +60,12 @@ function Figure({
         {missing ? (
           <>
             <span className={cx(MISSING[size], 'font-normal text-fg-3')}>{UNAVAILABLE}</span>
-            {unavailableReason && <span className="text-table text-fg-3">（{unavailableReason}）</span>}
+            {unavailableReason && <span className="text-table text-fg-3">{tx('（{unavailableReason}）', { unavailableReason })}</span>}
           </>
         ) : (
           <span title={exactTitle} className={cx(SIZE[inStrip && size === 'lg' ? 'strip' : size], 'min-w-0', numeric, TONE[resolved])}>
             <LongValue value={value!} />
-            {exactTitle && <span className="sr-only">（精确值 {exactTitle}）</span>}
+            {exactTitle && <span className="sr-only">{tx('（精确值 {exactTitle}）', { exactTitle })}</span>}
           </span>
         )}
         {sub && !missing && (

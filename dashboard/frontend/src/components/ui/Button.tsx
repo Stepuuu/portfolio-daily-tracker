@@ -1,6 +1,7 @@
 import { forwardRef, useId, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import { Loader2, type LucideIcon } from 'lucide-react'
 import { cx, focusRing, joinIds } from './cx'
+import { t } from '@/lib/i18n'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'warn-outline'
 export type ButtonSize = 'sm' | 'md'
@@ -162,7 +163,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         <Icon size={ICON_SIZE[size]} aria-hidden />
       </button>
       <TipBubble id={disabledReason ? tipId : undefined} side={tipSide} align={tipAlign} hidden={!disabledReason}>
-        {disabledReason ? `${label}：${disabledReason}` : label}
+        {disabledReason ? t('{label}：{disabledReason}', { label, disabledReason }) : label}
       </TipBubble>
     </span>
   )

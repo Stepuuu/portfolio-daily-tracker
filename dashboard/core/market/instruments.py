@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Optional, Tuple, Union
+from core.texts import msg
 
 CN, HK, US = 'CN', 'HK', 'US'
 MARKETS = (CN, HK, US)
@@ -78,8 +79,8 @@ TENCENT_INDICES = {
 
 # Code ranges an exchange reserves for its indices: (pattern, exchange name, range).
 INDEX_RANGES = {
-    'SHA': (re.compile(r'000\d{3}'), '上交所', '000xxx'),
-    'SHE': (re.compile(r'39\d{4}'), '深交所', '39xxxx'),
+    'SHA': (re.compile(r'000\d{3}'), msg('上交所'), '000xxx'),
+    'SHE': (re.compile(r'39\d{4}'), msg('深交所'), '39xxxx'),
 }
 
 # B shares: code prefixes and trading currency per mainland exchange. The
@@ -129,9 +130,9 @@ class Instrument:
         pattern, exchange, span = INDEX_RANGES[self.exchange]
         if not pattern.fullmatch(self.code):
             return None
-        hint = f'；如要查看指数请写作 IDX:{self.code}' if self.code in INDICES else ''
-        return (f'代码 {self.code} 在{exchange}属于指数编号段（{span}），不能按股票报价，'
-                f'请核对代码和交易所前缀{hint}')
+        hint = msg('；如要查看指数请写作 IDX:{code}', code=self.code) if self.code in INDICES else ''
+        return (msg('代码 {code} 在{exchange}属于指数编号段（{span}），不能按股票报价，请核对代码和交易所前缀{hint}', code=self.code,
+                    exchange=exchange, span=span, hint=hint))
 
     @property
     def ledger_currency_problem(self) -> Optional[str]:
@@ -143,8 +144,8 @@ class Instrument:
         booked = EXCHANGES.get(self.exchange, (None, None))[0]
         if self.kind != 'equity' or booked is None or self.currency == booked:
             return None
-        return (f'B 股以 {self.currency} 交易，账本却按 {booked} 记录沪深持仓，'
-                f'不能把 {self.currency} 价格当 {booked} 计入合计（账本暂不支持 B 股）')
+        return (msg('B 股以 {currency} 交易，账本却按 {booked} 记录沪深持仓，不能把 {currency} 价格当 {booked} 计入合计（账本暂不支持 B 股）',
+                    currency=self.currency, booked=booked))
 
     @property
     def eastmoney_secids(self) -> Tuple[str, ...]:

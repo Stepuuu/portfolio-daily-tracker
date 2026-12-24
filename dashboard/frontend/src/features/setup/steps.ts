@@ -2,13 +2,14 @@
 // returning visitor resumes, and whether Today sends a first visitor here. Pure TypeScript (node tests).
 import type { Mode } from '../../lib/navigation.ts'
 import type { ItemId, ItemState, SetupItem, SetupStatus } from './types.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 export type StepId = 'welcome' | 'account' | 'fees' | 'market' | 'ai' | 'done'
 export type StartChoice = 'zero' | 'import' | 'legacy' | 'demo'
 export type StepState = 'done' | 'todo' | 'optional' | 'unknown'
 
 export const STEP_LABELS: Record<StepId, string> = {
-  welcome: '欢迎', account: '账户与期初', fees: '费率', market: '行情与提醒', ai: 'AI 助手', done: '完成',
+  welcome: t('欢迎'), account: t('账户与期初'), fees: tc('step', '费率'), market: t('行情与提醒'), ai: t('AI 助手'), done: t('完成'),
 }
 
 /** The checklist items each step settles. */
@@ -26,14 +27,14 @@ export function stepsFor(mode: Mode | undefined): StepId[] {
 }
 
 export const START_CHOICES: { value: StartChoice; label: string; description: string }[] = [
-  { value: 'zero', label: '从零开始', description: '新建账户，填写现金、持仓和累计净投入。' },
-  { value: 'import', label: '导入券商文件', description: '用券商导出的持仓或交割单建立账本。' },
-  { value: 'legacy', label: '迁移旧版持仓', description: '把 v3.2 的持仓文件转成期初余额，核对后入账。' },
-  { value: 'demo', label: '先看演示', description: '用虚构数据浏览全部页面，什么都不会保存。' },
+  { value: 'zero', label: t('从零开始'), description: t('新建账户，填写现金、持仓和累计净投入。') },
+  { value: 'import', label: t('导入券商文件'), description: t('用券商导出的持仓或交割单建立账本。') },
+  { value: 'legacy', label: t('迁移旧版持仓'), description: t('把 v3.2 的持仓文件转成期初余额，核对后入账。') },
+  { value: 'demo', label: t('先看演示'), description: t('用虚构数据浏览全部页面，什么都不会保存。') },
 ]
 
 export const STATE_LABELS: Record<ItemState, string> = {
-  done: '已完成', todo: '待处理', optional: '可选', unavailable: '不可用',
+  done: t('已完成'), todo: t('待处理'), optional: t('可选'), unavailable: t('不可用'),
 }
 
 export function parseStep(value: string | null | undefined, steps: StepId[]): StepId | null {

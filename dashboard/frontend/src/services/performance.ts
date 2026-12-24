@@ -3,6 +3,7 @@
 // fails leaves the others on the page.
 import api from './api'
 import type { BenchmarkPayload, BenchmarkTicker, ContributionPayload, PerformancePayload, PerformanceQuery } from '@/features/performance/types'
+import { t } from '@/lib/i18n'
 
 export type * from '@/features/performance/types'
 
@@ -30,7 +31,7 @@ export async function fetchPerformance(query: PerformanceQuery, signal?: AbortSi
 export async function readPerformance(query: PerformanceQuery, signal?: AbortSignal): Promise<PerformancePayload> {
   const data: Partial<PerformancePayload> | null = await fetchPerformance(query, signal)
   if (!Array.isArray(data?.points) || !Array.isArray(data.months) || !Array.isArray(data.years) || !data.current_drawdown) {
-    throw new Error('返回的收益记录不完整，后端可能是旧版本或正在更新，请稍后重试')
+    throw new Error(t('返回的收益记录不完整，后端可能是旧版本或正在更新，请稍后重试'))
   }
   return data as PerformancePayload
 }

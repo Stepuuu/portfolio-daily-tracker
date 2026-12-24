@@ -22,23 +22,24 @@ import { TodayAlerts, useAlertsFeed } from '@/components/today/TodayAlerts'
 import { PlanHost } from '@/components/plans/PlanHost'
 import { renderRowExtra } from '@/components/today/rowExtras'
 import { SetupHint } from '@/components/setup/SetupHint'
+import { t } from '@/lib/i18n'
 
 function Empty({ notice }: { notice?: string }) {
   return (
     <Panel>
       <EmptyState
         icon={BookOpen}
-        title="还没有已确认的持仓"
-        description={notice ?? '在账本中确认期初余额后，这里会按实时行情显示持仓。'}
+        title={t('还没有已确认的持仓')}
+        description={notice ?? t('在账本中确认期初余额后，这里会按实时行情显示持仓。')}
         action={(
           <>
-            <Link to="/setup" className={buttonClass({ variant: 'primary' })}>开始设置</Link>
+            <Link to="/setup" className={buttonClass({ variant: 'primary' })}>{t('开始设置')}</Link>
             <Link to="/ledger" className={buttonClass({ variant: 'secondary' })}>
-              去账本设置期初余额
+              {t('去账本设置期初余额')}
             </Link>
             <Link to="/ledger/import" className={buttonClass()}>
               <FileUp size={16} aria-hidden className="shrink-0" />
-              导入券商文件
+              {t('导入券商文件')}
             </Link>
           </>
         )}
@@ -70,19 +71,19 @@ export default function Today() {
 
   return (
     <Page className="text-body text-fg">
-      <h1 className="sr-only">今日</h1>
+      <h1 className="sr-only">{t('今日')}</h1>
       <div className="-mb-2 flex items-start justify-between gap-x-6">
         <SessionBar data={data} />
-        <Button size="sm" icon={RefreshCw} loading={refreshing} onClick={() => void refresh()} title="立即重新取价（跳过行情缓存）">
-          刷新
+        <Button size="sm" icon={RefreshCw} loading={refreshing} onClick={() => void refresh()} title={t('立即重新取价（跳过行情缓存）')}>
+          {t('刷新')}
         </Button>
       </div>
 
       {(refreshError || (today.isError && !data)) && (
         <InlineAlert
           tone="warn"
-          title={data ? '刷新失败' : '无法读取今日数据'}
-          action={<Button size="sm" variant="secondary" onClick={() => void refresh()}>重试</Button>}
+          title={data ? t('刷新失败') : t('无法读取今日数据')}
+          action={<Button size="sm" variant="secondary" onClick={() => void refresh()}>{t('重试')}</Button>}
         >
           {refreshError ?? getApiErrorMessage(today.error)}
         </InlineAlert>
@@ -98,7 +99,7 @@ export default function Today() {
       ))}
 
       {unreadable ? (
-        <InlineAlert tone="warn" title="暂时读不到账本" action={<Button size="sm" variant="secondary" onClick={() => void refresh()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('暂时读不到账本')} action={<Button size="sm" variant="secondary" onClick={() => void refresh()}>{t('重试')}</Button>}>
           {data.notice}
         </InlineAlert>
       ) : empty ? (

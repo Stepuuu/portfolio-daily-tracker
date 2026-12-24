@@ -13,6 +13,8 @@ import { notificationTarget } from '@/features/notifications/target'
 import { PAGE_PATHS } from './pagePaths'
 import { useAppMode } from './useAppMode'
 import { useInbox, type InboxFeed } from './useInbox'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** Two lines of the text, and 展开 when there is more. */
 function ItemBody({ text, open, onToggle }: { text: string; open: boolean; onToggle: () => void }) {
@@ -32,7 +34,7 @@ function ItemBody({ text, open, onToggle }: { text: string; open: boolean; onTog
           // Above the row's own link, which covers the row.
           className={cx('relative z-10 mt-0.5 rounded-sm text-caption text-accent underline-offset-4 hover:underline coarse:py-2', focusRing)}
         >
-          {open ? '收起' : '展开'}
+          {open ? t('收起') : t('展开')}
         </button>
       )}
     </>
@@ -72,7 +74,7 @@ function Item({ item, readOnly, onRead, close }: { item: Notification; readOnly:
         {unread && (
           <>
             <span aria-hidden className="block h-1.5 w-1.5 rounded-full bg-accent" />
-            <span className="sr-only">未读</span>
+            <span className="sr-only">{t('未读')}</span>
           </>
         )}
       </span>
@@ -85,10 +87,10 @@ function List({ feed, readOnly, close, className }: { feed: InboxFeed; readOnly:
   return (
     <>
       {markError && <p role="alert" className="border-b border-line px-4 py-2 text-table text-warn">{markError}</p>}
-      {error && <p className="border-b border-line px-4 py-2 text-table text-warn">暂时无法读取通知：{error}</p>}
-      {!inbox && !error && <div role="status" aria-label="正在读取通知" className="p-4"><Skeleton lines={4} /></div>}
+      {error && <p className="border-b border-line px-4 py-2 text-table text-warn">{tx('暂时无法读取通知：{error}', { error })}</p>}
+      {!inbox && !error && <div role="status" aria-label={t('正在读取通知')} className="p-4"><Skeleton lines={4} /></div>}
       {inbox && inbox.items.length === 0 ? (
-        <p className="px-4 py-8 text-center text-table text-fg-3">暂无通知。提醒触发、快照完成或失败时会出现在这里。</p>
+        <p className="px-4 py-8 text-center text-table text-fg-3">{t('暂无通知。提醒触发、快照完成或失败时会出现在这里。')}</p>
       ) : inbox && (
         <ul className={cx('divide-y divide-line', className)}>
           {inbox.items.map((item) => <Item key={item.seq} item={item} readOnly={readOnly} onRead={(seq) => void feed.read(seq)} close={close} />)}
@@ -96,7 +98,7 @@ function List({ feed, readOnly, close, className }: { feed: InboxFeed; readOnly:
       )}
       {inbox?.hasOlder && (
         <div className="border-t border-line p-2">
-          <Button size="sm" variant="ghost" className="w-full" onClick={() => void feed.loadOlder()}>加载更早的通知</Button>
+          <Button size="sm" variant="ghost" className="w-full" onClick={() => void feed.loadOlder()}>{t('加载更早的通知')}</Button>
         </div>
       )}
     </>
@@ -115,7 +117,7 @@ export function NotificationBell() {
       type="button"
       onClick={onClick}
       aria-label={label}
-      title="通知"
+      title={t('通知')}
       className={cx(
         'relative inline-flex h-8 w-8 items-center justify-center rounded-md text-fg-2 transition-colors duration-[120ms] hover:bg-fg/[.06] hover:text-fg coarse:h-10 coarse:w-10',
         focusRing,
@@ -139,7 +141,7 @@ export function NotificationBell() {
       disabledReason={readOnlyReason}
       tipAlign="end"
     >
-      全部已读
+      {t('全部已读')}
     </Button>
   )
 
@@ -151,18 +153,18 @@ export function NotificationBell() {
     return (
       <>
         {bell(() => setSheet(true))}
-        <Drawer open={sheet} onClose={close} title="通知" footer={readAll}>
+        <Drawer open={sheet} onClose={close} title={t('通知')} footer={readAll}>
           <div className="-mx-4 -my-4"><List feed={feed} readOnly={readOnly} close={close} /></div>
         </Drawer>
       </>
     )
   }
   return (
-    <Popover align="end" label="通知列表" className="w-[400px] p-0" onOpenChange={(open) => { if (!open) feed.release() }} trigger={bell()}>
+    <Popover align="end" label={t('通知列表')} className="w-[400px] p-0" onOpenChange={(open) => { if (!open) feed.release() }} trigger={bell()}>
       {(close) => (
         <div className="flex flex-col">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-            <h2 className="text-title text-fg">通知</h2>
+            <h2 className="text-title text-fg">{t('通知')}</h2>
             {readAll}
           </div>
           <List feed={feed} readOnly={readOnly} close={close} className="max-h-[min(520px,65vh)] overflow-y-auto" />

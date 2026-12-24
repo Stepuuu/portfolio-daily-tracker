@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { useToastStore, type ToastItem } from '@/lib/toast'
 import { cx, focusRing } from './cx'
+import { t } from '@/lib/i18n'
 
 const ICON = {
   success: { Icon: CheckCircle2, className: 'text-accent' },
@@ -48,7 +49,7 @@ function ToastView({ toast }: { toast: ToastItem }) {
       )}
       <button
         type="button"
-        aria-label="关闭通知"
+        aria-label={t('关闭通知')}
         onClick={() => dismiss(toast.id)}
         className={cx('-my-0.5 shrink-0 rounded-md p-1 text-fg-3 hover:bg-fg/[.06] hover:text-fg', focusRing)}
       >
@@ -67,7 +68,7 @@ export function Toaster() {
   const host = useToastStore((state) => state.hosts[state.hosts.length - 1])
   const region = (
     <section
-      aria-label="通知"
+      aria-label={t('通知')}
       aria-live="polite"
       aria-relevant="additions text"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex flex-col items-center gap-2 p-4 sm:items-end sm:p-6"

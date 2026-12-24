@@ -70,7 +70,7 @@ with ExitStack() as stack:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
                                               headless=True, args=["--no-sandbox"])
-        page = browser.new_page(color_scheme=SCHEME, viewport={"width": 1440, "height": 1000})
+        page = browser.new_page(color_scheme=SCHEME, viewport={"width": 1440, "height": 1000}, locale="zh-CN")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"http://127.0.0.1:{frontend_port}/lab")

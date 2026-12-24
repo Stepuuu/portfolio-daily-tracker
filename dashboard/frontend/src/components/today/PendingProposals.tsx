@@ -7,6 +7,8 @@ import { Button, cx, focusRing } from '@/components/ui'
 import { describeLedgerProposal } from '@/features/pending/proposals'
 import { usePending } from '@/components/shell/usePending'
 import { useShell } from '@/components/shell/shellStore'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const SHOWN = 3
 
@@ -16,10 +18,10 @@ export function PendingProposals() {
   if (!current.length) return null
   const events = current.reduce((count, proposal) => count + proposal.events.length, 0)
   return (
-    <section aria-label="待确认账本方案" className="flex items-start gap-3 rounded-md bg-fg/[.05] px-3 py-2 text-body">
+    <section aria-label={t('待确认账本方案')} className="flex items-start gap-3 rounded-md bg-fg/[.05] px-3 py-2 text-body">
       <Info size={16} aria-hidden className="mt-[3px] shrink-0 text-fg-3" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-        <p className="font-medium text-fg">待确认 {events} 笔，尚未入账</p>
+        <p className="font-medium text-fg">{tx('待确认 {events} 笔，尚未入账', { events })}</p>
         <ul className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           {current.slice(0, SHOWN).map((proposal) => {
             const text = describeLedgerProposal(proposal)
@@ -28,10 +30,10 @@ export function PendingProposals() {
                 <span className="min-w-0 truncate">{text}</span>
                 <Link
                   to={`/ledger?proposal=${encodeURIComponent(proposal.id)}`}
-                  aria-label={`核对方案：${text}`}
+                  aria-label={t('核对方案：{text}', { text })}
                   className={cx('shrink-0 rounded-sm font-medium text-accent underline-offset-4 hover:underline', focusRing)}
                 >
-                  核对方案
+                  {t('核对方案')}
                 </Link>
               </li>
             )
@@ -39,7 +41,7 @@ export function PendingProposals() {
         </ul>
       </div>
       {current.length > SHOWN && (
-        <Button size="sm" variant="ghost" onClick={() => openTray(true)}>全部 {current.length} 个方案</Button>
+        <Button size="sm" variant="ghost" onClick={() => openTray(true)}>{tx('全部 {count} 个方案', { count: current.length })}</Button>
       )}
     </section>
   )

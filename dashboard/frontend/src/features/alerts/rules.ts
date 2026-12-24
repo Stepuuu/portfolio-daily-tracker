@@ -10,6 +10,7 @@ import { DISPLAY_ZONE } from '../today/session.ts'
 import type { QuoteObject } from '../today/types.ts'
 import { currencyOf, fmtTickerPrice, tickerPriceDigits } from '../market/format.ts'
 import { applyPercent, compare, isDecimal, percentChange, sign, sum } from '../market/decimal.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 export type AlertKind = 'stop_loss' | 'target_price' | 'day_change_pct' | 'position_weight_max'
 
@@ -69,10 +70,10 @@ export interface AlertRule {
 }
 
 export const KIND_OPTIONS: { value: AlertKind; label: string }[] = [
-  { value: 'stop_loss', label: '止损' },
-  { value: 'target_price', label: '目标价' },
-  { value: 'day_change_pct', label: '涨跌幅' },
-  { value: 'position_weight_max', label: '仓位上限' },
+  { value: 'stop_loss', label: t('止损') },
+  { value: 'target_price', label: t('目标价') },
+  { value: 'day_change_pct', label: t('涨跌幅') },
+  { value: 'position_weight_max', label: t('仓位上限') },
 ]
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(KIND_OPTIONS.map((option) => [option.value, option.label]))
@@ -97,7 +98,7 @@ const thresholdText = (value: string, ticker: string) => fmtTickerPrice(value, t
 const percentText = (value: string) => fmtPct(value, { digits: 0, exact: true })
 
 /** The text of a threshold the page cannot read (an exponent, garbage): the rule cannot be checked. */
-export const INVALID_THRESHOLD = '阈值无效'
+export const INVALID_THRESHOLD = t('阈值无效')
 
 /**
  * "≤ 54.00", "≥ 11.004", "跌幅 ≥ 4%", "涨幅 ≥ 0.001%", "仓位 ≥ 50%": the condition with the stored
@@ -114,10 +115,10 @@ export function conditionText(rule: Pick<AlertRule, 'kind' | 'threshold' | 'tick
     case 'day_change_pct': {
       const negative = sign(rule.threshold) === -1
       const magnitude = rule.threshold.trim().replace(/^[+-]/, '')
-      return `${negative ? '跌幅' : '涨幅'} ≥ ${percentText(magnitude)}`
+      return `${negative ? tc('move', '跌幅') : tc('move', '涨幅')} ≥ ${percentText(magnitude)}`
     }
     case 'position_weight_max':
-      return `仓位 ≥ ${percentText(rule.threshold)}`
+      return t('仓位 ≥ {percentText}', { percentText: percentText(rule.threshold) })
     default:
       return rule.threshold
   }
@@ -135,9 +136,9 @@ export interface SourceInfo {
 export function sourceInfo(source: string | null | undefined): SourceInfo {
   const text = source ?? ''
   const plan = /^plan:(.+)$/.exec(text)
-  if (plan) return { label: `计划 #${plan[1]}`, planId: plan[1], readOnly: true }
-  if (text === 'manual' || !text) return { label: '手动', planId: null, readOnly: false }
-  if (text.startsWith('agent')) return { label: '助手', planId: null, readOnly: false }
+  if (plan) return { label: t('计划 #{plan}', { plan: plan[1] }), planId: plan[1], readOnly: true }
+  if (text === 'manual' || !text) return { label: t('手动'), planId: null, readOnly: false }
+  if (text.startsWith('agent')) return { label: t('助手'), planId: null, readOnly: false }
   return { label: text, planId: null, readOnly: false }
 }
 
@@ -170,7 +171,7 @@ function sinceText(iso: string | null | undefined, today: string | null): string
   if (!iso) return ''
   const day = fmtDate(iso, { timeZone: DISPLAY_ZONE })
   const time = fmtTime(iso, { timeZone: DISPLAY_ZONE, seconds: false })
-  return ` · 自 ${day === today ? '' : `${day.slice(5)} `}${time} 起`
+  return t(' · 自 {dayPart}{time} 起', { dayPart: day === today ? '' : `${day.slice(5)} `, time })
 }
 
 /**
@@ -180,19 +181,19 @@ function sinceText(iso: string | null | undefined, today: string | null): string
  * never shown raw), or simply not checked while its market is closed.
  */
 export function ruleState(rule: AlertRule, errored: boolean, today: string | null = null): RuleState {
-  if (!rule.enabled) return { label: '已停用', tone: 'muted', detail: rule.disabled_reason ?? null }
-  if (!isDecimal(rule.threshold)) return { label: '无法检查', tone: 'warn', detail: '阈值无法读取，这条规则不会被检查；请修改阈值或删除。' }
-  if (errored) return { label: '无法检查', tone: 'warn', detail: '上一次检查无法评估这条规则，修正阈值或稍后再看' }
+  if (!rule.enabled) return { label: t('已停用'), tone: 'muted', detail: rule.disabled_reason ?? null }
+  if (!isDecimal(rule.threshold)) return { label: t('无法检查'), tone: 'warn', detail: t('阈值无法读取，这条规则不会被检查；请修改阈值或删除。') }
+  if (errored) return { label: t('无法检查'), tone: 'warn', detail: t('上一次检查无法评估这条规则，修正阈值或稍后再看') }
   const market = rule.market
   const code = market?.skip_code ?? null
   if (!market || market.checked_now || (!code && !market.skip_reason) || QUIET_SKIPS.includes(code ?? '')) {
-    if (code === 'session_closed') return { label: '休市，不检查', tone: 'muted', detail: market?.skip_reason ?? null }
-    return { label: '启用', tone: 'plain', detail: null }
+    if (code === 'session_closed') return { label: t('休市，不检查'), tone: 'muted', detail: market?.skip_reason ?? null }
+    return { label: t('启用'), tone: 'plain', detail: null }
   }
   return {
-    label: '暂停检查',
+    label: t('暂停检查'),
     tone: 'warn',
-    detail: `${market.skip_reason || '监控暂不检查这条规则（后端没有说明原因）'}${sinceText(market.skipped_since, today)}`,
+    detail: `${market.skip_reason || t('监控暂不检查这条规则（后端没有说明原因）')}${sinceText(market.skipped_since, today)}`,
   }
 }
 
@@ -221,7 +222,7 @@ const opposite = (value: string) => (value.startsWith('-') ? value.slice(1) : `-
 /** 现价 / 距离 of a rule row, from the backend's `market` block. */
 export function distanceView(rule: AlertRule): DistanceView {
   const market = rule.market
-  if (!market) return { now: null, gap: null, tone: 'muted', title: '未请求行情' }
+  if (!market) return { now: null, gap: null, tone: 'muted', title: t('未请求行情') }
   const title = market.skip_reason ?? market.quote?.reason ?? undefined
   let now: string | null = null
   if (rule.kind === 'day_change_pct') now = market.change_pct === null ? null : fmtPct(market.change_pct, { signed: true, exact: true })
@@ -232,10 +233,10 @@ export function distanceView(rule: AlertRule): DistanceView {
   const warn: DistanceTone = rule.enabled ? 'warn' : 'muted'
   if (market.distance === null) return { now, gap: null, tone: skipped ? warn : now === null ? 'muted' : 'plain', title }
   // The condition holds at this price (the engine's comparison), but a rule the monitor skips will not fire on it.
-  if (market.condition_met === true) return { now, gap: skipped || !rule.enabled ? '已达到 · 未检查' : '已达到', tone: warn, title }
+  if (market.condition_met === true) return { now, gap: skipped || !rule.enabled ? t('已达到 · 未检查') : t('已达到'), tone: warn, title }
   const gap = market.unit === 'price' && market.distance_pct !== null
-    ? `距 ${gapFigure(rule.kind === 'stop_loss' ? opposite(market.distance_pct) : market.distance_pct, true)}`
-    : `差 ${gapFigure(market.distance, false)} 个百分点`
+    ? t('距 {gapFigure}', { gapFigure: gapFigure(rule.kind === 'stop_loss' ? opposite(market.distance_pct) : market.distance_pct, true) })
+    : t('差 {gapFigure} 个百分点', { gapFigure: gapFigure(market.distance, false) })
   return { now, gap, tone: skipped ? warn : 'plain', title }
 }
 
@@ -272,26 +273,26 @@ interface TodayLike {
 function totalsReason(today: TodayLike): string | null {
   const entry = today.totals.estimated?.[0]
   if (!entry) return null
-  const subject = entry.ticker ?? (entry.currency ? `汇率 ${entry.currency}` : '部分持仓')
-  return `${subject}：${entry.reason}`
+  const subject = entry.ticker ?? (entry.currency ? t('汇率 {currency}', { currency: entry.currency }) : t('部分持仓'))
+  return t('{subject}：{reason}', { subject, reason: entry.reason })
 }
 
 export function weightContext(today: TodayLike | undefined, ticker: string, account: string | null, failed: boolean): WeightContext {
-  if (!today) return failed ? { state: 'unavailable', reason: '今日持仓暂时无法读取' } : { state: 'loading' }
+  if (!today) return failed ? { state: 'unavailable', reason: t('今日持仓暂时无法读取') } : { state: 'loading' }
   if (today.totals.total_cny === null || (sign(today.totals.total_cny) ?? 0) <= 0) {
     const reason = today.totals.unavailable?.find((entry) => entry.field !== 'day_pnl')?.reason ?? null
-    return { state: 'unavailable', reason: `组合总值不可用${reason ? `（${reason}）` : ''}` }
+    return { state: 'unavailable', reason: t('组合总值不可用{reasonPart}', { reasonPart: reason ? t('（{reason}）', { reason }) : '' }) }
   }
   const accounts = today.accounts.filter((item) => account === null || item.name === account)
-  if (account !== null && accounts.length === 0) return { state: 'unavailable', reason: '账本中没有这个账户' }
+  if (account !== null && accounts.length === 0) return { state: 'unavailable', reason: t('账本中没有这个账户') }
   const listing = { ticker }
   const rows = accounts.flatMap((item) => item.positions.filter((row) => identityOf(row) === identityOf(listing)))
   const totalEstimated = today.totals.quality !== 'complete'
   const missing = rows.find((row) => row.weight_pct === null)
-  if (missing) return { state: 'unavailable', reason: missing.quote.reason ?? '该持仓的市值不可用' }
+  if (missing) return { state: 'unavailable', reason: missing.quote.reason ?? t('该持仓的市值不可用') }
   const ownEstimate = rows.find((row) => row.estimated)
   const estimated = Boolean(ownEstimate) || totalEstimated
-  const reason = ownEstimate ? `${ownEstimate.ticker}：${ownEstimate.estimated_reason ?? '估值未经核实'}` : totalEstimated ? totalsReason(today) : null
+  const reason = ownEstimate ? t('{ticker}：{estimated_reason}', { ticker: ownEstimate.ticker, estimated_reason: ownEstimate.estimated_reason ?? t('估值未经核实') }) : totalEstimated ? totalsReason(today) : null
   if (rows.length === 0) return { state: 'not_held', estimated: totalEstimated, reason: totalEstimated ? totalsReason(today) : null }
   // One position: the backend's figure as it is; several accounts: their exact sum.
   const pct = rows.length === 1 ? rows[0].weight_pct! : sum(rows.map((row) => row.weight_pct))!
@@ -326,10 +327,10 @@ export interface Preview {
 
 /** The condition holds on a price the monitor does not use (stale, previous close, time unknown …). */
 function unverifiedNote(reason: string | null | undefined): string {
-  return `按这个价格已达到条件，但价格未经核实${reason ? `（${reason}）` : ''}：行情恢复正常之前，监控不会据此提醒。`
+  return t('按这个价格已达到条件，但价格未经核实{reasonPart}：行情恢复正常之前，监控不会据此提醒。', { reasonPart: reason ? t('（{reason}）', { reason }) : '' })
 }
 
-const ESTIMATED_WEIGHT = '仓位是估算值：组合估值核实之前，监控不会按仓位检查这条规则，保存后也不会立即提醒。'
+const ESTIMATED_WEIGHT = t('仓位是估算值：组合估值核实之前，监控不会按仓位检查这条规则，保存后也不会立即提醒。')
 
 /**
  * Whether today's change reaches `threshold` as the monitor compares it (core/alerts/engine.py
@@ -359,44 +360,44 @@ function weightReached(weight: { pct: string; exact?: string }, threshold: strin
 export function previewLine(kind: AlertKind, threshold: string, context: PreviewContext): Preview {
   const valid = isDecimal(threshold)
   if (kind === 'stop_loss' || kind === 'target_price') {
-    if (context.price === null) return { text: `现价不可用${context.priceReason ? `（${context.priceReason}）` : ''}`, warn: null }
-    const now = `现价 ${priceText(context.price, context.ticker)}`
+    if (context.price === null) return { text: t('现价不可用{priceReasonPart}', { priceReasonPart: context.priceReason ? t('（{priceReason}）', { priceReason: context.priceReason }) : '' }), warn: null }
+    const now = t('现价 {priceText}', { priceText: priceText(context.price, context.ticker) })
     if (!valid || (sign(threshold) ?? 0) <= 0) return { text: now, warn: null }
     const gap = percentChange(context.price, threshold, 2)
-    const label = kind === 'stop_loss' ? '距止损' : '距目标'
+    const label = kind === 'stop_loss' ? t('距止损') : t('距目标')
     const reached = kind === 'stop_loss' ? compare(context.price, threshold)! <= 0 : compare(context.price, threshold)! >= 0
     const text = `${now} · ${label} ${fmtPct(gap, { signed: true })}`
     if (reached && context.priceVerified === false) return { text, warn: null, note: unverifiedNote(context.priceReason) }
     return {
       text,
-      warn: reached ? (kind === 'stop_loss' ? '现价已在止损价或以下，保存后下一次检查就会提醒。' : '现价已达到目标价，保存后下一次检查就会提醒。') : null,
+      warn: reached ? (kind === 'stop_loss' ? t('现价已在止损价或以下，保存后下一次检查就会提醒。') : t('现价已达到目标价，保存后下一次检查就会提醒。')) : null,
     }
   }
   if (kind === 'day_change_pct') {
-    if (context.changePct === null) return { text: '今日涨跌不可用', warn: null }
-    const text = `今日涨跌 ${fmtPct(context.changePct, { signed: true, exact: true })}`
+    if (context.changePct === null) return { text: t('今日涨跌不可用'), warn: null }
+    const text = t('今日涨跌 {changePct}', { changePct: fmtPct(context.changePct, { signed: true, exact: true }) })
     if (!valid || sign(threshold) === 0) return { text, warn: null }
     const reached = dayChangeReached(context, threshold)
     if (reached && context.priceVerified === false) return { text, warn: null, note: unverifiedNote(context.priceReason) }
-    return { text, warn: reached ? '今日涨跌已达到这个幅度，保存后下一次检查就会提醒。' : null }
+    return { text, warn: reached ? t('今日涨跌已达到这个幅度，保存后下一次检查就会提醒。') : null }
   }
   const weight = context.weight ?? { state: 'loading' as const }
   switch (weight.state) {
     case 'loading':
-      return { text: '当前仓位读取中…', warn: null }
+      return { text: t('当前仓位读取中…'), warn: null }
     case 'unavailable':
-      return { text: `当前仓位不可用${weight.reason ? `（${weight.reason}）` : ''}`, warn: null }
+      return { text: t('当前仓位不可用{reasonPart}', { reasonPart: weight.reason ? t('（{reason}）', { reason: weight.reason }) : '' }), warn: null }
     case 'not_held':
       return weight.estimated
-        ? { text: '没有这只的持仓；组合估值未经核实，仓位按估算', warn: null, note: ESTIMATED_WEIGHT }
-        : { text: '没有这只的持仓，当前仓位 0%', warn: null }
+        ? { text: t('没有这只的持仓；组合估值未经核实，仓位按估算'), warn: null, note: ESTIMATED_WEIGHT }
+        : { text: t('没有这只的持仓，当前仓位 0%'), warn: null }
     default: {
       if (weight.estimated) {
-        return { text: `当前仓位 ${fmtPct(weight.pct, { exact: true })}（估算${weight.reason ? `：${weight.reason}` : ''}）`, warn: null, note: ESTIMATED_WEIGHT }
+        return { text: t('当前仓位 {pct}（估算{reasonPart}）', { pct: fmtPct(weight.pct, { exact: true }), reasonPart: weight.reason ? t('：{reason}', { reason: weight.reason }) : '' }), warn: null, note: ESTIMATED_WEIGHT }
       }
-      const text = `当前仓位 ${fmtPct(weight.pct, { exact: true })}`
+      const text = t('当前仓位 {pct}', { pct: fmtPct(weight.pct, { exact: true }) })
       if (!valid) return { text, warn: null }
-      return { text, warn: weightReached(weight, threshold) ? '当前仓位已达到上限，保存后下一次检查就会提醒。' : null }
+      return { text, warn: weightReached(weight, threshold) ? t('当前仓位已达到上限，保存后下一次检查就会提醒。') : null }
     }
   }
 }
@@ -414,9 +415,9 @@ export function priceBasis(quote: QuoteObject | null | undefined, ticker: string
   const where = [line.meta, chip && chip.tone === 'warn' ? null : chip?.label].filter(Boolean).join(' ')
   const price = priceText(quote.price, ticker)
   if (chip?.tone === 'warn') {
-    return { text: `常用阈值按${chip.label}的价格 ${price}${where ? `（${where}）` : ''}计算，价格未经核实：${chip.title ?? quote.estimated_reason ?? '请先核对'}`, warn: true }
+    return { text: t('常用阈值按{label}的价格 {price}{wherePart}计算，价格未经核实：{title}', { label: chip.label, price, wherePart: where ? t('（{where}）', { where }) : '', title: chip.title ?? quote.estimated_reason ?? t('请先核对') }), warn: true }
   }
-  return { text: `常用阈值按现价 ${price}${where ? `（${where}）` : ''}计算`, warn: false }
+  return { text: t('常用阈值按现价 {price}{wherePart}计算', { price, wherePart: where ? t('（{where}）', { where }) : '' }), warn: false }
 }
 
 /**
@@ -425,12 +426,12 @@ export function priceBasis(quote: QuoteObject | null | undefined, ticker: string
  */
 export function tickerError(text: string, picked: { ticker: string | null; supported: boolean } | null): string | null {
   const value = text.trim()
-  if (!value) return '请选择标的。'
+  if (!value) return t('请选择标的。')
   if (picked && picked.supported && picked.ticker && sameTicker(picked.ticker, value)) return null
   const qualified = qualifiedInput(value)
   const inferred = qualified ? inferInstrument(qualified) : null
   if (inferred && !inferred.supported && inferred.reason) return inferred.reason
-  return '请从列表中选择标的（可输入代码或名称搜索）。'
+  return t('请从列表中选择标的（可输入代码或名称搜索）。')
 }
 
 /**
@@ -460,19 +461,22 @@ export function quickPicks(kind: AlertKind, price: string | null, ticker: string
       return value ? [{ label: `${step.startsWith('-') ? step : `+${step}`}%`, value }] : []
     })
   }
-  if (kind === 'day_change_pct') return [{ label: '跌 3%', value: '-3' }, { label: '跌 5%', value: '-5' }, { label: '涨 5%', value: '5' }]
+  if (kind === 'day_change_pct') return [{ label: t('跌 3%'), value: '-3' }, { label: t('跌 5%'), value: '-5' }, { label: t('涨 5%'), value: '5' }]
   return [{ label: '20%', value: '20' }, { label: '30%', value: '30' }, { label: '50%', value: '50' }]
 }
 
 export type AlertField = 'ticker' | 'kind' | 'threshold' | 'account' | 'note'
 
-/** The form field an API validation message is about; null for a message about the whole rule. */
+/**
+ * The form field an API validation message is about; null for a message about the whole rule. `detail` is the backend's
+ * Chinese text (`apiErrorOriginal`), whatever the page shows.
+ */
 export function fieldForError(detail: string): AlertField | null {
-  if (/指数不是持仓|提醒类型/.test(detail)) return 'kind'
-  if (/阈值|止损价|目标价|涨跌幅|仓位上限|相同的提醒规则/.test(detail)) return 'threshold'
-  if (/代码/.test(detail)) return 'ticker'
-  if (/账户/.test(detail)) return 'account'
-  if (/备注/.test(detail)) return 'note'
+  if (/指数不是持仓|提醒类型/.test(detail)) return 'kind' // zh-ok: the backend's Chinese text
+  if (/阈值|止损价|目标价|涨跌幅|仓位上限|相同的提醒规则/.test(detail)) return 'threshold' // zh-ok: the backend's Chinese text
+  if (/代码/.test(detail)) return 'ticker' // zh-ok: the backend's Chinese text
+  if (/账户/.test(detail)) return 'account' // zh-ok: the backend's Chinese text
+  if (/备注/.test(detail)) return 'note' // zh-ok: the backend's Chinese text
   return null
 }
 

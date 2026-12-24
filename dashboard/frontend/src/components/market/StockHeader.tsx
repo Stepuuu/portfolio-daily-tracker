@@ -24,6 +24,7 @@ import { WATCHLIST_KEY, addToWatchlist, removeFromWatchlist, updateWatchlistItem
 import { QuoteMeta } from './QuoteMeta'
 import { errorText } from './hooks'
 import type { StockData } from './useStock'
+import { t, tc } from '@/lib/i18n'
 
 function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -42,19 +43,19 @@ function Quote({ ticker, stock }: { ticker: string; stock: StockData }) {
   const change = changeAmount(object)
   const tone = pnlTextClass(toneOf(object?.change_pct))
   const suspended = isSuspended(object?.quote)
-  const reason = quote.isError ? errorText(quote.error) : demo && !suspended ? '演示数据里没有它的实时行情' : object?.quote.reason ?? '没有取得行情'
+  const reason = quote.isError ? errorText(quote.error) : demo && !suspended ? t('演示数据里没有它的实时行情') : object?.quote.reason ?? t('没有取得行情')
   // Only what the source gives: a row of dashes says nothing.
-  const session = ([['今开', object?.open], ['最高', object?.high], ['最低', object?.low], ['昨收', object?.prev_close]] as const)
+  const session = ([[t('今开'), object?.open], [t('最高'), object?.high], [t('最低'), object?.low], [t('昨收'), object?.prev_close]] as const)
     .flatMap(([label, value]) => (value ? [{ label, text: fmtTickerPrice(value, ticker, currency, { exact: true }) }] : []))
   return (
-    <section aria-label="行情" className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
+    <section aria-label={tc('quote', '行情')} className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
       <div className="min-w-0">
         {quote.isPending || (stock.closePending && !close) ? (
-          <div role="status" aria-label="正在读取行情" className="flex h-10 items-center"><Skeleton w={180} h={24} /></div>
+          <div role="status" aria-label={t('正在读取行情')} className="flex h-10 items-center"><Skeleton w={180} h={24} /></div>
         ) : hasPrice(object) ? (
           <p className={cx('flex flex-wrap items-baseline gap-x-3', numeric)}>
             <span className={cx('text-display', object.change_pct === null ? 'text-fg' : tone)}>{fmtTickerPrice(object.price, ticker, currency, { symbol: true, exact: true })}</span>
-            <span className={cx('text-title', change === null ? 'text-fg-3' : tone)} title={change === null ? '缺少昨收价，涨跌额不可用' : undefined}>
+            <span className={cx('text-title', change === null ? 'text-fg-3' : tone)} title={change === null ? t('缺少昨收价，涨跌额不可用') : undefined}>
               {change === null ? UNAVAILABLE : fmtTickerPrice(change, ticker, currency, { signed: true, exact: true })}
             </span>
             <span className={cx('text-title', object.change_pct === null ? 'text-fg-3' : tone)}>{fmtPct(object.change_pct, { signed: true, exact: true })}</span>
@@ -68,19 +69,19 @@ function Quote({ ticker, stock }: { ticker: string; stock: StockData }) {
           <p className="text-page font-normal leading-10 text-fg-3">{UNAVAILABLE}</p>
         )}
         {!quote.isPending && (hasPrice(object) ? (
-          <QuoteMeta ticker={ticker} quote={object} today={date} showTicker={false} className="mt-1" extra={suspended ? <Badge tone="warn">停牌</Badge> : undefined} />
+          <QuoteMeta ticker={ticker} quote={object} today={date} showTicker={false} className="mt-1" extra={suspended ? <Badge tone="warn">{t('停牌')}</Badge> : undefined} />
         ) : (
           <p className={cx('mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-fg-3', numeric)}>
-            {suspended && <Badge tone="warn">停牌</Badge>}
-            {close && <><span>{close.source}</span><Badge>{close.date} {close.provisional ? '盘中' : '收盘价'}</Badge></>}
-            <span>{reason}{close ? '，显示的是日线的价格' : ''}</span>
+            {suspended && <Badge tone="warn">{t('停牌')}</Badge>}
+            {close && <><span>{close.source}</span><Badge>{close.date} {close.provisional ? t('盘中') : t('收盘价')}</Badge></>}
+            <span>{reason}{close ? t('，显示的是日线的价格') : ''}</span>
           </p>
         ))}
       </div>
       {hasPrice(object) && (
         <dl className={cx('flex flex-wrap gap-x-4 gap-y-1 sm:gap-x-8', numeric)}>
           {session.map(({ label, text }) => <Figure key={label} label={label}>{text}</Figure>)}
-          {object.volume && <Figure label={index ? '成交量' : '成交量（股）'}>{fmtCompact(object.volume)}</Figure>}
+          {object.volume && <Figure label={index ? t('成交量') : t('成交量（股）')}>{fmtCompact(object.volume)}</Figure>}
         </dl>
       )}
     </section>
@@ -99,17 +100,17 @@ function useWatchToggle(ticker: string, label: string, watched: StockData['watch
       clearInstrumentCache()
       void client.invalidateQueries({ queryKey: WATCHLIST_KEY })
       if (!('removed' in result) || !result.removed) {
-        toast.success(`已加入自选：${label}`)
+        toast.success(t('已加入自选：{label}', { label }))
         return
       }
       const removed = result.removed
-      toast.info(`已移出自选：${label}`, {
+      toast.info(t('已移出自选：{label}', { label }), {
         action: {
-          label: '撤销',
+          label: t('撤销'),
           onClick: () => {
             void addToWatchlist(removed.ticker, removed.note)
               .then(() => updateWatchlistItem(removed.ticker, { order: removed.order }))
-              .then(() => client.invalidateQueries({ queryKey: WATCHLIST_KEY }), (exc) => toast.warn(`撤销失败：${errorText(exc)}`))
+              .then(() => client.invalidateQueries({ queryKey: WATCHLIST_KEY }), (exc) => toast.warn(t('撤销失败：{errorText}', { errorText: errorText(exc) })))
           },
         },
       })
@@ -167,13 +168,13 @@ function ActionRow({ actions, index }: { actions: Actions; index: boolean }) {
   const { reason, watched } = actions
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {!index && <Button variant="primary" icon={Plus} disabledReason={reason} onClick={actions.entry}>记一笔</Button>}
-      <Button icon={BellPlus} disabledReason={reason} onClick={actions.alert}>设提醒</Button>
-      {!index && <Button icon={ClipboardList} disabledReason={reason} onClick={actions.plan}>建计划</Button>}
-      {!index && <Button variant="ghost" icon={FlaskConical} onClick={actions.backtest}>回测</Button>}
-      <Button variant="ghost" icon={MessageSquare} disabledReason={reason} onClick={actions.ask}>问助手</Button>
+      {!index && <Button variant="primary" icon={Plus} disabledReason={reason} onClick={actions.entry}>{t('记一笔')}</Button>}
+      <Button icon={BellPlus} disabledReason={reason} onClick={actions.alert}>{t('设提醒')}</Button>
+      {!index && <Button icon={ClipboardList} disabledReason={reason} onClick={actions.plan}>{t('建计划')}</Button>}
+      {!index && <Button variant="ghost" icon={FlaskConical} onClick={actions.backtest}>{t('回测')}</Button>}
+      <Button variant="ghost" icon={MessageSquare} disabledReason={reason} onClick={actions.ask}>{t('问助手')}</Button>
       <Button variant="ghost" icon={watched ? StarOff : Star} loading={actions.toggling} disabled={actions.watchPending} disabledReason={reason} tipAlign="end" onClick={actions.watch}>
-        {watched ? '移出自选' : '加入自选'}
+        {watched ? t('移出自选') : t('加入自选')}
       </Button>
     </div>
   )
@@ -185,16 +186,16 @@ export function StockActionBar({ ticker, label, stock }: { ticker: string; label
   const { reason, watched } = actions
   const item = 'flex h-11 w-full items-center gap-2 rounded-md px-3 text-left text-body text-fg aria-disabled:text-fg-3'
   const more = [
-    ...(stock.index ? [] : [{ label: '回测', icon: FlaskConical, run: actions.backtest, blocked: undefined as string | undefined }]),
-    { label: '问助手', icon: MessageSquare, run: actions.ask, blocked: reason },
-    { label: watched ? '移出自选' : '加入自选', icon: watched ? StarOff : Star, run: actions.watch, blocked: reason },
+    ...(stock.index ? [] : [{ label: t('回测'), icon: FlaskConical, run: actions.backtest, blocked: undefined as string | undefined }]),
+    { label: t('问助手'), icon: MessageSquare, run: actions.ask, blocked: reason },
+    { label: watched ? t('移出自选') : t('加入自选'), icon: watched ? StarOff : Star, run: actions.watch, blocked: reason },
   ]
   return (
-    <div role="group" aria-label="操作" className="sticky bottom-0 z-10 -mx-4 -mb-4 flex items-center gap-2 border-t border-line bg-surface py-2 pl-4 pr-24">
-      {!stock.index && <Button size="sm" variant="primary" icon={Plus} disabledReason={reason} tipAlign="start" onClick={actions.entry}>记一笔</Button>}
-      <Button size="sm" disabledReason={reason} onClick={actions.alert}>设提醒</Button>
-      {!stock.index && <Button size="sm" disabledReason={reason} onClick={actions.plan}>建计划</Button>}
-      <Popover align="end" label="更多操作" className="w-44 p-1" trigger={<IconButton icon={MoreHorizontal} size="sm" label="更多操作" tipAlign="end" />}>
+    <div role="group" aria-label={t('操作')} className="sticky bottom-0 z-10 -mx-4 -mb-4 flex items-center gap-2 border-t border-line bg-surface py-2 pl-4 pr-24">
+      {!stock.index && <Button size="sm" variant="primary" icon={Plus} disabledReason={reason} tipAlign="start" onClick={actions.entry}>{t('记一笔')}</Button>}
+      <Button size="sm" disabledReason={reason} onClick={actions.alert}>{t('设提醒')}</Button>
+      {!stock.index && <Button size="sm" disabledReason={reason} onClick={actions.plan}>{t('建计划')}</Button>}
+      <Popover align="end" label={t('更多操作')} className="w-44 p-1" trigger={<IconButton icon={MoreHorizontal} size="sm" label={t('更多操作')} tipAlign="end" />}>
         {(close) => (
           <div className="flex flex-col">
             {more.map(({ label: text, icon: Icon, run, blocked }) => (
@@ -234,8 +235,8 @@ export function StockHeader({ ticker, stock }: { ticker: string; stock: StockDat
           <h1 className={wide ? 'sr-only' : 'text-page text-fg [overflow-wrap:anywhere]'}>{label}</h1>
           <p className={cx(!wide && 'mt-1', 'flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-3', numeric)}>
             <span>{[stock.name ? ticker : '', exchange, stock.index ? '' : currencyOf(ticker)].filter(Boolean).join(' · ')}</span>
-            {stock.held.length > 0 && <Badge>持仓</Badge>}
-            {stock.watched && <Badge>自选</Badge>}
+            {stock.held.length > 0 && <Badge>{tc('badge', '持仓')}</Badge>}
+            {stock.watched && <Badge>{t('自选')}</Badge>}
           </p>
         </div>
         {stock.desk && !phone && <ActionRow actions={actions} index={stock.index} />}

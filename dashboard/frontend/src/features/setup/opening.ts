@@ -7,8 +7,9 @@ import { decAdd, decMul, decSign, isDecimal } from '../ledger/decimal.ts'
 import { bShareRefusal, parseTicker, tickerCurrency, type EntryValues } from '../ledger/entry.ts'
 import { fmtLong, fmtMoney, fmtPrice, fmtQty, type Shown } from '../../lib/format.ts'
 import type { DraftAccount, DraftValue, LegacyDraft, LegacyProposalBody, LegacySource, NeedKind } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
-export const ESTIMATE_LABEL = '按现金＋持仓成本＋基金估值估算，只是参考：请改成实际累计转入的本金'
+export const ESTIMATE_LABEL = t('按现金＋持仓成本＋基金估值估算，只是参考：请改成实际累计转入的本金')
 
 /**
  * cash + Σ quantity × cost of positions + the fund value, in CNY: everything the opening books, at cost. Null
@@ -83,11 +84,11 @@ export function skippableRows(draft: LegacyDraft): Set<string> {
 }
 
 const VALID_NUMBER: Record<Exclude<NeedKind, 'ticker'>, (value: string) => string | null> = {
-  quantity: (value) => (decSign(value) === 1 ? null : '数量必须大于 0'),
-  cost: (value) => (decSign(value) === -1 ? '成本价不能为负数' : null),
+  quantity: (value) => (decSign(value) === 1 ? null : t('数量必须大于 0')),
+  cost: (value) => (decSign(value) === -1 ? t('成本价不能为负数') : null),
   cash: () => null,
   contributed: () => null,
-  fund: (value) => (decSign(value) === -1 ? '基金估值不能为负数' : null),
+  fund: (value) => (decSign(value) === -1 ? t('基金估值不能为负数') : null),
 }
 
 /** What is wrong with the answers, by key (and `account` for the account name); empty when they can be sent. */
@@ -97,12 +98,12 @@ export function answerErrors(draft: LegacyDraft, answers: LegacyAnswers, existin
     if (item.row && answers.skip.includes(item.row)) continue
     const value = (answers.fills[item.key] ?? '').trim()
     if (!value) {
-      errors[item.key] = '请填写'
+      errors[item.key] = t('请填写')
     } else if (item.kind === 'ticker') {
-      if (!parseTicker(value)) errors[item.key] = '代码需带交易所前缀，如 SHA:600519'
+      if (!parseTicker(value)) errors[item.key] = t('代码需带交易所前缀，如 SHA:600519')
       else if (bShareRefusal(parseTicker(value))) errors[item.key] = bShareRefusal(parseTicker(value))!
     } else if (!isDecimal(value)) {
-      errors[item.key] = '请输入数字'
+      errors[item.key] = t('请输入数字')
     } else {
       const problem = VALID_NUMBER[item.kind](value)
       if (problem) errors[item.key] = problem
@@ -111,9 +112,9 @@ export function answerErrors(draft: LegacyDraft, answers: LegacyAnswers, existin
   const editable = draft.accounts.find((account) => account.account_editable)
   if (editable) {
     const name = answers.accountName.trim()
-    if (!name) errors.account = '请填写账户名称'
-    else if (name.length > 240) errors.account = '账户名最多 240 个字符'
-    else if (existingAccounts.includes(name)) errors.account = '账本中已有同名账户，请换一个名称'
+    if (!name) errors.account = t('请填写账户名称')
+    else if (name.length > 240) errors.account = t('账户名最多 240 个字符')
+    else if (existingAccounts.includes(name)) errors.account = t('账本中已有同名账户，请换一个名称')
   }
   return errors
 }
@@ -176,9 +177,9 @@ export function draftValueText(kind: 'money' | 'quantity' | 'price' | 'ticker', 
 export function draftSummary(draft: LegacyDraft): string {
   const accounts = draft.accounts.filter((account) => !account.exists)
   const positions = accounts.reduce((sum, account) => sum + account.positions.length, 0)
-  const parts = [`${accounts.length} 个账户`, `${positions} 只持仓`]
-  if (draft.needs_input.length) parts.push(`${draft.needs_input.length} 项需要填写`)
+  const parts = [t('{count} 个账户', { count: accounts.length }), t('{positions} 只持仓', { positions })]
+  if (draft.needs_input.length) parts.push(t('{count} 项需要填写', { count: draft.needs_input.length }))
   const existing = draft.accounts.length - accounts.length
-  if (existing) parts.push(`${existing} 个账户已在账本中`)
+  if (existing) parts.push(t('{existing} 个账户已在账本中', { existing }))
   return parts.join(' · ')
 }

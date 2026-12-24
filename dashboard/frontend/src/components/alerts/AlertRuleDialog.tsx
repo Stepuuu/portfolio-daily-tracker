@@ -25,9 +25,11 @@ import { TickerInput } from '@/components/inputs/TickerInput'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useTodayFeed } from '@/components/shell/useTodayFeed'
 import { ALERTS_KEY, createAlertRule, fetchAlertRules, updateAlertRule } from '@/services/alerts'
-import { httpStatus } from '@/services/api'
+import { apiErrorOriginal, httpStatus } from '@/services/api'
 import { errorText, useMidday, useQuote } from '@/components/market/hooks'
 import { useAlertDialog, type AlertDraft } from './alertDialogStore'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const WHOLE = ''
 
@@ -76,7 +78,7 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
     : null
   const picks = complete ? quickPicks(kind, object?.price ?? null, complete) : []
   const basis = complete && (kind === 'stop_loss' || kind === 'target_price') && picks.length ? priceBasis(object, complete, date, midday) : null
-  const wholeLabel = kind === 'position_weight_max' ? '整个组合' : '不限账户'
+  const wholeLabel = kind === 'position_weight_max' ? t('整个组合') : t('不限账户')
 
   // A different kind clears a threshold typed for the old one (a price is not a percentage).
   const changeKind = (next: AlertKind) => {
@@ -104,18 +106,18 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
         if (!lostAnswer(httpStatus(exc))) throw exc
         const found = await readBack(async () => (await fetchAlertRules({ quotes: false })).items.find((item) => sameRule(item, rule)))
         if (found.state === 'stored') return found.record
-        throw new Error(notConfirmed(found.state, '条提醒', '保存提醒'))
+        throw new Error(notConfirmed(found.state, t('条提醒'), t('保存提醒')))
       }
     },
     onSuccess: (rule) => {
       void client.invalidateQueries({ queryKey: ALERTS_KEY })
-      toast.success(`${editing ? '已修改提醒' : '已设提醒'}：${label ?? rule.ticker} ${kindLabel(rule.kind)} ${conditionText(rule)}`)
+      toast.success(t('{editingPart}：{label} {kindLabel} {conditionText}', { editingPart: editing ? t('已修改提醒') : t('已设提醒'), label: label ?? rule.ticker, kindLabel: kindLabel(rule.kind), conditionText: conditionText(rule) }))
       onDone()
     },
     onError: (exc) => {
       const detail = errorText(exc)
       const status = httpStatus(exc)
-      const field = status === 422 || status === 409 ? fieldForError(detail) : null
+      const field = status === 422 || status === 409 ? fieldForError(apiErrorOriginal(exc)) : null
       setErrors(field ? { [field]: detail } : { form: detail })
     },
   })
@@ -125,13 +127,13 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
     const next: Errors = {}
     const problem = editing ? null : tickerError(ticker, picked)
     if (problem) next.ticker = problem
-    if (!magnitude.trim()) next.threshold = '请填写阈值。'
-    if (index && kind === 'position_weight_max') next.kind = '指数不是持仓，不能设置仓位上限提醒。'
+    if (!magnitude.trim()) next.threshold = t('请填写阈值。')
+    if (index && kind === 'position_weight_max') next.kind = t('指数不是持仓，不能设置仓位上限提醒。')
     setErrors(next)
     if (Object.keys(next).length === 0 && !readOnlyReason && !save.isPending) save.mutate()
   }
 
-  const thresholdLabel = { stop_loss: '止损价', target_price: '目标价', day_change_pct: '涨跌幅', position_weight_max: '仓位上限' }[kind]
+  const thresholdLabel = { stop_loss: t('止损价'), target_price: t('目标价'), day_change_pct: t('涨跌幅'), position_weight_max: t('仓位上限') }[kind]
   const hint = preview && (
     <span className="flex flex-col gap-0.5">
       <span className={numeric}>{preview.text}</span>
@@ -146,21 +148,21 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
 
   return (
     <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
-      {readOnlyReason && <InlineAlert tone="info">{readOnlyReason}：可以查看，不能保存。</InlineAlert>}
+      {readOnlyReason && <InlineAlert tone="info">{tx('{readOnlyReason}：可以查看，不能保存。', { readOnlyReason })}</InlineAlert>}
       {editing ? (
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-body">
-          <dt className="text-table text-fg-2">标的</dt>
+          <dt className="text-table text-fg-2">{t('标的')}</dt>
           <dd>{label ? `${label} ` : ''}<span className={cx('text-fg-3', numeric)}>{editing.ticker}</span></dd>
-          <dt className="text-table text-fg-2">类型</dt>
+          <dt className="text-table text-fg-2">{t('类型')}</dt>
           <dd>{kindLabel(editing.kind)}</dd>
         </dl>
       ) : (
         <>
           <Field
-            label="标的"
+            label={t('标的')}
             required
             error={errors.ticker}
-            hint={complete && label ? [label, exchangeLabel(complete.split(':')[0]), currency].join(' · ') : '从列表中选择；可输入代码或名称搜索'}
+            hint={complete && label ? [label, exchangeLabel(complete.split(':')[0]), currency].join(' · ') : t('从列表中选择；可输入代码或名称搜索')}
           >
             <TickerInput
               value={ticker}
@@ -177,7 +179,7 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
               }}
             />
           </Field>
-          <Field label="类型" error={errors.kind}>
+          <Field label={t('类型')} error={errors.kind}>
             <SegmentedControl<AlertKind>
               options={KIND_OPTIONS.map((option) => ({
                 ...option, disabled: option.value === 'position_weight_max' && index,
@@ -193,8 +195,8 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
         {kind === 'day_change_pct' ? (
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl<'down' | 'up'>
-              ariaLabel="方向"
-              options={[{ value: 'down', label: '跌幅达到' }, { value: 'up', label: '涨幅达到' }]}
+              ariaLabel={t('方向')}
+              options={[{ value: 'down', label: t('跌幅达到') }, { value: 'up', label: t('涨幅达到') }]}
               value={direction}
               onChange={setDirection}
             />
@@ -227,11 +229,11 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
         )}
       </Field>
       {picks.length > 0 && (
-        <div className="-mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="常用阈值">
+        <div className="-mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={t('常用阈值')}>
           {basis && (
             <p className={cx('w-full text-caption', basis.warn ? 'text-warn' : 'text-fg-3', numeric)}>{basis.text}</p>
           )}
-          <span className="text-caption text-fg-3">常用</span>
+          <span className="text-caption text-fg-3">{t('常用')}</span>
           {picks.map((pick) => (
             <Button
               key={pick.label}
@@ -252,9 +254,9 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
       )}
 
       <Field
-        label="账户"
+        label={t('账户')}
         error={errors.account}
-        hint={kind === 'position_weight_max' ? '不选账户时按整个组合计算仓位' : '触发后记卖出时预填这个账户；不选则不限账户'}
+        hint={kind === 'position_weight_max' ? t('不选账户时按整个组合计算仓位') : t('触发后记卖出时预填这个账户；不选则不限账户')}
       >
         <Select
           value={account}
@@ -263,17 +265,17 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
             { value: WHOLE, label: wholeLabel },
             ...accounts.map((item) => ({ value: item, label: item })),
             // An account the ledger does not list (an old rule, a renamed account) stays visible, never hidden.
-            ...(account && !accounts.includes(account) ? [{ value: account, label: `${account}（账本中没有）` }] : []),
+            ...(account && !accounts.includes(account) ? [{ value: account, label: t('{account}（账本中没有）', { account }) }] : []),
           ]}
         />
       </Field>
 
-      <Field label="备注" error={errors.note} hint="选填，触发时一起显示">
-        <Input value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder="例如：跌破就减半仓" />
+      <Field label={t('备注')} error={errors.note} hint={t('选填，触发时一起显示')}>
+        <Input value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder={t('例如：跌破就减半仓')} />
       </Field>
 
       {errors.form && <InlineAlert tone="warn">{errors.form}</InlineAlert>}
-      <p className="text-caption text-fg-3">提醒只在后端运行、市场交易时检查；只发通知，不会下单。</p>
+      <p className="text-caption text-fg-3">{t('提醒只在后端运行、市场交易时检查；只发通知，不会下单。')}</p>
     </form>
   )
 }
@@ -289,14 +291,14 @@ export default function AlertRuleDialog() {
     <Dialog
       open={draft !== null}
       onClose={close}
-      title={rule ? '编辑提醒' : '新建提醒'}
+      title={rule ? t('编辑提醒') : t('新建提醒')}
       closeOnBackdrop={false}
       askBeforeDiscard
       footer={(
         <>
-          <Button variant="ghost" onClick={close}>取消</Button>
+          <Button variant="ghost" onClick={close}>{t('取消')}</Button>
           <Button variant="primary" type="submit" form={formId} disabledReason={readOnlyReason} tipAlign="end">
-            {rule ? '保存修改' : '保存提醒'}
+            {rule ? t('保存修改') : t('保存提醒')}
           </Button>
         </>
       )}

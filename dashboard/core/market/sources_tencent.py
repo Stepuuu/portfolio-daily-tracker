@@ -21,6 +21,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import httpx
 
 from core.provider_errors import log_failure
+from core.texts import msg
 
 from .http import open_client
 from .instruments import Instrument, InstrumentError, parse
@@ -63,14 +64,14 @@ class TencentSource:
             try:
                 instrument = parse(ticker)
             except InstrumentError as exc:
-                results[ticker] = unavailable(ticker, self.name, fetched_at, f'无法识别的代码：{exc}')
+                results[ticker] = unavailable(ticker, self.name, fetched_at, msg('无法识别的代码：{exc}', exc=exc))
                 continue
             symbol = instrument.tencent_symbol
             if symbol:
                 wanted.append((instrument, symbol))
             else:
                 results[ticker] = unavailable(ticker, self.name, fetched_at,
-                                              instrument.symbol_problem or '代码格式不属于该交易所',
+                                              instrument.symbol_problem or msg('代码格式不属于该交易所'),
                                               currency=instrument.currency)
         if not wanted:
             return results

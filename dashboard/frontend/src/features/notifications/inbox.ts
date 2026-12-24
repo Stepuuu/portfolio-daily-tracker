@@ -4,6 +4,7 @@
 //
 // Two counts are kept: everything unread, and how much of it is a warning or critical (`urgent`). Only the
 // second is a number on the bell: a brief that is ready is worth a dot, a stop that was reached a count.
+import { t } from '../../lib/i18n.ts'
 
 export type NotificationLevel = 'info' | 'warning' | 'critical'
 
@@ -208,10 +209,10 @@ export interface Bell {
 }
 
 export function bellOf(inbox: Pick<Inbox, 'unread' | 'urgent'> | null): Bell {
-  if (!inbox || inbox.unread <= 0) return { count: null, dot: false, label: '通知' }
+  if (!inbox || inbox.unread <= 0) return { count: null, dot: false, label: t('通知') }
   const count = badgeCount(inbox.urgent)
-  const urgent = count ? `，其中 ${count} 条需要留意` : ''
-  return { count, dot: !count, label: `通知，${badgeCount(inbox.unread)} 条未读${urgent}` }
+  const urgent = count ? t('，其中 {count} 条需要留意', { count }) : ''
+  return { count, dot: !count, label: t('通知，{badgeCount} 条未读{urgent}', { badgeCount: badgeCount(inbox.unread), urgent }) }
 }
 
 /**

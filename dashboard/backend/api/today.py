@@ -22,6 +22,7 @@ from core.ledger import LedgerBusy, LedgerUnavailable, read_confirmed
 from core.market.runtime import get_market_runtime
 from core.market.today import (LEDGER_BUSY, LEDGER_UNREADABLE, QuoteRequestError, build_quotes, build_today,
                                requested_tickers, today_unavailable)
+from core.texts import msg
 
 router = APIRouter()
 
@@ -38,7 +39,8 @@ def today(refresh: bool = False):
     except LedgerBusy:
         return today_unavailable(runtime, LEDGER_BUSY)
     except LedgerUnavailable as exc:
-        return today_unavailable(runtime, f'{LEDGER_UNREADABLE}（{exc.reason}）')
+        return today_unavailable(runtime, msg('{ledger_unreadable}（{reason}）', ledger_unreadable=LEDGER_UNREADABLE,
+                                              reason=exc.reason))
     return build_today(ledger, runtime, refresh=refresh)
 
 

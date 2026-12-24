@@ -4,14 +4,16 @@ import { Check } from 'lucide-react'
 import { cx, focusRing } from '@/components/ui'
 import { STEP_LABELS, stepState, type StepId } from '@/features/setup/steps'
 import type { SetupItem } from '@/features/setup/types'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
-const SPOKEN = { done: '已完成', todo: '待处理', optional: '可选', unknown: '' } as const
+const SPOKEN = { done: t('已完成'), todo: t('待处理'), optional: t('可选'), unknown: '' } as const
 
 export function Stepper({ steps, current, items, onSelect }: {
   steps: StepId[]; current: StepId | null; items: SetupItem[] | undefined; onSelect: (step: StepId) => void
 }) {
   return (
-    <nav aria-label="设置步骤">
+    <nav aria-label={t('设置步骤')}>
       <ol className="flex flex-wrap items-center gap-1">
         {steps.map((step, index) => {
           const state = stepState(step, items)
@@ -39,7 +41,7 @@ export function Stepper({ steps, current, items, onSelect }: {
                   {state === 'done' ? <Check size={12} /> : index + 1}
                 </span>
                 <span className={cx(!active && 'max-sm:sr-only')}>{STEP_LABELS[step]}</span>
-                {SPOKEN[state] && <span className="sr-only">（{SPOKEN[state]}）</span>}
+                {SPOKEN[state] && <span className="sr-only">{tx('（{state}）', { state: SPOKEN[state] })}</span>}
                 {state === 'todo' && !active && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warn" />}
               </button>
             </li>

@@ -2,6 +2,7 @@
 import { fmtTime } from '../../lib/format.ts'
 import type { Chip } from './quoteStatus.ts'
 import { DISPLAY_ZONE } from './session.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface RoutineRun {
   status: 'pending' | 'running' | 'ok' | 'failed' | 'skipped' | 'unavailable'
@@ -40,28 +41,28 @@ const time = (iso: string | null | undefined) => (iso ? fmtTime(iso, { timeZone:
 export function snapshotChip(status: RoutinesStatus | undefined, now: number = Date.now()): Chip | null {
   const routine = status?.routines?.find((item) => item.kind === SNAPSHOT_KIND)
   if (!routine) return null
-  const name = '今日快照'
-  if (routine.error) return { label: `${name} 状态不可用`, tone: 'warn', title: routine.error }
+  const name = t('今日快照')
+  if (routine.error) return { label: t('{name} 状态不可用', { name }), tone: 'warn', title: routine.error }
   const run = routine.today
   const alive = status?.scheduler?.alive ?? false
   const note = status?.scheduler?.note ?? undefined
   if (run) {
     switch (run.status) {
-      case 'ok': return { label: `${name} 已完成${run.finished_at ? ` ${time(run.finished_at)}` : ''}`, tone: 'neutral', title: run.summary }
-      case 'running': return { label: `${name} 生成中`, tone: 'neutral', title: run.summary }
+      case 'ok': return { label: t('{name} 已完成{finished_atPart}', { name, finished_atPart: run.finished_at ? ` ${time(run.finished_at)}` : '' }), tone: 'neutral', title: run.summary }
+      case 'running': return { label: t('{name} 生成中', { name }), tone: 'neutral', title: run.summary }
       case 'pending':
         if (isWaiting(run)) {
-          return { label: `${name} ${run.next_attempt_at ? `${time(run.next_attempt_at)} 后记入` : '等待中'}`, tone: 'neutral', title: run.summary }
+          return { label: `${name} ${run.next_attempt_at ? t('{time} 后记入', { time: time(run.next_attempt_at) }) : t('等待中')}`, tone: 'neutral', title: run.summary }
         }
-        return { label: `${name} 待重试${run.next_attempt_at ? ` ${time(run.next_attempt_at)}` : ''}`, tone: 'warn', title: run.summary }
-      case 'failed': return { label: `${name} 失败`, tone: 'warn', title: run.summary || '收盘快照没有生成，可在设置中重试' }
-      case 'skipped': return { label: `${name} 已跳过`, tone: 'neutral', title: run.summary }
-      default: return { label: `${name} 不可用`, tone: 'warn', title: run.summary }
+        return { label: t('{name} 待重试{next_attempt_atPart}', { name, next_attempt_atPart: run.next_attempt_at ? ` ${time(run.next_attempt_at)}` : '' }), tone: 'warn', title: run.summary }
+      case 'failed': return { label: t('{name} 失败', { name }), tone: 'warn', title: run.summary || t('收盘快照没有生成，可在设置中重试') }
+      case 'skipped': return { label: t('{name} 已跳过', { name }), tone: 'neutral', title: run.summary }
+      default: return { label: t('{name} 不可用', { name }), tone: 'warn', title: run.summary }
     }
   }
-  if (!routine.trading_date || !routine.due_at) return { label: '今日休市 · 无快照', tone: 'neutral' }
+  if (!routine.trading_date || !routine.due_at) return { label: t('今日休市 · 无快照'), tone: 'neutral' }
   const due = Date.parse(routine.due_at)
-  if (!alive) return { label: `${name} 不会自动生成`, tone: 'warn', title: note ?? '后台调度器未运行' }
-  if (Number.isFinite(due) && due > now) return { label: `${name} ${time(routine.due_at)} 自动生成`, tone: 'neutral' }
-  return { label: `${name} 即将生成`, tone: 'neutral' }
+  if (!alive) return { label: t('{name} 不会自动生成', { name }), tone: 'warn', title: note ?? t('后台调度器未运行') }
+  if (Number.isFinite(due) && due > now) return { label: t('{name} {time} 自动生成', { name, time: time(routine.due_at) }), tone: 'neutral' }
+  return { label: t('{name} 即将生成', { name }), tone: 'neutral' }
 }

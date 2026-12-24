@@ -76,6 +76,7 @@ from datetime import date
 from decimal import (Context, Decimal, DecimalException, DivisionByZero, Inexact, InvalidOperation, Overflow,
                      ROUND_HALF_UP, Rounded)
 from typing import Any, Dict, List, Optional, Tuple
+from core.texts import msg
 
 CENT = Decimal("0.01")
 EXACT = Context(prec=60, rounding=ROUND_HALF_UP, Emin=-99, Emax=99,
@@ -108,37 +109,37 @@ STOCK, FUND = "stock", "fund"
 
 # (exchange, code prefix, kind or None, what it is). Longest matching prefix wins.
 CLASSIFICATION: List[Tuple[str, str, Optional[str], str]] = [
-    ("SHA", "600", STOCK, "主板股票"),
-    ("SHA", "601", STOCK, "主板股票"),
-    ("SHA", "603", STOCK, "主板股票"),
-    ("SHA", "605", STOCK, "主板股票"),
-    ("SHA", "688", STOCK, "科创板股票"),
-    ("SHA", "689", STOCK, "科创板存托凭证"),
-    ("SHA", "5", FUND, "基金（ETF、LOF）"),
-    ("SHA", "500", None, "封闭式基金"),
-    ("SHA", "505", None, "封闭式基金"),
+    ("SHA", "600", STOCK, msg('主板股票')),
+    ("SHA", "601", STOCK, msg('主板股票')),
+    ("SHA", "603", STOCK, msg('主板股票')),
+    ("SHA", "605", STOCK, msg('主板股票')),
+    ("SHA", "688", STOCK, msg('科创板股票')),
+    ("SHA", "689", STOCK, msg('科创板存托凭证')),
+    ("SHA", "5", FUND, msg('基金（ETF、LOF）')),
+    ("SHA", "500", None, msg('封闭式基金')),
+    ("SHA", "505", None, msg('封闭式基金')),
     ("SHA", "508", None, "REIT"),
-    ("SHA", "110", None, "可转债"),
-    ("SHA", "111", None, "可转债"),
-    ("SHA", "113", None, "可转债"),
-    ("SHA", "118", None, "可转债"),
-    ("SHA", "900", None, "B股"),
-    ("SHA", "204", None, "国债回购"),
-    ("SHE", "000", STOCK, "主板股票"),
-    ("SHE", "001", STOCK, "主板股票"),
-    ("SHE", "002", STOCK, "主板股票"),
-    ("SHE", "003", STOCK, "主板股票"),
-    ("SHE", "300", STOCK, "创业板股票"),
-    ("SHE", "301", STOCK, "创业板股票"),
-    ("SHE", "15", FUND, "基金（ETF）"),
-    ("SHE", "16", FUND, "基金（LOF）"),
+    ("SHA", "110", None, msg('可转债')),
+    ("SHA", "111", None, msg('可转债')),
+    ("SHA", "113", None, msg('可转债')),
+    ("SHA", "118", None, msg('可转债')),
+    ("SHA", "900", None, msg('B股')),
+    ("SHA", "204", None, msg('国债回购')),
+    ("SHE", "000", STOCK, msg('主板股票')),
+    ("SHE", "001", STOCK, msg('主板股票')),
+    ("SHE", "002", STOCK, msg('主板股票')),
+    ("SHE", "003", STOCK, msg('主板股票')),
+    ("SHE", "300", STOCK, msg('创业板股票')),
+    ("SHE", "301", STOCK, msg('创业板股票')),
+    ("SHE", "15", FUND, msg('基金（ETF）')),
+    ("SHE", "16", FUND, msg('基金（LOF）')),
     ("SHE", "180", None, "REIT"),
-    ("SHE", "184", None, "封闭式基金"),
-    ("SHE", "123", None, "可转债"),
-    ("SHE", "127", None, "可转债"),
-    ("SHE", "128", None, "可转债"),
-    ("SHE", "200", None, "B股"),
-    ("SHE", "399", None, "指数"),
+    ("SHE", "184", None, msg('封闭式基金')),
+    ("SHE", "123", None, msg('可转债')),
+    ("SHE", "127", None, msg('可转债')),
+    ("SHE", "128", None, msg('可转债')),
+    ("SHE", "200", None, msg('B股')),
+    ("SHE", "399", None, msg('指数')),
 ]
 
 MARKET_CURRENCY = {"SHA": "CNY", "SHE": "CNY", "HKG": "HKD", "NASDAQ": "USD", "NYSE": "USD"}
@@ -190,30 +191,31 @@ def bounded_decimal(value, label: str, maximum: Decimal, scale: int, allow_zero:
     if isinstance(value, Decimal):
         number = value
     elif isinstance(value, bool) or not isinstance(value, (str, int)):
-        raise FeeInputError(f"{label}必须是数字。")
+        raise FeeInputError(msg('{label}必须是数字。', label=label))
     elif isinstance(value, int):
         number = Decimal(value)
     else:
         text = value.strip()
         if len(text) > MAX_TEXT:
-            raise FeeInputError(f"{label}过长，最多 {MAX_TEXT} 个字符。")
+            raise FeeInputError(msg('{label}过长，最多 {max_text} 个字符。', label=label, max_text=MAX_TEXT))
         try:
             number = Decimal(text)
         except InvalidOperation:
-            raise FeeInputError(f"{label}不是有效数字。") from None
+            raise FeeInputError(msg('{label}不是有效数字。', label=label)) from None
     if not number.is_finite():
-        raise FeeInputError(f"{label}不是有效数字。")
+        raise FeeInputError(msg('{label}不是有效数字。', label=label))
     if number < 0 or number > maximum or (number == 0 and not allow_zero):
-        lower = "0" if allow_zero else "大于 0"
-        raise FeeInputError(f"{label}必须在 {lower} 到 {format(maximum, 'f')} 之间。")
+        lower = "0" if allow_zero else msg('大于 0')
+        raise FeeInputError(msg('{label}必须在 {lower} 到 {maximum} 之间。', label=label, lower=lower,
+                                maximum=format(maximum, 'f')))
     if number.is_zero():
         return Decimal(0)
     try:
         number = number.normalize(EXACT)
     except DecimalException:
-        raise FeeInputError(f"{label}的有效数字过多。") from None
+        raise FeeInputError(msg('{label}的有效数字过多。', label=label)) from None
     if -number.as_tuple().exponent > scale:
-        raise FeeInputError(f"{label}最多保留 {scale} 位小数。")
+        raise FeeInputError(msg('{label}最多保留 {scale} 位小数。', label=label, scale=scale))
     return number
 
 
@@ -226,13 +228,13 @@ def classify(ticker: str) -> Tuple[Optional[str], str]:
     """Return ``("stock" | "fund" | None, note)`` for an SHA/SHE ticker (see ``CLASSIFICATION``)."""
     exchange, code = split_ticker(ticker)
     if exchange not in ("SHA", "SHE") or not (len(code) == 6 and code.isdigit()):
-        return None, "无法识别该代码的品种"
+        return None, msg('无法识别该代码的品种')
     matches = [row for row in CLASSIFICATION if row[0] == exchange and code.startswith(row[1])]
     if not matches:
-        return None, "无法识别该代码的品种，暂无费率模型，请按券商成交单填写"
+        return None, msg('无法识别该代码的品种，暂无费率模型，请按券商成交单填写')
     _exchange, _prefix, kind, what = max(matches, key=lambda row: len(row[1]))
     if kind is None:
-        return None, f"该品种（{what}）暂无费率模型，请按券商成交单填写"
+        return None, msg('该品种（{what}）暂无费率模型，请按券商成交单填写', what=what)
     return kind, ""
 
 
@@ -246,12 +248,12 @@ def _rate_on(table, when: date) -> Optional[Decimal]:
 
 def quantity_value(value) -> Decimal:
     """A trade quantity: above 0, at most ``MAX_QUANTITY``, ``QUANTITY_SCALE`` decimal places."""
-    return bounded_decimal(value, "数量", MAX_QUANTITY, QUANTITY_SCALE, allow_zero=False)
+    return bounded_decimal(value, msg('数量'), MAX_QUANTITY, QUANTITY_SCALE, allow_zero=False)
 
 
 def price_value(value) -> Decimal:
     """A trade price: above 0, at most ``MAX_PRICE``, ``PRICE_SCALE`` decimal places."""
-    return bounded_decimal(value, "价格", MAX_PRICE, PRICE_SCALE, allow_zero=False)
+    return bounded_decimal(value, msg('价格'), MAX_PRICE, PRICE_SCALE, allow_zero=False)
 
 
 def _rate(value, name) -> Decimal:
@@ -271,7 +273,7 @@ def _commission(rate: Decimal, minimum: Decimal, turnover: Decimal) -> Decimal:
 
 
 def _profile_basis(profile: dict) -> str:
-    return "按默认费率估算" if profile.get("is_default") else "按账户费率估算"
+    return msg('按默认费率估算') if profile.get("is_default") else msg('按账户费率估算')
 
 
 def estimate(profile: dict, ticker: str, side: str, quantity, price, trade_date) -> FeeEstimate:
@@ -285,13 +287,13 @@ def estimate(profile: dict, ticker: str, side: str, quantity, price, trade_date)
     with a reason when the input is fine but no honest estimate exists.
     """
     if side not in ("buy", "sell"):
-        raise FeeInputError("方向必须是 buy 或 sell")
+        raise FeeInputError(msg('方向必须是 buy 或 sell'))
     qty, px = quantity_value(quantity), price_value(price)
     if not isinstance(trade_date, date):
         try:
             trade_date = date.fromisoformat(str(trade_date))
         except ValueError:
-            raise FeeInputError("日期格式应为 YYYY-MM-DD") from None
+            raise FeeInputError(msg('日期格式应为 YYYY-MM-DD')) from None
     exchange, _code = split_ticker(ticker)
     turnover = EXACT.multiply(qty, px)
     basis = _profile_basis(profile)
@@ -301,35 +303,35 @@ def estimate(profile: dict, ticker: str, side: str, quantity, price, trade_date)
         if kind is None:
             return _none(note)
         a = profile.get("a_share") or {}
-        rate = _rate(a.get("commission_rate"), "佣金率")
-        minimum = Decimal(0) if a.get("waive_minimum") else _amount(a.get("commission_min"), "最低佣金")
-        parts = [{"label": "佣金", "amount": _commission(rate, minimum, turnover)}]
+        rate = _rate(a.get("commission_rate"), msg('佣金率'))
+        minimum = Decimal(0) if a.get("waive_minimum") else _amount(a.get("commission_min"), msg('最低佣金'))
+        parts = [{"label": msg('佣金'), "amount": _commission(rate, minimum, turnover)}]
         if kind == STOCK:
             transfer = _rate_on(TRANSFER_FEE, trade_date)
             if transfer is None:
-                return _none("交易日早于 2015-08-01，过户费规则不同，无法估算")
-            parts.append({"label": "过户费", "amount": money(EXACT.multiply(turnover, transfer))})
+                return _none(msg('交易日早于 2015-08-01，过户费规则不同，无法估算'))
+            parts.append({"label": msg('过户费'), "amount": money(EXACT.multiply(turnover, transfer))})
             if side == "sell":
                 duty = _rate_on(STAMP_DUTY_SELL, trade_date)
                 if duty is None:
-                    return _none("交易日早于 2008-09-19，印花税规则不同，无法估算")
-                parts.append({"label": "印花税", "amount": money(EXACT.multiply(turnover, duty))})
+                    return _none(msg('交易日早于 2008-09-19，印花税规则不同，无法估算'))
+                parts.append({"label": msg('印花税'), "amount": money(EXACT.multiply(turnover, duty))})
         return FeeEstimate(_total(parts), parts, basis)
 
     if exchange in ("HKG", "NASDAQ", "NYSE"):
         market = profile.get("hk" if exchange == "HKG" else "us")
         if not isinstance(market, dict) or not market:
-            return _none("未设置该市场费率")
+            return _none(msg('未设置该市场费率'))
         model = market.get(side)
         if not isinstance(model, dict) or any(model.get(k) is None for k in ("rate", "min", "fixed")):
-            return _none(f"未设置该市场{'买入' if side == 'buy' else '卖出'}方向的费率")
-        rate, minimum, fixed = _rate(model["rate"], "费率"), _amount(model["min"], "最低收费"), \
-            _amount(model["fixed"], "固定费用")
+            return _none(msg('未设置该市场{extra}方向的费率', extra=msg('买入') if side == 'buy' else msg('卖出')))
+        rate, minimum, fixed = _rate(model["rate"], msg('费率')), _amount(model["min"], msg('最低收费')), \
+            _amount(model["fixed"], msg('固定费用'))
         parts = []
         variable = _commission(rate, minimum, turnover)
-        parts.append({"label": "佣金", "amount": variable})
+        parts.append({"label": msg('佣金'), "amount": variable})
         if fixed:
-            parts.append({"label": "固定费用", "amount": money(fixed)})
+            parts.append({"label": msg('固定费用'), "amount": money(fixed)})
         return FeeEstimate(_total(parts), parts, basis)
 
-    return _none("无法识别交易所")
+    return _none(msg('无法识别交易所'))

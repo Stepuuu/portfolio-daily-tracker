@@ -7,6 +7,7 @@ import { pnlBarClass, pnlTextClass } from '@/lib/pnlColor'
 import { cx, focusRing, numeric } from './cx'
 import { LongValue } from './LongValue'
 import { wrapText } from './wrapText'
+import { t } from '@/lib/i18n'
 
 export interface BarListItem {
   key: string
@@ -116,7 +117,7 @@ export function BarList({ caption, mode, items, max, total, className }: BarList
           {item.sub && <span className="block text-caption text-fg-3 break-keep [overflow-wrap:anywhere]">{wrapText(item.sub)}</span>}
         </div>
         <div className="grid min-w-0 self-stretch max-sm:order-last max-sm:col-span-full sm:items-center">
-          {outside ? <span className="text-caption text-fg-3">负债，不画占比条</span> : <Bar mode={mode} size={item.size} fraction={fraction} rest={item.rest ?? false} />}
+          {outside ? <span className="text-caption text-fg-3">{t('负债，不画占比条')}</span> : <Bar mode={mode} size={item.size} fraction={fraction} rest={item.rest ?? false} />}
         </div>
         <span
           className={cx(

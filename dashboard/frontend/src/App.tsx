@@ -4,14 +4,15 @@ import { EmptyState } from '@/components/ui'
 import { AppShell, PageLoading, RoutePage } from '@/components/shell/AppShell'
 import { resolveRedirect } from '@/lib/navigation'
 import { hiddenRoutes, navPages, redirects } from './routes'
+import { t } from '@/lib/i18n'
 
 function NotFound() {
   return (
     <EmptyState
       page
-      title="页面不存在"
-      description="这个地址没有对应的页面，可能已经移动。"
-      action={<Link to="/" className="text-body text-accent underline-offset-4 hover:underline">回到今日</Link>}
+      title={t('页面不存在')}
+      description={t('这个地址没有对应的页面，可能已经移动。')}
+      action={<Link to="/" className="text-body text-accent underline-offset-4 hover:underline">{t('回到今日')}</Link>}
     />
   )
 }

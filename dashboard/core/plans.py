@@ -143,6 +143,7 @@ from core.market.calendar import SHANGHAI, ZONES
 from core.market.instruments import CN as CN_MARKET, EXCHANGES, InstrumentError, parse as parse_instrument
 from core.market.quotes import MAX_PRICE, UNAVAILABLE as UNAVAILABLE_RATE
 from core.market.search import identity_key
+from core.texts import current, msg, recognised, templates_of
 
 logger = logging.getLogger(__name__)
 
@@ -194,14 +195,14 @@ desk_store.register_schema(SCHEMA, MIGRATIONS)
 DRAFT, ACTIVE, CLOSED, CANCELLED = 'draft', 'active', 'closed', 'cancelled'
 STATUSES = (DRAFT, ACTIVE, CLOSED, CANCELLED)
 ENDED = (CLOSED, CANCELLED)
-STATUS_LABELS = {DRAFT: '草稿', ACTIVE: '启用中', CLOSED: '已关闭', CANCELLED: '已取消'}
+STATUS_LABELS = {DRAFT: msg('草稿'), ACTIVE: msg('启用中'), CLOSED: msg('已关闭'), CANCELLED: msg('已取消')}
 BUY = 'buy'
 
 FIELDS = ('ticker', 'account', 'direction', 'thesis', 'invalidation', 'entry_low', 'entry_high', 'stop_price',
           'target_price', 'planned_weight_pct', 'planned_quantity', 'review_on')
 FIXED_WHEN_ACTIVE = ('ticker', 'account', 'direction')
-NUMBER_LABELS = {'entry_low': '入场价下限', 'entry_high': '入场价上限', 'stop_price': '止损价',
-                 'target_price': '目标价', 'planned_weight_pct': '计划仓位比例', 'planned_quantity': '计划股数'}
+NUMBER_LABELS = {'entry_low': msg('入场价下限'), 'entry_high': msg('入场价上限'), 'stop_price': msg('止损价'),
+                 'target_price': msg('目标价'), 'planned_weight_pct': msg('计划仓位比例'), 'planned_quantity': msg('计划股数')}
 # alert kind -> the plan field that is its threshold
 ALERT_FIELDS = ((STOP_LOSS, 'stop_price'), (TARGET_PRICE, 'target_price'), (POSITION_WEIGHT_MAX, 'planned_weight_pct'))
 
@@ -223,9 +224,8 @@ MAX_ID = 2 ** 53
 HUNDRED = Decimal(100)
 CENT = Decimal('0.01')
 _SOURCE = re.compile(r'[a-z][a-z0-9_.:\-]{0,63}')
-TICKER_HINT = ('代码格式不正确。请使用“交易所:代码”，例如 SHA:600000、SHE:000001、HKG:00700、NASDAQ:AAPL'
-               '（交易计划只用于股票，不用于指数）。')
-NOT_AN_ORDER = '交易计划只用于记录和提醒，不会下单。'
+TICKER_HINT = (msg('代码格式不正确。请使用“交易所:代码”，例如 SHA:600000、SHE:000001、HKG:00700、NASDAQ:AAPL（交易计划只用于股票，不用于指数）。'))
+NOT_AN_ORDER = msg('交易计划只用于记录和提醒，不会下单。')
 
 # Ledger link relations and deviation codes (see ``check_events``).
 ENTRY, ADD, REDUCE, EXIT, NONE = 'entry', 'add', 'reduce', 'exit', 'none'
@@ -274,7 +274,7 @@ def _beijing(stamp: Optional[str]) -> str:
         return str(stamp)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
-    return f'{moment.astimezone(SHANGHAI):%Y-%m-%d %H:%M}（北京时间）'
+    return msg('{moment}（北京时间）', moment=f'{moment.astimezone(SHANGHAI):%Y-%m-%d %H:%M}')
 
 
 def ensure() -> None:
@@ -345,14 +345,14 @@ def _number(field: str, value) -> Optional[Decimal]:
     entered.
     """
     label = NUMBER_LABELS[field]
-    not_a_number = f'{label}必须是数字，例如 "10.5"。'
+    not_a_number = msg('{label}必须是数字，例如 "10.5"。', label=label)
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
         raise PlanError(not_a_number)
     limit = NUMBER_LIMITS[field]
-    out_of_range = ('计划仓位比例是占整个组合的百分比，必须大于 0 且不超过 100。' if field == 'planned_weight_pct'
-                    else f'{label}超出支持的范围：不能超过 {format(limit, "f")}。')
+    out_of_range = (msg('计划仓位比例是占整个组合的百分比，必须大于 0 且不超过 100。') if field == 'planned_weight_pct'
+                    else msg('{label}超出支持的范围：不能超过 {limit}。', label=label, limit=format(limit, "f")))
     if isinstance(value, int):
         if value > limit:
             raise PlanError(out_of_range)   # before Decimal(): a huge int is refused, not converted
@@ -365,16 +365,17 @@ def _number(field: str, value) -> Optional[Decimal]:
     else:
         text = value.strip()
         if len(text) > MAX_NUMBER_TEXT:
-            raise PlanError(f'{label}过长：最多 {MAX_NUMBER_TEXT} 个字符，例如 "10.5"。')
+            raise PlanError(msg('{label}过长：最多 {max_number_text} 个字符，例如 "10.5"。', label=label,
+                                max_number_text=MAX_NUMBER_TEXT))
         if _EXPONENT_NUMBER.fullmatch(text):
-            raise PlanError(f'{label}请直接写出数字，不支持科学计数法（例如 1e3），例如 "1000"。')
+            raise PlanError(msg('{label}请直接写出数字，不支持科学计数法（例如 1e3），例如 "1000"。', label=label))
         if not _PLAIN_NUMBER.fullmatch(text):
             raise PlanError(not_a_number)
         number = Decimal(text)              # exact: plain ASCII digits, at most 32 characters
     if not number.is_finite():
         raise PlanError(not_a_number)
     if number <= 0:
-        raise PlanError(f'{label}必须大于 0。')
+        raise PlanError(msg('{label}必须大于 0。', label=label))
     if number > limit:
         raise PlanError(out_of_range)
     try:
@@ -388,13 +389,13 @@ def _words(value, required_message: str, limit: int, label: str) -> str:
         raise PlanError(required_message)
     value = value.strip()
     if len(value) > limit:
-        raise PlanError(f'{label}最多 {limit} 个字符。')
+        raise PlanError(msg('{label}最多 {limit} 个字符。', label=label, limit=limit))
     return value
 
 
 def _ticker(value) -> str:
     if value is None or (isinstance(value, str) and not value.strip()):
-        raise PlanError('请填写代码，例如 SHA:600000。')
+        raise PlanError(msg('请填写代码，例如 SHA:600000。'))
     try:
         return instrument(value)
     except LedgerError:
@@ -405,10 +406,10 @@ def _account(value) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise PlanError('账户名称必须是文字。')
+        raise PlanError(msg('账户名称必须是文字。'))
     value = value.strip()
     if len(value) > MAX_ACCOUNT:
-        raise PlanError(f'账户名称最多 {MAX_ACCOUNT} 个字符。')
+        raise PlanError(msg('账户名称最多 {max_account} 个字符。', max_account=MAX_ACCOUNT))
     return value or None
 
 
@@ -418,7 +419,7 @@ def _review_on(value) -> Optional[str]:
     try:
         return valid_date(value.strip() if isinstance(value, str) else value)
     except LedgerError:
-        raise PlanError('复查日期必须是有效日期，格式为 YYYY-MM-DD。') from None
+        raise PlanError(msg('复查日期必须是有效日期，格式为 YYYY-MM-DD。')) from None
 
 
 def _source(value) -> str:
@@ -430,11 +431,11 @@ def _source(value) -> str:
 def _unknown(payload: Mapping, allowed: Iterable[str]) -> None:
     extra = sorted(str(key) for key in payload if key not in allowed)
     if 'status' in extra:
-        raise PlanError('计划状态不能直接修改，请使用“启用”“关闭”或“取消”。')
+        raise PlanError(msg('计划状态不能直接修改，请使用“启用”“关闭”或“取消”。'))
     if 'max_loss_cny' in extra or 'max_loss' in extra:
-        raise PlanError('最大亏损由入场价、止损价和计划股数计算得出，不能直接填写。')
+        raise PlanError(msg('最大亏损由入场价、止损价和计划股数计算得出，不能直接填写。'))
     if extra:
-        raise PlanError('不支持的字段：' + '、'.join(extra) + '。')
+        raise PlanError(msg('不支持的字段：') + msg('、').join(extra) + msg('。'))
 
 
 def validate(payload: Any, *, raised_stop: bool = False) -> dict:
@@ -447,34 +448,36 @@ def validate(payload: Any, *, raised_stop: bool = False) -> dict:
     stop below the entry.
     """
     if not isinstance(payload, Mapping):
-        raise PlanError('交易计划必须是一个 JSON 对象。')
+        raise PlanError(msg('交易计划必须是一个 JSON 对象。'))
     _unknown(payload, FIELDS)
     ticker = _ticker(payload.get('ticker'))
     direction = payload.get('direction')
     if direction in (None, ''):
         direction = BUY
     if direction != BUY:
-        raise PlanError('目前只支持做多（买入）计划，direction 只能是 buy。')
+        raise PlanError(msg('目前只支持做多（买入）计划，direction 只能是 buy。'))
     numbers = {field: _number(field, payload.get(field)) for field in NUMBER_LABELS}
     low, high = numbers['entry_low'], numbers['entry_high']
     stop, target = numbers['stop_price'], numbers['target_price']
     if low is not None and high is not None and low > high:
-        raise PlanError(f'入场价下限 {_fmt(low)} 不能高于上限 {_fmt(high)}。')
+        raise PlanError(msg('入场价下限 {low} 不能高于上限 {high}。', low=_fmt(low), high=_fmt(high)))
     lowest_entry = low if low is not None else high
     highest_entry = high if high is not None else low
     if not raised_stop and stop is not None and lowest_entry is not None and stop >= lowest_entry:
-        raise PlanError(f'做多计划的止损价必须低于入场价：止损价 {_fmt(stop)}，入场价 {_fmt(lowest_entry)}。')
+        raise PlanError(msg('做多计划的止损价必须低于入场价：止损价 {stop}，入场价 {lowest_entry}。', stop=_fmt(stop),
+                            lowest_entry=_fmt(lowest_entry)))
     if target is not None and highest_entry is not None and target <= highest_entry:
-        raise PlanError(f'做多计划的目标价必须高于入场价：目标价 {_fmt(target)}，入场价 {_fmt(highest_entry)}。')
+        raise PlanError(msg('做多计划的目标价必须高于入场价：目标价 {target}，入场价 {highest_entry}。', target=_fmt(target),
+                            highest_entry=_fmt(highest_entry)))
     if stop is not None and target is not None and stop >= target:
-        raise PlanError(f'止损价 {_fmt(stop)} 必须低于目标价 {_fmt(target)}。')
+        raise PlanError(msg('止损价 {stop} 必须低于目标价 {target}。', stop=_fmt(stop), target=_fmt(target)))
     if numbers['planned_weight_pct'] is not None and numbers['planned_quantity'] is not None:
-        raise PlanError('计划仓位请只填一项：占组合的比例（planned_weight_pct）或股数（planned_quantity）。')
+        raise PlanError(msg('计划仓位请只填一项：占组合的比例（planned_weight_pct）或股数（planned_quantity）。'))
     return {
         'ticker': ticker, 'account': _account(payload.get('account')), 'direction': direction,
-        'thesis': _words(payload.get('thesis'), '请写下买入理由（thesis）。', MAX_TEXT, '买入理由'),
-        'invalidation': _words(payload.get('invalidation'), '请写下什么情况说明判断错了（invalidation）。', MAX_TEXT,
-                               '判断失效条件'),
+        'thesis': _words(payload.get('thesis'), msg('请写下买入理由（thesis）。'), MAX_TEXT, msg('买入理由')),
+        'invalidation': _words(payload.get('invalidation'), msg('请写下什么情况说明判断错了（invalidation）。'), MAX_TEXT,
+                               msg('判断失效条件')),
         **{field: _fmt(number) for field, number in numbers.items()},
         'review_on': _review_on(payload.get('review_on')),
     }
@@ -515,15 +518,15 @@ def max_loss(plan: Mapping, fx_rate: Optional[Decimal] = None, fx_status: Option
               'fx_source': None, 'fx_quote_time': None, 'estimated': False, 'estimated_reason': None,
               'entry_basis': None, 'locked_gain': None, 'formula': None, 'reason': None}
     basis = 'entry_high' if plan.get('entry_high') is not None else 'entry_low' if plan.get('entry_low') else None
-    missing = [label for label, value in (('入场价', basis), ('止损价', plan.get('stop_price')),
-                                           ('计划股数', plan.get('planned_quantity'))) if value is None]
+    missing = [label for label, value in ((msg('入场价'), basis), (msg('止损价'), plan.get('stop_price')),
+                                           (msg('计划股数'), plan.get('planned_quantity'))) if value is None]
     if missing:
-        result['reason'] = '需要' + '、'.join(missing) + '才能计算最大亏损' + (
-            '（计划按仓位比例填写时不计算）' if plan.get('planned_quantity') is None
-            and plan.get('planned_weight_pct') is not None else '')
+        result['reason'] = msg('需要{missing}才能计算最大亏损{note}', missing=msg('、').join(missing),
+                               note=msg('（计划按仓位比例填写时不计算）') if plan.get('planned_quantity') is None
+                               and plan.get('planned_weight_pct') is not None else '')
         return result
     entry, stop, quantity = Decimal(plan[basis]), Decimal(plan['stop_price']), Decimal(plan['planned_quantity'])
-    label = '入场价上限' if basis == 'entry_high' else '入场价下限'
+    label = msg('入场价上限') if basis == 'entry_high' else msg('入场价下限')
     if stop >= entry:
         # An active plan's stop moved to breakeven or into profit: nothing is lost at the stop, never a negative
         # loss; the gain it locks in is said (bought at the top of the entry, the smallest such gain).
@@ -532,15 +535,16 @@ def max_loss(plan: Mapping, fx_rate: Optional[Decimal] = None, fx_status: Option
             gain = (stop - entry) * quantity
         result.update(amount=_money(Decimal(0)), amount_cny=_money(Decimal(0)), entry_basis=basis,
                       locked_gain=_money(gain),
-                      formula=f'止损价 {_fmt(stop)} 不低于{label} {_fmt(entry)}：触及止损时不亏损，按计划股数 '
-                              f'{_fmt(quantity)} 锁定盈利 ({_fmt(stop)} − {_fmt(entry)}) × {_fmt(quantity)} '
-                              f'= {_money(gain)} {currency}。不含手续费、滑点和跳空低开。')
+                      formula=msg('止损价 {stop} 不低于{label} {entry}：触及止损时不亏损，按计划股数 {quantity} 锁定盈利 ({stop} − {entry}) '
+                                  '× {quantity} = {gain} {currency}。不含手续费、滑点和跳空低开。', stop=_fmt(stop), label=label,
+                                  entry=_fmt(entry), quantity=_fmt(quantity), gain=_money(gain), currency=currency))
         return result
     with localcontext() as context:
         context.prec = 60
         native = (entry - stop) * quantity
-        formula = (f'({label} {_fmt(entry)} − 止损价 {_fmt(stop)}) × 计划股数 {_fmt(quantity)} '
-                   f'= {_money(native)} {currency}')
+        formula = (msg('({label} {entry} − 止损价 {stop}) × 计划股数 {quantity} = {native} {currency}', label=label,
+                       entry=_fmt(entry), stop=_fmt(stop), quantity=_fmt(quantity), native=_money(native),
+                       currency=currency))
         result.update(amount=_money(native), entry_basis=basis)
         if currency == 'CNY':
             result['amount_cny'] = _money(native)
@@ -548,12 +552,12 @@ def max_loss(plan: Mapping, fx_rate: Optional[Decimal] = None, fx_status: Option
             result.update(amount_cny=_money(native * fx_rate), fx_rate=_fmt(fx_rate), fx_status=fx_status,
                           fx_source=fx_source, fx_quote_time=fx_quote_time,
                           estimated=estimated_reason is not None, estimated_reason=estimated_reason)
-            formula += f'；× 汇率 {_fmt(fx_rate)} = {_money(native * fx_rate)} CNY'
+            formula += msg('；× 汇率 {fx_rate} = {native} CNY', fx_rate=_fmt(fx_rate), native=_money(native * fx_rate))
             if estimated_reason is not None:
-                formula += f'（估算：{estimated_reason}）'
+                formula += msg('（估算：{estimated_reason}）', estimated_reason=estimated_reason)
         else:
-            result['reason'] = f'缺少 {currency} 兑人民币汇率，人民币金额不可用'
-    result['formula'] = formula + '。不含手续费、滑点和跳空低开。'
+            result['reason'] = msg('缺少 {currency} 兑人民币汇率，人民币金额不可用', currency=currency)
+    result['formula'] = formula + msg('。不含手续费、滑点和跳空低开。')
     return result
 
 
@@ -652,12 +656,12 @@ def _row(db, plan_id) -> Optional[dict]:
 def _require(db, plan_id) -> dict:
     plan = _row(db, plan_id)
     if plan is None:
-        raise PlanNotFound('交易计划不存在。请刷新列表。')
+        raise PlanNotFound(msg('交易计划不存在。请刷新列表。'))
     return plan
 
 
 def _scope(account: Optional[str]) -> str:
-    return '全部账户' if account is None else f'账户“{account}”'
+    return msg('全部账户') if account is None else msg('账户“{account}”', account=account)
 
 
 def _active_conflict(db, plan: Mapping) -> None:
@@ -668,8 +672,8 @@ def _active_conflict(db, plan: Mapping) -> None:
                 and _overlap(row['account'], plan['account'])), None)
     if row is not None:
         raise PlanConflict(
-            f'{plan["ticker"]} 已有启用中的交易计划 #{row["id"]}（{_scope(row["account"])}）。同一只股票在同一账户'
-            f'只能有一个启用中的计划；请先关闭或取消计划 #{row["id"]}，再启用这个计划（{_scope(plan["account"])}）。')
+            msg('{ticker} 已有启用中的交易计划 #{id}（{account}）。同一只股票在同一账户只能有一个启用中的计划；请先关闭或取消计划 #{id}，再启用这个计划（{account2}）。',
+                ticker=plan["ticker"], id=row["id"], account=_scope(row["account"]), account2=_scope(plan["account"])))
 
 
 # -- public functions ---------------------------------------------------------
@@ -691,7 +695,7 @@ def create(payload: Any, source: str = 'manual') -> dict:
 
 def get(plan_id: int) -> dict:
     if not available():
-        raise PlanNotFound('交易计划不存在。请刷新列表。')
+        raise PlanNotFound(msg('交易计划不存在。请刷新列表。'))
     with desk_store.connect() as db:
         return _require(db, plan_id)
 
@@ -701,8 +705,7 @@ def list_plans(status: Optional[str] = None, ticker: Optional[str] = None) -> Li
     where, parameters = [], []
     if status not in (None, '', 'all'):
         if status not in STATUSES:
-            raise PlanError('未知的计划状态。可用：draft（草稿）、active（启用中）、closed（已关闭）、'
-                            'cancelled（已取消）或 all。')
+            raise PlanError(msg('未知的计划状态。可用：draft（草稿）、active（启用中）、closed（已关闭）、cancelled（已取消）或 all。'))
         where.append('status = ?')
         parameters.append(status)
     wanted = _ticker(ticker) if ticker not in (None, '') else None
@@ -729,22 +732,23 @@ def update(plan_id: int, changes: Any, *, expected_version: Optional[str] = None
     with ``PlanConflict`` and nothing is saved.
     """
     if not isinstance(changes, Mapping):
-        raise PlanError('修改内容必须是一个 JSON 对象。')
+        raise PlanError(msg('修改内容必须是一个 JSON 对象。'))
     _unknown(changes, FIELDS)
     if not changes:
-        raise PlanError('没有要修改的内容。')
+        raise PlanError(msg('没有要修改的内容。'))
     if expected_version is not None and (not isinstance(expected_version, str)
                                          or not _VERSION.fullmatch(expected_version)):
-        raise PlanError('if_version 必须是计划的 version（16 位十六进制）。')
+        raise PlanError(msg('if_version 必须是计划的 version（16 位十六进制）。'))
     ensure()
     rules.ensure()
     with desk_store.transaction() as db:
         current = _require(db, plan_id)
         if expected_version is not None and current['version'] != expected_version:
-            raise PlanConflict(f'计划已在别处修改（最近修改于 {_beijing(current["updated_at"])}），这次修改没有保存。'
-                               '请重新打开计划，核对最新内容后再改。')
+            raise PlanConflict(msg('计划已在别处修改（最近修改于 {updated_at}），这次修改没有保存。请重新打开计划，核对最新内容后再改。',
+                                   updated_at=_beijing(current["updated_at"])))
         if current['status'] in ENDED:
-            raise PlanConflict(f'计划{STATUS_LABELS[current["status"]]}，不能再修改。需要时请新建计划。')
+            raise PlanConflict(msg('计划{status_labels}，不能再修改。需要时请新建计划。',
+                                   status_labels=STATUS_LABELS[current["status"]]))
         # An active plan that keeps its entry may move its stop up to breakeven or into profit.
         running = current['status'] == ACTIVE
         merged = validate({**{field: current[field] for field in FIELDS}, **changes}, raised_stop=running)
@@ -754,7 +758,7 @@ def update(plan_id: int, changes: Any, *, expected_version: Optional[str] = None
             if same_listing(merged['ticker'], current['ticker']):
                 merged['ticker'] = current['ticker']
             if any(merged[field] != current[field] for field in FIXED_WHEN_ACTIVE):
-                raise PlanConflict('启用中的计划不能修改代码、账户或方向；请取消这个计划后重新建立。')
+                raise PlanConflict(msg('启用中的计划不能修改代码、账户或方向；请取消这个计划后重新建立。'))
         db.execute(
             "UPDATE trade_plans SET ticker=?, account=?, direction=?, thesis=?, invalidation=?, entry_low=?, "
             "entry_high=?, stop_price=?, target_price=?, planned_weight_pct=?, planned_quantity=?, review_on=?, "
@@ -775,7 +779,7 @@ def activate(plan_id: int) -> dict:
     with desk_store.transaction() as db:
         plan = _require(db, plan_id)
         if plan['status'] in ENDED:
-            raise PlanConflict(f'计划{STATUS_LABELS[plan["status"]]}，不能再启用。需要时请新建计划。')
+            raise PlanConflict(msg('计划{status_labels}，不能再启用。需要时请新建计划。', status_labels=STATUS_LABELS[plan["status"]]))
         if plan['status'] == DRAFT:
             _active_conflict(db, plan)
             stamp = _now()
@@ -788,7 +792,7 @@ def activate(plan_id: int) -> dict:
 
 def close(plan_id: int, reason: Any) -> dict:
     """active -> closed with a reason; disables the plan's alert rules. Closing a closed plan changes nothing."""
-    reason = _words(reason, '请写明关闭原因，例如“已到目标价卖出”或“跌破止损已离场”。', MAX_REASON, '关闭原因')
+    reason = _words(reason, msg('请写明关闭原因，例如“已到目标价卖出”或“跌破止损已离场”。'), MAX_REASON, msg('关闭原因'))
     return _end(plan_id, CLOSED, reason)
 
 
@@ -797,7 +801,7 @@ def cancel(plan_id: int, reason: Any = None) -> dict:
     if reason is None or (isinstance(reason, str) and not reason.strip()):
         reason = None
     else:
-        reason = _words(reason, '取消原因必须是文字。', MAX_REASON, '取消原因')
+        reason = _words(reason, msg('取消原因必须是文字。'), MAX_REASON, msg('取消原因'))
     return _end(plan_id, CANCELLED, reason)
 
 
@@ -810,9 +814,10 @@ def _end(plan_id: int, status: str, reason: Optional[str]) -> dict:
             rules.disable_by_source(alert_source(plan_id))
             return plan
         if plan['status'] in ENDED:
-            raise PlanConflict(f'计划{STATUS_LABELS[plan["status"]]}，不能再{"关闭" if status == CLOSED else "取消"}。')
+            refusal = msg('计划{status}，不能再关闭。') if status == CLOSED else msg('计划{status}，不能再取消。')
+            raise PlanConflict(refusal.format(status=STATUS_LABELS[plan["status"]]))
         if status == CLOSED and plan['status'] == DRAFT:
-            raise PlanConflict('草稿计划还没有启用，不能关闭；不再需要时请“取消”。')
+            raise PlanConflict(msg('草稿计划还没有启用，不能关闭；不再需要时请“取消”。'))
         stamp = _now()
         db.execute("UPDATE trade_plans SET status=?, close_reason=?, ended_at=?, updated_at=? WHERE id=?",
                    (status, reason, stamp, stamp, plan_id))
@@ -837,7 +842,7 @@ def _sync_or_refuse(plan: Mapping) -> None:
         _sync_alerts(plan)
     except rules.AlertRuleError as exc:
         # Raised inside the caller's transaction: the plan change is undone with the rules.
-        raise PlanError(f'未能为计划设置提醒，计划未修改：{exc}') from None
+        raise PlanError(msg('未能为计划设置提醒，计划未修改：{exc}', exc=exc)) from None
 
 
 def _left_by_ended_plan(rule: Mapping) -> bool:
@@ -915,10 +920,10 @@ def alert_notes(plan: Mapping) -> List[str]:
         covering = [rule for rule in others if _same_rule(rule, plan['ticker'], kind, threshold, plan['account'])]
         if covering:
             rule = covering[0]
-            state = '已启用' if rule['enabled'] else '已停用，目前不会提醒'
-            notes.append(f'{label}提醒使用已有的相同规则 #{rule["id"]}（{state}），没有重复创建。')
+            state = msg('已启用') if rule['enabled'] else msg('已停用，目前不会提醒')
+            notes.append(msg('{label}提醒使用已有的相同规则 #{id}（{state}），没有重复创建。', label=label, id=rule["id"], state=state))
         else:
-            notes.append(f'{label}提醒缺失或已停用。再次点击“启用”可以修复。')
+            notes.append(msg('{label}提醒缺失或已停用。再次点击“启用”可以修复。', label=label))
     return notes
 
 
@@ -937,11 +942,11 @@ def _estimate_reason(entries: Sequence[Mapping]) -> Optional[str]:
     """The non-verified inputs of a total (``estimated[]`` of a ``Valuation`` or the Today totals), in words."""
     parts = []
     for entry in entries or []:
-        subject = entry.get('ticker') or (f'{entry["currency"]} 汇率' if entry.get('currency') else None)
-        parts.append(f'{subject}：{entry.get("reason")}' if subject else str(entry.get('reason')))
+        subject = entry.get('ticker') or (msg('{currency} 汇率', currency=entry["currency"]) if entry.get('currency') else None)
+        parts.append(msg('{subject}：{reason}', subject=subject, reason=entry.get("reason")) if subject else str(entry.get('reason')))
     if not parts:
         return None
-    return '；'.join(parts[:3]) + (f' 等 {len(parts)} 项' if len(parts) > 3 else '')
+    return msg('；').join(parts[:3]) + (msg(' 等 {count} 项', count=len(parts)) if len(parts) > 3 else '')
 
 
 def _weight_pct(values: Iterable[Decimal], total: Decimal) -> Decimal:
@@ -993,7 +998,7 @@ def market_view(plan: Mapping, today: Mapping, quote: Optional[Mapping] = None) 
     ``distance_to_target`` = target - price, positive while not reached;
     their ``_pct`` is of the current price.
     """
-    view = market_unavailable(plan, '没有行情')
+    view = market_unavailable(plan, msg('没有行情'))
     view['as_of'] = today.get('as_of')
     accounts = [*(today.get('accounts') or [])]
     scoped = [account for account in accounts if plan['account'] in (None, account.get('name'))]
@@ -1015,24 +1020,24 @@ def market_view(plan: Mapping, today: Mapping, quote: Optional[Mapping] = None) 
         view.update(price=source.get('price'), prev_close=source.get('prev_close'),
                     change_pct=source.get('change_pct'), quote=source.get('quote'))
         view['price_reason'] = None if source.get('price') is not None else (
-            (source.get('quote') or {}).get('reason') or '行情不可用')
+            (source.get('quote') or {}).get('reason') or msg('行情不可用'))
     if view['price'] is not None:
         # Whether the price itself is not verified (a stale quote, a New York close that has not settled), as
         # Today marks its row: a quote item says so itself; a Today row's quote is in the totals' estimated
         # inputs (its row flag also counts a currency rate, which the plan's own-currency price does not use).
         if source is quote:
-            flagged = (quote.get('estimated_reason') or '行情未经核实') if quote.get('estimated') else None
+            flagged = (quote.get('estimated_reason') or msg('行情未经核实')) if quote.get('estimated') else None
         else:
-            flagged = next((entry.get('reason') or '行情未经核实'
+            flagged = next((entry.get('reason') or msg('行情未经核实')
                             for entry in (today.get('totals') or {}).get('estimated') or []
                             if isinstance(entry.get('ticker'), str) and same_listing(entry['ticker'], plan['ticker'])),
                            None)
         view.update(price_estimated=flagged is not None, price_estimated_reason=flagged)
 
     if not accounts:
-        weight_reason = today.get('notice') or '账本没有已确认的持仓'
+        weight_reason = today.get('notice') or msg('账本没有已确认的持仓')
     elif plan['account'] is not None and not scoped:
-        weight_reason = f'账本中没有账户“{plan["account"]}”'
+        weight_reason = msg('账本中没有账户“{account}”', account=plan["account"])
     else:
         weight_reason = None
         view['position_quantity'] = _fmt(sum((Decimal(row['quantity']) for row in rows), Decimal(0)))
@@ -1041,10 +1046,10 @@ def market_view(plan: Mapping, today: Mapping, quote: Optional[Mapping] = None) 
     if weight_reason is None:
         if total is None or Decimal(total) <= 0:
             cause = _first_reason((today.get('totals') or {}).get('unavailable') or [])
-            weight_reason = '组合总值不可用' + (f'（{cause}）' if cause else '')
+            weight_reason = msg('组合总值不可用') + (msg('（{cause}）', cause=cause) if cause else '')
         elif any(row.get('weight_pct') is None or row.get('market_value_cny') is None for row in rows):
             row = next(row for row in rows if row.get('weight_pct') is None or row.get('market_value_cny') is None)
-            weight_reason = (row.get('quote') or {}).get('reason') or '该持仓的市值不可用'
+            weight_reason = (row.get('quote') or {}).get('reason') or msg('该持仓的市值不可用')
         else:
             weight = _weight_pct((Decimal(row['market_value_cny']) for row in rows), Decimal(total))
             totals = today.get('totals') or {}
@@ -1099,7 +1104,7 @@ def with_market(items: Sequence[dict], runtime, ledger) -> List[dict]:
         today = build_today(ledger, runtime)
     except Exception as exc:
         logger.warning('trade plan view could not build the Today payload: %s', type(exc).__name__)
-        return [{**plan, 'market': market_unavailable(plan, '行情或账本暂时不可用')} for plan in items]
+        return [{**plan, 'market': market_unavailable(plan, msg('行情或账本暂时不可用'))} for plan in items]
     held = {listing_key(row['ticker']) for account in today.get('accounts') or []
             for row in account.get('positions') or []}
     missing = [*dict.fromkeys(plan['ticker'] for plan in items
@@ -1171,11 +1176,12 @@ def _no_plan_hint(plans: Sequence[Mapping], event: Mapping) -> str:
              if plan['activated_at'] and _local_day(plan['activated_at'], plan['ticker']) > event['date']]
     if later:
         plan = later[0]
-        return f'计划 #{plan["id"]} 于 {_local_day(plan["activated_at"], plan["ticker"])} 启用，晚于这笔交易的日期 {event["date"]}。'
+        return msg('计划 #{id} 于 {activated_at} 启用，晚于这笔交易的日期 {date}。', id=plan["id"],
+                   activated_at=_local_day(plan["activated_at"], plan["ticker"]), date=event["date"])
     drafts = [plan for plan in covering if plan['status'] == DRAFT]
     if drafts:
-        return f'计划 #{drafts[0]["id"]} 仍是草稿，尚未启用。'
-    return '建议买入前先写下交易计划（仓位、止损、目标），之后可以对照执行。'
+        return msg('计划 #{id} 仍是草稿，尚未启用。', id=drafts[0]["id"])
+    return msg('建议买入前先写下交易计划（仓位、止损、目标），之后可以对照执行。')
 
 
 def _deviation(code: str, level: str, message: str, **data) -> dict:
@@ -1289,7 +1295,7 @@ def _valuations(states: Sequence[Mapping], market: Optional[Callable],
     if not states:
         return []
     if market is None:
-        return [(None, reason or '没有行情', None)] * len(states)
+        return [(None, reason or msg('没有行情'), None)] * len(states)
     tickers = [*dict.fromkeys(ticker for state in states for account in (state.get('accounts') or {}).values()
                               for ticker in account.get('positions') or {})]
     try:
@@ -1298,14 +1304,14 @@ def _valuations(states: Sequence[Mapping], market: Optional[Callable],
         return [(None, str(exc), None)] * len(states)
     except Exception as exc:
         logger.warning('plan check could not read quotes: %s', type(exc).__name__)
-        return [(None, '暂时无法取得行情', None)] * len(states)
+        return [(None, msg('暂时无法取得行情'), None)] * len(states)
     found = []
     for state in states:
         try:
             found.append((_valued(state, quotes, fx), None, as_of))
         except Exception as exc:
             logger.warning('plan check could not value the portfolio: %s', type(exc).__name__)
-            found.append((None, '暂时无法计算组合市值', None))
+            found.append((None, msg('暂时无法计算组合市值'), None))
     return found
 
 
@@ -1318,27 +1324,27 @@ def _valuation_weight(valuation, reason: Optional[str], ticker: str,
     another holding or a currency rate on cash. A weight of 0 is exact.
     """
     if valuation is None:
-        return None, False, reason or '没有估值'
+        return None, False, reason or msg('没有估值')
     if valuation.total_cny is None or valuation.total_cny <= 0:
         cause = _first_reason(valuation.unavailable)
-        return None, False, '组合总值不可用' + (f'（{cause}）' if cause else '')
+        return None, False, msg('组合总值不可用') + (msg('（{cause}）', cause=cause) if cause else '')
     accounts = [value for value in valuation.accounts if account in (None, value.name)]
     if account is not None and not accounts:
-        return None, False, f'账本中没有账户“{account}”'
+        return None, False, msg('账本中没有账户“{account}”', account=account)
     values = []
     for value in accounts:
         for position in value.positions:
             if not same_listing(position.ticker, ticker):
                 continue
             if position.weight_pct is None or position.market_value_cny is None:
-                return None, False, _first_reason(valuation.unavailable, ticker) or '该持仓的市值不可用'
+                return None, False, _first_reason(valuation.unavailable, ticker) or msg('该持仓的市值不可用')
             values.append(position.market_value_cny)
     weight = _weight_pct(values, valuation.total_cny)
     estimated = weight != 0 and valuation.quality == ESTIMATED_QUALITY
     return weight, estimated, _estimate_reason(valuation.estimated) if estimated else None
 
 
-PRICE_LABELS = {'entry_low': '入场区间', 'entry_high': '入场区间', 'stop_price': '止损价', 'target_price': '目标价'}
+PRICE_LABELS = {'entry_low': msg('入场区间'), 'entry_high': msg('入场区间'), 'stop_price': msg('止损价'), 'target_price': msg('目标价')}
 
 
 def _price_unknown(plan: Mapping, event: Mapping, fields: Sequence[str]) -> Optional[dict]:
@@ -1354,11 +1360,11 @@ def _price_unknown(plan: Mapping, event: Mapping, fields: Sequence[str]) -> Opti
     wanted = plan.get('currency') or currency_of(plan['ticker'])
     if not set_fields or booked == wanted:
         return None
-    labels = '、'.join(dict.fromkeys(PRICE_LABELS[field] for field in set_fields))
+    labels = msg('、').join(dict.fromkeys(PRICE_LABELS[field] for field in set_fields))
     price = _fmt(Decimal(event['price']))
     return _deviation(PRICE_UNKNOWN, INFO,
-                      f'成交价 {price} 按 {booked} 记账，计划价格以 {plan["ticker"]} 的交易币种 {wanted} 计；没有核实的'
-                      f'成交汇率，未对照计划的{labels}（不可用）。',
+                      msg('成交价 {price} 按 {booked} 记账，计划价格以 {ticker} 的交易币种 {wanted} 计；没有核实的成交汇率，未对照计划的{labels}（不可用）。',
+                          price=price, booked=booked, ticker=plan["ticker"], wanted=wanted, labels=labels),
                       price=price, booked_currency=booked, plan_currency=wanted)
 
 
@@ -1374,33 +1380,35 @@ def _buy_deviations(plan: Mapping, event: Mapping, after: Decimal, weight: Optio
         low = high = stop = None
     if (low is not None and price < low) or (high is not None and price > high):
         if low is not None and high is not None:
-            where = f'计划入场区间 {_fmt(low)}–{_fmt(high)}'
+            where = msg('计划入场区间 {low}–{high}', low=_fmt(low), high=_fmt(high))
         else:
-            where = f'计划入场价下限 {_fmt(low)}' if low is not None else f'计划入场价上限 {_fmt(high)}'
-        side = '低于' if low is not None and price < low else '高于'
-        found.append(_deviation(OUTSIDE_ENTRY_RANGE, WARNING, f'买入价 {_fmt(price)} {side}{where}。',
+            where = msg('计划入场价下限 {low}', low=_fmt(low)) if low is not None else msg('计划入场价上限 {high}', high=_fmt(high))
+        outside = msg('买入价 {price} 低于{where}。') if low is not None and price < low else msg('买入价 {price} 高于{where}。')
+        found.append(_deviation(OUTSIDE_ENTRY_RANGE, WARNING, outside.format(price=_fmt(price), where=where),
                                 price=_fmt(price), entry_low=plan['entry_low'], entry_high=plan['entry_high']))
     if stop is not None and price <= stop:
         found.append(_deviation(BELOW_STOP_BUY, WARNING,
-                                f'买入价 {_fmt(price)} 不高于计划止损价 {_fmt(stop)}：按计划此时应止损，而不是买入。',
+                                msg('买入价 {price} 不高于计划止损价 {stop}：按计划此时应止损，而不是买入。', price=_fmt(price), stop=_fmt(stop)),
                                 price=_fmt(price), stop_price=plan['stop_price']))
     scope = _scope(plan['account'])
     if plan['planned_quantity'] is not None and after > Decimal(plan['planned_quantity']):
         found.append(_deviation(OVER_PLANNED_QUANTITY, WARNING,
-                                f'买入后持有 {_fmt(after)} 股（{scope}），超过计划的 {plan["planned_quantity"]} 股。',
+                                msg('买入后持有 {after} 股（{scope}），超过计划的 {planned_quantity} 股。', after=_fmt(after),
+                                    scope=scope, planned_quantity=plan["planned_quantity"]),
                                 quantity_after=_fmt(after), planned_quantity=plan['planned_quantity']))
     if plan['planned_weight_pct'] is not None and weight is not None:
         value, estimated, reason, as_of = weight
         planned = Decimal(plan['planned_weight_pct'])
         if value is None:
             found.append(_deviation(WEIGHT_UNKNOWN, INFO,
-                                    f'无法计算买入后的仓位比例（{reason}），未检查计划仓位 {_fmt(planned)}%。',
+                                    msg('无法计算买入后的仓位比例（{reason}），未检查计划仓位 {planned}%。', reason=reason,
+                                        planned=_fmt(planned)),
                                     planned_weight_pct=plan['planned_weight_pct'], reason=reason))
         elif value > planned:
-            note = f'（按未经核实的行情估算：{reason}）' if estimated else ''
+            note = msg('（按未经核实的行情估算：{reason}）', reason=reason) if estimated else ''
             found.append(_deviation(OVER_PLANNED_WEIGHT, WARNING,
-                                    f'按当前行情，买入后该持仓约占组合 {_money(value)}%（{scope}），超过计划的 '
-                                    f'{_fmt(planned)}%{note}。',
+                                    msg('按当前行情，买入后该持仓约占组合 {value}%（{scope}），超过计划的 {planned}%{note}。',
+                                        value=_money(value), scope=scope, planned=_fmt(planned), note=note),
                                     weight_pct=_money(value), planned_weight_pct=plan['planned_weight_pct'],
                                     estimated=estimated, price_basis=PRICE_BASIS, quotes_as_of=as_of))
     return found
@@ -1413,11 +1421,12 @@ def _sell_deviations(plan: Mapping, event: Mapping) -> List[dict]:
     if unknown is not None:
         return [unknown]
     if stop is not None and price < stop:
-        return [_deviation(SOLD_BELOW_STOP, INFO, f'卖出价 {_fmt(price)} 低于计划止损价 {_fmt(stop)}。',
+        return [_deviation(SOLD_BELOW_STOP, INFO, msg('卖出价 {price} 低于计划止损价 {stop}。', price=_fmt(price),
+                                                      stop=_fmt(stop)),
                            price=_fmt(price), stop_price=plan['stop_price'])]
     if target is not None and price < target and (stop is None or price > stop):
         return [_deviation(SOLD_BEFORE_TARGET, INFO,
-                           f'卖出价 {_fmt(price)} 低于计划目标价 {_fmt(target)}，在达到目标前卖出。',
+                           msg('卖出价 {price} 低于计划目标价 {target}，在达到目标前卖出。', price=_fmt(price), target=_fmt(target)),
                            price=_fmt(price), target_price=plan['target_price'])]
     return []
 
@@ -1554,17 +1563,19 @@ def check_events(events: Sequence[Mapping], state: Optional[Mapping], market: Op
                 ended = _ended_by(plans, event)
                 if ended is not None:
                     plan_id = ended['id']
-                    reason = f'（{ended["close_reason"]}）' if ended['close_reason'] else ''
+                    reason = msg('（{close_reason}）', close_reason=ended["close_reason"]) if ended['close_reason'] else ''
+                    bought_after = (msg('计划 #{id} 已于 {ended_on} 关闭{reason}，之后仍买入 {ticker}。') if ended['status'] == CLOSED
+                                    else msg('计划 #{id} 已于 {ended_on} 取消{reason}，之后仍买入 {ticker}。'))
                     deviations.append(_deviation(
                         AFTER_INVALIDATION, WARNING,
-                        f'计划 #{ended["id"]} 已于 {_local_day(ended["ended_at"], ended["ticker"])} '
-                        f'{STATUS_LABELS[ended["status"]][1:]}{reason}，之后仍买入 {event["ticker"]}。',
+                        bought_after.format(id=ended['id'], ended_on=_local_day(ended['ended_at'], ended['ticker']),
+                                            reason=reason, ticker=event['ticker']),
                         plan_status=ended['status'], ended_on=_local_day(ended['ended_at'], ended['ticker']),
                         close_reason=ended['close_reason']))
                 else:
                     deviations.append(_deviation(NO_PLAN, WARNING,
-                                                 f'买入 {event["ticker"]} 时没有启用中的交易计划。'
-                                                 + _no_plan_hint(plans, event)))
+                                                 msg('买入 {ticker} 时没有启用中的交易计划。{hint}', ticker=event['ticker'],
+                                                     hint=_no_plan_hint(plans, event))))
         else:
             state_before, state_after = states[place[index]]
             before = _held(state_before, event['ticker'], plan['account'])
@@ -1584,10 +1595,10 @@ def check_events(events: Sequence[Mapping], state: Optional[Mapping], market: Op
 def _conflict(found: Sequence[Mapping]) -> dict:
     """The warning for a trade more than one plan covered (duplicates an older store may hold)."""
     latest, others = found[-1], found[:-1]
-    names = '、'.join(f'#{plan["id"]}' for plan in others)
+    names = msg('、').join(f'#{plan["id"]}' for plan in others)
     return _deviation(PLAN_CONFLICT, WARNING,
-                      f'计划 {names} 与计划 #{latest["id"]} 同时启用，都覆盖这笔交易；同一只股票在同一账户只能有一个'
-                      f'启用中的计划。已按最近启用的计划 #{latest["id"]} 对照，请关闭或取消多余的计划。',
+                      msg('计划 {names} 与计划 #{id} 同时启用，都覆盖这笔交易；同一只股票在同一账户只能有一个启用中的计划。已按最近启用的计划 #{id} 对照，请关闭或取消多余的计划。',
+                          names=names, id=latest["id"]),
                       plan_ids=[plan['id'] for plan in found])
 
 
@@ -1676,14 +1687,15 @@ def _kept_market(key: Optional[Tuple[Optional[str], str]]) -> Callable:
         with _preview_lock:
             kept = _preview_quotes.get(key) if key is not None else None
         if kept is None:
-            raise MarketUnavailable('确认入账时不等待行情，也没有这次预览时取得的行情')
+            raise MarketUnavailable(msg('确认入账时不等待行情，也没有这次预览时取得的行情'))
         stamp, quotes, fx, as_of = kept
         if _clock() - stamp > PREVIEW_QUOTES_MAX_AGE:
-            raise MarketUnavailable(f'确认入账时不等待行情，预览时取得的行情已超过 {PREVIEW_QUOTES_MAX_AGE // 60} 分钟')
+            raise MarketUnavailable(msg('确认入账时不等待行情，预览时取得的行情已超过 {preview_quotes_max_age} 分钟',
+                                        preview_quotes_max_age=PREVIEW_QUOTES_MAX_AGE // 60))
         missing = [ticker for ticker in tickers if ticker not in quotes]
         if missing:
-            raise MarketUnavailable('确认入账时不等待行情，预览时没有取得 ' + '、'.join(missing[:3])
-                                    + (' 等' if len(missing) > 3 else '') + ' 的行情')
+            raise MarketUnavailable(msg('确认入账时不等待行情，预览时没有取得 {list}{more} 的行情',
+                                        list=msg('、').join(missing[:3]), more=msg(' 等') if len(missing) > 3 else ''))
         return quotes, fx, as_of
     return market
 
@@ -1879,10 +1891,21 @@ def _reversed_ids(ledger) -> Optional[set]:
         return None
 
 
+def _stored_deviations(stored: str) -> List[dict]:
+    """They are stored as they were worded, in Chinese; for an English page the messages become translatable again."""
+    found = json.loads(stored)
+    if current.get() == 'en':
+        templates = templates_of(_buy_deviations, _sell_deviations, _price_unknown, _no_plan_hint, _conflict, _scope, check_events) \
+            + tuple(map(str, PRICE_LABELS.values()))
+        for item in found:
+            item['message'] = recognised(item['message'], templates)
+    return found
+
+
 def _link(row, reversed_ids: Optional[set]) -> dict:
     return {'event_id': row['event_id'], 'event_date': row['event_date'], 'kind': row['kind'],
             'ticker': row['ticker'], 'account': row['account'], 'quantity': row['quantity'], 'price': row['price'],
-            'plan_id': row['plan_id'], 'relation': row['relation'], 'deviations': json.loads(row['deviations']),
+            'plan_id': row['plan_id'], 'relation': row['relation'], 'deviations': _stored_deviations(row['deviations']),
             'proposal_id': row['proposal_id'], 'created_at': row['created_at'],
             'reversed': None if reversed_ids is None else row['event_id'] in reversed_ids}
 
@@ -1917,7 +1940,7 @@ def deviations_for_date(day, ledger=None) -> List[dict]:
     try:
         day = valid_date(day)
     except LedgerError:
-        raise PlanError('日期格式应为 YYYY-MM-DD。') from None
+        raise PlanError(msg('日期格式应为 YYYY-MM-DD。')) from None
     if not available():
         return []
     with desk_store.connect() as db:
@@ -1945,24 +1968,24 @@ def _short(text: str, limit: int = SUMMARY_TEXT) -> str:
 def describe_proposal(payload: Mapping) -> str:
     """The summary a person reads before confirming: every field, built by code."""
     def value(field: str, unit: str = '') -> str:
-        return f'{payload[field]}{unit}' if payload.get(field) is not None else '未填'
+        return f'{payload[field]}{unit}' if payload.get(field) is not None else msg('未填')
 
     if payload.get('planned_weight_pct') is not None:
-        size = f'占组合 {payload["planned_weight_pct"]}%'
+        size = msg('占组合 {planned_weight_pct}%', planned_weight_pct=payload["planned_weight_pct"])
     elif payload.get('planned_quantity') is not None:
-        size = f'{payload["planned_quantity"]} 股'
+        size = msg('{planned_quantity} 股', planned_quantity=payload["planned_quantity"])
     else:
-        size = '未填'
+        size = msg('未填')
     loss = max_loss({**payload})
-    loss_text = f'{loss["amount"]} {loss["currency"]}' if loss['amount'] is not None else '无法计算'
+    loss_text = f'{loss["amount"]} {loss["currency"]}' if loss['amount'] is not None else msg('无法计算')
     account = payload.get('account')
-    return (f'新建交易计划（草稿）：买入 {payload["ticker"]}，'
-            f'{_scope(_short(account, SUMMARY_ACCOUNT) if account else None)}；'
-            f'入场区间 {value("entry_low")}–{value("entry_high")}；止损价 {value("stop_price")}；'
-            f'目标价 {value("target_price")}；计划仓位 {size}；最大亏损 {loss_text}；'
-            f'复查日期 {value("review_on")}；买入理由：{_short(payload["thesis"])}；'
-            f'判断失效条件：{_short(payload["invalidation"])}。'
-            '确认后保存为草稿，需要你在计划页启用后才会生成提醒。' + NOT_AN_ORDER)
+    return (msg('新建交易计划（草稿）：买入 {ticker}，{account}；入场区间 {entry_low}–{entry_high}；止损价 {stop_price}；目标价 {target_price}；'
+                '计划仓位 {size}；最大亏损 {loss_text}；复查日期 {review_on}；买入理由：{thesis}；判断失效条件：{invalidation}。确认后保存为草稿，'
+                '需要你在计划页启用后才会生成提醒。', ticker=payload["ticker"],
+                account=_scope(_short(account, SUMMARY_ACCOUNT) if account else None), entry_low=value("entry_low"),
+                entry_high=value("entry_high"), stop_price=value("stop_price"), target_price=value("target_price"),
+                size=size, loss_text=loss_text, review_on=value("review_on"), thesis=_short(payload["thesis"]),
+                invalidation=_short(payload["invalidation"])) + NOT_AN_ORDER)
 
 
 def _apply_proposal(payload: dict, proposal: dict) -> dict:

@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Path, Query
 
 from backend.api.desk_errors import desk_call
 from core import notify
+from core.texts import msg
 
 router = APIRouter()
 
@@ -42,7 +43,7 @@ def inbox(after: Optional[int] = Query(None, ge=0, le=MAX_SEQ), before: Optional
     a 422.
     """
     if after is not None and before is not None:
-        raise HTTPException(422, '只能使用 after 或 before 其中之一。')
+        raise HTTPException(422, msg('只能使用 after 或 before 其中之一。'))
     return desk_call(lambda: notify.inbox(after, limit, before_seq=before))
 
 
@@ -55,5 +56,5 @@ def read_all(up_to: Optional[int] = Query(None, ge=0, le=MAX_SEQ)):
 @router.post('/{seq}/read')
 def read(seq: int = Path(..., ge=1, le=MAX_SEQ)):
     if not desk_call(lambda: notify.mark_read(seq)):
-        raise HTTPException(404, '通知不存在。请刷新通知列表。')
+        raise HTTPException(404, msg('通知不存在。请刷新通知列表。'))
     return {'seq': seq, 'read': True, **desk_call(notify.unread_counts)}

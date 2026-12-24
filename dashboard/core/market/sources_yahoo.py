@@ -33,6 +33,7 @@ from urllib.parse import quote as urlquote
 import httpx
 
 from core.provider_errors import ERR_PARSE, log_failure
+from core.texts import msg
 
 from .http import open_client
 from .instruments import Instrument, InstrumentError, parse
@@ -77,7 +78,7 @@ def quote_from_chart(instrument: Instrument, payload, fetched_at: datetime, *, s
     if instrument.kind == 'equity' and currency != instrument.currency:
         # A symbol that resolves to a listing in another currency is the wrong
         # security; its price must not be valued in the ledger's currency.
-        return unavailable(instrument.ticker, source, fetched_at, '数据源返回的币种与该交易所不符',
+        return unavailable(instrument.ticker, source, fetched_at, msg('数据源返回的币种与该交易所不符'),
                            currency=instrument.currency)
     return build_quote(instrument.ticker, source, fetched_at, price=meta.get('regularMarketPrice'),
                        prev_close=meta.get('chartPreviousClose'), name=meta.get('shortName') or meta.get('longName'),
@@ -98,7 +99,7 @@ def fx_from_chart(currency: str, payload, fetched_at: datetime, *, source: str =
         logger.warning('yahoo chart for %s not usable: %s', symbol, exc)
         return build_fx(currency, label, fetched_at, reason=ERR_PARSE)
     if meta.get('currency') != 'CNY':
-        return build_fx(currency, label, fetched_at, reason='数据源返回的不是人民币汇率')
+        return build_fx(currency, label, fetched_at, reason=msg('数据源返回的不是人民币汇率'))
     return build_fx(currency, label, fetched_at, rate=meta.get('regularMarketPrice'),
                     quote_time=from_epoch(meta.get('regularMarketTime')))
 
@@ -138,7 +139,7 @@ class YahooSource:
                 response = client.get(f'{self._base_url}/{urlquote(symbol, safe="")}',
                                       params={'interval': '1d', 'range': '1d'})
                 if response.status_code in (400, 404, 422):
-                    return _Failed('数据源没有这只证券', answered=True)
+                    return _Failed(msg('数据源没有这只证券'), answered=True)
                 response.raise_for_status()
                 return response.json()
             except (httpx.HTTPError, ValueError) as exc:
@@ -162,13 +163,13 @@ class YahooSource:
             try:
                 instrument = parse(ticker)
             except InstrumentError as exc:
-                results[ticker] = unavailable(ticker, self.name, fetched_at, f'无法识别的代码：{exc}')
+                results[ticker] = unavailable(ticker, self.name, fetched_at, msg('无法识别的代码：{exc}', exc=exc))
                 continue
             if instrument.yahoo_symbol:
                 wanted[ticker] = instrument
             else:
                 results[ticker] = unavailable(ticker, self.name, fetched_at,
-                                              instrument.symbol_problem or '代码格式不属于该交易所',
+                                              instrument.symbol_problem or msg('代码格式不属于该交易所'),
                                               currency=instrument.currency)
         charts = self._charts([instrument.yahoo_symbol for instrument in wanted.values()]) if wanted else {}
         for ticker, instrument in wanted.items():

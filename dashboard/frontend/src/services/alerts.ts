@@ -4,6 +4,7 @@
 import api from './api'
 import type { AlertRule } from '@/features/alerts/rules'
 import { splitDay, type AlertEvent, type MonitorStatus } from '@/features/alerts/monitor'
+import { t } from '@/lib/i18n'
 
 export type { AlertEvent, AlertRule, MonitorStatus }
 
@@ -68,7 +69,7 @@ export async function fetchDayEvents(today: string, signal?: AbortSignal): Promi
     if (part.done || data.next_before === null) return fired
     before = data.next_before
   }
-  throw new Error(`今天的触发记录超过 ${DAY_PAGE * DAY_PAGES} 条，无法全部读取`)
+  throw new Error(t('今天的触发记录超过 {DAY_PAGE} 条，无法全部读取', { DAY_PAGE: DAY_PAGE * DAY_PAGES }))
 }
 
 export async function fetchMonitorStatus(): Promise<MonitorStatus> {

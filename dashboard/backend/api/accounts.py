@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.desk_errors import desk_call
 from core import account_profiles, fees
+from core.texts import msg
 
 router = APIRouter()
 
@@ -51,26 +52,26 @@ def _trade_date(when) -> date:
     if when is None or when == "":
         return date.today()
     if not isinstance(when, str) or not DATE.fullmatch(when.strip()):
-        raise HTTPException(422, "日期格式应为 YYYY-MM-DD。")
+        raise HTTPException(422, msg('日期格式应为 YYYY-MM-DD。'))
     try:
         return date.fromisoformat(when.strip())
     except ValueError:
-        raise HTTPException(422, "日期格式应为 YYYY-MM-DD。") from None
+        raise HTTPException(422, msg('日期格式应为 YYYY-MM-DD。')) from None
 
 
 def _estimate(account: str, ticker, side, quantity, price, when) -> dict:
     account = account_profiles.check_account(account)
     ticker = (ticker or "").strip().upper() if isinstance(ticker, str) else ""
     if not TICKER.fullmatch(ticker):
-        raise HTTPException(422, "代码需带交易所前缀，例如 SHA:600519、HKG:0700、NASDAQ:AAPL。")
+        raise HTTPException(422, msg('代码需带交易所前缀，例如 SHA:600519、HKG:0700、NASDAQ:AAPL。'))
     if side not in ("buy", "sell"):
-        raise HTTPException(422, "方向必须是 buy 或 sell。")
+        raise HTTPException(422, msg('方向必须是 buy 或 sell。'))
     numbers = {}
-    for name, label, raw, read in (("quantity", "数量", quantity, fees.quantity_value),
-                                   ("price", "价格", price, fees.price_value)):
+    for name, label, raw, read in (("quantity", msg('数量'), quantity, fees.quantity_value),
+                                   ("price", msg('价格'), price, fees.price_value)):
         text = _text(raw)
         if not text:
-            raise HTTPException(422, f"{label}必须是大于 0 的数字。")
+            raise HTTPException(422, msg('{label}必须是大于 0 的数字。', label=label))
         try:
             # Bounded in length, digits, exponent and magnitude; exponent notation becomes a plain number.
             numbers[name] = read(text)
@@ -101,7 +102,7 @@ async def _json(request: Request):
     try:
         return await request.json()
     except ValueError:
-        raise HTTPException(422, "请求内容不是有效的 JSON。") from None
+        raise HTTPException(422, msg('请求内容不是有效的 JSON。')) from None
 
 
 async def _estimate_from_body(account: str, request: Request) -> dict:
@@ -110,7 +111,7 @@ async def _estimate_from_body(account: str, request: Request) -> dict:
     except ValueError:
         body = None
     if not isinstance(body, dict):
-        raise HTTPException(422, "请求内容必须是 JSON 对象。")
+        raise HTTPException(422, msg('请求内容必须是 JSON 对象。'))
     return attempt(lambda: _estimate(account, body.get("ticker"), body.get("side"), body.get("quantity"),
                                      body.get("price"), body.get("date")))
 

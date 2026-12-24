@@ -83,6 +83,7 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, 
 from core import desk_store
 from core.isolated_call import RESTART_REQUIRED, CallBusy, CallRestartRequired, CallTimeout, IsolatedCalls
 from core.provider_errors import log_failure
+from core.texts import msg
 
 from .calendar import SHANGHAI
 from .instruments import INDICES, InstrumentError, parse
@@ -109,8 +110,8 @@ MAX_AGE = timedelta(days=1)
 RETRY_AFTER = timedelta(minutes=10)
 WRITE_OFF_AFTER = 900.0   # seconds a fetch may run before it is written off (the longest timeout is 180 s)
 MAX_WRITTEN_OFF = 2       # written-off fetches per list still running; past it, only a restart helps
-RESTART_REASON = '下载多次没有返回，已无法自动恢复，需要重启应用后才能更新'
-STUCK_REASON = '上一次下载超时后仍未返回，暂不重复下载；它运行满 {minutes} 分钟后会被放弃，之后的下一次更新会重新下载'
+RESTART_REASON = msg('下载多次没有返回，已无法自动恢复，需要重启应用后才能更新')
+STUCK_REASON = msg('上一次下载超时后仍未返回，暂不重复下载；它运行满 {minutes} 分钟后会被放弃，之后的下一次更新会重新下载')
 MIN_BUDGET = 0.25     # seconds ``ensure_fresh`` always allows itself for reading the cache
 MAX_QUERY = 40
 MAX_LIMIT = 50
@@ -122,15 +123,14 @@ STOCK, ETF, FUND, BOND, INDEX = 'stock', 'etf', 'fund', 'bond', 'index'
 
 # The names of the indices ``core.market.instruments`` knows, for name search.
 INDEX_NAMES = {
-    '000001': '上证指数', '000016': '上证50', '000300': '沪深300', '000688': '科创50', '000852': '中证1000',
-    '000905': '中证500', '399001': '深证成指', '399006': '创业板指', 'HSI': '恒生指数', 'HSTECH': '恒生科技指数',
-    'IXIC': '纳斯达克综合指数', 'DJIA': '道琼斯工业平均指数', 'SPX': '标普500指数',
+    '000001': msg('上证指数'), '000016': msg('上证50'), '000300': msg('沪深300'), '000688': msg('科创50'), '000852': msg('中证1000'),
+    '000905': msg('中证500'), '399001': msg('深证成指'), '399006': msg('创业板指'), 'HSI': msg('恒生指数'), 'HSTECH': msg('恒生科技指数'),
+    'IXIC': msg('纳斯达克综合指数'), 'DJIA': msg('道琼斯工业平均指数'), 'SPX': msg('标普500指数'),
 }
 
-NOT_IN_INDEX = '名称索引中没有这个代码，请核对后再使用。'
-INDEX_UNREADABLE = '名称索引无法读取'
-BAD_TICKER = ('代码格式不正确。请使用“交易所:代码”，例如 SHA:600519、SHE:000001、HKG:00700、NASDAQ:AAPL；'
-              '指数用 IDX:000300。')
+NOT_IN_INDEX = msg('名称索引中没有这个代码，请核对后再使用。')
+INDEX_UNREADABLE = msg('名称索引无法读取')
+BAD_TICKER = (msg('代码格式不正确。请使用“交易所:代码”，例如 SHA:600519、SHE:000001、HKG:00700、NASDAQ:AAPL；指数用 IDX:000300。'))
 
 
 # -- one ticker ---------------------------------------------------------------
@@ -155,30 +155,31 @@ def _codes():
 
 
 def _index_range_reason(exchange_name: str, code: str, span: str) -> str:
-    hint = f'；如要查看指数请写作 IDX:{code}' if code in INDICES else ''
-    return f'代码 {code} 在{exchange_name}属于指数编号段（{span}），不是可交易的证券{hint}'
+    hint = msg('；如要查看指数请写作 IDX:{code}', code=code) if code in INDICES else ''
+    return msg('代码 {code} 在{exchange_name}属于指数编号段（{span}），不是可交易的证券{hint}', code=code, exchange_name=exchange_name,
+               span=span, hint=hint)
 
 
-REPO_REASON = '逆回购代码不是上市证券，导入交割单时会自动处理。'
+REPO_REASON = msg('逆回购代码不是上市证券，导入交割单时会自动处理。')
 
 
 def _unsupported(code: str, kind: Optional[str], message: Optional[str]) -> Qualified:
     codes = _codes()
     if re.fullmatch(r'\d{6}', code or '') and code.startswith(codes.BSE_PREFIXES):
-        return Qualified(None, 'BSE', 'CNY', STOCK, False, message or '北交所证券：账本暂不支持北交所。', code=code)
+        return Qualified(None, 'BSE', 'CNY', STOCK, False, message or msg('北交所证券：账本暂不支持北交所。'), code=code)
     if re.fullmatch(r'\d{6}', code or '') and code.startswith(codes.B_SHARE_PREFIXES):
         exchange, currency = ('SHA', 'USD') if code.startswith('900') else ('SHE', 'HKD')
-        return Qualified(None, exchange, currency, STOCK, False, message or 'B 股：账本暂不支持 B 股（外币计价）。',
+        return Qualified(None, exchange, currency, STOCK, False, message or msg('B 股：账本暂不支持 B 股（外币计价）。'),
                          code=code)
     kind = kind if kind in (STOCK, ETF, FUND, BOND, INDEX) else STOCK
-    return Qualified(None, None, None, kind, False, message or f'无法使用代码 {code}。', code=code)
+    return Qualified(None, None, None, kind, False, message or msg('无法使用代码 {code}。', code=code), code=code)
 
 
 def classify_a_share(code: str, exchange: Optional[str] = None) -> Qualified:
     """A 6-digit mainland code (optionally with the exchange it was typed with)."""
     codes = _codes()
     if exchange is None and re.fullmatch(r'39\d{4}', code):
-        return Qualified(f'SHE:{code}', 'SHE', 'CNY', INDEX, False, _index_range_reason('深交所', code, '39xxxx'))
+        return Qualified(f'SHE:{code}', 'SHE', 'CNY', INDEX, False, _index_range_reason(msg('深交所'), code, '39xxxx'))
     resolution = codes.a_share(code, exchange)
     if resolution.status == 'ok':
         return _known(resolution.ticker, {'etf': ETF, 'fund': FUND, 'bond': BOND}.get(resolution.kind, STOCK))
@@ -188,7 +189,8 @@ def classify_a_share(code: str, exchange: Optional[str] = None) -> Qualified:
         # Typed with the other mainland exchange's prefix.
         right = resolution.choices[0].split(':')[0]
         return Qualified(f'{exchange}:{code}', exchange, 'CNY', STOCK, False,
-                         f'代码 {code} 属于{codes.EXCHANGE_NAMES[right]}，应写作 {resolution.choices[0]}。', code=code)
+                         msg('代码 {code} 属于{exchange_names}，应写作 {choices}。', code=code,
+                             exchange_names=codes.EXCHANGE_NAMES[right], choices=resolution.choices[0]), code=code)
     return _unsupported(code, resolution.kind, resolution.message)
 
 
@@ -215,16 +217,16 @@ def qualify(text, known: Iterable[str] = ()) -> Qualified:
         return Qualified(instrument.ticker, 'IDX', instrument.currency, INDEX, True)
     if instrument.exchange in ('SHA', 'SHE'):
         if not re.fullmatch(r'\d{6}', instrument.code):
-            raise InstrumentError('A 股代码必须是 6 位数字。')
+            raise InstrumentError(msg('A 股代码必须是 6 位数字。'))
         if instrument.symbol_problem:
             return Qualified(instrument.ticker, instrument.exchange, 'CNY', INDEX, False, instrument.symbol_problem)
         return classify_a_share(instrument.code, instrument.exchange)
     if instrument.exchange == 'HKG':
         if not re.fullmatch(r'\d{1,5}', instrument.code) or int(instrument.code) == 0:
-            raise InstrumentError('港股代码必须是 1 到 5 位数字。')
+            raise InstrumentError(msg('港股代码必须是 1 到 5 位数字。'))
         return _known(_codes().hk_ticker(instrument.code, known), STOCK)
     if not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,14}', instrument.code):
-        raise InstrumentError('美股代码应以字母开头，例如 NASDAQ:AAPL。')
+        raise InstrumentError(msg('美股代码应以字母开头，例如 NASDAQ:AAPL。'))
     return _known(us_ticker(instrument.exchange, instrument.code, known), STOCK)
 
 
@@ -288,7 +290,7 @@ def infer(text: str, known: Sequence[str] = (), aliases: Optional[Mapping[str, s
         try:
             return [qualify(raw)]
         except InstrumentError:
-            return [Qualified(None, 'IDX', None, INDEX, False, '未知的指数代码。可用：' + '、'.join(
+            return [Qualified(None, 'IDX', None, INDEX, False, msg('未知的指数代码。可用：') + msg('、').join(
                 f'IDX:{code}' for code in INDICES), code=raw[4:])]
     if re.fullmatch(r'[A-Z]+:.+', raw):
         try:
@@ -378,10 +380,10 @@ def rows_from_frame(frame, spec: ListSpec) -> List[Tuple[str, str]]:
     """``[(code, name)]`` from an akshare frame: 6-digit codes, cleaned names, no repeats."""
     columns = getattr(frame, 'columns', None)
     if columns is None or not hasattr(frame, 'itertuples'):
-        raise IndexFetchError('数据源返回了无法识别的数据')
+        raise IndexFetchError(msg('数据源返回了无法识别的数据'))
     code_column, name_column = _column(columns, spec.code_columns), _column(columns, spec.name_columns)
     if code_column is None or name_column is None:
-        raise IndexFetchError('数据源的列名已变化，无法读取代码和名称')
+        raise IndexFetchError(msg('数据源的列名已变化，无法读取代码和名称'))
     return clean_rows(zip(frame[code_column].tolist(), frame[name_column].tolist()))
 
 
@@ -415,10 +417,10 @@ def akshare_fetcher(spec: ListSpec) -> Callable[[], List[Tuple[str, str]]]:
             import importlib
             ak = importlib.import_module('akshare')
         except Exception:
-            raise IndexFetchError('akshare 未安装或无法导入') from None
+            raise IndexFetchError(msg('akshare 未安装或无法导入')) from None
         function = getattr(ak, spec.function, None)
         if not callable(function):
-            raise IndexFetchError(f'当前 akshare 版本没有 {spec.function}')
+            raise IndexFetchError(msg('当前 akshare 版本没有 {function}', function=spec.function))
         # stock_info_a_code_name is lru_cached by akshare: a daily refresh in
         # a long-running process must not get the first day's list back.
         clear = getattr(function, 'cache_clear', None)
@@ -427,7 +429,8 @@ def akshare_fetcher(spec: ListSpec) -> Callable[[], List[Tuple[str, str]]]:
         try:
             frame = function()
         except Exception as exc:
-            raise IndexFetchError(f'数据源请求失败（{log_failure(logger, "akshare " + spec.function, exc)}）') from None
+            raise IndexFetchError(msg('数据源请求失败（{log_failure}）',
+                                      log_failure=log_failure(logger, "akshare " + spec.function, exc))) from None
         return rows_from_frame(frame, spec)
     return fetch
 
@@ -486,10 +489,10 @@ class SymbolIndex:
         if self._fetchers is not None:
             return None
         if os.environ.get(ENV_SWITCH, '').strip().lower() in ('0', 'false', 'no', 'off'):
-            return f'已关闭（{ENV_SWITCH}=0）'
+            return msg('已关闭（{env_switch}=0）', env_switch=ENV_SWITCH)
         if (os.environ.get('TRACKER_DEMO_MODE') == '1'
                 or os.environ.get('TRACKER_QUOTE_SOURCE', '').strip().lower() == 'fake'):
-            return '演示模式和模拟行情不联网'
+            return msg('演示模式和模拟行情不联网')
         return None
 
     def _fetcher(self, name: str):
@@ -533,29 +536,30 @@ class SymbolIndex:
         reasons = []
         offline = self.offline_reason()
         if offline and len(loaded) < len(LISTS):
-            reasons.append(f'名称索引暂不可用：{offline}' if not loaded else f'名称索引未更新：{offline}')
+            reasons.append(msg('名称索引暂不可用：{offline}', offline=offline) if not loaded else msg('名称索引未更新：{offline}', offline=offline))
         for name in LISTS:
-            label = '名称索引' if name == PRIMARY_LIST else 'ETF 列表'
+            label = msg('名称索引') if name == PRIMARY_LIST else msg('ETF 列表')
             if name in stale:
-                since = fetched[name].astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M') if fetched[name] else '未知时间'
-                reasons.append(f'{label}停留在 {since}，{offline or self._why_not_refreshed(name)}')
+                since = fetched[name].astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M') if fetched[name] else msg('未知时间')
+                reasons.append(msg('{label}停留在 {since}，{offline}', label=label, since=since,
+                                   offline=offline or self._why_not_refreshed(name)))
                 continue
             if offline or name in loaded:
                 continue
             failure = self._failures.get(name)
             if name in restart:
-                reasons.append(f'{label}暂不可用：{RESTART_REASON}')
+                reasons.append(msg('{label}暂不可用：{restart_reason}', label=label, restart_reason=RESTART_REASON))
             elif failure:
-                reasons.append(f'{label}暂不可用：{failure[1]}')
+                reasons.append(msg('{label}暂不可用：{failure}', label=label, failure=failure[1]))
             elif self.refreshing:
-                reasons.append(f'{label}正在下载，请稍后再搜索')
+                reasons.append(msg('{label}正在下载，请稍后再搜索', label=label))
             else:
-                reasons.append(f'{label}暂不可用：尚未下载')
+                reasons.append(msg('{label}暂不可用：尚未下载', label=label))
         times = [moment for moment in fetched.values() if moment is not None]
         return {'available': PRIMARY_LIST in loaded,
                 'source': '+'.join(LISTS[name].label for name in loaded) or 'none',
                 'as_of': min(times).astimezone(SHANGHAI).isoformat(timespec='seconds') if times else None,
-                'reason': '；'.join(reasons) or None, 'stale': bool(stale), 'restart_required': bool(restart)}
+                'reason': msg('；').join(reasons) or None, 'stale': bool(stale), 'restart_required': bool(restart)}
 
     def _why_not_refreshed(self, name: str) -> str:
         state, failure = self._pool_state(name), self._failures.get(name)
@@ -565,10 +569,10 @@ class SymbolIndex:
         if pool is not None and pool.stuck:
             return STUCK_REASON.format(minutes=int(self.write_off_after // 60))
         if failure:
-            return f'更新失败：{failure[1]}'
+            return msg('更新失败：{failure}', failure=failure[1])
         if self.refreshing:
-            return '正在更新'
-        return '尚未更新'
+            return msg('正在更新')
+        return msg('尚未更新')
 
     def _pool_state(self, name: str) -> Optional[str]:
         pool = self._pools.get(name)
@@ -628,16 +632,17 @@ class SymbolIndex:
         try:
             return list(self._pool(name).call(fetch, timeout) or [])
         except CallTimeout:
-            raise IndexFetchError(f'数据源超时（{timeout:g} 秒）') from None
+            raise IndexFetchError(msg('数据源超时（{timeout} 秒）', timeout=f'{timeout:g}')) from None
         except CallRestartRequired:
             raise IndexFetchError(RESTART_REASON) from None
         except CallBusy:
-            raise IndexFetchError('数据源上一次的请求仍未返回，暂不重复请求') from None
+            raise IndexFetchError(msg('数据源上一次的请求仍未返回，暂不重复请求')) from None
         except IndexFetchError:
             raise
         except Exception as exc:
             # Only a fixed text: the class and message are not ours to show.
-            raise IndexFetchError(f'数据源请求失败（{log_failure(logger, "symbol index " + name, exc)}）') from None
+            raise IndexFetchError(msg('数据源请求失败（{log_failure}）',
+                                      log_failure=log_failure(logger, "symbol index " + name, exc))) from None
 
     @property
     def refreshing(self) -> bool:
@@ -656,14 +661,14 @@ class SymbolIndex:
             try:
                 rows = self._run_with_timeout(name, fetch, self._timeouts.get(name, spec.timeout))
                 if len(rows) < self._min_rows.get(name, spec.min_rows):
-                    raise IndexFetchError(f'数据源只返回了 {len(rows)} 条，少于正常数量，未更新')
+                    raise IndexFetchError(msg('数据源只返回了 {count} 条，少于正常数量，未更新', count=len(rows)))
                 self._store(spec, rows)
                 self._failures.pop(name, None)
             except IndexFetchError as exc:
                 self._failures[name] = (self._now(), str(exc))
                 logger.warning('symbol index %s not refreshed: %s', name, exc)
             except Exception as exc:   # the store; nothing may escape a search
-                self._failures[name] = (self._now(), '代码表无法保存到本地数据库')
+                self._failures[name] = (self._now(), msg('代码表无法保存到本地数据库'))
                 logger.warning('symbol index %s not stored: %s', name, type(exc).__name__)
         return self.status()
 
@@ -957,7 +962,7 @@ def search(query, limit: int = DEFAULT_LIMIT, *, ledger=None, watchlist_items: S
 
     if status is None:
         status = {'available': False, 'source': 'none', 'as_of': None, 'reason': None}
-    reason = '；'.join([status['reason']] * bool(status['reason']) + trouble) or None
+    reason = msg('；').join([status['reason']] * bool(status['reason']) + trouble) or None
     return {'query': text, 'results': results[:limit], 'source': status['source'], 'as_of': status['as_of'],
             'index_available': bool(status['available']) and not trouble, 'index_reason': reason,
             'index_stale': bool(status.get('stale')), 'index_restart_required': bool(status.get('restart_required'))}

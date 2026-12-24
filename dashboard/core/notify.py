@@ -67,6 +67,7 @@ import time
 from typing import Callable, Dict, List, Optional
 
 from core import desk_store
+from core.texts import Msg, packed, unpacked
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ LEVELS = ("info", "warning", "critical")
 MAX_TITLE = 200
 MAX_BODY = 4000
 MAX_DATA = 20000
+TEXTS = "_texts"     # in the stored data only: how a title or body made with core.texts.msg can be translated
 MAX_LIMIT = 200
 DELIVERY_QUEUE_SIZE = 1000   # per channel
 DELIVERY_TIMEOUT = 30.0      # seconds per delivery, default budget
@@ -138,6 +140,10 @@ def publish(kind: str, level: str, title: str, body: str, data: Optional[dict] =
     if dedupe_key is not None and (not isinstance(dedupe_key, str) or not 0 < len(dedupe_key) <= 200):
         raise ValueError("dedupe_key must be a non-empty string of at most 200 characters")
 
+    said = {name: packed(text) for name, text in (("title", title), ("body", body)) if isinstance(text, Msg)}
+    stored = encoded if not said else desk_store.encode({**(data or {}), TEXTS: said})
+    if stored is not None and len(stored) > MAX_DATA:
+        stored = encoded      # it is shown in Chinese then
     title, body = _cut(title.strip(), MAX_TITLE), _cut(body, MAX_BODY)
     created_at = desk_store.now()
     desk_store.ensure_schema(SCHEMA, MIGRATIONS)
@@ -146,7 +152,7 @@ def publish(kind: str, level: str, title: str, body: str, data: Optional[dict] =
         cursor = db.execute(
             "INSERT INTO notifications(kind, level, title, body, data, dedupe_key, created_at) "
             "VALUES (?,?,?,?,?,?,?) ON CONFLICT(dedupe_key) DO NOTHING",
-            (kind, level, title, body, encoded, dedupe_key, created_at))
+            (kind, level, title, body, stored, dedupe_key, created_at))
         if cursor.rowcount != 1:
             return None
         seq = cursor.lastrowid
@@ -272,7 +278,17 @@ def _items(db, after_seq, before_seq, limit):
         rows = db.execute(_COLUMNS + "WHERE seq<? ORDER BY seq DESC LIMIT ?", (int(before_seq), limit))
     else:
         rows = db.execute(_COLUMNS + "ORDER BY seq DESC LIMIT ?", (limit,))
-    return [{**dict(row), "data": json.loads(row["data"]) if row["data"] else None} for row in rows]
+    return [_decode(row) for row in rows]
+
+
+def _decode(row) -> dict:
+    out = {**dict(row), "data": json.loads(row["data"]) if row["data"] else None}
+    said = out["data"].pop(TEXTS, None) if isinstance(out["data"], dict) else None
+    if said:
+        # The same words as stored (unless cut), but an English page can have them in English.
+        out.update({name: unpacked(text) for name, text in said.items() if unpacked(text).strip() == row[name]})
+        out["data"] = out["data"] or None
+    return out
 
 
 def _unread(db):

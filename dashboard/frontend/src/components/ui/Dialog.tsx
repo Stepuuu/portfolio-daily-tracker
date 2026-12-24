@@ -4,6 +4,7 @@ import { useToastStore } from '@/lib/toast'
 import { Button, IconButton } from './Button'
 import { cx } from './cx'
 import { firstFocusable, useLatest } from './hooks'
+import { t } from '@/lib/i18n'
 
 export type DialogSize = 'sm' | 'md' | 'lg' | 'sheet'
 
@@ -144,7 +145,7 @@ export function Dialog({
               <h2 id={titleId} className="text-title text-fg">{title}</h2>
               {description && <p id={descriptionId} className="mt-1 text-table text-fg-2">{description}</p>}
             </div>
-            <IconButton icon={X} label="关闭" size="sm" tipSide="bottom" tipAlign="end" onClick={() => close.current()} className="-mr-2 -mt-1" />
+            <IconButton icon={X} label={t('关闭')} size="sm" tipSide="bottom" tipAlign="end" onClick={() => close.current()} className="-mr-2 -mt-1" />
           </header>
           <div
             ref={bodyRef}
@@ -158,9 +159,9 @@ export function Dialog({
           </div>
           {asking && (
             <div role="alert" className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-6">
-              <span className="mr-auto text-body text-fg">放弃已填内容？</span>
-              <Button ref={keep} variant="secondary" onClick={goOn}>继续填写</Button>
-              <Button variant="warn-outline" onClick={onClose}>放弃</Button>
+              <span className="mr-auto text-body text-fg">{t('放弃已填内容？')}</span>
+              <Button ref={keep} variant="secondary" onClick={goOn}>{t('继续填写')}</Button>
+              <Button variant="warn-outline" onClick={onClose}>{t('放弃')}</Button>
             </div>
           )}
           {footer && (

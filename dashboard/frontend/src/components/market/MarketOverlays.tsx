@@ -4,6 +4,7 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAlertDialog } from '@/components/alerts/alertDialogStore'
 import { PageBoundary } from '@/components/shell/PageBoundary'
+import { t } from '@/lib/i18n'
 
 const AlertRuleDialog = lazy(() => import('@/components/alerts/AlertRuleDialog'))
 
@@ -21,7 +22,7 @@ export function MarketOverlays() {
   const { pathname } = useLocation()
   // Outside every page: without a boundary of its own a file that is gone would take the whole app down.
   return (
-    <PageBoundary place={pathname} part="提醒表单">
+    <PageBoundary place={pathname} part={t('提醒表单')}>
       <Suspense fallback={null}>{dialog && <AlertRuleDialog />}</Suspense>
     </PageBoundary>
   )

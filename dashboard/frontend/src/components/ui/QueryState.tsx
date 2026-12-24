@@ -3,6 +3,8 @@ import { RefreshCw, WifiOff } from 'lucide-react'
 import { getApiErrorMessage } from '@/services/api'
 import { Button } from './Button'
 import { EmptyState, InlineAlert, Skeleton } from './feedback'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** What QueryState reads of a react-query result; pass the query itself. */
 export interface QueryLike {
@@ -43,35 +45,35 @@ export interface QueryStateProps {
 export function QueryState({
   query, isEmpty = false, empty, skeleton, idle = null, what, errorText = getApiErrorMessage, children,
 }: QueryStateProps) {
-  const answer = () => (isEmpty ? empty ?? <EmptyState title="暂无记录" /> : typeof children === 'function' ? children() : children)
+  const answer = () => (isEmpty ? empty ?? <EmptyState title={t('暂无记录')} /> : typeof children === 'function' ? children() : children)
   const content = () => (query.isPlaceholderData
     ? <div aria-busy="true" className="min-w-0 opacity-60 transition-opacity duration-[120ms]">{answer()}</div>
     : answer())
-  const retry = <Button size="sm" icon={RefreshCw} onClick={() => void query.refetch()}>重试</Button>
+  const retry = <Button size="sm" icon={RefreshCw} onClick={() => void query.refetch()}>{t('重试')}</Button>
 
   if (query.isPending) {
     if (query.fetchStatus === 'idle') return <>{idle}</>
     if (query.fetchStatus === 'paused') {
       return (
         <div role="status">
-          <EmptyState icon={WifiOff} title="网络已断开" description={`${what ?? '这部分内容'}还没有读到，网络恢复后会自动继续。`} />
+          <EmptyState icon={WifiOff} title={t('网络已断开')} description={t('{what}还没有读到，网络恢复后会自动继续。', { what: what ?? t('这部分内容') })} />
         </div>
       )
     }
     return (
       <div role="status" aria-busy="true" className="min-w-0">
-        <span className="sr-only">正在读取{what ?? ''}</span>
+        <span className="sr-only">{tx('正在读取{what}', { what: what ?? '' })}</span>
         {skeleton ?? <Skeleton lines={3} />}
       </div>
     )
   }
   if (query.isError && query.data === undefined) {
-    return <InlineAlert tone="warn" title={`${what ?? ''}读取失败`} action={retry}>{errorText(query.error)}</InlineAlert>
+    return <InlineAlert tone="warn" title={t('{what}读取失败', { what: what ?? '' })} action={retry}>{errorText(query.error)}</InlineAlert>
   }
   if (query.isError) {
     return (
       <div className="flex min-w-0 flex-col gap-3">
-        <InlineAlert tone="warn" title="刷新失败，下面是上次读到的内容" action={retry}>{errorText(query.error)}</InlineAlert>
+        <InlineAlert tone="warn" title={t('刷新失败，下面是上次读到的内容')} action={retry}>{errorText(query.error)}</InlineAlert>
         {content()}
       </div>
     )

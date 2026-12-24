@@ -10,6 +10,7 @@
 // `identity_key`); `identityKey` here is its exact copy, used only where a payload carries none, and
 // tests/fixtures/instrument_identity.json holds the vectors both must agree on. Pure TypeScript, no `@/`
 // imports, so node tests can load it.
+import { t, tc } from './i18n.ts'
 
 export type InstrumentKind = 'stock' | 'etf' | 'fund' | 'bond' | 'index'
 
@@ -43,9 +44,9 @@ export interface InstrumentSearch {
 // Labels
 
 const EXCHANGE_LABEL: Record<string, string> = {
-  SHA: '上交所', SHE: '深交所', HKG: '港股', NASDAQ: 'NASDAQ', NYSE: 'NYSE', IDX: '指数', BSE: '北交所',
+  SHA: t('上交所'), SHE: t('深交所'), HKG: t('港股'), NASDAQ: 'NASDAQ', NYSE: 'NYSE', IDX: t('指数'), BSE: t('北交所'),
 }
-const KIND_LABEL: Partial<Record<InstrumentKind, string>> = { etf: 'ETF', fund: '基金', bond: '债券', index: '指数' }
+const KIND_LABEL: Partial<Record<InstrumentKind, string>> = { etf: 'ETF', fund: t('基金'), bond: t('债券'), index: t('指数') }
 const CURRENCY: Record<string, string> = { SHA: 'CNY', SHE: 'CNY', HKG: 'HKD', NASDAQ: 'USD', NYSE: 'USD' }
 
 /** "上交所", "港股", "NASDAQ"; an unknown exchange is returned as it is. */
@@ -91,11 +92,11 @@ export interface ResultDisplay {
 /** How a search result reads in the list: `名称 代码 · 市场 · 币种` with quiet tags. */
 export function describeResult(result: InstrumentResult, query = ''): ResultDisplay {
   const code = codeOf(result.ticker)
-  const title = result.name || code || query.trim().toUpperCase() || '未知代码'
+  const title = result.name || code || query.trim().toUpperCase() || t('未知代码')
   const meta = [result.name ? code : '', exchangeLabel(result.exchange), result.currency ?? ''].filter(Boolean).join(' · ')
   const tags = [
-    result.in_holdings ? '持仓' : '',
-    result.in_watchlist ? '自选' : '',
+    result.in_holdings ? tc('badge', '持仓') : '',
+    result.in_watchlist ? t('自选') : '',
     kindLabel(result.kind),
   ].filter(Boolean)
   const disabled = !result.supported || !result.ticker
@@ -220,24 +221,24 @@ function unsupported(reason: string, exchange: string | null = null, kind: Instr
 /** A six-digit mainland code, optionally with the exchange it was typed with. */
 function aShare(code: string, exchange?: 'SHA' | 'SHE'): Inferred {
   if (!exchange && code.startsWith('39')) {
-    return { ...result(`SHE:${code}`, 'SHE', 'index', false, `代码 ${code} 在深交所属于指数编号段（39xxxx），不是可交易的证券`) }
+    return { ...result(`SHE:${code}`, 'SHE', 'index', false, t('代码 {code} 在深交所属于指数编号段（39xxxx），不是可交易的证券', { code })) }
   }
-  if (starts(code, REPO)) return { ...unsupported('逆回购代码不是上市证券，导入交割单时会自动处理。'), currency: 'CNY' }
-  if (starts(code, BSE)) return unsupported('北交所证券：账本暂不支持北交所。', 'BSE')
-  if (starts(code, B_SHARE)) return unsupported('B 股：账本暂不支持 B 股（外币计价）。')
-  if (code.startsWith('7')) return unsupported(`${code} 是申购或配售代码，不是上市证券代码。请选择对应的正式代码。`)
+  if (starts(code, REPO)) return { ...unsupported(t('逆回购代码不是上市证券，导入交割单时会自动处理。')), currency: 'CNY' }
+  if (starts(code, BSE)) return unsupported(t('北交所证券：账本暂不支持北交所。'), 'BSE')
+  if (starts(code, B_SHARE)) return unsupported(t('B 股：账本暂不支持 B 股（外币计价）。'))
+  if (code.startsWith('7')) return unsupported(t('{code} 是申购或配售代码，不是上市证券代码。请选择对应的正式代码。', { code }))
   const match = A_SHARE.find(([prefix]) => code.startsWith(prefix))
-  if (!match) return unsupported(`无法从代码 ${code} 判断交易所。`)
+  if (!match) return unsupported(t('无法从代码 {code} 判断交易所。', { code }))
   const [, right, kind] = match
   if (exchange && exchange !== right) {
-    return result(`${exchange}:${code}`, exchange, kind, false, `代码 ${code} 属于${exchangeLabel(right)}，应写作 ${right}:${code}。`)
+    return result(`${exchange}:${code}`, exchange, kind, false, t('代码 {code} 属于{exchangeLabel}，应写作 {right}:{code2}。', { code, exchangeLabel: exchangeLabel(right), right, code2: code }))
   }
   return result(`${right}:${code}`, right, kind)
 }
 
 function hongKong(digits: string, known: string[]): Inferred {
   const number = Number(digits)
-  if (!Number.isInteger(number) || number === 0) return unsupported('港股代码必须是 1 到 5 位数字。')
+  if (!Number.isInteger(number) || number === 0) return unsupported(t('港股代码必须是 1 到 5 位数字。'))
   const reused = known.find((ticker) => /^HKG:\d+$/.test(ticker) && Number(ticker.slice(4)) === number)
   return result(reused ?? `HKG:${String(number).padStart(5, '0')}`, 'HKG', 'stock')
 }
@@ -246,7 +247,7 @@ function usSymbol(symbol: string, known: string[]): Inferred {
   const candidates = [`NASDAQ:${symbol}`, `NYSE:${symbol}`]
   const remembered = known.find((ticker) => candidates.includes(ticker))
   if (remembered) return result(remembered, remembered.split(':')[0], 'stock')
-  return { ...result(null, null, 'stock', true, '美股代码需要选择交易所（NASDAQ 或 NYSE），选择后会记住。'), currency: 'USD', choices: candidates }
+  return { ...result(null, null, 'stock', true, t('美股代码需要选择交易所（NASDAQ 或 NYSE），选择后会记住。')), currency: 'USD', choices: candidates }
 }
 
 /**
@@ -262,31 +263,31 @@ export function inferInstrument(text: string, known: string[] = []): Inferred | 
     if (exchange === 'IDX') {
       return INDEX_CODES.includes(code)
         ? { ...result(`IDX:${code}`, 'IDX', 'index'), currency: INDEX_CURRENCY[code] ?? 'CNY' }
-        : unsupported(`未知的指数代码。可用：${INDEX_CODES.map((item) => `IDX:${item}`).join('、')}`, 'IDX', 'index')
+        : unsupported(t('未知的指数代码。可用：{list}', { list: INDEX_CODES.map((item) => `IDX:${item}`).join(t('、')) }), 'IDX', 'index')
     }
     if (exchange === 'SHA' || exchange === 'SHE') {
-      if (!/^\d{6}$/.test(code)) return unsupported('A 股代码必须是 6 位数字。')
+      if (!/^\d{6}$/.test(code)) return unsupported(t('A 股代码必须是 6 位数字。'))
       if (exchange === 'SHA' && code.startsWith('000')) {
-        return result(raw, 'SHA', 'index', false, `代码 ${code} 在上交所属于指数编号段（000xxx），不是可交易的证券${INDEX_CODES.includes(code) ? `；如要查看指数请写作 IDX:${code}` : ''}`)
+        return result(raw, 'SHA', 'index', false, t('代码 {code} 在上交所属于指数编号段（000xxx），不是可交易的证券{includesPart}', { code, includesPart: INDEX_CODES.includes(code) ? t('；如要查看指数请写作 IDX:{code}', { code }) : '' }))
       }
       if (exchange === 'SHE' && code.startsWith('39')) {
-        return result(raw, 'SHE', 'index', false, `代码 ${code} 在深交所属于指数编号段（39xxxx），不是可交易的证券${INDEX_CODES.includes(code) ? `；如要查看指数请写作 IDX:${code}` : ''}`)
+        return result(raw, 'SHE', 'index', false, t('代码 {code} 在深交所属于指数编号段（39xxxx），不是可交易的证券{includesPart}', { code, includesPart: INDEX_CODES.includes(code) ? t('；如要查看指数请写作 IDX:{code}', { code }) : '' }))
       }
       return aShare(code, exchange)
     }
-    if (exchange === 'HKG') return /^\d{1,5}$/.test(code) ? hongKong(code, known) : unsupported('港股代码必须是 1 到 5 位数字。')
+    if (exchange === 'HKG') return /^\d{1,5}$/.test(code) ? hongKong(code, known) : unsupported(t('港股代码必须是 1 到 5 位数字。'))
     if (exchange === 'NASDAQ' || exchange === 'NYSE') {
-      return US_SYMBOL.test(code) ? result(raw, exchange, 'stock') : unsupported('美股代码应以字母开头，例如 NASDAQ:AAPL。')
+      return US_SYMBOL.test(code) ? result(raw, exchange, 'stock') : unsupported(t('美股代码应以字母开头，例如 NASDAQ:AAPL。'))
     }
-    return unsupported('代码格式不正确。请使用“交易所:代码”，例如 SHA:600519、SHE:000001、HKG:00700、NASDAQ:AAPL。')
+    return unsupported(t('代码格式不正确。请使用“交易所:代码”，例如 SHA:600519、SHE:000001、HKG:00700、NASDAQ:AAPL。'))
   }
   if (/^\d{6}$/.test(raw)) return aShare(raw)
   const suffixed = /^(\d{1,6})\.(SH|SS|SZ|HK|BJ)$/.exec(raw) ?? /^(SH|SZ|HK|BJ)(\d{1,6})$/.exec(raw)
   if (suffixed) {
     const [digits, market] = /^\d/.test(suffixed[1]) ? [suffixed[1], suffixed[2]] : [suffixed[2], suffixed[1]]
-    if (market === 'BJ') return unsupported('北交所证券：账本暂不支持北交所。', 'BSE')
+    if (market === 'BJ') return unsupported(t('北交所证券：账本暂不支持北交所。'), 'BSE')
     // core/importers/codes.py: a suffixed Hong Kong code of six digits is not taken (HKG:100000 is refused).
-    if (market === 'HK') return digits.length > 5 ? unsupported(`${raw}：港股代码是 1 到 5 位数字。请核对或选择正式代码。`, 'HKG') : hongKong(digits, known)
+    if (market === 'HK') return digits.length > 5 ? unsupported(t('{raw}：港股代码是 1 到 5 位数字。请核对或选择正式代码。', { raw }), 'HKG') : hongKong(digits, known)
     return aShare(digits.padStart(6, '0'), market === 'SZ' ? 'SHE' : 'SHA')
   }
   if (/^\d{1,5}$/.test(raw)) return hongKong(raw, known)
@@ -355,7 +356,7 @@ export function arrangeResults(results: InstrumentResult[], filter?: (result: In
       const symbol = codeOf(result.ticker)
       if (!headed.has(symbol)) {
         headed.add(symbol)
-        items.push({ type: 'heading', key: `h:${symbol}`, text: `${symbol} 在哪个交易所？选择后会记住` })
+        items.push({ type: 'heading', key: `h:${symbol}`, text: t('{symbol} 在哪个交易所？选择后会记住', { symbol }) })
       }
     }
     items.push({ type: 'option', key: result.ticker ?? `${identity}:${index}`, result })

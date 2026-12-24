@@ -28,6 +28,7 @@ import { searchKeys, searchShortcut } from '../src/features/market/searchShortcu
 import { fmtPct } from '../src/lib/format.ts';
 import { identityKey } from '../src/lib/instrument.ts';
 import { POLL_IN_SESSION_MS, POLL_OUT_OF_SESSION_MS } from '../src/features/today/session.ts';
+import EN from '../src/i18n/en/market.ts';
 
 const TODAY = '2026-11-17';
 
@@ -260,7 +261,9 @@ test('bars that are on their way are asked for again in seconds, and the chart d
   assert.equal(coverageNote(late, '2026-11-16 18:00'), '正在更新，先显示 2026-11-16 18:00 取得的日线，截至 2026-11-16');
   assert.match(coverageNote(down, '2026-11-16 18:00'), /^数据源暂时取不到/);
   // The words are the backend's own: when they change there, they change here.
-  assert.match(readFileSync(new URL('../../core/market/bars.py', import.meta.url), 'utf8'), /what = '还没有返回' if late else/);
+  assert.match(readFileSync(new URL('../../core/market/bars.py', import.meta.url), 'utf8'), /what = msg\('还没有返回'\) if late else/);
+  const english = /'还没有返回': '(.*)',/.exec(readFileSync(new URL('../../core/texts_en.py', import.meta.url), 'utf8'))[1];
+  assert.ok(english.includes(EN['还没有返回']), 'the page looks for the English words the backend uses');
   assert.equal(barsRefreshMs(late), 10_000);
   assert.equal(barsRefreshMs(down), 60_000);
   assert.equal(barsRefreshMs(payload([bar('2026-11-17', 1)], { last_bar_provisional: true })), 60_000);

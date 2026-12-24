@@ -11,6 +11,7 @@ import {
   FIRST_PAGE, POLL_PAGE, addNewer, addOlder, confirmRead, firstPage, markAllRead, markRead, nextPollDelay, oldestSeq, releaseOlder,
   rollbackRead, type Inbox, type ReadOperation, type UnreadCounts,
 } from '@/features/notifications/inbox'
+import { t } from '@/lib/i18n'
 
 export interface InboxFeed {
   /** Null until the first answer. */
@@ -142,7 +143,7 @@ export function useInbox(enabled: boolean): InboxFeed {
       update((inbox) => confirmRead(inbox, operation, result))
     } catch (exc) {
       update((inbox) => rollbackRead(inbox, seqs, at, marked))
-      setMarkError(`标记已读失败：${getApiErrorMessage(exc)}。请再点一次。`)
+      setMarkError(t('标记已读失败：{getApiErrorMessage}。请再点一次。', { getApiErrorMessage: getApiErrorMessage(exc) }))
     } finally {
       reads.current.inFlight -= 1
       // Answers to overlapping reads may arrive in another order than the server applied them: the count

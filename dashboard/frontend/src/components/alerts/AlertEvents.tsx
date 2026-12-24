@@ -10,13 +10,15 @@ import { deliveryLabel, suggestsSale, type AlertEvent } from '@/features/alerts/
 import { sourceInfo, type AlertRule } from '@/features/alerts/rules'
 import { useShell } from '@/components/shell/shellStore'
 import { planLink } from './RulesTable'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export function FiredToday({
   events, rules, readOnly,
 }: { events: AlertEvent[]; rules: Map<number, AlertRule>; readOnly?: string }) {
   const openEntry = useShell((state) => state.openEntry)
   if (events.length === 0) {
-    return <p className="px-4 pb-4 text-table text-fg-3">今天还没有触发提醒。</p>
+    return <p className="px-4 pb-4 text-table text-fg-3">{t('今天还没有触发提醒。')}</p>
   }
   return (
     <ul className="divide-y divide-line border-t border-line text-body">
@@ -28,12 +30,12 @@ export function FiredToday({
             <span className="min-w-0">
               <span className={cx('mr-2 text-fg-3', numeric)}>{line.time}</span>
               {line.text}
-              {line.source && <span className={cx('ml-1 text-table text-fg-3', numeric)}>（{line.source}）</span>}
+              {line.source && <span className={cx('ml-1 text-table text-fg-3', numeric)}>{tx('（{source}）', { source: line.source })}</span>}
               {event.delivery === 'suppressed' && (
                 <Badge
                   className="ml-2"
                   tone={event.digest_sent ? 'neutral' : 'warn'}
-                  title={event.digest_sent ? '同一时间段提醒太多，这条已合并在汇总通知里' : '同一时间段提醒太多，这条没有单独推送，会合并在下一次汇总通知里'}
+                  title={event.digest_sent ? t('同一时间段提醒太多，这条已合并在汇总通知里') : t('同一时间段提醒太多，这条没有单独推送，会合并在下一次汇总通知里')}
                 >
                   {deliveryLabel(event.delivery, event.digest_sent)}
                 </Badge>
@@ -41,7 +43,7 @@ export function FiredToday({
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {plan && planLink(plan) && (
-                <Link to={planLink(plan)!} className={cx('rounded-sm text-table text-accent hover:underline', focusRing)}>查看计划</Link>
+                <Link to={planLink(plan)!} className={cx('rounded-sm text-table text-accent hover:underline', focusRing)}>{t('查看计划')}</Link>
               )}
               {suggestsSale(event) && (
                 <Button
@@ -50,7 +52,7 @@ export function FiredToday({
                   tipAlign="end"
                   onClick={() => openEntry({ kind: 'sell', ticker: event.ticker, name: event.name ?? undefined, account: event.account ?? undefined })}
                 >
-                  记一笔卖出
+                  {t('记一笔卖出')}
                 </Button>
               )}
             </span>
@@ -65,11 +67,11 @@ export function AlertHistory({
   events, loading, hasMore, loadingMore, onMore,
 }: { events: AlertEvent[]; loading: boolean; hasMore: boolean; loadingMore: boolean; onMore: () => void }) {
   const columns: Column<AlertEvent>[] = [
-    { key: 'time', header: '时间', render: (event) => <span className={numeric}>{fmtDateTime(event.fired_at, { timeZone: DISPLAY_ZONE })}</span> },
-    { key: 'text', header: '内容', wrap: true, render: (event) => alertLine(event).text },
-    { key: 'source', header: '行情来源', hideBelow: 'md', render: (event) => <span className={cx('text-fg-3', numeric)}>{alertLine(event).source}</span> },
+    { key: 'time', header: t('时间'), render: (event) => <span className={numeric}>{fmtDateTime(event.fired_at, { timeZone: DISPLAY_ZONE })}</span> },
+    { key: 'text', header: t('内容'), wrap: true, render: (event) => alertLine(event).text },
+    { key: 'source', header: t('行情来源'), hideBelow: 'md', render: (event) => <span className={cx('text-fg-3', numeric)}>{alertLine(event).source}</span> },
     {
-      key: 'delivery', header: '通知', hideBelow: 'sm',
+      key: 'delivery', header: t('通知'), hideBelow: 'sm',
       render: (event) => (
         <span className={event.delivery === 'suppressed' && !event.digest_sent ? 'text-warn' : 'text-fg-2'}>{deliveryLabel(event.delivery, event.digest_sent)}</span>
       ),
@@ -77,7 +79,7 @@ export function AlertHistory({
   ]
   return (
     <DataTable
-      caption="提醒历史"
+      caption={t('提醒历史')}
       columns={columns}
       rows={events}
       rowKey={(event) => String(event.id)}
@@ -96,9 +98,9 @@ export function AlertHistory({
         )
       }}
       density="compact"
-      empty={<EmptyState title="还没有触发过提醒" description="规则触发后，每一次都会记在这里。" />}
+      empty={<EmptyState title={t('还没有触发过提醒')} description={t('规则触发后，每一次都会记在这里。')} />}
       footer={hasMore ? (
-        <Button size="sm" variant="ghost" loading={loadingMore} onClick={onMore}>加载更早的记录</Button>
+        <Button size="sm" variant="ghost" loading={loadingMore} onClick={onMore}>{t('加载更早的记录')}</Button>
       ) : undefined}
     />
   )

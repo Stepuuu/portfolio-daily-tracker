@@ -4,6 +4,7 @@ import { queryOptions } from '@tanstack/react-query'
 import api, { httpStatus } from './api'
 import { cleanDetail, cleanReports } from '@/features/reports/clean'
 import type { ReportDetail, ReportItem } from '@/features/reports/types'
+import { t } from '@/lib/i18n'
 
 export type * from '@/features/reports/types'
 
@@ -45,7 +46,7 @@ export const reportQuery = (id: string) =>
 /** Why the reports could not be read, in this app's own words: the extension's texts are not shown. */
 export function reportErrorText(error: unknown): string {
   const status = httpStatus(error)
-  if (status === 404) return '没有找到这份研报。'
-  if (status !== undefined) return '研报服务暂时没有给出结果，请稍后重试。'
-  return (error as { code?: string } | undefined)?.code === 'ECONNABORTED' ? '读取超时，请稍后重试。' : '没有连上研报服务，请稍后重试。'
+  if (status === 404) return t('没有找到这份研报。')
+  if (status !== undefined) return t('研报服务暂时没有给出结果，请稍后重试。')
+  return (error as { code?: string } | undefined)?.code === 'ECONNABORTED' ? t('读取超时，请稍后重试。') : t('没有连上研报服务，请稍后重试。')
 }

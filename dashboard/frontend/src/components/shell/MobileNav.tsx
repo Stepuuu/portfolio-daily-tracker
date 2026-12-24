@@ -6,9 +6,12 @@ import { MessageSquare, MoreHorizontal, Plus, type LucideIcon } from 'lucide-rea
 import { Drawer, cx, focusRing, toast } from '@/components/ui'
 import { mobileSplit, moreGroups } from '@/lib/navigation'
 import type { NavSection, PageRoute } from '@/routes'
+import { LanguageSwitch } from './LanguageSwitch'
 import { useShell } from './shellStore'
 import { useAppMode } from './useAppMode'
 import { useNavModel } from './useNavModel'
+import { t, tc } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const ITEM =
   'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-caption transition-colors duration-[120ms]'
@@ -26,7 +29,7 @@ function BarButton({
     >
       <Icon size={20} aria-hidden />
       {label}
-      {disabledReason && <span className="sr-only">：{disabledReason}</span>}
+      {disabledReason && <span className="sr-only">{tx('：{disabledReason}', { disabledReason })}</span>}
     </button>
   )
 }
@@ -49,24 +52,24 @@ export function MobileNav() {
   const { sections, current, home, ready } = useNavModel()
   const { mode, lab, readOnlyReason } = useAppMode()
   const shell = useShell()
-  if (!ready || !mode) return <nav aria-label="主导航" className="h-14 shrink-0 border-t border-line bg-surface md:hidden" />
+  if (!ready || !mode) return <nav aria-label={t('主导航')} className="h-14 shrink-0 border-t border-line bg-surface md:hidden" />
   const { primary, more } = mobileSplit(sections)
   const groups = moreGroups<PageRoute, NavSection>(sections, mode)
   const inMore = more.some((section) => section.id === current?.section.id)
   return (
     <>
-      <nav aria-label="主导航" className="flex h-14 shrink-0 items-stretch border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label={t('主导航')} className="flex h-14 shrink-0 items-stretch border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         {primary.map((section) => <SectionLink key={section.id} section={section} home={home(section)} active={current?.section.id === section.id} />)}
         {!lab && (
           <>
-            <BarButton icon={Plus} label="记一笔" accent onClick={() => shell.openEntry()} disabledReason={readOnlyReason} />
-            <BarButton icon={MessageSquare} label="助手" active={shell.assistantOpen} pressed={shell.assistantOpen} onClick={shell.toggleAssistant} />
+            <BarButton icon={Plus} label={tc('bar', '记一笔')} accent onClick={() => shell.openEntry()} disabledReason={readOnlyReason} />
+            <BarButton icon={MessageSquare} label={t('助手')} active={shell.assistantOpen} pressed={shell.assistantOpen} onClick={shell.toggleAssistant} />
           </>
         )}
-        {more.length > 0 && <BarButton icon={MoreHorizontal} label="更多" active={inMore || shell.moreOpen} onClick={() => shell.setMoreOpen(true)} />}
+        {more.length > 0 && <BarButton icon={MoreHorizontal} label={t('更多')} active={inMore || shell.moreOpen} onClick={() => shell.setMoreOpen(true)} />}
       </nav>
-      <Drawer open={shell.moreOpen} onClose={() => shell.setMoreOpen(false)} title="更多">
-        <nav aria-label="更多页面" className="-mx-2 flex flex-col gap-4">
+      <Drawer open={shell.moreOpen} onClose={() => shell.setMoreOpen(false)} title={t('更多')}>
+        <nav aria-label={t('更多页面')} className="-mx-2 flex flex-col gap-4">
           {groups.map((section) => {
             const Icon = section.icon
             return (
@@ -99,6 +102,7 @@ export function MobileNav() {
               </section>
             )
           })}
+          <LanguageSwitch full className="self-start" />
         </nav>
       </Drawer>
     </>

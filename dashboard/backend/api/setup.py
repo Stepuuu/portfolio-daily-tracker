@@ -35,12 +35,13 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from backend.api.desk_errors import desk_call
 from core import legacy_migration, llm_setup, setup_checks
 from core.ledger import Conflict, LedgerError
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEMO_REFUSED = '演示模式只读：不能保存设置。'
-LAB_REFUSED = '研究模式（TRACKER_LAB_ONLY=1）不使用账本。'
+DEMO_REFUSED = msg('演示模式只读：不能保存设置。')
+LAB_REFUSED = msg('研究模式（TRACKER_LAB_ONLY=1）不使用账本。')
 
 
 def _writable(request: Request) -> None:
@@ -52,7 +53,7 @@ async def _body(request: Request) -> Any:
     try:
         return await request.json()
     except ValueError:
-        raise HTTPException(422, '请求内容不是有效的 JSON。') from None
+        raise HTTPException(422, msg('请求内容不是有效的 JSON。')) from None
 
 
 # -- checklist and flags --------------------------------------------------------------
@@ -93,7 +94,7 @@ async def save_llm(request: Request):
         raise HTTPException(422, str(exc)) from None
     except OSError as exc:
         logger.warning('model settings were not saved: %s', type(exc).__name__)
-        raise HTTPException(503, '无法写入配置文件（没有权限或磁盘已满）。') from None
+        raise HTTPException(503, msg('无法写入配置文件（没有权限或磁盘已满）。')) from None
     reloaded = await llm_setup.reload_running_service()
     return {'saved': True, 'current': current, 'reloaded': reloaded}
 
@@ -125,7 +126,7 @@ def _legacy(operation):
 def legacy_draft(source: Optional[str] = Query(None, pattern=r'^(holdings|portfolio)$'),
                  date: Optional[str] = Query(None, pattern=r'^\d{4}-\d{2}-\d{2}$')):
     if setup_checks.mode() != 'lab' and not legacy_migration.find():
-        raise HTTPException(404, '没有发现旧版持仓文件。')
+        raise HTTPException(404, msg('没有发现旧版持仓文件。'))
     return _legacy(lambda: legacy_migration.draft(source, date))
 
 
@@ -134,10 +135,10 @@ async def legacy_proposal(request: Request):
     _writable(request)
     body = await _body(request)
     if not isinstance(body, dict):
-        raise HTTPException(422, '请求内容必须是 JSON 对象。')
+        raise HTTPException(422, msg('请求内容必须是 JSON 对象。'))
     fills, skip = body.get('fills') or {}, body.get('skip') or []
     if not isinstance(fills, dict) or not isinstance(skip, list) or len(fills) > 5000 or len(skip) > 1000:
-        raise HTTPException(422, '请求内容无效。')
+        raise HTTPException(422, msg('请求内容无效。'))
 
     def run():
         from backend.api.ledger import get_ledger, with_plan_check

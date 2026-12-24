@@ -14,6 +14,7 @@ import type { ChartEvent, ChartTrade, PriceLevel } from './candles.ts'
 import type { Split } from './splits.ts'
 import { sum } from './decimal.ts'
 import { currencyOf, fmtTickerPrice } from './format.ts'
+import { t } from '../../lib/i18n.ts'
 
 // ---------------------------------------------------------------------------------------------
 // The address
@@ -72,7 +73,7 @@ export function positionView(row: TodayRow, totalsQuality: Quality | undefined, 
     weight: fmtPct(row.weight_pct),
     weightEstimated,
     weightTitle: weightEstimated
-      ? `估算：${(ownEstimate ? row.estimated_reason : null) ?? totalsReason ?? '组合中有未经核实的价格或汇率'}`
+      ? t('估算：{ownEstimatePart}', { ownEstimatePart: (ownEstimate ? row.estimated_reason : null) ?? totalsReason ?? t('组合中有未经核实的价格或汇率') })
       : undefined,
   }
 }
@@ -135,7 +136,7 @@ export function snapshotTrades(trades: ReviewTrade[] | undefined): ChartTrade[] 
 export function chartEvents(events: LedgerEvent[]): ChartEvent[] {
   return events.flatMap((event): ChartEvent[] => {
     const account = event.account ? ` · ${event.account}` : ''
-    if (event.kind === 'dividend') return [{ id: event.id, date: event.date, kind: 'dividend', text: `分红 ${fmtAmount(event.amount, event.currency ?? 'CNY').text}${account}` }]
+    if (event.kind === 'dividend') return [{ id: event.id, date: event.date, kind: 'dividend', text: t('分红 {text}{account}', { text: fmtAmount(event.amount, event.currency ?? 'CNY').text, account }) }]
     if (event.kind === 'split') return [{ id: event.id, date: event.date, kind: 'split', text: `${splitText(event.ratio)}${account}`, ratio: event.ratio }]
     return []
   })
@@ -146,7 +147,8 @@ export const splitsOf = (events: ChartEvent[]): Split[] =>
   events.flatMap(({ kind, date, ratio }) => (kind === 'split' && ratio ? [{ date, ratio }] : []))
 
 /** "每 1 股变 2 股" (the ledger's ratio is new shares per old share). */
-export const splitText = (ratio: string | undefined) => (ratio ? `拆股/送转 每 1 股变 ${fmtQty(ratio)} 股` : '拆股/送转')
+const splitRatio = (ratio: string) => t('每 1 股变 {ratio} 股', { ratio: fmtQty(ratio) })
+export const splitText = (ratio: string | undefined) => [t('拆股/送转'), ratio && splitRatio(ratio)].filter(Boolean).join(' ')
 
 export type RecordKind = 'buy' | 'sell' | 'dividend' | 'split' | 'opening' | 'fee' | 'note'
 
@@ -166,7 +168,7 @@ export interface RecordRow {
   order: number
 }
 
-const RECORD_LABEL: Record<string, string> = { buy: '买入', sell: '卖出', dividend: '分红', split: '拆股/送转', fee: '费用', opening: '期初持仓' }
+const RECORD_LABEL: Record<string, string> = { buy: t('买入'), sell: t('卖出'), dividend: t('分红'), split: t('拆股/送转'), fee: t('费用'), opening: t('期初持仓') }
 
 /**
  * Everything on record about one listing, newest first: trades, dividends, splits, fees, the holding an account
@@ -186,10 +188,10 @@ export function stockRecords(
     const order = event._sequence ?? 0
     const detail = longLine((pick) => {
       if (event.kind === 'buy' || event.kind === 'sell') {
-        const fee = event.fee && /[1-9]/.test(event.fee) ? ` · 费用 ${pick(fmtLong(event.fee, (text) => fmtMoney(text, event.currency ?? currencyOf(ticker), { exact: true })))}` : ''
-        return `${pick(fmtLong(event.quantity, fmtQty))} 股 @ ${pick(price(event.price))}${fee}`
+        const fee = event.fee && /[1-9]/.test(event.fee) ? t(' · 费用 {pick}', { pick: pick(fmtLong(event.fee, (text) => fmtMoney(text, event.currency ?? currencyOf(ticker), { exact: true }))) }) : ''
+        return t('{pick} 股 @ {pick2}{fee}', { pick: pick(fmtLong(event.quantity, fmtQty)), pick2: pick(price(event.price)), fee })
       }
-      return event.kind === 'split' ? splitText(event.ratio).replace('拆股/送转 ', '') : event.note ?? ''
+      return event.kind === 'split' ? event.ratio ? splitRatio(event.ratio) : splitText(event.ratio) : event.note ?? ''
     })
     rows.push({ id: event.id, date: event.date, kind: event.kind as RecordKind, label, account: event.account ?? null, detail, ...moved, more: null, order })
   })
@@ -198,7 +200,7 @@ export function stockRecords(
       if (identityKey(held.ticker) !== key) continue
       rows.push({
         id: `${opening.id}:${held.ticker}`, date: opening.date, kind: 'opening', label: RECORD_LABEL.opening, account: opening.account ?? null,
-        detail: longLine((pick) => `${pick(fmtLong(held.quantity, fmtQty))} 股 · 成本 ${pick(fmtCost(held.cost_price, currencyOf(held.ticker), instrumentKind(held.ticker)))}`),
+        detail: longLine((pick) => t('{pick} 股 · 成本 {pick2}', { pick: pick(fmtLong(held.quantity, fmtQty)), pick2: pick(fmtCost(held.cost_price, currencyOf(held.ticker), instrumentKind(held.ticker))) })),
         amount: null, currency: null, more: null, order: opening._sequence ?? 0,
       })
     }
@@ -206,8 +208,8 @@ export function stockRecords(
   for (const note of notes ?? []) {
     if (identityKey(note.ticker) !== key) continue
     rows.push({
-      id: note.id, date: note.created_at.slice(0, 10), kind: 'note', label: '笔记', account: null, detail: { text: note.thesis }, amount: null, currency: null,
-      more: [note.invalidation ? `不成立的条件：${note.invalidation}` : '', note.review_on ? `复盘 ${note.review_on}` : ''].filter(Boolean).join(' · ') || null,
+      id: note.id, date: note.created_at.slice(0, 10), kind: 'note', label: t('笔记'), account: null, detail: { text: note.thesis }, amount: null, currency: null,
+      more: [note.invalidation ? t('不成立的条件：{invalidation}', { invalidation: note.invalidation }) : '', note.review_on ? t('复盘 {review_on}', { review_on: note.review_on }) : ''].filter(Boolean).join(' · ') || null,
       order: Number.MAX_SAFE_INTEGER,
     })
   }
@@ -243,7 +245,7 @@ export function priceLevels(
     const price = height(row.cost_price)
     if (price === null || (costs.size === 1 && index > 0)) return
     levels.push({
-      id: `cost:${account}`, group: 'cost', name: costs.size > 1 ? `${account}成本` : '成本', price,
+      id: `cost:${account}`, group: 'cost', name: costs.size > 1 ? t('{account}成本', { account }) : t('成本'), price,
       // In the currency of the price axis beside it, which shows none.
       text: fmtCost(row.cost_price, row.currency, instrumentKind(row.ticker) as InstrumentKind).text.replace(currencySymbol(row.currency), '').trim(),
     })
@@ -254,20 +256,20 @@ export function priceLevels(
     const low = height(plan.entry_low)
     const high = height(plan.entry_high)
     if (low !== null && high !== null && high > low) {
-      levels.push({ id: `plan:${plan.id}:entry`, group: 'plan', name: `${whose}计划买入`, text: `${text(plan.entry_low!)}–${text(plan.entry_high!)}`, price: high, low })
+      levels.push({ id: `plan:${plan.id}:entry`, group: 'plan', name: t('{whose}计划买入', { whose }), text: `${text(plan.entry_low!)}–${text(plan.entry_high!)}`, price: high, low })
     } else if (low !== null || high !== null) {
-      levels.push({ id: `plan:${plan.id}:entry`, group: 'plan', name: `${whose}计划买入`, text: text((plan.entry_high ?? plan.entry_low)!), price: (high ?? low)! })
+      levels.push({ id: `plan:${plan.id}:entry`, group: 'plan', name: t('{whose}计划买入', { whose }), text: text((plan.entry_high ?? plan.entry_low)!), price: (high ?? low)! })
     }
     const stop = height(plan.stop_price)
-    if (stop !== null) levels.push({ id: `plan:${plan.id}:stop`, group: 'plan', name: `${whose}计划止损`, text: text(plan.stop_price!), price: stop })
+    if (stop !== null) levels.push({ id: `plan:${plan.id}:stop`, group: 'plan', name: t('{whose}计划止损', { whose }), text: text(plan.stop_price!), price: stop })
     const target = height(plan.target_price)
-    if (target !== null) levels.push({ id: `plan:${plan.id}:target`, group: 'plan', name: `${whose}计划目标`, text: text(plan.target_price!), price: target })
+    if (target !== null) levels.push({ id: `plan:${plan.id}:target`, group: 'plan', name: t('{whose}计划目标', { whose }), text: text(plan.target_price!), price: target })
   }
   for (const rule of rules) {
     if (!rule.enabled || (rule.kind !== 'stop_loss' && rule.kind !== 'target_price')) continue
     if (/^plan:/.test(rule.source) && plans.some((plan) => rule.source === `plan:${plan.id}`)) continue
     const price = height(rule.threshold)
-    if (price !== null) levels.push({ id: `alert:${rule.id}`, group: 'alert', name: '提醒', text: conditionText(rule), price })
+    if (price !== null) levels.push({ id: `alert:${rule.id}`, group: 'alert', name: t('提醒'), text: conditionText(rule), price })
   }
   return levels
 }

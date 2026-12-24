@@ -8,6 +8,7 @@ import { fmtAmount, toneOf } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { sessionChip } from '@/features/today/session'
 import { GlobalSearch } from './GlobalSearch'
+import { LanguageSwitch } from './LanguageSwitch'
 import { NotificationBell } from './NotificationBell'
 import { useShell } from './shellStore'
 import { useAppMode } from './useAppMode'
@@ -15,6 +16,8 @@ import { useNavModel, useWideNav } from './useNavModel'
 import { usePending } from './usePending'
 import { useTodayFeed } from './useTodayFeed'
 import { TIP_BELOW } from './tips'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 function SessionChip() {
   const today = useTodayFeed()
@@ -29,7 +32,7 @@ function SessionChip() {
       {chip.qualifier && (
         <span className="shrink-0 text-caption text-warn" title={chip.title ?? undefined}>
           {chip.qualifier}
-          <span className="sr-only">：{chip.title}</span>
+          <span className="sr-only">{tx('：{title}', { title: chip.title })}</span>
         </span>
       )}
     </span>
@@ -45,11 +48,11 @@ function HeaderTotals() {
   const dayShown = fmtAmount(day, 'CNY', { signed: true })
   return (
     <dl className={cx('ml-auto mr-2 hidden h-12 items-center gap-x-2 whitespace-nowrap text-table xl:flex', numeric)}>
-      <dt className="text-fg-3">总资产</dt>
+      <dt className="text-fg-3">{t('总资产')}</dt>
       <dd title={totalShown.full} className={total === null ? 'text-fg-3' : 'text-fg'}>{totalShown.text}</dd>
-      <dt className="ml-3 text-fg-3">今日</dt>
+      <dt className="ml-3 text-fg-3">{t('今日')}</dt>
       <dd title={dayShown.full} className={day === null ? 'text-fg-3' : pnlTextClass(toneOf(day))}>{dayShown.text}</dd>
-      {quality === 'estimated' && <dd className="text-caption text-warn" title="部分行情或汇率未经核实，按最近数据估算">估算</dd>}
+      {quality === 'estimated' && <dd className="text-caption text-warn" title={t('部分行情或汇率未经核实，按最近数据估算')}>{t('估算')}</dd>}
     </dl>
   )
 }
@@ -59,8 +62,8 @@ function PendingChip() {
   const openTray = useShell((state) => state.setTrayOpen)
   if (!count) return null
   return (
-    <Button size="sm" onClick={() => openTray(true)} aria-label={`待确认 ${count} 项`} className="gap-1.5">
-      待确认
+    <Button size="sm" onClick={() => openTray(true)} aria-label={t('待确认 {count} 项', { count })} className="gap-1.5">
+      {t('待确认')}
       <span className={cx('rounded-full bg-accent px-1.5 text-caption font-medium leading-4 text-accent-fg', numeric)}>{count}</span>
     </Button>
   )
@@ -99,11 +102,12 @@ export function Header() {
                 tipAlign="end"
                 aria-keyshortcuts="N"
               >
-                记一笔
+                {t('记一笔')}
               </Button>
             </span>
             <PendingChip />
             <NotificationBell />
+            <LanguageSwitch className="max-[1439px]:hidden" />
             <span className="hidden md:inline-flex">
               <Button
                 size="sm"
@@ -113,11 +117,12 @@ export function Header() {
                 onClick={toggleAssistant}
                 className={cx(assistantOpen && 'bg-fg/[.06] text-fg')}
               >
-                助手
+                {t('助手')}
               </Button>
             </span>
           </>
         )}
+        {!desk && <LanguageSwitch />}
       </div>
     </header>
   )

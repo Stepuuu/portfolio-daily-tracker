@@ -18,6 +18,8 @@ import { stockHref } from '@/components/stock'
 import { httpStatus } from '@/services/api'
 import { QUOTES_KEY, barsKey, fetchBars, fetchQuotes } from '@/services/market'
 import { errorText, useSession } from './hooks'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const TICKERS = INDEX_STRIP.map((item) => item.ticker)
 /** Trading days in the small line. */
@@ -68,7 +70,7 @@ function Card({ item, loading, bars }: { item: StripItem; loading: boolean; bars
         <Sparkline bars={bars} />
       </span>
       <span className={cx('truncate text-caption', item.warn && item.price !== null ? 'text-warn' : 'text-fg-3')}>
-        {loading ? ' ' : item.price === null ? '没有取得行情' : item.state ?? item.meta ?? ' '}
+        {loading ? ' ' : item.price === null ? t('没有取得行情') : item.state ?? item.meta ?? ' '}
       </span>
     </Link>
   )
@@ -99,7 +101,7 @@ export function IndexStrip() {
   const today = data ? fmtDate(data.as_of, { timeZone: DISPLAY_ZONE }) : null
   if (query.isError && !data) {
     return (
-      <InlineAlert tone="warn" title="指数行情暂时无法读取" action={<Button size="sm" onClick={() => void query.refetch()}>重试</Button>}>
+      <InlineAlert tone="warn" title={t('指数行情暂时无法读取')} action={<Button size="sm" onClick={() => void query.refetch()}>{t('重试')}</Button>}>
         {errorText(query.error)}
       </InlineAlert>
     )
@@ -109,10 +111,10 @@ export function IndexStrip() {
   const absent = (entry: typeof all[number]) => demo && Boolean(data) && entry.item.price === null && entry.line.isError
   const shown = all.filter((entry) => !absent(entry))
   return (
-    <section aria-label="指数" className="flex min-w-0 flex-col gap-1.5">
+    <section aria-label={t('指数')} className="flex min-w-0 flex-col gap-1.5">
       <div className="overflow-clip rounded-lg border border-line bg-surface">
         {/* Six in a row where each has 160 px, else three and three. */}
-        <ul aria-label="主要指数" className="-mb-px -mr-px grid grid-cols-2 md:grid-cols-[repeat(auto-fit,minmax(clamp(16%,(60rem_-_100%)*999,33%),1fr))]">
+        <ul aria-label={t('主要指数')} className="-mb-px -mr-px grid grid-cols-2 md:grid-cols-[repeat(auto-fit,minmax(clamp(16%,(60rem_-_100%)*999,33%),1fr))]">
           {shown.map(({ item, line }) => (
             <li key={item.ticker} className="min-w-0 border-b border-r border-line max-md:last:odd:col-span-2">
               <Card item={item} loading={!data || (item.price === null && line.isPending)} bars={line.data} />
@@ -121,9 +123,8 @@ export function IndexStrip() {
         </ul>
       </div>
       {data && (
-        <p className={cx('text-caption text-fg-3', numeric)} title="指数行情的来源和取得时间（北京时间）">
-          {sourceLabel(data.source)} {fmtTime(data.as_of, { timeZone: DISPLAY_ZONE })} 取得，点开看日线
-          {shown.length < all.length && `；演示数据里没有${all.filter(absent).map(({ item }) => item.label).join('、')}`}
+        <p className={cx('text-caption text-fg-3', numeric)} title={t('指数行情的来源和取得时间（北京时间）')}>
+          {tx('{sourceLabel} {as_of} 取得，点开看日线{count}', { sourceLabel: sourceLabel(data.source), as_of: fmtTime(data.as_of, { timeZone: DISPLAY_ZONE }), count: shown.length < all.length && t('；演示数据里没有{list}', { list: all.filter(absent).map(({ item }) => item.label).join(t('、')) }) })}
         </p>
       )}
     </section>

@@ -166,6 +166,7 @@ from decimal import ROUND_FLOOR, Context, Decimal, DefaultContext, localcontext
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.ledger import LedgerError, replay, replay_as_of
+from core.texts import msg
 
 from .calendar import SHANGHAI, SessionClock
 from .instruments import CN, MARKETS, US, InstrumentError, parse
@@ -180,19 +181,18 @@ UNKNOWN_HOLIDAYS_DAYS = 7
 POSITION_KINDS = ('buy', 'sell', 'split', 'opening')
 # Ledger event kinds whose money day profit leaves out (see the module docstring).
 DAY_PNL_EXCLUDES = ('dividend', 'fee')
-EMPTY_NOTICE = '账本还没有已确认的数据。请先在“交易账本”中确认期初余额，今日页才会显示持仓。'
-LEDGER_BUSY = '账本正在写入，未能读到同一版本的持仓和流水。请稍后刷新。'
-LEDGER_UNREADABLE = '账本无法回放，今日页暂不显示持仓'
-FUTURE_ONLY_NOTICE = '账本中的记录都晚于今天，尚未生效，今日没有可显示的持仓。'
+EMPTY_NOTICE = msg('账本还没有已确认的数据。请先在“交易账本”中确认期初余额，今日页才会显示持仓。')
+LEDGER_BUSY = msg('账本正在写入，未能读到同一版本的持仓和流水。请稍后刷新。')
+LEDGER_UNREADABLE = msg('账本无法回放，今日页暂不显示持仓')
+FUTURE_ONLY_NOTICE = msg('账本中的记录都晚于今天，尚未生效，今日没有可显示的持仓。')
 READ_ATTEMPTS = 3
 MAX_QUOTE_TICKERS = 50
-NO_EXCHANGE_TIME = '行情缺少交易所时间，无法确定当日区间，当日盈亏不可用'
-PREVIOUS_UNKNOWN = '无法重建该交易日之前的持仓，当日盈亏不可用'
-UNTRADED_QUOTE = '行情仍为昨收、尚未反映本交易日的成交，当日盈亏暂不可用'
-NO_REFERENCE = '行情不可用，缺少该交易日的参考价（昨收），当日盈亏不可用'
-BEHIND_SESSION = '行情尚未更新到最新交易日'
-US_DATES_HINT = ('美股交易按纽约当地日期记账：北京时间凌晨成交的美股，日期应记为纽约的前一天，'
-                 '否则会计入错误的交易日。')
+NO_EXCHANGE_TIME = msg('行情缺少交易所时间，无法确定当日区间，当日盈亏不可用')
+PREVIOUS_UNKNOWN = msg('无法重建该交易日之前的持仓，当日盈亏不可用')
+UNTRADED_QUOTE = msg('行情仍为昨收、尚未反映本交易日的成交，当日盈亏暂不可用')
+NO_REFERENCE = msg('行情不可用，缺少该交易日的参考价（昨收），当日盈亏不可用')
+BEHIND_SESSION = msg('行情尚未更新到最新交易日')
+US_DATES_HINT = (msg('美股交易按纽约当地日期记账：北京时间凌晨成交的美股，日期应记为纽约的前一天，否则会计入错误的交易日。'))
 
 
 # -- formatting ---------------------------------------------------------------
@@ -433,7 +433,7 @@ def _fx_payload(rates: Mapping[str, Optional[FxRate]]) -> dict:
         rate = rates.get(currency)
         if rate is None:
             payload[currency] = {'rate': None, 'source': None, 'quote_time': None, 'status': UNAVAILABLE,
-                                 'reason': '未请求汇率'}
+                                 'reason': msg('未请求汇率')}
         else:
             payload[currency] = {'rate': plain(rate.rate, 6), 'source': rate.source,
                                  'quote_time': moment(rate.quote_time), 'status': rate.status, 'reason': rate.reason}
@@ -442,7 +442,7 @@ def _fx_payload(rates: Mapping[str, Optional[FxRate]]) -> dict:
 
 def _quote_payload(quote: Optional[LiveQuote]) -> dict:
     if quote is None:
-        return {'source': None, 'quote_time': None, 'fetched_at': None, 'status': UNAVAILABLE, 'reason': '没有行情',
+        return {'source': None, 'quote_time': None, 'fetched_at': None, 'status': UNAVAILABLE, 'reason': msg('没有行情'),
                 'session_date': None}
     return {'source': quote.source, 'quote_time': moment(quote.quote_time), 'fetched_at': moment(quote.fetched_at),
             'status': quote.status, 'reason': quote.reason,
@@ -541,12 +541,13 @@ class QuoteRequestError(ValueError):
 def requested_tickers(text) -> List[str]:
     """``'A, b,A'`` -> ``['A', 'B']``; ``QuoteRequestError`` when empty or too many."""
     if not isinstance(text, str) or len(text) > MAX_QUOTE_TICKERS * 40:
-        raise QuoteRequestError(f'tickers 过长：一次最多查询 {MAX_QUOTE_TICKERS} 个代码')
+        raise QuoteRequestError(msg('tickers 过长：一次最多查询 {max_quote_tickers} 个代码', max_quote_tickers=MAX_QUOTE_TICKERS))
     tickers = list(dict.fromkeys(normalize_ticker(part) for part in text.split(',') if part.strip()))
     if not tickers:
-        raise QuoteRequestError('请用 tickers=代码1,代码2 指定要查询的代码，例如 tickers=SHA:600519,HKG:00700')
+        raise QuoteRequestError(msg('请用 tickers=代码1,代码2 指定要查询的代码，例如 tickers=SHA:600519,HKG:00700'))
     if len(tickers) > MAX_QUOTE_TICKERS:
-        raise QuoteRequestError(f'一次最多查询 {MAX_QUOTE_TICKERS} 个代码，收到 {len(tickers)} 个')
+        raise QuoteRequestError(msg('一次最多查询 {max_quote_tickers} 个代码，收到 {count} 个',
+                                    max_quote_tickers=MAX_QUOTE_TICKERS, count=len(tickers)))
     return tickers
 
 
@@ -639,7 +640,7 @@ def _build_today(ledger, runtime, refresh: bool) -> dict:
     try:
         read = read_ledger(ledger)
     except LedgerError as exc:
-        return nothing_to_value(f'{LEDGER_UNREADABLE}（{exc}）', None)
+        return nothing_to_value(msg('{ledger_unreadable}（{exc}）', ledger_unreadable=LEDGER_UNREADABLE, exc=exc), None)
     except sqlite3.Error:
         # e.g. "database is locked" after the ledger's own busy timeout
         return nothing_to_value(LEDGER_BUSY, None)
@@ -651,7 +652,7 @@ def _build_today(ledger, runtime, refresh: bool) -> dict:
     future = [event for event in events if event['date'] > today]
     if future:
         notices.append({'kind': 'future_events', 'count': len(future),
-                        'message': f'有 {len(future)} 笔未来日期的记录尚未生效'})
+                        'message': msg('有 {count} 笔未来日期的记录尚未生效', count=len(future))})
     try:
         # Replayed as the ledger replays them (the default 28-digit context), so a position's quantity and
         # average cost are the ledger's own figures (10.00333333333333333333333333), not longer ones; the
@@ -659,11 +660,11 @@ def _build_today(ledger, runtime, refresh: bool) -> dict:
         with localcontext(DefaultContext):
             state = replay_as_of(events, today)
     except LedgerError as exc:
-        return nothing_to_value(f'{LEDGER_UNREADABLE}（{exc}）', None)
+        return nothing_to_value(msg('{ledger_unreadable}（{exc}）', ledger_unreadable=LEDGER_UNREADABLE, exc=exc), None)
     corrected = list(state.get('as_of_corrected_accounts') or [])
     if corrected:
         notices.append({'kind': 'corrected_view', 'accounts': corrected,
-                        'message': f'账户 {"、".join(corrected)} 按日期回放不成立，当前持仓已提前计入日期晚于今天的冲销记录'})
+                        'message': msg('账户 {list} 按日期回放不成立，当前持仓已提前计入日期晚于今天的冲销记录', list=msg('、').join(corrected))})
     events = events_in_force(events, today, corrected)
     payload['ledger_revision'] = revision
     if not state['accounts']:

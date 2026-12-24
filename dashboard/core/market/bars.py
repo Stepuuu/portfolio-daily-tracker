@@ -38,6 +38,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Seque
 
 from core.isolated_call import BUSY_TEXT, RESTART_TEXT, CallBusy, CallRestartRequired, CallTimeout, IsolatedCalls
 from core.provider_errors import log_failure
+from core.texts import msg
 
 from .calendar import CLOSE_SETTLE, SHANGHAI, SessionClock
 from .instruments import Instrument, InstrumentError, parse
@@ -53,24 +54,24 @@ ADJUST_NONE = 'none'                # an index's levels, and the demo's raw pric
 # What the loader says it called (``frame.attrs["source"]``) -> what to cite,
 # the adjustment a qfq request gets from it, and what its volume counts.
 PROVIDER_LABELS = {
-    'akshare.stock_zh_a_hist': 'akshare.stock_zh_a_hist（东方财富）',
-    'akshare.fund_etf_hist_em': 'akshare.fund_etf_hist_em（东方财富场内ETF）',
-    'akshare.stock_hk_hist': 'akshare.stock_hk_hist（东方财富港股）',
-    'akshare.stock_zh_a_hist_tx': 'akshare.stock_zh_a_hist_tx（腾讯财经）',
-    'akshare.index_zh_a_hist': 'akshare.index_zh_a_hist（东方财富指数）',
-    'tencent.newfqkline': 'tencent.newfqkline（腾讯财经）',
-    'akshare.index_zh_daily_sina': 'akshare.index_zh_daily_sina（新浪财经指数）',     # only bars cached before 2026-12-24
-    'yfinance': 'yfinance（雅虎财经）',
+    'akshare.stock_zh_a_hist': msg('akshare.stock_zh_a_hist（东方财富）'),
+    'akshare.fund_etf_hist_em': msg('akshare.fund_etf_hist_em（东方财富场内ETF）'),
+    'akshare.stock_hk_hist': msg('akshare.stock_hk_hist（东方财富港股）'),
+    'akshare.stock_zh_a_hist_tx': msg('akshare.stock_zh_a_hist_tx（腾讯财经）'),
+    'akshare.index_zh_a_hist': msg('akshare.index_zh_a_hist（东方财富指数）'),
+    'tencent.newfqkline': msg('tencent.newfqkline（腾讯财经）'),
+    'akshare.index_zh_daily_sina': msg('akshare.index_zh_daily_sina（新浪财经指数）'),     # only bars cached before 2026-12-24
+    'yfinance': msg('yfinance（雅虎财经）'),
 }
 PROVIDER_ADJUST = {
     'akshare.stock_zh_a_hist_tx': ADJUST_QFQ,
     'akshare.stock_zh_a_hist': ADJUST_QFQ, 'akshare.fund_etf_hist_em': ADJUST_QFQ,
     'akshare.stock_hk_hist': ADJUST_QFQ, 'yfinance': ADJUST_YAHOO,
 }
-VOLUME_LABELS = {'akshare.fund_etf_hist_em': '份'}      # everything else counts shares: 股
+VOLUME_LABELS = {'akshare.fund_etf_hist_em': msg('份')}      # everything else counts shares: 股
 # Indices whose quotes exist but whose daily bars no provider answers (checked 2026-12-23).
-INDICES_WITHOUT_BARS = {'IDX:HSTECH': '恒生科技指数'}
-DEMO_LABEL = '虚构日线'
+INDICES_WITHOUT_BARS = {'IDX:HSTECH': msg('恒生科技指数')}
+DEMO_LABEL = msg('虚构日线')
 
 # After a long holiday the newest bar can be this many calendar days old and
 # still be the latest session.
@@ -102,7 +103,7 @@ class BarResult:
     notes: List[str] = field(default_factory=list)
     provider: str = ''                    # the endpoint the loader reports having called
     market: str = ''                      # CN, HK or US: whose session clock applies
-    volume_label: str = '股'              # what one unit of volume is, for the model: 股 or 份
+    volume_label: str = msg('股')              # what one unit of volume is, for the model: 股 or 份
     cached: bool = False                  # answered from memory, no provider was asked for it
     stale: bool = False                   # newer bars were asked for and did not come; ``notes`` says why
 
@@ -176,11 +177,11 @@ def a_share_code(inst: Union[str, Instrument]) -> str:
     except InstrumentError as exc:
         raise BarError(str(exc), 'bars') from None
     if inst.kind != 'equity' or inst.exchange not in ('SHA', 'SHE'):
-        raise BarError('此数据目前只支持A股个股，代码格式如 SHA:600519 或 SHE:000001', 'bars')
+        raise BarError(msg('此数据目前只支持A股个股，代码格式如 SHA:600519 或 SHE:000001'), 'bars')
     if not re.fullmatch(r'\d{6}', inst.code):
-        raise BarError(f'{inst.ticker} 不是有效的A股代码', 'bars')
+        raise BarError(msg('{ticker} 不是有效的A股代码', ticker=inst.ticker), 'bars')
     if inst.code[0] not in ('569' if inst.exchange == 'SHA' else '0123'):
-        raise BarError(f'代码 {inst.code} 与交易所 {inst.exchange} 不匹配', 'bars')
+        raise BarError(msg('代码 {code} 与交易所 {exchange} 不匹配', code=inst.code, exchange=inst.exchange), 'bars')
     return inst.code
 
 
@@ -199,9 +200,10 @@ def _symbol_for_loader(inst: Instrument, adjust: str = ADJUST_QFQ) -> tuple:
     """(symbol handed to DataLoader, the endpoint it will probably route to)."""
     if inst.kind == 'index':
         if adjust != ADJUST_NONE:
-            raise BarError('指数日线暂不支持，请使用个股代码', 'bars')
+            raise BarError(msg('指数日线暂不支持，请使用个股代码'), 'bars')
         if inst.ticker in INDICES_WITHOUT_BARS:
-            raise BarError(f'{INDICES_WITHOUT_BARS[inst.ticker]}目前没有可用的日线来源', 'bars')
+            raise BarError(msg('{indices_without_bars}目前没有可用的日线来源',
+                               indices_without_bars=INDICES_WITHOUT_BARS[inst.ticker]), 'bars')
         return inst.ticker, _routed_provider(inst.ticker, inst)
     if inst.exchange in ('SHA', 'SHE'):
         try:
@@ -211,7 +213,7 @@ def _symbol_for_loader(inst: Instrument, adjust: str = ADJUST_QFQ) -> tuple:
     else:
         symbol = inst.yahoo_symbol
         if not symbol:
-            raise BarError(f'{inst.ticker} 无法映射到数据源代码', PROVIDER_LABELS['yfinance'])
+            raise BarError(msg('{ticker} 无法映射到数据源代码', ticker=inst.ticker), PROVIDER_LABELS['yfinance'])
     return symbol, _routed_provider(symbol, inst)
 
 
@@ -235,9 +237,9 @@ class LoaderBarSource:
 
     def source_label(self, ticker: str) -> str:
         try:
-            return PROVIDER_LABELS.get(_symbol_for_loader(parse(ticker))[1], 'akshare（东方财富）')
+            return PROVIDER_LABELS.get(_symbol_for_loader(parse(ticker))[1], msg('akshare（东方财富）'))
         except (BarError, InstrumentError):
-            return 'akshare（东方财富）'
+            return msg('akshare（东方财富）')
 
     def _make_loader(self):
         if self._loader_factory:
@@ -254,38 +256,38 @@ class LoaderBarSource:
         except InstrumentError as exc:
             raise BarError(str(exc), 'bars') from None
         symbol, routed = _symbol_for_loader(inst, adjust)
-        label = PROVIDER_LABELS.get(routed, 'akshare（东方财富）')
+        label = PROVIDER_LABELS.get(routed, msg('akshare（东方财富）'))
         index = inst.kind == 'index'
         if adjust != ADJUST_QFQ and not index:
-            raise BarError('目前只提供前复权(qfq)日线', label)
+            raise BarError(msg('目前只提供前复权(qfq)日线'), label)
         end = _today(self._now)
         start = _window_start(end, days)
         try:
             frame = await self._pool_for(routed).run(
                 lambda: self._load(symbol, start, end, '' if index else 'qfq'), self.timeout)
         except CallTimeout:
-            raise BarError(f'数据源超时（{self.timeout:g} 秒）', label) from None
+            raise BarError(msg('数据源超时（{timeout} 秒）', timeout=f'{self.timeout:g}'), label) from None
         except CallRestartRequired:
             raise BarError(RESTART_TEXT, label) from None
         except CallBusy:
             raise BarError(BUSY_TEXT, label) from None
         except Exception as exc:
             reason = log_failure(logger, 'bars ' + routed, exc)
-            raise BarError(f'日线获取失败：{reason}', label) from None
+            raise BarError(msg('日线获取失败：{reason}', reason=reason), label) from None
         provider, adjust_used, unit, notes = self._provenance(frame, routed, label)
         if index:
             adjust_used = ADJUST_NONE
         label = PROVIDER_LABELS[provider]
         bars = _to_bars(frame, days, label)
         if not bars:
-            raise BarError('数据源没有返回该代码的日线（代码错误、停牌或尚未上市）', label)
+            raise BarError(msg('数据源没有返回该代码的日线（代码错误、停牌或尚未上市）'), label)
         return BarResult(
             ticker=inst.ticker, source=label, adjust=adjust_used, currency=inst.currency, bars=bars,
             coverage=build_coverage(bars, days, start, end),
             fetched_at=(datetime.now(_SHANGHAI) if not self._now else self._now()).isoformat(timespec='seconds'),
             volume_unit=unit, notes=notes, provider=provider, market=inst.market,
             # An ETF counts 份 whoever answers: its fallback also serves stocks.
-            volume_label=VOLUME_LABELS.get(provider) or VOLUME_LABELS.get(routed, '股'))
+            volume_label=VOLUME_LABELS.get(provider) or VOLUME_LABELS.get(routed, msg('股')))
 
     @staticmethod
     def _provenance(frame: Any, routed: str, label: str) -> tuple:
@@ -301,17 +303,17 @@ class LoaderBarSource:
         notes: List[str] = []
         declared, unit = attrs.get('source'), attrs.get('volume_unit')
         if declared is None or unit is None:
-            notes.append('加载器未声明数据接口或成交量单位：接口按其代码段路由表推断，成交量按“股/份”处理。')
+            notes.append(msg('加载器未声明数据接口或成交量单位：接口按其代码段路由表推断，成交量按“股/份”处理。'))
         provider = declared if declared is not None else routed
         if provider not in PROVIDER_LABELS:
-            raise BarError('日线数据来源未识别', label)
+            raise BarError(msg('日线数据来源未识别'), label)
         if unit not in (None, 'shares'):
-            raise BarError('日线成交量单位未识别', PROVIDER_LABELS[provider])
+            raise BarError(msg('日线成交量单位未识别'), PROVIDER_LABELS[provider])
         adjust = attrs.get('adjust')
         # An index endpoint has none: LoaderBarSource names the adjustment of an index itself.
         adjust = PROVIDER_ADJUST.get(provider, ADJUST_NONE) if adjust is None else (ADJUST_QFQ if adjust == 'qfq' else None)
         if adjust is None:
-            raise BarError('日线复权方式未识别', PROVIDER_LABELS[provider])
+            raise BarError(msg('日线复权方式未识别'), PROVIDER_LABELS[provider])
         return provider, adjust, unit or 'shares', notes
 
 
@@ -328,7 +330,7 @@ def _to_bars(frame: Any, days: int, label: str) -> List[Dict[str, Any]]:
         return bars
     except Exception as exc:
         log_failure(logger, 'bars frame', exc)
-        raise BarError('日线数据格式异常', label) from None
+        raise BarError(msg('日线数据格式异常'), label) from None
 
 
 # -- bars kept in memory -----------------------------------------------------------------------------
@@ -442,7 +444,7 @@ class CachedBarSource:
                 self._on_the_way.pop(key, None)
             self._tasks.discard(task)
             if task.cancelled():                     # the event loop is closing
-                running.set_exception(BarError('日线请求被中断，请重试', self.source_label(inst.ticker)))
+                running.set_exception(BarError(msg('日线请求被中断，请重试'), self.source_label(inst.ticker)))
             elif task.exception() is not None:
                 running.set_exception(task.exception())
             else:
@@ -504,12 +506,13 @@ class CachedBarSource:
                                                        if self._still_shown(bar, series, inst.market, now)]][-days:]
         notes, stale = list(series.result.notes), not fresh and (late or series.failed is not None)
         if stale:
-            what = '还没有返回' if late else f'没有成功（{series.failed[1]}）'
-            notes.append(f'最近一次更新{what}，以下是 {series.read.astimezone(SHANGHAI):%Y-%m-%d %H:%M} 取得的日线。')
+            what = msg('还没有返回') if late else msg('没有成功（{failed}）', failed=series.failed[1])
+            notes.append(msg('最近一次更新{what}，以下是 {read} 取得的日线。', what=what,
+                             read=f'{series.read.astimezone(SHANGHAI):%Y-%m-%d %H:%M}'))
         elif series.failed is not None:
-            notes.append(f'更早的日线这次没有取到（{series.failed[1]}）。')
+            notes.append(msg('更早的日线这次没有取到（{failed}）。', failed=series.failed[1]))
         if not bars:
-            raise BarError(notes[-1] if notes else '数据源没有返回日线', series.result.source)
+            raise BarError(notes[-1] if notes else msg('数据源没有返回日线'), series.result.source)
         end = now.astimezone(SHANGHAI).date()
         coverage = build_coverage(bars, days, _window_start(end, days), end)
         coverage['latest_expected'] = latest_session(self._clock, inst.market, now).isoformat()
@@ -525,7 +528,7 @@ class CachedBarSource:
 def _not_behind(result: BarResult, kept: _Series) -> None:
     last = result.bars[-1]['date'] if result.bars else None
     if kept.settled and (last is None or last < kept.settled[-1]['date']):
-        raise BarError(f'数据源这次只给到 {last}' if last else '数据源没有返回日线', result.source)
+        raise BarError(msg('数据源这次只给到 {last}', last=last) if last else msg('数据源没有返回日线'), result.source)
 
 
 def _not_shorter(result: BarResult, kept: _Series, size: int) -> None:
@@ -533,7 +536,7 @@ def _not_shorter(result: BarResult, kept: _Series, size: int) -> None:
     corrected itself.)"""
     before, after = min(len(kept.settled), size), len(result.bars)
     if result.provider != kept.result.provider and after < before * SHORTER:
-        raise BarError(f'备用数据源这次只给了 {after} 根日线，少于已有的 {before} 根', result.source)
+        raise BarError(msg('备用数据源这次只给了 {after} 根日线，少于已有的 {before} 根', after=after, before=before), result.source)
 
 
 def _joined(settled: Sequence[Dict[str, Any]], recent: Sequence[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
@@ -579,10 +582,10 @@ class DemoBarSource:
             frame = await asyncio.to_thread(demo_bars, inst.ticker, None, self._clock.local_date(inst.market, now))
         except RecordsUnreadable as exc:
             log_failure(logger, 'demo bars', exc)
-            raise BarError('演示数据这次没有读出来，请稍后重试', 'bars') from None
+            raise BarError(msg('演示数据这次没有读出来，请稍后重试'), 'bars') from None
         bars = _to_bars(frame, days, DEMO_LABEL)
         if not bars:
-            raise BarError('演示数据里没有这个代码的行情', 'bars')
+            raise BarError(msg('演示数据里没有这个代码的行情'), 'bars')
         end = now.astimezone(SHANGHAI).date()
         return BarResult(
             ticker=inst.ticker, source=DEMO_LABEL, adjust=ADJUST_NONE, currency=inst.currency, bars=bars,
@@ -624,7 +627,7 @@ class FakeBarSource:
         if callable(entry):
             entry = entry(days)
         if entry is None:
-            raise BarError('没有该代码的日线', self.label)
+            raise BarError(msg('没有该代码的日线'), self.label)
         bars = [dict(bar) for bar in list(entry)[-days:]]
         start = _window_start(self.today, days)
         return BarResult(

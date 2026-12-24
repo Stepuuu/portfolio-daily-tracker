@@ -58,28 +58,30 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from core.ledger import (Ledger, LedgerBusy, LedgerError, Conflict, MISSING_CONTRIBUTION, MissingContribution,
                          portfolio_directory, opening_events, csv_events, CSV_COLUMNS, instrument, valid_date, encode,
                          read_only_connection, replay, replay_for_entry)
 from core.market.names import name_accounts
+from core.texts import msg
+from backend.language import Answer
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-PLAN_CHECK_FAILED = '交易计划检查暂时不可用，本次没有对照计划。入账不受影响。'
+PLAN_CHECK_FAILED = msg('交易计划检查暂时不可用，本次没有对照计划。入账不受影响。')
 MANUAL_PREVIEW_LIFETIME = timedelta(hours=2)
 PENDING_LIMIT = 30
 TRANSIENT_LIMIT = 10
-EXPIRED_PREVIEW = '这份预览超过 2 小时没有确认，已失效，没有入账。请重新预览。'
-ALREADY_BOOKED = '这份方案已经入账，不能放弃；如需更正，请在流水中冲销。'
-NOT_FOUND = '方案不存在或已被放弃。请打开待确认方案列表。'
+EXPIRED_PREVIEW = msg('这份预览超过 2 小时没有确认，已失效，没有入账。请重新预览。')
+ALREADY_BOOKED = msg('这份方案已经入账，不能放弃；如需更正，请在流水中冲销。')
+NOT_FOUND = msg('方案不存在或已被放弃。请打开待确认方案列表。')
 # A proposal the Feishu card made (its events carry the card's source) is confirmed on the card, which then
 # completes its list and makes the day's report; the web app shows it and may discard it, never confirm it.
 CARD_SOURCE = 'feishu-card'
-CARD_ONLY = '这份方案来自飞书卡片，请在飞书卡片上确认：卡片确认后会更新清单并生成日报。网页只能放弃它。'
-NO_LEDGER_BACKUP = '还没有账本，无需备份。'
+CARD_ONLY = msg('这份方案来自飞书卡片，请在飞书卡片上确认：卡片确认后会更新清单并生成日报。网页只能放弃它。')
+NO_LEDGER_BACKUP = msg('还没有账本，无需备份。')
 
 
 def utc_now():
@@ -361,7 +363,7 @@ def opening(request: OpeningRequest):
     try:
         rows = opening_events(portfolio_directory(), request.date, request.contributions)
     except MissingContribution as exc:
-        return JSONResponse(status_code=422, content={'detail': MISSING_CONTRIBUTION, 'missing_contributions': exc.accounts})
+        return Answer(status_code=422, content={'detail': MISSING_CONTRIBUTION, 'missing_contributions': exc.accounts})
     except LedgerError as exc:
         raise HTTPException(422, str(exc)) from None
     return with_plan_check(attempt(lambda: ledger.propose(rows)), ledger)

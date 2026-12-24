@@ -6,6 +6,8 @@ import { ImageOff } from 'lucide-react'
 import { classifyImageSrc } from '@/lib/imagePolicy'
 import { ScrollBox, cx, focusRing, numeric } from '@/components/ui'
 import { bareLinks, headingLevels, isExternal, leftoverStrong } from './markdownRules'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 // Markdown renderer for model output. Use this instead of <ReactMarkdown> directly.
 //
@@ -52,7 +54,7 @@ function image({ src, alt, title }: ComponentProps<'img'>) {
   if (decision.kind === 'image') {
     return <img src={decision.src} alt={alt ?? ''} title={title} className="max-w-full rounded-lg" />
   }
-  const label = alt ? `图片：${alt}` : '图片'
+  const label = alt ? t('图片：{alt}', { alt }) : t('图片')
   if (decision.kind === 'link') {
     return (
       <a
@@ -60,18 +62,18 @@ function image({ src, alt, title }: ComponentProps<'img'>) {
         target="_blank"
         rel="noopener noreferrer nofollow"
         referrerPolicy="no-referrer"
-        title="外部图片未自动加载。点击会在新标签页打开该地址。"
+        title={t('外部图片未自动加载。点击会在新标签页打开该地址。')}
         className={cx('inline-flex max-w-full items-center gap-1 break-all rounded-sm text-accent underline underline-offset-4', focusRing)}
       >
         <ImageOff className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-        {label}（外部图片，未加载）：{decision.href}
+        {tx('{label}（外部图片，未加载）：{href}', { label, href: decision.href })}
       </a>
     )
   }
   return (
     <span className="inline-flex items-center gap-1 text-fg-3">
       <ImageOff className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-      {label}（地址不受支持，未加载）
+      {tx('{label}（地址不受支持，未加载）', { label })}
     </span>
   )
 }
@@ -109,7 +111,7 @@ function componentsFor(density: Density): Components {
       <pre className="my-3 overflow-x-auto rounded-md border border-line bg-bg p-3 text-table [&>code]:bg-transparent [&>code]:p-0 [&>code]:[overflow-wrap:normal]">{children}</pre>
     ),
     table: ({ children }) => (
-      <ScrollBox label="表格，可左右滚动" className="my-3 w-fit max-w-full rounded-md border border-line">
+      <ScrollBox label={t('表格，可左右滚动')} className="my-3 w-fit max-w-full rounded-md border border-line">
         <table className={cx('border-collapse text-table', numeric)}>{children}</table>
       </ScrollBox>
     ),
@@ -150,7 +152,7 @@ function SafeMarkdown({ children, density = 'compact', headingId }: SafeMarkdown
       [remarkGfm, { singleTilde: false }], bareLinks, leftoverStrong, [headingLevels, { id: headingId, largest: headingId ? 3 : undefined }],
     ],
     // Footnotes of two sections on one page must not share their ids.
-    remarkRehypeOptions: { footnoteLabel: '注释', footnoteBackLabel: '回到正文', clobberPrefix: headingId ? `${headingId}-` : 'note-' },
+    remarkRehypeOptions: { footnoteLabel: t('注释'), footnoteBackLabel: t('回到正文'), clobberPrefix: headingId ? `${headingId}-` : 'note-' },
   }), [headingId])
   return (
     <div className={cx('min-w-0', SPACE[density].root)}>

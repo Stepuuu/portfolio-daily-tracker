@@ -5,6 +5,7 @@ import { readoutHeight } from './ChartTip'
 import { SegmentedControl } from './Tabs'
 import { useMediaQuery } from './hooks'
 import { wrapText } from './wrapText'
+import { language, t } from '@/lib/i18n'
 
 /** What a line stands for; the colour follows it. The owner's own line is the only accent one. */
 export type LineTone = 'own' | 'benchmark' | 'basis' | 'cat2' | 'cat3'
@@ -94,7 +95,7 @@ export interface ChartFrameProps {
 function PlotPlaceholder({ height }: { height: number }) {
   return (
     <div role="status" className="flex animate-delayed-in flex-col justify-between" style={{ height: height - CHART_AXIS, paddingTop: CHART_TOP }}>
-      <span className="sr-only">正在加载图表</span>
+      <span className="sr-only">{t('正在加载图表')}</span>
       {[0, 1, 2, 3].map((line) => <span key={line} aria-hidden className="block h-px bg-line" />)}
     </div>
   )
@@ -125,17 +126,17 @@ export function ChartFrame({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {actions}
             {ranges && ranges.length > 0 && (
-              <SegmentedControl size="sm" ariaLabel="时间范围" options={ranges} value={range ?? ''} onChange={(value) => onRangeChange?.(value)} />
+              <SegmentedControl size="sm" ariaLabel={t('时间范围')} options={ranges} value={range ?? ''} onChange={(value) => onRangeChange?.(value)} />
             )}
           </div>
         )}
       </div>
       {legend && legend.length > 0 && (
-        <ul aria-label="图例" className="flex flex-wrap gap-x-5 gap-y-1 text-table">
+        <ul aria-label={t('图例')} className="flex flex-wrap gap-x-5 gap-y-1 text-table">
           {legend.map((item) => (
             <li key={item.id} className="inline-flex min-w-0 items-center gap-2">
               <LineKey tone={item.tone} dash={item.dash} />
-              <span className="min-w-0 truncate text-fg-2">{item.label}</span>
+              <span className={cx('min-w-0 text-fg-2', language() === 'en' ? 'break-words' : 'truncate')}>{item.label}</span>
               {item.value !== undefined && <span className={cx('font-medium text-fg', numeric)}>{item.value}</span>}
             </li>
           ))}
@@ -153,8 +154,8 @@ export function ChartFrame({
             className="flex flex-col items-center justify-center gap-3 px-6 text-center text-body text-fg-2"
             style={{ minHeight: total }}
           >
-            <div className="max-w-md">{message ?? (state === 'error' ? '图表数据读取失败。' : '这段时间没有数据。')}</div>
-            {state === 'error' && onRetry && <Button size="sm" onClick={onRetry}>重试</Button>}
+            <div className="max-w-md">{message ?? (state === 'error' ? t('图表数据读取失败。') : t('这段时间没有数据。'))}</div>
+            {state === 'error' && onRetry && <Button size="sm" onClick={onRetry}>{t('重试')}</Button>}
           </div>
         )}
       </FrameHeight.Provider>

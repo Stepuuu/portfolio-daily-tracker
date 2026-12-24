@@ -16,6 +16,8 @@ import {
 } from '@/features/setup/llm'
 import type { LlmSettings, LlmTestResult } from '@/features/setup/types'
 import { useAppMode } from '@/components/shell/useAppMode'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const CUSTOM = '__custom__'
 
@@ -45,7 +47,7 @@ function ModelForm({ settings, refresh }: { settings: LlmSettings; refresh: () =
     setFailure(null)
     try {
       await saveLlm(saveBody(form, preset))
-      toast.success(`已保存：${preset.label} / ${form.model.trim()}`)
+      toast.success(t('已保存：{label} / {model}', { label: preset.label, model: form.model.trim() }))
       await refresh()
     } catch (exc) {
       setFailure(getApiErrorMessage(exc))
@@ -62,21 +64,21 @@ function ModelForm({ settings, refresh }: { settings: LlmSettings; refresh: () =
     try {
       setResult(await testLlm())
     } catch (exc) {
-      setResult({ ok: false, code: 'request', message: `没有完成测试：${getApiErrorMessage(exc)}` })
+      setResult({ ok: false, code: 'request', message: t('没有完成测试：{getApiErrorMessage}', { getApiErrorMessage: getApiErrorMessage(exc) }) })
     } finally {
       setTesting(false)
     }
   }
 
   const modelOptions = [
-    ...(preset?.models ?? []).map((model) => ({ value: model.id, label: `${model.name}${model.supports_vision ? ' · 支持图片' : ''}` })),
-    { value: CUSTOM, label: '其他模型（手动填写）' },
+    ...(preset?.models ?? []).map((model) => ({ value: model.id, label: `${model.name}${model.supports_vision ? t(' · 支持图片') : ''}` })),
+    { value: CUSTOM, label: t('其他模型（手动填写）') },
   ]
   const testable = canTest(current, form.preset, form)
   const status = keyStatus(current, form.preset, preset, form)
   return (
     <form onSubmit={(event) => void save(event)} noValidate className="flex flex-col gap-4">
-      <Field label="服务商" error={errors.preset}>
+      <Field label={t('服务商')} error={errors.preset}>
         <SegmentedControl
           options={settings.presets.map((item) => ({ value: item.id, label: item.label }))}
           value={form.preset}
@@ -93,7 +95,7 @@ function ModelForm({ settings, refresh }: { settings: LlmSettings; refresh: () =
       {preset && <p className="-mt-2 text-table text-fg-3">{preset.description}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         {preset && preset.models.length > 0 && (
-          <Field label="模型">
+          <Field label={t('模型')}>
             <Select
               value={typing ? CUSTOM : form.model}
               onChange={(event) => {
@@ -110,25 +112,25 @@ function ModelForm({ settings, refresh }: { settings: LlmSettings; refresh: () =
           </Field>
         )}
         {(typing || !preset?.models.length) && (
-          <Field label="模型名称" required hint="服务商文档里的模型 ID，如 llama3、qwen2.5" error={errors.model}>
+          <Field label={t('模型名称')} required hint={t('服务商文档里的模型 ID，如 llama3、qwen2.5')} error={errors.model}>
             <Input value={form.model} autoComplete="off" spellCheck={false} onChange={(event) => patch({ model: event.target.value })} />
           </Field>
         )}
       </div>
       {preset?.base_url_editable ? (
-        <Field label="API 地址" required hint="OpenAI 兼容接口的地址，通常以 /v1 结尾" error={errors.baseUrl}>
+        <Field label={t('API 地址')} required hint={t('OpenAI 兼容接口的地址，通常以 /v1 结尾')} error={errors.baseUrl}>
           <Input value={form.baseUrl} autoComplete="off" spellCheck={false} onChange={(event) => patch({ baseUrl: event.target.value })} />
         </Field>
       ) : preset && (
-        <p className="text-table text-fg-3">API 地址：{preset.base_url}</p>
+        <p className="text-table text-fg-3">{tx('API 地址：{base_url}', { base_url: preset.base_url })}</p>
       )}
-      <Field label="API 密钥" hint={status} error={errors.apiKey}>
+      <Field label={t('API 密钥')} hint={status} error={errors.apiKey}>
         <Input
           type="password"
           value={form.apiKey}
           autoComplete="off"
           spellCheck={false}
-          placeholder={status.startsWith('已保存') ? '已保存（不显示）' : '粘贴 API 密钥'}
+          placeholder={status.startsWith(t('已保存')) ? t('已保存（不显示）') : t('粘贴 API 密钥')}
           onChange={(event) => patch({ apiKey: event.target.value })}
         />
       </Field>
@@ -136,29 +138,29 @@ function ModelForm({ settings, refresh }: { settings: LlmSettings; refresh: () =
         <Checkbox
           checked={form.supportsVision}
           onChange={(event) => patch({ supportsVision: event.target.checked })}
-          label="这个模型能读图片"
-          description="截图识别需要能读图片的模型；不确定时不要勾选。"
+          label={t('这个模型能读图片')}
+          description={t('截图识别需要能读图片的模型；不确定时不要勾选。')}
         />
       )}
       {!typing && preset && (
         <p className="text-table text-fg-2">
-          {visionOf(preset, form) ? '这个模型能读图片，可用于截图识别。' : '这个模型不读图片：截图识别不可用，其他功能不受影响。'}
+          {visionOf(preset, form) ? t('这个模型能读图片，可用于截图识别。') : t('这个模型不读图片：截图识别不可用，其他功能不受影响。')}
         </p>
       )}
-      {failure && <InlineAlert tone="warn" title="没有保存">{failure}</InlineAlert>}
+      {failure && <InlineAlert tone="warn" title={t('没有保存')}>{failure}</InlineAlert>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="primary" icon={Save} loading={saving} disabledReason={readOnlyReason}>保存</Button>
+        <Button type="submit" variant="primary" icon={Save} loading={saving} disabledReason={readOnlyReason}>{t('保存')}</Button>
         <Button
           icon={PlugZap}
           loading={testing}
-          disabledReason={readOnlyReason ?? (testable ? undefined : '先保存这里的设置；测试连接只连已保存的地址')}
+          disabledReason={readOnlyReason ?? (testable ? undefined : t('先保存这里的设置；测试连接只连已保存的地址'))}
           onClick={() => void test()}
         >
-          测试连接
+          {t('测试连接')}
         </Button>
       </div>
       {result && (
-        <InlineAlert tone={testTone(result)} title={result.ok ? '连接成功' : '连接失败'}>
+        <InlineAlert tone={testTone(result)} title={result.ok ? t('连接成功') : t('连接失败')}>
           {testText(result)}
         </InlineAlert>
       )}
@@ -171,13 +173,13 @@ export function AiStep({ refresh }: { refresh: () => Promise<unknown> }) {
   const current = settings.data?.current
   return (
     <Panel
-      title="AI 助手（可选）"
-      description={`不配置也能记账、看行情和设提醒；${LLM_FEATURES}需要它。`}
-      actions={current?.key.configured || current?.local ? <Badge tone="accent">已配置</Badge> : <Badge>未配置</Badge>}
+      title={t('AI 助手（可选）')}
+      description={t('不配置也能记账、看行情和设提醒；{LLM_FEATURES}需要它。', { LLM_FEATURES })}
+      actions={current?.key.configured || current?.local ? <Badge tone="accent">{t('已配置')}</Badge> : <Badge>{t('未配置')}</Badge>}
     >
       {settings.isPending && <Skeleton lines={4} />}
       {settings.isError && (
-        <InlineAlert tone="warn" title="读不到模型设置" action={<Button size="sm" onClick={() => void settings.refetch()}>重试</Button>}>
+        <InlineAlert tone="warn" title={t('读不到模型设置')} action={<Button size="sm" onClick={() => void settings.refetch()}>{t('重试')}</Button>}>
           {getApiErrorMessage(settings.error)}
         </InlineAlert>
       )}
@@ -185,8 +187,7 @@ export function AiStep({ refresh }: { refresh: () => Promise<unknown> }) {
         <div className="flex flex-col gap-4">
           {current && (
             <p className="text-table text-fg-2">
-              现在使用：{current.group_name} / {current.model}
-              {current.preset === null && '（在 config.json 中手动配置；在这里保存会切换到所选服务商）'}
+              {tx('现在使用：{group_name} / {model}{preset}', { group_name: current.group_name, model: current.model, preset: current.preset === null && t('（在 config.json 中手动配置；在这里保存会切换到所选服务商）') })}
             </p>
           )}
           <ModelForm settings={settings.data} refresh={refresh} />

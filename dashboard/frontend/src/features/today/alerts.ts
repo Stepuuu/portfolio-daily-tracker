@@ -5,6 +5,7 @@ import { fmtDate, fmtPct, fmtQty, fmtTime } from '../../lib/format.ts'
 import { monitorLine, type MonitorStatus } from '../alerts/monitor.ts'
 import type { ChipTone } from './quoteStatus.ts'
 import { DISPLAY_ZONE, isoDay, sourceLabel } from './session.ts'
+import { t } from '../../lib/i18n.ts'
 
 export interface AlertEventLike {
   id: number
@@ -38,26 +39,26 @@ export function alertLine(event: AlertEventLike): { time: string; text: string; 
   const subject = event.name && event.name !== event.ticker ? event.name : event.ticker
   const price = event.price ? fmtQty(event.price) : null
   const threshold = fmtQty(event.threshold)
-  const now = price ? `，现价 ${price}` : ''
+  const now = price ? t('，现价 {price}', { price }) : ''
   let text: string
   switch (event.kind) {
     case 'stop_loss':
-      text = `${subject} 跌破止损 ${threshold}${now}`
+      text = t('{subject} 跌破止损 {threshold}{now}', { subject, threshold, now })
       break
     case 'target_price':
-      text = `${subject} 达到目标价 ${threshold}${now}`
+      text = t('{subject} 达到目标价 {threshold}{now}', { subject, threshold, now })
       break
     case 'day_change_pct':
       // exact-ok: the stored value keeps six places for the engine's comparison; the backend's own alert
       // text shows it at two, half up (core/alerts/messages.percent), and so does this line.
-      text = `${subject} 今日涨跌 ${fmtPct(event.value, { signed: true })}，达到设定的 ${fmtPct(event.threshold, { signed: true, exact: true })}`
+      text = t('{subject} 今日涨跌 {value}，达到设定的 {threshold}', { subject, value: fmtPct(event.value, { signed: true }), threshold: fmtPct(event.threshold, { signed: true, exact: true }) })
       break
     case 'position_weight_max':
       // exact-ok: as above, two places like the backend's alert text.
-      text = `${subject} 仓位 ${fmtPct(event.value)}，达到上限 ${fmtPct(event.threshold, { exact: true })}`
+      text = t('{subject} 仓位 {value}，达到上限 {threshold}', { subject, value: fmtPct(event.value), threshold: fmtPct(event.threshold, { exact: true }) })
       break
     default:
-      text = `${subject} 触发提醒`
+      text = t('{subject} 触发提醒', { subject })
   }
   const when = event.quote_time ? fmtTime(event.quote_time, { timeZone: DISPLAY_ZONE }) : ''
   return {
@@ -92,7 +93,7 @@ export interface AlertsListState<E extends AlertEventLike> {
   staleText: string | null
 }
 
-const LOADING = '正在读取今天的提醒…'
+const LOADING = t('正在读取今天的提醒…')
 
 /**
  * What the 今日提醒 list may say. Only an answered, current history, read against a known date, may claim
@@ -103,7 +104,7 @@ const LOADING = '正在读取今天的提醒…'
 export function alertsListState<E extends AlertEventLike>(input: AlertsListInput<E>): AlertsListState<E> {
   if (input.events === undefined) {
     return input.failed
-      ? { kind: 'unavailable', fired: [], text: `提醒记录暂不可用${input.error ? `：${input.error}` : ''}。今天是否触发过提醒，现在无法确认。`, stale: false, staleText: null }
+      ? { kind: 'unavailable', fired: [], text: t('提醒记录暂不可用{errorPart}。今天是否触发过提醒，现在无法确认。', { errorPart: input.error ? t('：{error}', { error: input.error }) : '' }), stale: false, staleText: null }
       : { kind: 'loading', fired: [], text: LOADING, stale: false, staleText: null }
   }
   // The history answered but which day is "today" is not known yet (/api/today is slower, or its time
@@ -113,14 +114,14 @@ export function alertsListState<E extends AlertEventLike>(input: AlertsListInput
   const asOf = input.updatedAt ? fmtTime(input.updatedAt, { timeZone: DISPLAY_ZONE, seconds: false }) : null
   const stale = input.failed
   const staleText = stale
-    ? `提醒记录可能不是最新：${asOf ? `${asOf} 之后` : ''}刷新失败${input.error ? `（${input.error}）` : ''}。`
+    ? t('提醒记录可能不是最新：{asOfPart}刷新失败{errorPart}。', { asOfPart: asOf ? t('{asOf} 之后', { asOf }) : '', errorPart: input.error ? t('（{error}）', { error: input.error }) : '' })
     : null
   if (fired.length) return { kind: 'list', fired, text: null, stale, staleText }
   const rules = input.status.rules_enabled
   const none = rules === undefined
-    ? '今天还没有触发提醒。'
-    : rules ? `今天还没有触发提醒（已启用 ${rules} 条规则）。` : '还没有启用的提醒规则。'
-  return { kind: 'empty', fired, text: stale && rules && asOf ? `截至 ${asOf}，${none}` : none, stale, staleText }
+    ? t('今天还没有触发提醒。')
+    : rules ? t('今天还没有触发提醒（已启用 {rules} 条规则）。', { rules }) : t('还没有启用的提醒规则。')
+  return { kind: 'empty', fired, text: stale && rules && asOf ? t('截至 {asOf}，{none}', { asOf, none }) : none, stale, staleText }
 }
 
 /**
@@ -130,8 +131,8 @@ export function alertsListState<E extends AlertEventLike>(input: AlertsListInput
 export function monitorState(status: MonitorStatus | undefined): { text: string; tone: ChipTone; title: string } | null {
   const line = monitorLine(status)
   if (!line) return null
-  return { text: `提醒监控 ${line.label}`, tone: line.warn ? 'warn' : 'neutral', title: line.message }
+  return { text: t('提醒监控 {label}', { label: line.label }), tone: line.warn ? 'warn' : 'neutral', title: line.message }
 }
 
 /** Behind 口径 on the panel while the backend's own notice, which says the same and more, has not been read. */
-export const ALERT_LIMITS = '仅在后端运行且市场交易时检查 · 后端关闭时不会提醒 · 不是委托，不会下单'
+export const ALERT_LIMITS = t('仅在后端运行且市场交易时检查 · 后端关闭时不会提醒 · 不是委托，不会下单')

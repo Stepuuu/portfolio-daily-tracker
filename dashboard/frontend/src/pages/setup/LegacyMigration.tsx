@@ -23,6 +23,8 @@ import type { DraftAccount, DraftPosition, DraftValue, LegacyDraft } from '@/fea
 import { useAppMode } from '@/components/shell/useAppMode'
 import { ProposalReview } from '@/components/ledger/ProposalReview'
 import { useLedger } from '@/components/ledger/useLedger'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 type Answering = {
   answers: LegacyAnswers
@@ -56,11 +58,11 @@ function ValueCell({ item, label, kind, currency, answering, skipped }: {
       </span>
     )
   }
-  if (skipped) return <span className="text-fg-3">不迁移</span>
+  if (skipped) return <span className="text-fg-3">{t('不迁移')}</span>
   const value = answering.answers.fills[item.key] ?? ''
   const error = answering.errors[item.key]
   const common = {
-    'aria-label': `${label}（需要填写）`,
+    'aria-label': t('{label}（需要填写）', { label }),
     'aria-invalid': error ? true : undefined,
     value,
   }
@@ -70,9 +72,9 @@ function ValueCell({ item, label, kind, currency, answering, skipped }: {
         <Input {...common} placeholder={item.choices?.[0] ?? 'SHA:600519'} autoComplete="off" spellCheck={false}
           onChange={(event) => answering.setFill(item.key, event.target.value)} />
       ) : kind === 'quantity' ? (
-        <NumberInput {...common} placeholder="数量" onValueChange={(next) => answering.setFill(item.key, next)} />
+        <NumberInput {...common} placeholder={t('数量')} onValueChange={(next) => answering.setFill(item.key, next)} />
       ) : (
-        <MoneyInput {...common} currency={currency ?? 'CNY'} allowNegative={kind === 'money'} placeholder="需要填写"
+        <MoneyInput {...common} currency={currency ?? 'CNY'} allowNegative={kind === 'money'} placeholder={t('需要填写')}
           onValueChange={(next) => answering.setFill(item.key, next)} />
       )}
       {kind === 'ticker' && item.choices && item.choices.length > 0 && (
@@ -93,21 +95,21 @@ function PositionRow({ row, account, answering, skippable, onSkip }: {
   const skipped = answering.answers.skip.includes(row.key)
   const ticker = row.ticker.value ?? answering.answers.fills[row.ticker.key] ?? null
   const currency = tickerCurrency(ticker) ?? 'CNY'
-  const subject = row.name ?? row.ticker.value ?? `第 ${row.index + 1} 行`
+  const subject = row.name ?? row.ticker.value ?? t('第 {index} 行', { index: row.index + 1 })
   return (
     <li className={cx('grid gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]', skipped && 'opacity-70')}>
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="font-medium text-fg">{row.name ?? '（原文件没有名称）'}</span>
-        <ValueCell item={row.ticker} label={`${account} ${subject} 代码`} kind="ticker" answering={answering} skipped={skipped} />
-        {skippable && <Checkbox checked={skipped} onChange={(event) => onSkip(event.target.checked)} label="不迁移这一行" />}
+        <span className="font-medium text-fg">{row.name ?? t('（原文件没有名称）')}</span>
+        <ValueCell item={row.ticker} label={t('{account} {subject} 代码', { account, subject })} kind="ticker" answering={answering} skipped={skipped} />
+        {skippable && <Checkbox checked={skipped} onChange={(event) => onSkip(event.target.checked)} label={t('不迁移这一行')} />}
       </div>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-caption text-fg-3">数量</span>
-        <ValueCell item={row.quantity} label={`${account} ${subject} 数量`} kind="quantity" answering={answering} skipped={skipped} />
+        <span className="text-caption text-fg-3">{t('数量')}</span>
+        <ValueCell item={row.quantity} label={t('{account} {subject} 数量', { account, subject })} kind="quantity" answering={answering} skipped={skipped} />
       </div>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-caption text-fg-3">成本价（{currency}）</span>
-        <ValueCell item={row.cost_price} label={`${account} ${subject} 成本价`} kind="price" currency={currency} answering={answering} skipped={skipped} />
+        <span className="text-caption text-fg-3">{tx('成本价（{currency}）', { currency })}</span>
+        <ValueCell item={row.cost_price} label={t('{account} {subject} 成本价', { account, subject })} kind="price" currency={currency} answering={answering} skipped={skipped} />
       </div>
     </li>
   )
@@ -123,51 +125,51 @@ function AccountBlock({ account, answering, skippable, onSkip, onAccountName, es
 }) {
   const estimate = account.contributed_cny.value === null ? estimateOf(account) : null
   return (
-    <section aria-label={`旧账户 ${account.account}`} className="flex min-w-0 flex-col gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
+    <section aria-label={t('旧账户 {account}', { account: account.account })} className="flex min-w-0 flex-col gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
       {account.account_editable ? (
-        <Field label="账户名称" required hint="旧版持仓页只有一个账户，给它起个名字" error={answering.errors.account} className="max-w-xs">
+        <Field label={t('账户名称')} required hint={t('旧版持仓页只有一个账户，给它起个名字')} error={answering.errors.account} className="max-w-xs">
           <Input value={answering.answers.accountName} maxLength={240} onChange={(event) => onAccountName(event.target.value)} />
         </Field>
       ) : (
         <h3 className="text-title text-fg">{account.account}</h3>
       )}
       {account.exists ? (
-        <p className="text-table text-fg-2">账本中已有这个账户，不再迁移。</p>
+        <p className="text-table text-fg-2">{t('账本中已有这个账户，不再迁移。')}</p>
       ) : (
         <>
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
             {account.cash.map((item) => (
               <div key={item.key} className="min-w-0">
-                <dt className="text-caption text-fg-3">{item.currency} 现金</dt>
-                <dd><ValueCell item={item} label={`${account.account} ${item.currency} 现金`} kind="money" currency={item.currency} answering={answering} /></dd>
+                <dt className="text-caption text-fg-3">{tx('{currency} 现金', { currency: item.currency })}</dt>
+                <dd><ValueCell item={item} label={t('{account} {currency} 现金', { account: account.account, currency: item.currency })} kind="money" currency={item.currency} answering={answering} /></dd>
               </div>
             ))}
             <div className="min-w-0">
-              <dt className="text-caption text-fg-3">累计净投入（CNY）</dt>
+              <dt className="text-caption text-fg-3">{t('累计净投入（CNY）')}</dt>
               <dd className="flex flex-col gap-1">
-                <ValueCell item={account.contributed_cny} label={`${account.account} 累计净投入`} kind="money" answering={answering} />
+                <ValueCell item={account.contributed_cny} label={t('{account} 累计净投入', { account: account.account })} kind="money" answering={answering} />
                 {estimate !== null && (
                   <span className={cx('flex flex-wrap items-center gap-x-2 text-table text-fg-2', numeric)}>
-                    建议 <LongValue value={draftValueText('money', estimate)} />（{ESTIMATE_LABEL}）
-                    <Button size="sm" variant="ghost" onClick={() => answering.setFill(account.contributed_cny.key, estimate)}>填入</Button>
+                    {tx('建议 {longValue}（{ESTIMATE_LABEL}）', { longValue: <LongValue value={draftValueText('money', estimate)} />, ESTIMATE_LABEL })}
+                    <Button size="sm" variant="ghost" onClick={() => answering.setFill(account.contributed_cny.key, estimate)}>{t('填入')}</Button>
                   </span>
                 )}
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-caption text-fg-3">基金估值（CNY）</dt>
-              <dd><ValueCell item={account.fund_cny} label={`${account.account} 基金估值`} kind="money" answering={answering} /></dd>
+              <dt className="text-caption text-fg-3">{t('基金估值（CNY）')}</dt>
+              <dd><ValueCell item={account.fund_cny} label={t('{account} 基金估值', { account: account.account })} kind="money" answering={answering} /></dd>
             </div>
           </dl>
           {account.positions.length > 0 ? (
-            <ul aria-label={`${account.account} 的持仓`} className="flex flex-col divide-y divide-line">
+            <ul aria-label={t('{account} 的持仓', { account: account.account })} className="flex flex-col divide-y divide-line">
               {account.positions.map((row) => (
                 <PositionRow key={row.key} row={row} account={account.account} answering={answering}
                   skippable={skippable.has(row.key)} onSkip={(skip) => onSkip(row.key, skip)} />
               ))}
             </ul>
           ) : (
-            <p className="text-table text-fg-3">没有持仓。</p>
+            <p className="text-table text-fg-3">{t('没有持仓。')}</p>
           )}
         </>
       )}
@@ -206,11 +208,11 @@ function DraftView({ draft, onPreview }: { draft: LegacyDraft; onPreview: (propo
   return (
     <div className="flex flex-col gap-4">
       <p className={cx('text-table text-fg-2', numeric)}>
-        读取 {draft.file}{draft.file_date ? `（${draft.file_date}）` : ''} · {draftSummary(draft)}。原文件不会被修改。
+        {tx('读取 {file}{file_datePart} · {draftSummary}。原文件不会被修改。', { file: draft.file, file_datePart: draft.file_date ? t('（{file_date}）', { file_date: draft.file_date }) : '', draftSummary: draftSummary(draft) })}
       </p>
       {draft.needs_input.length > 0 && (
-        <InlineAlert tone="warn" title={`${draft.needs_input.length} 项无法从文件读取`}>
-          请按券商记录填写，或不迁移那一行；不会按估计值代填。
+        <InlineAlert tone="warn" title={t('{count} 项无法从文件读取', { count: draft.needs_input.length })}>
+          {t('请按券商记录填写，或不迁移那一行；不会按估计值代填。')}
         </InlineAlert>
       )}
       {draft.accounts.map((account) => (
@@ -228,13 +230,13 @@ function DraftView({ draft, onPreview }: { draft: LegacyDraft; onPreview: (propo
       ))}
       {draft.skipped.length > 0 && (
         <p className="text-table text-fg-3">
-          不迁移：{draft.skipped.map((row) => `${row.account} ${row.name ?? row.ticker ?? ''}（${row.reason}）`).join('；')}
+          {tx('不迁移：{list}', { list: draft.skipped.map((row) => t('{account} {name}（{reason}）', { account: row.account, name: row.name ?? row.ticker ?? '', reason: row.reason })).join(t('；')) })}
         </p>
       )}
-      {failure && <InlineAlert tone="warn" title="无法生成预览">{failure}</InlineAlert>}
+      {failure && <InlineAlert tone="warn" title={t('无法生成预览')}>{failure}</InlineAlert>}
       <div>
         <Button variant="primary" icon={Eye} loading={busy} disabledReason={readOnlyReason} onClick={() => void submit()}>
-          生成入账预览
+          {t('生成入账预览')}
         </Button>
       </div>
     </div>
@@ -255,7 +257,7 @@ export function LegacyMigration({ onConfirmed }: { onConfirmed: () => void }) {
 
   if (proposal) {
     return (
-      <Panel title={booked ? '已入账' : '核对迁移'} description={booked ? '旧文件保持不变，之后不再读取。' : '确认后账本启用；旧文件不会被修改。'}>
+      <Panel title={booked ? t('已入账') : t('核对迁移')} description={booked ? t('旧文件保持不变，之后不再读取。') : t('确认后账本启用；旧文件不会被修改。')}>
         <ProposalReview
           proposal={proposal}
           actions
@@ -276,10 +278,10 @@ export function LegacyMigration({ onConfirmed }: { onConfirmed: () => void }) {
   if (draft.isPending) {
     body = <Skeleton lines={4} />
   } else if (draft.isError && httpStatus(draft.error) === 404) {
-    body = <EmptyState icon={FileWarning} title="没有发现旧版持仓文件" description="可以从零开始新建账户，或导入券商文件。" />
+    body = <EmptyState icon={FileWarning} title={t('没有发现旧版持仓文件')} description={t('可以从零开始新建账户，或导入券商文件。')} />
   } else if (draft.isError) {
     body = (
-      <InlineAlert tone="warn" title="读不了旧持仓文件" action={<Button size="sm" onClick={() => void draft.refetch()}>重试</Button>}>
+      <InlineAlert tone="warn" title={t('读不了旧持仓文件')} action={<Button size="sm" onClick={() => void draft.refetch()}>{t('重试')}</Button>}>
         {getApiErrorMessage(draft.error)}
       </InlineAlert>
     )
@@ -293,12 +295,12 @@ export function LegacyMigration({ onConfirmed }: { onConfirmed: () => void }) {
     date, loaded: data, last, failed: draft.isError, missing: draft.isError && httpStatus(draft.error) === 404,
   })
   return (
-    <Panel title="迁移旧版持仓" description="把 v3.2 的持仓文件变成期初余额：先预览，核对后入账。">
+    <Panel title={t('迁移旧版持仓')} description={t('把 v3.2 的持仓文件变成期初余额：先预览，核对后入账。')}>
       <div className="flex flex-col gap-4">
         {controls.show && (
           <div className="flex flex-wrap items-end gap-3">
             {sources.length > 1 && (
-              <Field label="旧文件" className="w-56">
+              <Field label={t('旧文件')} className="w-56">
                 <Select
                   value={shownSource ?? ''}
                   onChange={(event) => {
@@ -306,11 +308,11 @@ export function LegacyMigration({ onConfirmed }: { onConfirmed: () => void }) {
                     setSource(next)
                     setDate(null)
                   }}
-                  options={sources.map((item) => ({ value: item.source, label: item.source === 'holdings' ? `每日持仓（${item.file}）` : '旧版持仓页（portfolio.json）' }))}
+                  options={sources.map((item) => ({ value: item.source, label: item.source === 'holdings' ? t('每日持仓（{file}）', { file: item.file }) : t('旧版持仓页（portfolio.json）') }))}
                 />
               </Field>
             )}
-            <Field label="期初日期" hint={shownSource === 'holdings' ? '按这一天或之前最近的持仓文件' : '旧持仓对应的日期'} className="w-48">
+            <Field label={t('期初日期')} hint={shownSource === 'holdings' ? t('按这一天或之前最近的持仓文件') : t('旧持仓对应的日期')} className="w-48">
               <DateInput value={controls.date} onChange={(event) => event.target.value && setDate(event.target.value)} />
             </Field>
           </div>

@@ -197,6 +197,7 @@ from core.market.quotes import (DELAYED, DELAYED_MAX_AGE, FUTURE_TOLERANCE, FX_D
                                 LiveQuote)
 from core.market.runtime import MarketRuntime, get_market_runtime
 from core.market.valuation import value_portfolio
+from core.texts import msg
 
 from . import engine, events, holdings, messages, rules
 from .engine import POSITION_WEIGHT_MAX, QUOTE_FAILURES, SKIP, STOP_LOSS, Context, Observation, Rule
@@ -253,12 +254,11 @@ DEMO = 'demo'
 THIS_PROCESS, ANOTHER_PROCESS = 'this_process', 'another_process'
 
 # Fixed texts for errors (``core.provider_errors`` for the quote request): never an exception's text.
-QUOTE_REQUEST_FAILED = '行情请求出错：{}'
-VALUATION_FAILED = '估值出错，暂不按仓位提醒（详情见服务器日志）'
-CYCLE_FAILED = '提醒检查出错（详情见服务器日志）'
+QUOTE_REQUEST_FAILED = msg('行情请求出错：{error}')
+VALUATION_FAILED = msg('估值出错，暂不按仓位提醒（详情见服务器日志）')
+CYCLE_FAILED = msg('提醒检查出错（详情见服务器日志）')
 
-GUARANTEE_NOTICE = ('提醒只在本机后端运行、且相关市场处于交易时段时检查，依赖行情源及时更新；'
-                    '后端关闭或行情中断期间不会提醒。它不是止损委托，不会下单，也不保证一定送达。')
+GUARANTEE_NOTICE = (msg('提醒只在本机后端运行、且相关市场处于交易时段时检查，依赖行情源及时更新；后端关闭或行情中断期间不会提醒。它不是止损委托，不会下单，也不保证一定送达。'))
 
 _instances: 'weakref.WeakSet[AlertMonitor]' = weakref.WeakSet()
 
@@ -739,7 +739,7 @@ class AlertMonitor:
             quotes = await runtime.quotes.aget(tickers)
         except Exception as exc:   # QuoteService should not raise; never trust that blindly
             logger.warning('alert monitor quote request failed: %s', type(exc).__name__)
-            quotes, error = {}, QUOTE_REQUEST_FAILED.format(provider_errors.classify(exc))
+            quotes, error = {}, QUOTE_REQUEST_FAILED.format(error=provider_errors.classify(exc))
         self._cycle_quotes = list(quotes.values())
         report.fetched = tickers
 
@@ -1135,7 +1135,7 @@ class AlertMonitor:
             failures = int(data.get('consecutive_failures') or 0) + 1
             since = data.get('outage_since') or _iso(now)
             data.update(consecutive_failures=failures, outage_since=since,
-                        outage_reason=(reason or '未知原因')[:300])
+                        outage_reason=(reason or msg('未知原因'))[:300])
             last_notice = data.get('last_pause_notice_ts')
             spaced = (last_notice is None
                       or not 0 <= now.timestamp() - last_notice < PAUSE_NOTICE_SPACING.total_seconds())
@@ -1214,42 +1214,42 @@ def record_fire(db, rule: Rule, decision, quote: Optional[LiveQuote], now: datet
 def _message(status: str, data: Mapping, markets: Mapping, held: Optional[Mapping] = None,
              wall_now: Optional[datetime] = None) -> str:
     if status == DISABLED:
-        return f'提醒监控已关闭（{ENV_ENABLED}=0）。'
+        return msg('提醒监控已关闭（{env_enabled}=0）。', env_enabled=ENV_ENABLED)
     if status == DEMO:
-        return '演示模式只读：本进程不运行提醒监控，不检查提醒，也不会发出提醒。'
+        return msg('演示模式只读：本进程不运行提醒监控，不检查提醒，也不会发出提醒。')
     if status == STANDBY:
-        holder = f'（pid {held["pid"]}）' if held and held.get('pid') else ''
-        return (f'本进程的提醒监控处于待命状态：另一个后端进程{holder}持有检查权，由它检查提醒；'
-                '它停止或长时间没有续期后，本进程会自动接管。')
+        holder = msg('（pid {pid}）', pid=held["pid"]) if held and held.get('pid') else ''
+        return (msg('本进程的提醒监控处于待命状态：另一个后端进程{holder}持有检查权，由它检查提醒；它停止或长时间没有续期后，本进程会自动接管。', holder=holder))
     if status == NOT_STARTED:
-        return '提醒监控还没有运行过（后端未启动后台任务，或刚刚启动）。'
+        return msg('提醒监控还没有运行过（后端未启动后台任务，或刚刚启动）。')
     if status == STOPPED:
-        return '提醒监控已停止（后端已关闭或正在关闭）。'
+        return msg('提醒监控已停止（后端已关闭或正在关闭）。')
     if status == UNRESPONSIVE and wall_now is not None and _dated_ahead(data, wall_now):
-        return ('提醒监控的心跳时间晚于本机当前时间（系统时钟可能被调回），无法确认它仍在运行；'
-                '在恢复之前不会提醒。正常运行的监控会在下一次检查时恢复心跳。')
+        return (msg('提醒监控的心跳时间晚于本机当前时间（系统时钟可能被调回），无法确认它仍在运行；在恢复之前不会提醒。正常运行的监控会在下一次检查时恢复心跳。'))
     if status == UNRESPONSIVE:
-        return '提醒监控长时间没有心跳，可能已停止或卡在行情请求上；在恢复之前不会提醒。'
+        return msg('提醒监控长时间没有心跳，可能已停止或卡在行情请求上；在恢复之前不会提醒。')
     if status == NO_RULES:
-        return '没有启用的提醒规则。'
+        return msg('没有启用的提醒规则。')
     if status == WAITING:
         upcoming = sorted(entry['next_open'] for entry in markets.values() if entry['rules'] and entry['next_open'])
-        return '当前不在相关市场的交易时段，暂不检查提醒' + (f'；下次开盘 {upcoming[0][:16].replace("T", " ")}。' if upcoming else '。')
+        return msg('当前不在相关市场的交易时段，暂不检查提醒') + (msg('；下次开盘 {upcoming}。', upcoming=upcoming[0][:16].replace("T", " ")) if upcoming else msg('。'))
     if status == PAUSED:
-        follow_up = ('恢复后会通知。' if data.get('outage_notified')
-                     else '30 分钟内已推送过一次中断通知，这次中断及其恢复不再单独推送。')
-        return f'行情中断，提醒暂停：{data.get("outage_reason") or "未知原因"}。{follow_up}'
+        follow_up = (msg('恢复后会通知。') if data.get('outage_notified')
+                     else msg('30 分钟内已推送过一次中断通知，这次中断及其恢复不再单独推送。'))
+        return msg('行情中断，提醒暂停：{outage_reason}。{follow_up}', outage_reason=data.get("outage_reason") or msg('未知原因'),
+                   follow_up=follow_up)
     if status == DEGRADED:
-        return (f'最近 {data.get("consecutive_failures")} 次检查没有取得可用行情（{data.get("outage_reason") or "未知原因"}）；'
-                f'连续 {FAILURES_BEFORE_PAUSE} 次失败会发出中断通知。')
+        return (msg('最近 {consecutive_failures} 次检查没有取得可用行情（{outage_reason}）；连续 {failures_before_pause} 次失败会发出中断通知。',
+                    consecutive_failures=data.get("consecutive_failures"),
+                    outage_reason=data.get("outage_reason") or msg('未知原因'),
+                    failures_before_pause=FAILURES_BEFORE_PAUSE))
     if status == ERROR:
-        return f'提醒检查出错：{data.get("outage_reason") or "未知原因"}。'
+        return msg('提醒检查出错：{outage_reason}。', outage_reason=data.get("outage_reason") or msg('未知原因'))
     if status == RULE_ERRORS:
         ids = list(data.get('errored_rule_ids') or [])
-        shown = '、'.join(f'#{rule_id}' for rule_id in ids[:10]) + ('等' if len(ids) > 10 else '')
-        return (f'提醒正在运行，但有 {len(ids)} 条规则无法检查（{shown}），这些规则在修正前不会提醒；'
-                '请查看规则的阈值和提示。')
-    return '提醒正在运行。'
+        shown = msg('、').join(f'#{rule_id}' for rule_id in ids[:10]) + (msg('等') if len(ids) > 10 else '')
+        return (msg('提醒正在运行，但有 {count} 条规则无法检查（{shown}），这些规则在修正前不会提醒；请查看规则的阈值和提示。', count=len(ids), shown=shown))
+    return msg('提醒正在运行。')
 
 
 def _lease_view(held: Optional[Mapping], here: Sequence['AlertMonitor'], wall_now: datetime,
@@ -1262,8 +1262,7 @@ def _lease_view(held: Optional[Mapping], here: Sequence['AlertMonitor'], wall_no
             'this_process': any(monitor.owner == held['owner'] for monitor in here)}
 
 
-CLOCK_WARNING = ('提醒监控记录的时间晚于本机当前时间，系统时钟可能被调回。监控不会因此停止：'
-                 '它会在下一次检查时恢复，失去续期的检查权最迟一个租约周期后被接管。')
+CLOCK_WARNING = (msg('提醒监控记录的时间晚于本机当前时间，系统时钟可能被调回。监控不会因此停止：它会在下一次检查时恢复，失去续期的检查权最迟一个租约周期后被接管。'))
 
 
 def status(runtime: Optional[MarketRuntime] = None, wall: Optional[Callable[[], datetime]] = None) -> dict:

@@ -4,6 +4,7 @@
 import { ChevronDown } from 'lucide-react'
 import { Button, Popover, SegmentedControl, cx, focusRing } from '@/components/ui'
 import { LEDGER_KIND_LABEL, MENU_LABEL, MORE_KINDS, PRIMARY_KINDS, type EntryKind } from '@/features/ledger/kinds'
+import { t } from '@/lib/i18n'
 
 export interface KindPickerProps {
   value: EntryKind
@@ -17,27 +18,27 @@ export function KindPicker({ value, onChange, disabled }: KindPickerProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <SegmentedControl<EntryKind | ''>
-        ariaLabel="类型"
+        ariaLabel={t('类型')}
         value={primary ? value : ''}
         onChange={(kind) => kind && onChange(kind)}
         options={PRIMARY_KINDS.map((kind) => ({ value: kind, label: LEDGER_KIND_LABEL[kind], disabled: disabled?.(kind) }))}
       />
       <Popover
-        label="更多类型"
+        label={t('更多类型')}
         className="w-48 p-1"
         trigger={(
           <Button
             variant={primary ? 'ghost' : 'secondary'}
             className={cx(!primary && 'font-medium text-fg')}
-            aria-label={primary ? '更多类型' : `类型：${LEDGER_KIND_LABEL[value]}，更多类型`}
+            aria-label={primary ? t('更多类型') : t('类型：{value}，更多类型', { value: LEDGER_KIND_LABEL[value] })}
           >
-            {primary ? '更多' : LEDGER_KIND_LABEL[value]}
+            {primary ? t('更多') : LEDGER_KIND_LABEL[value]}
             <ChevronDown size={14} aria-hidden />
           </Button>
         )}
       >
         {(close) => (
-          <div role="menu" aria-label="更多类型" className="flex flex-col">
+          <div role="menu" aria-label={t('更多类型')} className="flex flex-col">
             {MORE_KINDS.map((group, index) => (
               <div key={group.title ?? index} className={cx(index > 0 && 'mt-1 border-t border-line pt-1')}>
                 {group.title && <p className="px-2 pb-0.5 pt-1 text-caption text-fg-3">{group.title}</p>}

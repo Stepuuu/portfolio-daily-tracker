@@ -15,6 +15,7 @@ import { ConnectionBanner } from './ConnectionBanner'
 import { DemoBanner } from './DemoBanner'
 import { focusSearch } from './GlobalSearch'
 import { Header } from './Header'
+import { ChineseOnlyNote, EnglishNote } from './LanguageSwitch'
 import { MobileNav } from './MobileNav'
 import { PageBoundary } from './PageBoundary'
 import { idleMoment, mayPrefetch, prefetchPages, type Connection } from './pagePrefetch'
@@ -26,9 +27,10 @@ import { useScrollMemory } from './scrollMemory'
 import { useShell } from './shellStore'
 import { useAppMode, useModeFollowsBackend } from './useAppMode'
 import { useNavModel } from './useNavModel'
+import { language, t } from '@/lib/i18n'
 
 export function PageLoading() {
-  return <div className="animate-delayed-in p-6 text-body text-fg-3" aria-busy="true">正在加载…</div>
+  return <div className="animate-delayed-in p-6 text-body text-fg-3" aria-busy="true">{t('正在加载…')}</div>
 }
 
 /**
@@ -112,6 +114,7 @@ export function AppShell() {
   const { current, sections: shownSections } = useNavModel()
   const pageTitle = useShell((state) => state.pageTitle)
   const { lab } = useAppMode()
+  const chineseOnly = language() === 'en' && Boolean(current?.page.chineseOnly)
   const entry = useShell((state) => state.entry)
   const closeEntry = useShell((state) => state.closeEntry)
   const trayOpen = useShell((state) => state.trayOpen)
@@ -148,12 +151,13 @@ export function AppShell() {
         onClick={() => main.current?.focus()}
         className="sr-only z-50 rounded-md bg-accent text-body font-medium text-accent-fg shadow-overlay outline-none focus-visible:not-sr-only focus-visible:absolute focus-visible:left-2 focus-visible:top-2 focus-visible:px-3 focus-visible:py-1.5"
       >
-        跳到正文
+        {t('跳到正文')}
       </button>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
         <DemoBanner />
+        <EnglishNote />
         {!lab && <ConnectionBanner />}
         <div className="relative flex min-h-0 flex-1">
           <main
@@ -166,7 +170,8 @@ export function AppShell() {
             className="min-w-0 flex-1 overflow-auto outline-none"
           >
             <SectionTabs />
-            <div className="p-4 md:p-6">
+            {chineseOnly && <ChineseOnlyNote />}
+            <div lang={chineseOnly ? 'zh-CN' : undefined} className="p-4 md:p-6">
               <Outlet />
             </div>
           </main>

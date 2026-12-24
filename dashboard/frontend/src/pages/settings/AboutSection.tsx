@@ -9,7 +9,8 @@ import { SHORTCUTS } from '@/components/shell/ShortcutsDialog'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme'
 import { ABOUT_TIPS, ASSISTANT_KEYS, DOC_LINKS, MODE_LABEL } from '@/features/settings/about'
-import { ENGLISH_README } from '@/lib/repo'
+import { readLanguagePreference, t, type LanguagePreference } from '@/lib/i18n'
+import { changeLanguage } from '@/components/shell/LanguageSwitch'
 
 function Keys({ rows }: { rows: [string, string][] }) {
   return (
@@ -26,6 +27,7 @@ function Keys({ rows }: { rows: [string, string][] }) {
 
 export function AboutSection() {
   const { mode, status, lab } = useAppMode()
+  const [spoken, setSpoken] = useState<LanguagePreference>(() => readLanguagePreference())
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference())
   return (
     <>
@@ -36,25 +38,35 @@ export function AboutSection() {
           <dt className="text-fg-3">运行模式</dt>
           <dd className="text-fg">{mode ? MODE_LABEL[mode] : '不可用'}</dd>
         </dl>
-        <p lang="en" className="mt-3 text-table text-fg-3">
-          The interface is in Chinese: <a href={ENGLISH_README} target="_blank" rel="noopener noreferrer" className={cx('rounded-sm text-accent underline underline-offset-4', focusRing)}>English README</a>
-        </p>
       </Panel>
-      <Panel title="外观" description="只保存在这个浏览器里。">
-        <Field label="主题">
-          <SegmentedControl
-            value={theme}
-            onChange={(next) => {
-              setTheme(next)
-              setThemePreference(next)
-            }}
-            options={[
-              { value: 'system', label: '跟随系统' },
-              { value: 'light', label: '浅色' },
-              { value: 'dark', label: '深色' },
-            ]}
-          />
-        </Field>
+      <Panel title={t('外观')} description={t('只保存在这个浏览器里。')}>
+        <div className="flex flex-col gap-4">
+          <Field label={t('语言')} hint={t('切换后页面会重新载入一次。')}>
+            <SegmentedControl
+              value={spoken}
+              onChange={(next) => changeLanguage(next) && setSpoken(next)}
+              options={[
+                { value: 'browser', label: t('跟随浏览器') },
+                { value: 'zh', label: '中文' }, // zh-ok: the language's own name
+                { value: 'en', label: 'English' },
+              ]}
+            />
+          </Field>
+          <Field label={t('主题')}>
+            <SegmentedControl
+              value={theme}
+              onChange={(next) => {
+                setTheme(next)
+                setThemePreference(next)
+              }}
+              options={[
+                { value: 'system', label: t('跟随系统') },
+                { value: 'light', label: t('浅色') },
+                { value: 'dark', label: t('深色') },
+              ]}
+            />
+          </Field>
+        </div>
       </Panel>
       <Panel title="设置向导" description="重新检查账户、费率、行情、提醒和模型；已经保存的内容不会丢失。">
         <Link to="/setup" className={buttonClass()}>

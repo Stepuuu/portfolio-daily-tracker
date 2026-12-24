@@ -149,11 +149,12 @@ import uuid
 from core.ledger import LedgerError, LedgerUnavailable, confirmed_state, portfolio_directory
 from core.market.calendar import SHANGHAI, SessionClock
 from core.routines import scheduler
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
 KIND = "close_snapshot"
-TITLE = "收盘快照"
+TITLE = msg("收盘快照")
 DUE_TIME = time(15, 40)
 RETRY_UNTIL = time(9, 0)   # the next morning; see retry_until
 TIMEOUT_SECONDS = 600

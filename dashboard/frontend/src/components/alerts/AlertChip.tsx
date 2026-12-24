@@ -7,6 +7,8 @@ import { cx, focusRing, numeric } from '@/components/ui'
 import { holdingRules } from '@/features/alerts/rules'
 import { useAlertRules } from '@/components/market/hooks'
 import { stockHref } from '@/components/stock'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export function AlertChip({ ticker, account }: { ticker: string; account?: string | null }) {
   const rules = useAlertRules(false)
@@ -18,13 +20,13 @@ export function AlertChip({ ticker, account }: { ticker: string; account?: strin
   return (
     <Link
       to={stockHref(ticker)}
-      title={fired ? `今天有 ${fired} 条提醒触发过，点开查看` : `${count} 条启用的提醒，点开查看`}
+      title={fired ? t('今天有 {fired} 条提醒触发过，点开查看', { fired }) : t('{count} 条启用的提醒，点开查看', { count })}
       className={cx(
         'inline-flex h-5 items-center whitespace-nowrap rounded-full px-2 text-caption font-medium transition-colors duration-[120ms]', numeric, focusRing,
         fired ? 'bg-warn/10 text-warn hover:bg-warn/15' : 'bg-fg/[.08] text-fg-2 hover:bg-fg/[.12] hover:text-fg',
       )}
     >
-      提醒 {count}{fired > 0 && ' · 已触发'}
+      {tx('提醒 {count}{fired}', { count, fired: fired > 0 && t(' · 已触发') })}
     </Link>
   )
 }

@@ -105,13 +105,14 @@ from core.market.instruments import InstrumentError, parse
 from core.market.search import identity_key
 from core.market.quotes import (CLOSED, DELAYED, DELAYED_MAX_AGE, FUTURE_TOLERANCE, LIVE, PREV_CLOSE,
                                 PREV_CLOSE_ONLY, STALE, TIME_UNKNOWN, UNAVAILABLE, LiveQuote)
+from core.texts import msg
 
 STOP_LOSS, TARGET_PRICE = 'stop_loss', 'target_price'
 DAY_CHANGE_PCT, POSITION_WEIGHT_MAX = 'day_change_pct', 'position_weight_max'
 KINDS = (STOP_LOSS, TARGET_PRICE, DAY_CHANGE_PCT, POSITION_WEIGHT_MAX)
 PRICE_KINDS = (STOP_LOSS, TARGET_PRICE)
 PERCENT_KINDS = (DAY_CHANGE_PCT, POSITION_WEIGHT_MAX)
-KIND_LABELS = {STOP_LOSS: '止损', TARGET_PRICE: '目标价', DAY_CHANGE_PCT: '涨跌幅', POSITION_WEIGHT_MAX: '仓位上限'}
+KIND_LABELS = {STOP_LOSS: msg('止损'), TARGET_PRICE: msg('目标价'), DAY_CHANGE_PCT: msg('涨跌幅'), POSITION_WEIGHT_MAX: msg('仓位上限')}
 # Importance, most important first: the order in which a cycle evaluates (and
 # so notifies) its rules and in which a digest lists what was held back.
 PRIORITY = (STOP_LOSS, POSITION_WEIGHT_MAX, TARGET_PRICE, DAY_CHANGE_PCT)
@@ -360,8 +361,7 @@ def plain(number: Decimal) -> str:
 def rule_problem(rule: Rule) -> Optional[Tuple[str, str]]:
     """``(code, message)`` when the rule itself cannot be evaluated (a threshold stored before it was bounded)."""
     if not threshold_supported(rule.threshold):
-        return 'invalid_threshold', ('阈值超出支持的范围（绝对值不超过 1 亿、最多 8 位小数），这条规则不会被检查；'
-                                     '请修改阈值或删除这条规则')
+        return 'invalid_threshold', (msg('阈值超出支持的范围（绝对值不超过 1 亿、最多 8 位小数），这条规则不会被检查；请修改阈值或删除这条规则'))
     return None
 
 
@@ -376,27 +376,27 @@ def change_pct(quote: Optional[LiveQuote]) -> Optional[Decimal]:
 def quote_problem(rule: Rule, quote: Optional[LiveQuote], context: Context) -> Optional[Tuple[str, str]]:
     """``(code, message)`` when the quote may not be used for ``rule`` now, else ``None``."""
     if not context.session_open:
-        return 'session_closed', '不在交易时段，不检查提醒'
+        return 'session_closed', msg('不在交易时段，不检查提醒')
     if quote is None:
-        return 'no_quote', '没有行情'
+        return 'no_quote', msg('没有行情')
     if quote.status == UNAVAILABLE or quote.price is None:
-        return 'quote_unavailable', f'行情不可用：{quote.reason or "没有有效价格"}'
+        return 'quote_unavailable', msg('行情不可用：{reason}', reason=quote.reason or msg('没有有效价格'))
     if quote.status == STALE:
-        return 'quote_stale', f'行情已过期：{quote.reason or "长时间未更新"}'
+        return 'quote_stale', msg('行情已过期：{reason}', reason=quote.reason or msg('长时间未更新'))
     if quote.status == TIME_UNKNOWN:
-        return 'quote_time_unknown', f'行情缺少可信的交易所时间：{quote.reason or "无法判断时效"}'
+        return 'quote_time_unknown', msg('行情缺少可信的交易所时间：{reason}', reason=quote.reason or msg('无法判断时效'))
     if quote.status == PREV_CLOSE_ONLY or quote.price_basis == PREV_CLOSE:
         # Untraded this session (or suspended): no price yet, but no outage either.
         if rule.kind != POSITION_WEIGHT_MAX:
-            return 'no_trade_today', '本交易日尚无成交（价格为昨收），不据此提醒'
+            return 'no_trade_today', msg('本交易日尚无成交（价格为昨收），不据此提醒')
         return None
     if quote.status not in (LIVE, DELAYED, CLOSED):
-        return 'quote_unavailable', '行情状态未知'
+        return 'quote_unavailable', msg('行情状态未知')
     if quote.status == CLOSED:
         # In session the service labels a quote ``closed`` only when the
         # calendar disagrees with the exchange; then its own time decides.
         if quote.quote_time is None or context.now - quote.quote_time > DELAYED_MAX_AGE:
-            return 'quote_too_old', '日历显示休市，且行情的交易所时间不是最近的'
+            return 'quote_too_old', msg('日历显示休市，且行情的交易所时间不是最近的')
     return None
 
 
@@ -406,14 +406,16 @@ def observed_value(rule: Rule, quote: Optional[LiveQuote], context: Context) -> 
         return quote.price if quote is not None else None, None
     if rule.kind == DAY_CHANGE_PCT:
         value = change_pct(quote)
-        return value, None if value is not None else ('no_prev_close', '缺少昨收价，无法计算涨跌幅')
+        return value, None if value is not None else ('no_prev_close', msg('缺少昨收价，无法计算涨跌幅'))
     if rule.kind == POSITION_WEIGHT_MAX:
         if context.weight_pct is None:
             if context.weight_code == WEIGHT_ESTIMATED:
-                return None, (WEIGHT_ESTIMATED, f'组合估值含未核实的价格或汇率，暂不按仓位提醒：{context.weight_reason}')
-            return None, (WEIGHT_UNAVAILABLE, f'仓位权重不可用：{context.weight_reason or "估值不完整"}')
+                return None, (WEIGHT_ESTIMATED, msg('组合估值含未核实的价格或汇率，暂不按仓位提醒：{weight_reason}',
+                                                    weight_reason=context.weight_reason))
+            return None, (WEIGHT_UNAVAILABLE, msg('仓位权重不可用：{weight_reason}',
+                                                  weight_reason=context.weight_reason or msg('估值不完整')))
         return context.weight_pct, None
-    return None, ('unknown_kind', '未知的提醒类型')
+    return None, ('unknown_kind', msg('未知的提醒类型'))
 
 
 def condition_met(rule: Rule, value: Decimal) -> bool:
@@ -460,16 +462,16 @@ STALE_OBSERVATION = 'stale_observation'
 
 def _input_label(name: str) -> str:
     kind, _, subject = name.partition(':')
-    return {'fx': f'{subject} 的汇率', 'close': f'{subject} 的收盘价'}.get(kind, f'{subject} 的行情')
+    return {'fx': msg('{subject} 的汇率', subject=subject), 'close': msg('{subject} 的收盘价', subject=subject)}.get(kind, msg('{subject} 的行情', subject=subject))
 
 
 def stale_observation_message(name: str, stored: datetime) -> str:
     """Why a change was held back; names the input and the stored time only, so it stays the same while it lasts."""
     if name.startswith('close:'):
-        return (f'{_input_label(name)}属于更早的交易日（上次更新这条规则时用的是 {stored:%Y-%m-%d} 的收盘价），'
-                '可能换了数据源；追上之前不据此更新这条规则')
-    return (f'{_input_label(name)}时间早于上次更新这条规则时所用的（{stored.astimezone(SHANGHAI):%H:%M:%S}），'
-            '可能换了数据源；追上之前不据此更新这条规则（最长到这份数据因过旧不再使用为止）')
+        return (msg('{input_label}属于更早的交易日（上次更新这条规则时用的是 {stored} 的收盘价），可能换了数据源；追上之前不据此更新这条规则',
+                    input_label=_input_label(name), stored=f'{stored:%Y-%m-%d}'))
+    return (msg('{input_label}时间早于上次更新这条规则时所用的（{stored}），可能换了数据源；追上之前不据此更新这条规则（最长到这份数据因过旧不再使用为止）',
+                input_label=_input_label(name), stored=f'{stored.astimezone(SHANGHAI):%H:%M:%S}'))
 
 
 def _stored_observation(rule: Rule, old: RuleState) -> Optional[Observation]:
@@ -503,7 +505,7 @@ def evaluate(rule: Rule, state: Optional[RuleState], quote: Optional[LiveQuote],
 
 def _decide(rule: Rule, old: RuleState, quote: Optional[LiveQuote], context: Context) -> Decision:
     if not rule.enabled:
-        return _decision(SKIP, 'disabled', '规则已停用', old, old)
+        return _decision(SKIP, 'disabled', msg('规则已停用'), old, old)
     problem = rule_problem(rule) or quote_problem(rule, quote, context)
     if problem is None:
         value, problem = observed_value(rule, quote, context)
@@ -512,11 +514,11 @@ def _decide(rule: Rule, old: RuleState, quote: Optional[LiveQuote], context: Con
 
     day = trading_date_of(rule, quote, context)
     if day is None:
-        return _decision(SKIP, 'quote_time_unknown', '无法确定行情所属交易日', old, old)
+        return _decision(SKIP, 'quote_time_unknown', msg('无法确定行情所属交易日'), old, old)
     if old.last_trading_date is not None and day < old.last_trading_date:
         # Time went backwards (clock change or a source's old data); counting
         # fires for an earlier day again could repeat a notification.
-        return _decision(SKIP, 'date_regressed', '行情日期早于上次检查的交易日，本次不检查', old, old)
+        return _decision(SKIP, 'date_regressed', msg('行情日期早于上次检查的交易日，本次不检查'), old, old)
     current = old
     if old.last_trading_date != day:
         # A new trading day: the daily count starts again and the rule re-arms.
@@ -525,23 +527,24 @@ def _decide(rule: Rule, old: RuleState, quote: Optional[LiveQuote], context: Con
     fields = {'value': value, 'trading_date': day}
     if condition_met(rule, value):
         if not current.armed:
-            return _decision(WAIT, 'already_fired', '已提醒过，等待价格回到阈值以内后重新启用', old, current, **fields)
+            return _decision(WAIT, 'already_fired', msg('已提醒过，等待价格回到阈值以内后重新启用'), old, current, **fields)
         if current.fire_count_today >= MAX_FIRES_PER_DAY:
-            return _decision(WAIT, 'daily_cap', f'今日已提醒 {MAX_FIRES_PER_DAY} 次，达到每日上限', old, current, **fields)
+            return _decision(WAIT, 'daily_cap', msg('今日已提醒 {max_fires_per_day} 次，达到每日上限',
+                                                    max_fires_per_day=MAX_FIRES_PER_DAY), old, current, **fields)
         # A last fire more than FUTURE_TOLERANCE after now was recorded before the
         # clock went back: it does not hold the cooldown for the size of the step.
         if (rule.cooldown_seconds and current.last_fired_at is not None
                 and -FUTURE_TOLERANCE <= context.now - current.last_fired_at < timedelta(seconds=rule.cooldown_seconds)):
-            return _decision(WAIT, 'cooldown', '距上次提醒未满冷却时间', old, current, **fields)
+            return _decision(WAIT, 'cooldown', msg('距上次提醒未满冷却时间'), old, current, **fields)
         number = current.fire_count_today + 1
         fired = replace(current, armed=False, last_fired_at=context.now, fire_count_today=number)
-        return _decision(FIRE, 'crossed', '条件成立，发出提醒', old, fired, fire_number=number, **fields)
+        return _decision(FIRE, 'crossed', msg('条件成立，发出提醒'), old, fired, fire_number=number, **fields)
 
     if not current.armed:
         if recovered(rule, value):
-            return _decision(REARM, 'recovered', '已回到阈值以内，重新启用', old, replace(current, armed=True), **fields)
-        return _decision(NONE, 'in_band', '刚回到阈值附近，尚未重新启用', old, current, **fields)
-    return _decision(NONE, 'not_met', '条件未成立', old, current, **fields)
+            return _decision(REARM, 'recovered', msg('已回到阈值以内，重新启用'), old, replace(current, armed=True), **fields)
+        return _decision(NONE, 'in_band', msg('刚回到阈值附近，尚未重新启用'), old, current, **fields)
+    return _decision(NONE, 'not_met', msg('条件未成立'), old, current, **fields)
 
 
 # -- position weights ---------------------------------------------------------
@@ -564,13 +567,13 @@ def weight_check(rule: Rule, valuation) -> Tuple[Optional[Decimal], Optional[str
     anywhere in the portfolio changes the denominator).
     """
     if valuation is None:
-        return None, WEIGHT_UNAVAILABLE, '账本没有已确认的持仓'
+        return None, WEIGHT_UNAVAILABLE, msg('账本没有已确认的持仓')
     if valuation.total_cny is None or valuation.total_cny <= 0:
         reasons = [entry.get('reason') for entry in valuation.unavailable if entry.get('field') != 'day_pnl']
-        return None, WEIGHT_UNAVAILABLE, '组合总值不可用' + (f'（{reasons[0]}）' if reasons else '')
+        return None, WEIGHT_UNAVAILABLE, msg('组合总值不可用') + (msg('（{reasons}）', reasons=reasons[0]) if reasons else '')
     accounts = [account for account in valuation.accounts if rule.account in (None, account.name)]
     if rule.account is not None and not accounts:
-        return None, WEIGHT_UNAVAILABLE, '账本中没有这个账户'
+        return None, WEIGHT_UNAVAILABLE, msg('账本中没有这个账户')
     total = Decimal(0)
     wanted = listing(rule.ticker)   # HKG:700 and HKG:00700, NYSE:BRK-B and NYSE:BRK.B are one listing
     for account in accounts:
@@ -578,16 +581,18 @@ def weight_check(rule: Rule, valuation) -> Tuple[Optional[Decimal], Optional[str
             if listing(position.ticker) != wanted:
                 continue
             if position.weight_pct is None:
-                reason = position.quote.reason if position.quote is not None and position.quote.reason else '该持仓的市值不可用'
+                reason = position.quote.reason if position.quote is not None and position.quote.reason else msg('该持仓的市值不可用')
                 return None, WEIGHT_UNAVAILABLE, reason
             if position.estimated:
-                return None, WEIGHT_ESTIMATED, f'{position.ticker}：{position.estimated_reason or "估值未经核实"}'
+                return None, WEIGHT_ESTIMATED, msg('{ticker}：{estimated_reason}', ticker=position.ticker,
+                                                   estimated_reason=position.estimated_reason or msg('估值未经核实'))
             total += position.weight_pct
     if valuation.quality != 'complete':
         entry = valuation.estimated[0] if valuation.estimated else {}
-        subject = entry.get('ticker') or (f'汇率 {entry["currency"]}' if entry.get('currency') else '部分持仓')
-        more = f'等 {len(valuation.estimated)} 项' if len(valuation.estimated) > 1 else ''
-        return None, WEIGHT_ESTIMATED, f'{subject}{more}：{entry.get("reason") or "未经核实"}'
+        subject = entry.get('ticker') or (msg('汇率 {currency}', currency=entry["currency"]) if entry.get('currency') else msg('部分持仓'))
+        more = msg('等 {count} 项', count=len(valuation.estimated)) if len(valuation.estimated) > 1 else ''
+        return None, WEIGHT_ESTIMATED, msg('{subject}{more}：{reason}', subject=subject, more=more,
+                                           reason=entry.get("reason") or msg('未经核实'))
     return total, None, None
 
 
@@ -638,14 +643,14 @@ def describe_condition(kind: str, threshold: Decimal) -> str:
     """"价格跌到 9.5 或以下" and the like: the rule in words. Never raises."""
     text = plain(threshold) if isinstance(threshold, Decimal) else str(threshold)[:40]
     if kind == STOP_LOSS:
-        return f'价格跌到 {text} 或以下'
+        return msg('价格跌到 {text} 或以下', text=text)
     if kind == TARGET_PRICE:
-        return f'价格涨到 {text} 或以上'
+        return msg('价格涨到 {text} 或以上', text=text)
     if kind == DAY_CHANGE_PCT and isinstance(threshold, Decimal):
         magnitude = plain(threshold.copy_abs())
-        return f'当日跌幅达到 {magnitude}%' if threshold < 0 else f'当日涨幅达到 {magnitude}%'
+        return msg('当日跌幅达到 {magnitude}%', magnitude=magnitude) if threshold < 0 else msg('当日涨幅达到 {magnitude}%', magnitude=magnitude)
     if kind == POSITION_WEIGHT_MAX:
-        return f'仓位占组合达到 {text}% 或以上'
+        return msg('仓位占组合达到 {text}% 或以上', text=text)
     return text
 
 

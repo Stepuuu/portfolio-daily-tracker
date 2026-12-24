@@ -22,6 +22,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 import httpx
 
 from core.provider_errors import log_failure
+from core.texts import msg
 
 from .http import ProxyUnavailable, open_client
 
@@ -53,7 +54,7 @@ def _routes(direct_first: bool) -> Sequence[bool]:
 
 def _get(url: str, params: dict, *, headers: Optional[dict] = None, direct_first: bool = True,
          transport: Optional[httpx.BaseTransport] = None) -> bytes:
-    failure = '数据源连接失败'
+    failure = msg('数据源连接失败')
     for use_env_proxy in _routes(direct_first):
         try:
             with open_client(timeout=TIMEOUT, headers={**AGENT, **(headers or {})}, transport=transport,
@@ -63,12 +64,12 @@ def _get(url: str, params: dict, *, headers: Optional[dict] = None, direct_first
                 return response.content
         except (httpx.HTTPError, ProxyUnavailable) as exc:
             failure = log_failure(logger, 'name list', exc)
-    raise ListError(f'数据源请求失败（{failure}）')
+    raise ListError(msg('数据源请求失败（{failure}）', failure=failure))
 
 
 def _checked(rows: List[Tuple[str, str]], key: str, label: str) -> List[Tuple[str, str]]:
     if len(rows) < MIN_ROWS[key]:
-        raise ListError(f'{label}只返回了 {len(rows)} 条，少于正常数量')
+        raise ListError(msg('{label}只返回了 {count} 条，少于正常数量', label=label, count=len(rows)))
     return rows
 
 
@@ -85,8 +86,8 @@ def _sse(transport=None) -> List[Tuple[str, str]]:
             found = json.loads(content)['result']
             listed = [(row['A_STOCK_CODE'], row['SEC_NAME_CN']) for row in found]
         except (ValueError, KeyError, TypeError):
-            raise ListError('上交所股票列表的格式已变化') from None
-        rows += _checked(listed, key, '上交所科创板列表' if key == 'sse_star' else '上交所主板列表')
+            raise ListError(msg('上交所股票列表的格式已变化')) from None
+        rows += _checked(listed, key, msg('上交所科创板列表') if key == 'sse_star' else msg('上交所主板列表'))
     return rows
 
 
@@ -98,8 +99,8 @@ def _szse(transport=None) -> List[Tuple[str, str]]:
         frame = pandas.read_excel(io.BytesIO(content), dtype=str)
         rows = list(zip(frame['A股代码'].tolist(), frame['A股简称'].tolist()))
     except Exception:   # not a workbook, or other columns
-        raise ListError('深交所股票列表的格式已变化') from None
-    return _checked(rows, 'szse', '深交所股票列表')
+        raise ListError(msg('深交所股票列表的格式已变化')) from None
+    return _checked(rows, 'szse', msg('深交所股票列表'))
 
 
 def stocks(transport: Optional[httpx.BaseTransport] = None) -> List[Tuple[str, str]]:
@@ -116,8 +117,8 @@ def etfs(transport: Optional[httpx.BaseTransport] = None) -> List[Tuple[str, str
         found = json.loads(text[text.index('(') + 1:text.rindex(')')])
         rows = [(row['symbol'][-6:], row['name']) for row in found]
     except (ValueError, KeyError, TypeError):
-        raise ListError('新浪 ETF 列表的格式已变化') from None
-    return _checked(rows, 'etf', '新浪 ETF 列表')
+        raise ListError(msg('新浪 ETF 列表的格式已变化')) from None
+    return _checked(rows, 'etf', msg('新浪 ETF 列表'))
 
 
 FETCHERS: dict[str, Callable[[], List[Tuple[str, str]]]] = {'a_stock': stocks, 'etf': etfs}

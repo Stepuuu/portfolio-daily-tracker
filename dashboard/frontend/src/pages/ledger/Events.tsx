@@ -16,6 +16,8 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import { EventsTable } from '@/components/ledger/EventsTable'
 import { useLedgerCalendar, useLedgerEvents } from '@/components/ledger/useLedger'
 import { LedgerFrame } from './LedgerFrame'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export default function LedgerEvents() {
   const { readOnlyReason } = useAppMode()
@@ -28,17 +30,17 @@ export default function LedgerEvents() {
     // here and left unconfirmed expires (transient).
     mutationFn: (event: LedgerEvent) => proposeEvents(
       [{ kind: 'reverse', date: today && today > event.date ? today : event.date, target_id: event.id }], { transient: true }),
-    onError: (error) => toast.warn(`无法冲销：${ledgerErrorText(getApiErrorMessage(error))}`),
+    onError: (error) => toast.warn(t('无法冲销：{ledgerErrorText}', { ledgerErrorText: ledgerErrorText(getApiErrorMessage(error)) })),
   })
   const events = useMemo(() => history.data ?? [], [history.data])
 
   return (
     <LedgerFrame
-      title="账本 · 流水"
+      title={t('账本 · 流水')}
       actions={(
-        <Link to="/ledger/import" className={buttonClass()} title="券商交割单、对账单、持仓，或本系统的 CSV 模板">
+        <Link to="/ledger/import" className={buttonClass()} title={t('券商交割单、对账单、持仓，或本系统的 CSV 模板')}>
           <FileUp size={16} aria-hidden className="shrink-0" />
-          导入
+          {t('导入')}
         </Link>
       )}
     >
@@ -48,8 +50,8 @@ export default function LedgerEvents() {
         <>
           {history.isError && (
             <p role="alert" className="text-table text-warn">
-              流水读取失败：{getApiErrorMessage(history.error)}
-              <Button size="sm" variant="ghost" className="ml-2" onClick={() => void history.refetch()}>重试</Button>
+              {tx('流水读取失败：{getApiErrorMessage}', { getApiErrorMessage: getApiErrorMessage(history.error) })}
+              <Button size="sm" variant="ghost" className="ml-2" onClick={() => void history.refetch()}>{t('重试')}</Button>
             </p>
           )}
           <EventsTable

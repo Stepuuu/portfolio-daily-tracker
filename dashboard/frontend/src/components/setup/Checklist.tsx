@@ -8,6 +8,7 @@ import { Check, Copy } from 'lucide-react'
 import { Badge, IconButton, cx, focusRing, type BadgeTone } from '@/components/ui'
 import { STATE_LABELS, actionHref } from '@/features/setup/steps'
 import type { ItemState, SetupAction, SetupItem } from '@/features/setup/types'
+import { t } from '@/lib/i18n'
 
 const TONE: Record<ItemState, BadgeTone> = { done: 'accent', todo: 'warn', optional: 'neutral', unavailable: 'neutral' }
 
@@ -32,7 +33,7 @@ export function CommandLine({ text, label }: { text: string; label: string }) {
       <span className="text-table text-fg-3">{label}</span>
       <div className="flex min-w-0 items-start gap-1 rounded-md bg-surface-2 px-2 py-1">
         <code className="min-w-0 flex-1 whitespace-pre-wrap break-words py-0.5 text-table text-fg">{text}</code>
-        <IconButton icon={copied ? Check : Copy} label={copied ? '已复制' : '复制这一行'} size="sm" onClick={() => void copy()} />
+        <IconButton icon={copied ? Check : Copy} label={copied ? t('已复制') : t('复制这一行')} size="sm" onClick={() => void copy()} />
       </div>
     </div>
   )
@@ -90,9 +91,9 @@ export function Checklist({ items, label, hideActions, compact = false, classNam
 export function EnvHowTo() {
   return (
     <div className="flex flex-col gap-3 text-table text-fg-2">
-      <p>把需要的行写进仓库根目录的 .env 文件（每行一个，没有就新建），然后重启后端：</p>
-      <CommandLine label="重启后端" text="make stop && make start" />
-      <p>或者只在这一次启动时生效：把这些行放在启动命令前面，例如 TRACKER_PREMARKET_TIME=08:30 make start。</p>
+      <p>{t('把需要的行写进仓库根目录的 .env 文件（每行一个，没有就新建），然后重启后端：')}</p>
+      <CommandLine label={t('重启后端')} text="make stop && make start" />
+      <p>{t('或者只在这一次启动时生效：把这些行放在启动命令前面，例如 TRACKER_PREMARKET_TIME=08:30 make start。')}</p>
     </div>
   )
 }

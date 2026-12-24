@@ -444,7 +444,7 @@ test('decimal ranks order exactly, beyond binary floats', () => {
 
 test('B shares cannot be entered: the backend’s own words, as soon as the ticker is known', () => {
   const source = readFileSync(join(ROOT, 'core', 'ledger.py'), 'utf8');
-  assert.equal(B_SHARE_REFUSAL, /^B_SHARE_REFUSAL = '(.*)'$/m.exec(source)?.[1]);
+  assert.equal(B_SHARE_REFUSAL, /^B_SHARE_REFUSAL = msg\('(.*)'\)$/m.exec(source)?.[1]);
   const instruments = readFileSync(join(ROOT, 'core', 'market', 'instruments.py'), 'utf8');
   assert.match(instruments, /^B_SHARE_PREFIXES = \{'SHA': \('900',\), 'SHE': \('200', '201'\)\}$/m);
   assert.equal(bShareRefusal('SHA:900901'), 'SHA:900901 是 B 股，以 USD 交易；账本按人民币记录沪深标的，暂不支持记入 B 股。');

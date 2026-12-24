@@ -100,6 +100,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from core import desk_store, notify, provider_errors
 from core.market.calendar import SHANGHAI, SessionClock, load_holidays
+from core.texts import msg
 from core.waiting import set_within
 
 logger = logging.getLogger(__name__)
@@ -109,11 +110,11 @@ INTERRUPTED = "运行被中断：后端在运行期间停止"
 
 STATUSES = ("pending", "running", "ok", "failed", "skipped", "unavailable")
 OUTCOMES = ("ok", "failed", "skipped", "unavailable")
-STATUS_TEXT = {"pending": "等待运行", "running": "运行中", "ok": "已完成", "failed": "失败",
-               "skipped": "已跳过", "unavailable": "不可用"}
+STATUS_TEXT = {"pending": msg("等待运行"), "running": msg("运行中"), "ok": msg("已完成"), "failed": msg("失败"),
+               "skipped": msg("已跳过"), "unavailable": msg("不可用")}
 # The category of a ``pending`` row that waits for a moment (``waiting``), and its status text.
 WAITING = "waiting"
-WAITING_TEXT = "等待中"
+WAITING_TEXT = msg("等待中")
 # The longest wait a ``waiting`` row may hold (``_claim``: a later one was set before the clock went back).
 WAIT_LIMIT = timedelta(hours=24)
 DEFAULT_RETRY_DELAYS = (timedelta(minutes=15), timedelta(minutes=30))
@@ -761,12 +762,13 @@ class Scheduler:
                     _encode_detail(outcome.detail), next_attempt, stamp, row["id"]))
         if outcome.status == "failed" and next_attempt is None:
             # In the same transaction: "gave up" and "told the user" commit together, once per day.
-            ending = ("已过自动补做的期限，不会再自动重试。" if outcome.error_category == "expired"
-                      else "不会再自动重试；问题解决后可手动重试。")
+            ending = (msg("已过自动补做的期限，不会再自动重试。") if outcome.error_category == "expired"
+                      else msg("不会再自动重试；问题解决后可手动重试。"))
             notify.publish(
-                f"routine.{routine.kind}", "warning", f"{routine.title}未完成",
-                f"{row['trading_date']} 的{routine.title}尝试 {row['attempts']} 次后仍未完成："
-                f"{_cut(outcome.summary, 300)}。{ending}",
+                f"routine.{routine.kind}", "warning", msg("{title}未完成", title=routine.title),
+                msg("{trading_date} 的{title}尝试 {attempts} 次后仍未完成：{summary}。{ending}",
+                    trading_date=row["trading_date"], title=routine.title, attempts=row["attempts"],
+                    summary=_cut(outcome.summary, 300), ending=ending),
                 data={"kind": routine.kind, "trading_date": row["trading_date"], "run_id": row["id"]},
                 dedupe_key=f"routine:{routine.kind}:{row['trading_date']}:failed")
 
@@ -902,13 +904,13 @@ def status_report() -> dict:
             items.append(view.routine_status(routine))
         except Exception as exc:
             logger.warning("routine %s: status failed: %s", routine.kind, type(exc).__name__)
-            items.append({"kind": routine.kind, "title": routine.title, "error": "无法读取状态"})
+            items.append({"kind": routine.kind, "title": routine.title, "error": msg("无法读取状态")})
     note = None
     if mode() == "demo":
-        note = "演示模式：例行任务不运行，也不写入任何记录；页面显示的是演示数据。"
+        note = msg("演示模式：例行任务不运行，也不写入任何记录；页面显示的是演示数据。")
     elif not alive:
-        note = ("后台调度器未运行：例行任务只在后端运行期间自动执行，研究模式（TRACKER_LAB_ONLY=1）不运行。"
-                if mode() == "lab_only" else "后台调度器未运行：例行任务只在后端运行期间自动执行。")
+        note = (msg("后台调度器未运行：例行任务只在后端运行期间自动执行，研究模式（TRACKER_LAB_ONLY=1）不运行。")
+                if mode() == "lab_only" else msg("后台调度器未运行：例行任务只在后端运行期间自动执行。"))
     return {
         "now": _iso(view.now()),
         "scheduler": {"alive": alive, "mode": mode(), "started_at": running.started_at if running else None,

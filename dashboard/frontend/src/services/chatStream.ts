@@ -11,20 +11,21 @@
 // How the bytes are interpreted is entirely up to sseParser.ts.
 
 import { createSseChunkParser } from './sseParser.ts'
+import { t } from '../lib/i18n.ts'
 
 /** Longest silence tolerated before the reply is given up on. */
 export const CHAT_STREAM_INACTIVITY_TIMEOUT_MS = 120000
 
 export class ChatStreamCancelledError extends Error {
   constructor() {
-    super('已停止生成')
+    super(t('已停止生成'))
     this.name = 'ChatStreamCancelledError'
   }
 }
 
 export class ChatStreamTimeoutError extends Error {
   constructor(timeoutMs: number) {
-    super(`已经 ${Math.round(timeoutMs / 1000)} 秒没有收到新的内容，已停止等待`)
+    super(t('已经 {round} 秒没有收到新的内容，已停止等待', { round: Math.round(timeoutMs / 1000) }))
     this.name = 'ChatStreamTimeoutError'
   }
 }

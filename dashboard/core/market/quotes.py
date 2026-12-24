@@ -158,6 +158,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Dict, Iterable, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
 from core.provider_errors import log_failure
+from core.texts import msg
 
 from .calendar import ZONES, SessionClock
 from .instruments import InstrumentError, parse, quote_key
@@ -170,7 +171,7 @@ PREV_CLOSE_ONLY = 'prev_close'   # a status; the same word as the price basis be
 STATUSES = (LIVE, DELAYED, STALE, CLOSED, PREV_CLOSE_ONLY, TIME_UNKNOWN, UNAVAILABLE)
 
 # A provider as a person reads it, in the reasons of quotes and rates that could not be had.
-SOURCE_NAMES = {'eastmoney': '东方财富', 'tencent': '腾讯', 'yahoo': '雅虎', 'fake': '模拟行情'}
+SOURCE_NAMES = {'eastmoney': msg('东方财富'), 'tencent': msg('腾讯'), 'yahoo': msg('雅虎'), 'fake': msg('模拟行情')}
 
 LIVE_MAX_AGE = timedelta(seconds=60)
 DELAYED_MAX_AGE = timedelta(minutes=20)
@@ -199,22 +200,19 @@ FX_WEEKEND_CLOSE = time(17)
 MIN_PRICE, MAX_PRICE = Decimal('0.0001'), Decimal('100000000')
 MAX_VOLUME = Decimal('1e15')
 MIN_FX_RATE, MAX_FX_RATE = Decimal('0.0001'), Decimal('10000')
-OUT_OF_RANGE_PRICE = '数据源返回的价格超出支持范围（0.0001 至 1 亿），视为无效'
-OUT_OF_RANGE_RATE = '数据源返回的汇率超出支持范围（0.0001 至 10000），视为无效'
-UNVERIFIED_CLOSE = '未收录该市场该年的节假日表，按最近一个工作日的收盘价处理，未经核实'
+OUT_OF_RANGE_PRICE = msg('数据源返回的价格超出支持范围（0.0001 至 1 亿），视为无效')
+OUT_OF_RANGE_RATE = msg('数据源返回的汇率超出支持范围（0.0001 至 10000），视为无效')
+UNVERIFIED_CLOSE = msg('未收录该市场该年的节假日表，按最近一个工作日的收盘价处理，未经核实')
 # A New York close observed before it settles (``calendar.CLOSE_SETTLE``).
-CLOSE_NOT_FINAL = ('收盘价尚未最终确定：交易所的官方收盘价在收盘后数分钟才发布，当地 {settled} 之前看到的价格'
-                   '按估算处理，之后再次读取时确认')
+CLOSE_NOT_FINAL = (msg('收盘价尚未最终确定：交易所的官方收盘价在收盘后数分钟才发布，当地 {settled} 之前看到的价格按估算处理，之后再次读取时确认'))
 # A price read before the day's close was final (the mainland's 15:00, Hong
 # Kong's closing auction to 16:10), handed out after: the next read confirms it.
 # A regular-session price stamped more than ``LIVE_MAX_AGE`` before New York's
 # bell: Yahoo names the price the regular session's, but not the close.
-REGULAR_BEFORE_CLOSE = '收盘前的最后一笔成交，未能核实为收盘价（行情时间为当地 {when}，收盘 {close}）'
+REGULAR_BEFORE_CLOSE = msg('收盘前的最后一笔成交，未能核实为收盘价（行情时间为当地 {when}，收盘 {close}）')
 # The same for the morning's last price, read before the morning session ended.
-MORNING_SEEN_EARLY = ('上午最后价格尚未确认：这是上午收市（当地 {final}）之前读到的价格，按估算处理，'
-                      '之后再次读取时确认')
-SEEN_BEFORE_FINAL = ('收盘价尚未确认：这是收盘价确定（当地 {final}）之前读到的价格，按估算处理，'
-                     '之后再次读取时确认')
+MORNING_SEEN_EARLY = (msg('上午最后价格尚未确认：这是上午收市（当地 {final}）之前读到的价格，按估算处理，之后再次读取时确认'))
+SEEN_BEFORE_FINAL = (msg('收盘价尚未确认：这是收盘价确定（当地 {final}）之前读到的价格，按估算处理，之后再次读取时确认'))
 
 # ``price_basis`` values.
 LAST_TRADE, PREV_CLOSE = 'last', 'prev_close'
@@ -347,11 +345,11 @@ def build_quote(ticker: str, source: str, fetched_at: datetime, *, price=None, p
         quote_time = None
     if price is None:
         status = UNAVAILABLE
-        reason = OUT_OF_RANGE_PRICE if raw is not None else reason or '数据源未返回有效价格'
+        reason = OUT_OF_RANGE_PRICE if raw is not None else reason or msg('数据源未返回有效价格')
     else:
         status = TIME_UNKNOWN
         if quote_time is None:
-            reason = reason or '数据源未提供交易所时间'
+            reason = reason or msg('数据源未提供交易所时间')
 
     def other(value):
         return bounded(value, MIN_PRICE, MAX_PRICE)
@@ -388,11 +386,11 @@ def build_fx(currency: str, source: str, fetched_at: datetime, *, rate=None,
         quote_time = None
     if rate is None:
         status = UNAVAILABLE
-        reason = OUT_OF_RANGE_RATE if raw is not None else reason or '数据源未返回有效汇率'
+        reason = OUT_OF_RANGE_RATE if raw is not None else reason or msg('数据源未返回有效汇率')
     else:
         status = TIME_UNKNOWN
         if quote_time is None:
-            reason = reason or '数据源未提供汇率时间'
+            reason = reason or msg('数据源未提供汇率时间')
     return FxRate(currency, rate, source, quote_time, fetched_at, status, reason)
 
 
@@ -437,17 +435,17 @@ class Assessment:
 def assess(quote: LiveQuote, clock: SessionClock) -> Assessment:
     """Status, reason and session of ``quote`` at the clock's current time."""
     if quote.price is None:
-        return Assessment(UNAVAILABLE, quote.reason or '数据源未返回有效价格')
+        return Assessment(UNAVAILABLE, quote.reason or msg('数据源未返回有效价格'))
     if quote.quote_time is None:
-        return Assessment(TIME_UNKNOWN, quote.reason or '数据源未提供交易所时间')
+        return Assessment(TIME_UNKNOWN, quote.reason or msg('数据源未提供交易所时间'))
     try:
         market = parse(quote.ticker).market
     except InstrumentError:
-        return Assessment(TIME_UNKNOWN, '无法识别代码所属市场')
+        return Assessment(TIME_UNKNOWN, msg('无法识别代码所属市场'))
     now = clock.now()
     age = now - quote.quote_time
     if age < -FUTURE_TOLERANCE:
-        return Assessment(TIME_UNKNOWN, '行情时间晚于本机时钟，无法判断时效')
+        return Assessment(TIME_UNKNOWN, msg('行情时间晚于本机时钟，无法判断时效'))
     session = clock.session_of(market, quote.quote_time)
     confidence = clock.confidence(market, session)
 
@@ -458,9 +456,8 @@ def assess(quote: LiveQuote, clock: SessionClock) -> Assessment:
         # Untraded in the session of its timestamp: an estimate for the
         # current session only. Stuck in an older one, it is stale.
         if session == clock.session_of(market):
-            return result(PREV_CLOSE_ONLY, quote.reason or '本交易日尚无成交（或停牌），按昨收价估值')
-        return result(STALE, f'行情停留在 {session.isoformat()}，此后没有更新（可能长期停牌或数据源未更新），'
-                             '价格为当时的昨收')
+            return result(PREV_CLOSE_ONLY, quote.reason or msg('本交易日尚无成交（或停牌），按昨收价估值'))
+        return result(STALE, msg('行情停留在 {session}，此后没有更新（可能长期停牌或数据源未更新），价格为当时的昨收', session=session.isoformat()))
     zone = ZONES[market]
     trading = clock.is_trading(market)
     closing = clock.in_closing_auction(market)
@@ -473,23 +470,22 @@ def assess(quote: LiveQuote, clock: SessionClock) -> Assessment:
             if age <= LIVE_MAX_AGE:
                 return result(LIVE)
             if age <= DELAYED_MAX_AGE:
-                return result(DELAYED, f'交易所时间落后约 {_minutes(age)} 分钟')
+                return result(DELAYED, msg('交易所时间落后约 {age} 分钟', age=_minutes(age)))
             if closing:
-                return result(STALE, f'收盘竞价尚未结束，行情已超过 {_minutes(age)} 分钟未更新，'
-                                     '不是收盘价（可能无成交、停牌或数据源中断）')
+                return result(STALE, msg('收盘竞价尚未结束，行情已超过 {age} 分钟未更新，不是收盘价（可能无成交、停牌或数据源中断）', age=_minutes(age)))
             if not trading:
-                return result(STALE, f'开盘竞价时段内行情已超过 {_minutes(age)} 分钟未更新（可能数据源中断）')
+                return result(STALE, msg('开盘竞价时段内行情已超过 {age} 分钟未更新（可能数据源中断）', age=_minutes(age)))
         if trading:
-            hint = '' if clock.confidence(market) == 'calendar' else '、当地休市'
-            return result(STALE, f'交易时段内已超过 {_minutes(age)} 分钟未更新（可能无成交、停牌{hint}或数据源中断）')
+            hint = '' if clock.confidence(market) == 'calendar' else msg('、当地休市')
+            return result(STALE, msg('交易时段内已超过 {age} 分钟未更新（可能无成交、停牌{hint}或数据源中断）', age=_minutes(age), hint=hint))
         if closing:
-            return result(STALE, '收盘竞价尚未结束，行情不属于本交易日（可能停牌或数据源未更新）')
+            return result(STALE, msg('收盘竞价尚未结束，行情不属于本交易日（可能停牌或数据源未更新）'))
     # No trading and no auction under way: only the latest price of the most
     # recent completed session counts.
     end = clock.last_session_end(market)
     day = end.astimezone(zone).date()
     if session != day:
-        return result(STALE, '行情时间早于最近一个交易时段（可能停牌或数据源未更新）')
+        return result(STALE, msg('行情时间早于最近一个交易时段（可能停牌或数据源未更新）'))
     stopped = quote.quote_time.astimezone(zone).strftime('%H:%M')
     if end == clock.session_end(market, day):
         printed = clock.close_print(market, day)
@@ -504,9 +500,9 @@ def assess(quote: LiveQuote, clock: SessionClock) -> Assessment:
             # stamped later may be one of those trades, not the close.
             local = quote.quote_time.astimezone(zone)
             when = local.strftime('%H:%M:%S') if local.date() == day else local.strftime('%m-%d %H:%M')
-            return result(STALE, f'行情时间为当地 {when}，晚于收盘（{printed.astimezone(zone).strftime("%H:%M")}）'
-                                 f'{_minutes(latest - printed)} 分钟以上，可能是盘后交易的价格，'
-                                 '数据源未说明是常规交易时段的收盘价，不能确认为收盘价')
+            return result(STALE, msg('行情时间为当地 {when}，晚于收盘（{printed}）{latest} 分钟以上，可能是盘后交易的价格，数据源未说明是常规交易时段的收盘价，'
+                                     '不能确认为收盘价', when=when, printed=printed.astimezone(zone).strftime("%H:%M"),
+                                     latest=_minutes(latest - printed)))
         settled = clock.close_settled(market, day)
         observed = quote.observed_at or now
         if (latest is not None and settled is not None and observed < settled
@@ -530,13 +526,12 @@ def assess(quote: LiveQuote, clock: SessionClock) -> Assessment:
                 when=quote.quote_time.astimezone(zone).strftime('%H:%M:%S'),
                 close=printed.astimezone(zone).strftime('%H:%M')))
         if quote.quote_time < printed and not regular:
-            return result(STALE, f'行情停在当地时间 {stopped}，早于收盘竞价的成交（当地时间 '
-                                 f'{printed.astimezone(zone).strftime("%H:%M")}），不能确认为收盘价'
-                                 '（可能收盘价尚未发布、无成交、停牌或数据源中断）')
+            return result(STALE, msg('行情停在当地时间 {stopped}，早于收盘竞价的成交（当地时间 {printed}），不能确认为收盘价（可能收盘价尚未发布、无成交、停牌或数据源中断）',
+                                     stopped=stopped, printed=printed.astimezone(zone).strftime("%H:%M")))
     elif quote.quote_time < end - CLOSE_WINDOW:
         # A midday break: no auction ends the morning, its last trade is the price.
-        return result(STALE, f'行情停在当地时间 {stopped}，早于午间休市前 {_minutes(CLOSE_WINDOW)} 分钟，'
-                             '不能确认为上午的最后价格（可能无成交、停牌或数据源中断）')
+        return result(STALE, msg('行情停在当地时间 {stopped}，早于午间休市前 {close_window} 分钟，不能确认为上午的最后价格（可能无成交、停牌或数据源中断）',
+                                 stopped=stopped, close_window=_minutes(CLOSE_WINDOW)))
     else:
         seen = quote.observed_at or now
         if quote.quote_time < end - LIVE_MAX_AGE and seen - quote.quote_time <= DELAYED_MAX_AGE:
@@ -544,7 +539,7 @@ def assess(quote: LiveQuote, clock: SessionClock) -> Assessment:
             # delay bound of its stamp (so before the morning's end plus that
             # bound): a delayed source, as Yahoo's 15 minutes, may still be
             # catching up with the morning. Seen later, it is its last price.
-            return result(DELAYED, f'交易所时间落后约 {_minutes(age)} 分钟')
+            return result(DELAYED, msg('交易所时间落后约 {age} 分钟', age=_minutes(age)))
         if seen < end:
             return result(CLOSED, MORNING_SEEN_EARLY.format(final=end.astimezone(zone).strftime('%H:%M')),
                           pending=True)
@@ -562,16 +557,16 @@ def derive_status(quote: LiveQuote, clock: SessionClock) -> Tuple[str, Optional[
 def derive_fx_status(rate: FxRate, now: datetime) -> Tuple[str, Optional[str]]:
     """Currencies trade around the clock on weekdays, so age alone decides."""
     if rate.rate is None:
-        return UNAVAILABLE, rate.reason or '数据源未返回有效汇率'
+        return UNAVAILABLE, rate.reason or msg('数据源未返回有效汇率')
     if rate.quote_time is None:
-        return TIME_UNKNOWN, rate.reason or '数据源未提供汇率时间'
+        return TIME_UNKNOWN, rate.reason or msg('数据源未提供汇率时间')
     age = now - rate.quote_time
     if age < -FUTURE_TOLERANCE:
-        return TIME_UNKNOWN, '汇率时间晚于本机时钟，无法判断时效'
+        return TIME_UNKNOWN, msg('汇率时间晚于本机时钟，无法判断时效')
     if age <= FX_LIVE_MAX_AGE:
         return LIVE, None
     if age <= FX_DELAYED_MAX_AGE:
-        return DELAYED, f'汇率时间落后约 {_minutes(age)} 分钟'
+        return DELAYED, msg('汇率时间落后约 {age} 分钟', age=_minutes(age))
     # The weekend (``FX_WEEKEND_CLOSE``), in New York time.
     zone = ZONES['US']
     local = now.astimezone(zone)
@@ -583,7 +578,7 @@ def derive_fx_status(rate: FxRate, now: datetime) -> Tuple[str, Optional[str]]:
     reopen = datetime.combine(friday + timedelta(days=2), FX_WEEKEND_CLOSE, tzinfo=zone)
     if now < reopen and rate.quote_time >= shut - FX_DELAYED_MAX_AGE:
         return CLOSED, None
-    return STALE, f'汇率已超过 {_minutes(age)} 分钟未更新'
+    return STALE, msg('汇率已超过 {age} 分钟未更新', age=_minutes(age))
 
 
 def normalize_ticker(ticker) -> str:
@@ -708,7 +703,8 @@ class QuoteService:
         now = self.clock.now()
         down = self._down.get(key) if record else None
         if down and not force and down[0] <= now < down[1]:
-            return {}, f'{down[3]}，{down[1].astimezone(now.tzinfo).strftime("%H:%M:%S")} 后重试'
+            return {}, msg('{down}，{down2} 后重试', down=down[3],
+                           down2=down[1].astimezone(now.tzinfo).strftime("%H:%M:%S"))
         try:
             answer = call(wanted) or {}
         except Exception as exc:   # a source must never take the caller down
@@ -758,7 +754,7 @@ class QuoteService:
             try:
                 instrument = parse(ticker)
             except InstrumentError as exc:
-                results[ticker] = unavailable(ticker, 'none', self.clock.now(), f'无法识别的代码：{exc}')
+                results[ticker] = unavailable(ticker, 'none', self.clock.now(), msg('无法识别的代码：{exc}', exc=exc))
                 continue
             if instrument.symbol_problem:
                 # Any provider would answer with an index; do not ask one.
@@ -784,9 +780,11 @@ class QuoteService:
                             candidates.setdefault(ticker, []).append((rank, order, quote))
                         continue
                     partial.setdefault(ticker, quote)
-                    failures[ticker].append(f'{SOURCE_NAMES.get(name, name)}：{quote.reason or "无有效价格"}')
+                    failures[ticker].append(msg('{source_names}：{reason}', source_names=SOURCE_NAMES.get(name, name),
+                                                reason=quote.reason or msg('无有效价格')))
                 else:
-                    failures[ticker].append(f'{SOURCE_NAMES.get(name, name)}：{error or "未返回该代码"}')
+                    failures[ticker].append(msg('{source_names}：{error}', source_names=SOURCE_NAMES.get(name, name),
+                                                error=error or msg('未返回该代码')))
             remaining = [ticker for ticker in remaining if ticker not in results]
         for ticker in list(remaining):
             if candidates.get(ticker):
@@ -796,7 +794,7 @@ class QuoteService:
                     entry[1]))[2]
                 remaining.remove(ticker)
         for ticker in remaining:
-            reason = '；'.join(failures[ticker]) or '没有可用的行情源'
+            reason = msg('；').join(failures[ticker]) or msg('没有可用的行情源')
             seen = partial.get(ticker)
             try:
                 currency = parse(ticker).currency
@@ -863,9 +861,12 @@ class QuoteService:
                             stamp = rate.quote_time.timestamp() if rate.quote_time else float('-inf')
                             candidates.setdefault(currency, []).append((-stamp, order, rate))
                         continue
-                    failures[currency].append(f'{SOURCE_NAMES.get(name, name)}：{rate.reason or "无有效汇率"}')
+                    failures[currency].append(msg('{source_names}：{reason}',
+                                                  source_names=SOURCE_NAMES.get(name, name),
+                                                  reason=rate.reason or msg('无有效汇率')))
                 else:
-                    failures[currency].append(f'{SOURCE_NAMES.get(name, name)}：{error or "未返回该币种"}')
+                    failures[currency].append(msg('{source_names}：{error}', source_names=SOURCE_NAMES.get(name, name),
+                                                  error=error or msg('未返回该币种')))
             remaining = [currency for currency in remaining if currency not in results]
         for currency in list(remaining):
             if candidates.get(currency):
@@ -874,5 +875,5 @@ class QuoteService:
         names = '+'.join(getattr(source, 'name', type(source).__name__) for source in self.fx_sources)
         for currency in remaining:
             results[currency] = build_fx(currency, names or 'none', self.clock.now(),
-                                         reason='；'.join(failures[currency]) or '没有可用的汇率源')
+                                         reason=msg('；').join(failures[currency]) or msg('没有可用的汇率源'))
         return results

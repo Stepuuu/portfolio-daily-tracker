@@ -93,16 +93,24 @@ import re
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core import desk_store, notify
 from core.market.calendar import CN, SHANGHAI, SessionClock
+from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
 PREMARKET, POSTMARKET = 'premarket', 'postmarket'
 KINDS = (PREMARKET, POSTMARKET)
-TITLES = {PREMARKET: '盘前简报', POSTMARKET: '盘后简报'}
+TITLES = {PREMARKET: msg('盘前简报'), POSTMARKET: msg('盘后简报')}
+
+
+def ready(kind: str, trading_date) -> Tuple[str, str]:
+    """Title and text of the notification that a brief is there."""
+    return TITLES[kind], msg('{trading_date} 的{title}已生成，点击查看。', trading_date=trading_date, title=TITLES[kind])
+
+
 VERSION = 1
 MAX_PAYLOAD = 400_000
 
@@ -415,8 +423,8 @@ async def produce(kind: str, trading_date: str, build: Builder, *, runtime=None,
         save(brief)
         if outcome.status == 'ok' and publish:
             try:
-                notify.publish(f'routine.{kind}', 'info', TITLES[kind],
-                               f'{trading_date} 的{TITLES[kind]}已生成，点击查看。',
+                title, body = ready(kind, trading_date)
+                notify.publish(f'routine.{kind}', 'info', title, body,
                                data={'kind': kind, 'trading_date': trading_date,
                                      'href': f'/review?date={trading_date}'},
                                dedupe_key=f'brief:{kind}:{trading_date}')

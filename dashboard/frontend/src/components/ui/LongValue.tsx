@@ -4,6 +4,7 @@ import type { Shown } from '@/lib/format'
 import { Button } from './Button'
 import { cx, focusRing, numeric } from './cx'
 import { Popover } from './Popover'
+import { t } from '@/lib/i18n'
 
 export interface LongValueProps {
   /** A figure or a line from lib/format.ts (`fmtAmount`, `fmtCost`, `fmtLong`, `longLine` …), or plain text. */
@@ -47,13 +48,13 @@ function FullValue({ value }: { value: string }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-6">
-        <span className="text-caption text-fg-3">完整值</span>
+        <span className="text-caption text-fg-3">{t('完整值')}</span>
         <Button size="sm" variant="ghost" icon={state === 'copied' ? Check : Copy} onClick={() => void copy()} className="-my-1 -mr-1">
-          {state === 'copied' ? '已复制' : '复制'}
+          {state === 'copied' ? t('已复制') : t('复制')}
         </Button>
       </div>
       <p ref={text} className={cx('select-all text-table text-fg [overflow-wrap:anywhere]', numeric)}>{value}</p>
-      {state === 'failed' && <p role="status" className="text-caption text-fg-3">浏览器不允许自动复制，已选中，请按 Ctrl+C / ⌘C。</p>}
+      {state === 'failed' && <p role="status" className="text-caption text-fg-3">{t('浏览器不允许自动复制，已选中，请按 Ctrl+C / ⌘C。')}</p>}
     </div>
   )
 }
@@ -84,7 +85,7 @@ export function LongValue({ value, plain = false, className }: LongValueProps) {
   if (plain || !free) return <span ref={probe} title={full} className={cx(whole, className)}>{content}</span>
   return (
     <Popover
-      label="完整值"
+      label={t('完整值')}
       className="max-w-[min(28rem,calc(100vw-16px))]"
       trigger={(
         <button

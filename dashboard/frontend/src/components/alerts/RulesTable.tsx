@@ -10,6 +10,8 @@ import { UNAVAILABLE } from '@/lib/format'
 import { commonReason, conditionText, distanceView, kindLabel, ruleState, sourceInfo, type AlertRule } from '@/features/alerts/rules'
 import { StockLink, stockHref } from '@/components/stock'
 import { navPages } from '@/routes'
+import { t, tc } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** The plans page, when its package has landed (the link is shown only then). */
 export const PLANS_PATH = navPages.some((page) => page.path === '/plans') ? '/plans' : null
@@ -51,7 +53,7 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
     const view = distanceView(rule)
     return (
       <span title={view.title} className="inline-flex items-baseline justify-end gap-2">
-        <span className={view.now === null ? 'text-fg-3' : 'text-fg'}>{view.now ?? '不可用'}</span>
+        <span className={view.now === null ? 'text-fg-3' : 'text-fg'}>{view.now ?? t('不可用')}</span>
         {view.gap && <span className={view.tone === 'warn' ? 'text-warn' : 'text-fg-3'}>{view.gap}</span>}
       </span>
     )
@@ -59,7 +61,7 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
   const stateParts = (rule: AlertRule): { label: ReactNode; reason: ReactNode } => {
     const view = ruleState(rule, errored.has(rule.id), today)
     // 休市，不检查 says it all; its reason stays in the tip, as does one that stands under the table.
-    const own = view.detail && view.tone !== 'plain' && !view.label.startsWith('休市') && !(shared && view.tone === 'warn')
+    const own = view.detail && view.tone !== 'plain' && !view.label.startsWith(t('休市')) && !(shared && view.tone === 'warn')
     return {
       label: view.tone === 'plain'
         ? <span className="text-fg-2">{view.label}</span>
@@ -72,7 +74,7 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
     return <span className="inline-flex max-w-[18rem] flex-col items-start gap-0.5 whitespace-normal py-1">{label}{reason}</span>
   }
   const fired = (rule: AlertRule): { text: string; count: number | null; title?: string } => {
-    if (firesToday.state === 'loading') return { text: '…', count: null, title: '正在读取今天的触发记录' }
+    if (firesToday.state === 'loading') return { text: '…', count: null, title: t('正在读取今天的触发记录') }
     if (firesToday.state === 'unavailable') return { text: UNAVAILABLE, count: null, title: firesToday.reason }
     const count = firesToday.counts.get(rule.id) ?? 0
     return { text: String(count), count }
@@ -82,30 +84,30 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
     if (source.readOnly) {
       const link = planLink(source.planId)
       return link ? (
-        <Link to={link} className={cx('rounded-sm px-2 text-table text-accent hover:underline', touchArea, focusRing)}>查看计划</Link>
+        <Link to={link} className={cx('rounded-sm px-2 text-table text-accent hover:underline', touchArea, focusRing)}>{t('查看计划')}</Link>
       ) : (
-        <span className="px-2 text-table text-fg-3">由计划管理</span>
+        <span className="px-2 text-table text-fg-3">{t('由计划管理')}</span>
       )
     }
     const pending = busy.has(rule.id)
     return (
       <>
-        <Button size="sm" variant="ghost" disabledReason={readOnly} onClick={() => onEdit(rule)}>编辑</Button>
-        <Button size="sm" variant="ghost" disabledReason={readOnly} loading={pending} onClick={() => onToggle(rule)}>{rule.enabled ? '停用' : '启用'}</Button>
-        <Button size="sm" variant="ghost" disabledReason={readOnly} tipAlign="end" disabled={pending} onClick={() => onDelete(rule)}>删除</Button>
+        <Button size="sm" variant="ghost" disabledReason={readOnly} onClick={() => onEdit(rule)}>{t('编辑')}</Button>
+        <Button size="sm" variant="ghost" disabledReason={readOnly} loading={pending} onClick={() => onToggle(rule)}>{rule.enabled ? t('停用') : tc('action', '启用')}</Button>
+        <Button size="sm" variant="ghost" disabledReason={readOnly} tipAlign="end" disabled={pending} onClick={() => onDelete(rule)}>{t('删除')}</Button>
       </>
     )
   }
 
   const columns: Column<AlertRule>[] = [
-    { key: 'subject', header: '标的', render: subject, sortValue: (rule) => names(rule.ticker) ?? rule.ticker },
-    { key: 'kind', header: '类型', render: (rule) => kindLabel(rule.kind), sortValue: (rule) => rule.kind },
-    { key: 'condition', header: '条件', numeric: true, render: (rule) => conditionText(rule) },
-    { key: 'distance', header: '现价 / 距离', numeric: true, render: distance },
-    { key: 'source', header: '来源', hideUnder: 930, render: (rule) => sourceInfo(rule.source).label },
-    { key: 'state', header: '状态', hideBelow: 'md', wrap: true, render: state },
+    { key: 'subject', header: t('标的'), render: subject, sortValue: (rule) => names(rule.ticker) ?? rule.ticker },
+    { key: 'kind', header: t('类型'), render: (rule) => kindLabel(rule.kind), sortValue: (rule) => rule.kind },
+    { key: 'condition', header: t('条件'), numeric: true, render: (rule) => conditionText(rule) },
+    { key: 'distance', header: t('现价 / 距离'), numeric: true, render: distance },
+    { key: 'source', header: t('来源'), hideUnder: 930, render: (rule) => sourceInfo(rule.source).label },
+    { key: 'state', header: t('状态'), hideBelow: 'md', wrap: true, render: state },
     {
-      key: 'fired', header: '今日触发', numeric: true, hideUnder: 850,
+      key: 'fired', header: t('今日触发'), numeric: true, hideUnder: 850,
       render: (rule) => {
         const view = fired(rule)
         return <span className={view.count ? 'text-warn' : 'text-fg-3'} title={view.title}>{view.text}</span>
@@ -126,15 +128,15 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
             <div className={cx('text-table text-fg-2', numeric)}>{kindLabel(rule.kind)} {conditionText(rule)}</div>
           </div>
           <div className={cx('shrink-0 text-right text-table', numeric)} title={view.title}>
-            <div className={view.now === null ? 'text-fg-3' : 'text-fg'}>{view.now ?? '不可用'}</div>
+            <div className={view.now === null ? 'text-fg-3' : 'text-fg'}>{view.now ?? t('不可用')}</div>
             {view.gap && <div className={view.tone === 'warn' ? 'text-warn' : 'text-fg-3'}>{view.gap}</div>}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-caption text-fg-3">
           <Badge>{sourceInfo(rule.source).label}</Badge>
           {label}
-          {(count.count ?? 0) > 0 && <Badge tone="warn">今日触发 {count.count}</Badge>}
-          {count.count === null && <Badge title={count.title}>今日触发 {count.text}</Badge>}
+          {(count.count ?? 0) > 0 && <Badge tone="warn">{tx('今日触发 {count}', { count: count.count })}</Badge>}
+          {count.count === null && <Badge title={count.title}>{tx('今日触发 {text}', { text: count.text })}</Badge>}
         </div>
         {reason}
       </div>
@@ -143,7 +145,7 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
 
   return (
     <DataTable
-      caption="提醒规则"
+      caption={t('提醒规则')}
       columns={columns}
       rows={rules}
       rowKey={(rule) => String(rule.id)}
@@ -153,7 +155,7 @@ export function RulesTable({ rules, loading, names, firesToday, today, errored, 
       rowActions={actions}
       onRowClick={(rule) => navigate(stockHref(rule.ticker))}
       rowClassName={(rule) => (rule.enabled ? undefined : 'text-fg-3')}
-      footer={shared ? <span className="text-warn">暂停检查的原因：{shared}</span> : undefined}
+      footer={shared ? <span className="text-warn">{tx('暂停检查的原因：{shared}', { shared })}</span> : undefined}
     />
   )
 }

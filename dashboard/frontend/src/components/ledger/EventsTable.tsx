@@ -12,7 +12,7 @@ import {
 import { fmtAmount, fmtLong, fmtMoney, fmtPrice, fmtQty, UNAVAILABLE, type Shown } from '@/lib/format'
 import { instrumentKind } from '@/features/today/rows'
 import { canCorrect } from '@/features/ledger/correction'
-import { cardLine, eventCash, feeEstimated, markWarns, noteMarks, noteText, reversedIds, sortEvents, sourceLabel } from '@/features/ledger/events'
+import { cardLine, eventCash, feeEstimated, FEE_MARK, markText, markWarns, noteMarks, noteText, reversedIds, sortEvents, sourceLabel } from '@/features/ledger/events'
 import {
   ALL, NO_FILTER, filterCount, filterEvents, ledgerLines, ledgerTotals, type LedgerLine, type LedgerTotal,
 } from '@/features/ledger/filters'
@@ -22,11 +22,13 @@ import type { LedgerEvent } from '@/features/ledger/types'
 import { StockLink } from '@/components/stock'
 import { EventFilters } from './EventFilters'
 import { useEventFilter } from './useEventFilter'
+import { t, tc } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 const PAGE = 200
 
 /** The source without its detail, which the pointer still shows: CSV（csv-fills） is CSV. */
-const withoutDetail = (text: string) => text.replace(/（[^）]*）$/, '')
+const withoutDetail = (text: string) => text.replace(/（[^）]*）$| \([^)]*\)$/, '')
 
 const shortCard = (line: Shown): Shown => ({ ...line, text: withoutDetail(line.text) })
 
@@ -47,7 +49,7 @@ function Kind({ line, reversed }: { line: LedgerLine; reversed: boolean }) {
   return (
     <span className={cx('inline-flex items-center gap-1.5', line.part && 'pl-5 text-fg-3')}>
       {kindLabel(line.event.kind)}
-      {reversed && <Badge>已冲销</Badge>}
+      {reversed && <Badge>{t('已冲销')}</Badge>}
     </span>
   )
 }
@@ -73,13 +75,13 @@ function Price({ line }: { line: LedgerLine }) {
 function Subject({ event, names, lookup, code = true }: { event: LedgerEvent; names: Record<string, string>; lookup: Map<string, LedgerEvent>; /** The code after a name. */ code?: boolean }) {
   if (event.kind === 'reverse') {
     const target = event.target_id ? lookup.get(event.target_id) : undefined
-    return <span className="text-fg-2">{target ? `${target.date} ${kindLabel(target.kind)} ${target.ticker ?? ''}` : '一笔记录'}</span>
+    return <span className="text-fg-2">{target ? `${target.date} ${kindLabel(target.kind)} ${target.ticker ?? ''}` : t('一笔记录')}</span>
   }
-  if (event.kind === 'opening') return <span className="text-fg-2">{event.positions?.length ?? 0} 项持仓</span>
+  if (event.kind === 'opening') return <span className="text-fg-2">{tx('{count} 项持仓', { count: event.positions?.length ?? 0 })}</span>
   if (event.kind === 'fx') return <span className="text-fg-2">{event.currency} → {event.to_currency}</span>
   if (event.kind === 'transfer') return <span className="text-fg-2">{event.account} → {event.to_account}</span>
-  if (event.kind.startsWith('fund_')) return <span className="text-fg-2">基金合计</span>
-  if (!event.ticker) return <span className="text-fg-3">现金</span>
+  if (event.kind.startsWith('fund_')) return <span className="text-fg-2">{t('基金合计')}</span>
+  if (!event.ticker) return <span className="text-fg-3">{t('现金')}</span>
   const name = event.name ?? names[event.ticker]
   const named = Boolean(name) && name !== event.ticker
   return (
@@ -97,14 +99,14 @@ const isLong = (text: string) => text.replace(/[^\u2e80-\uffff]/g, '').length * 
 function NoteLine({ event, open, onToggle }: { event: LedgerEvent; open: boolean; onToggle: () => void }) {
   if (event.kind === 'reverse') return null
   // The estimated fee is marked in its own column.
-  const text = [noteText(event.note), ...noteMarks(event.note).filter((mark) => !mark.startsWith('费用为估算'))].filter(Boolean).join(' · ')
+  const text = [noteText(event.note), ...noteMarks(event.note).filter((mark) => !mark.startsWith(FEE_MARK)).map(markText)].filter(Boolean).join(' · ')
   if (!text) return null
   if (!isLong(text)) return <span title={text} className="block truncate text-caption text-fg-3">{text}</span>
   return (
     <button
       type="button"
       aria-expanded={open}
-      title={open ? '收起备注' : text}
+      title={open ? t('收起备注') : text}
       onClick={onToggle}
       className={cx('flex min-w-0 max-w-full items-center gap-0.5 rounded-sm text-left text-caption text-fg-3 hover:text-fg-2 coarse:min-h-8', focusRing)}
     >
@@ -120,7 +122,7 @@ function FullNote({ event }: { event: LedgerEvent }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-fg-2">
       {text && <p className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{text}</p>}
-      {noteMarks(event.note).map((mark) => <Badge key={mark} tone={markWarns(mark) ? 'warn' : 'neutral'}>{mark}</Badge>)}
+      {noteMarks(event.note).map((mark) => <Badge key={mark} tone={markWarns(mark) ? 'warn' : 'neutral'}>{markText(mark)}</Badge>)}
     </div>
   )
 }
@@ -137,7 +139,7 @@ const Pair = ({ from, to }: { from: ReactNode; to: ReactNode }) => (
 /** The cash effect seen from `side` (the filtered account); 不可用 when a cash event lacks its figures. */
 function Amount({ event, side }: { event: LedgerEvent; side: string | null }) {
   const effect = eventCash(event, side)
-  if (event.kind === 'fund_value') return <span className="text-fg-2">估值 {cash(event.amount, 'CNY')}</span>
+  if (event.kind === 'fund_value') return <span className="text-fg-2">{tx('估值 {cash}', { cash: cash(event.amount, 'CNY') })}</span>
   if (effect.amount === null) return CASH_KINDS.has(event.kind) ? <span className="text-fg-3">{UNAVAILABLE}</span> : null
   const main = WORKED_OUT.has(event.kind)
     ? <LongValue value={fmtAmount(effect.amount, effect.currency ?? 'CNY', { signed: true })} />
@@ -149,9 +151,15 @@ function Amount({ event, side }: { event: LedgerEvent; side: string | null }) {
 type Fold = Extract<LedgerLine, { type: 'fold' }>
 
 /** "2026-11-03 至 2026-12-22": the days of a folded run, whatever the order shown. */
-function foldDays({ events }: Fold): string {
+function foldDays(fold: Fold): string {
+  const [first, last] = foldEnds(fold)
+  return t('{first} 至 {last}', { first, last })
+}
+
+/** The earliest and the latest day of a folded run. */
+function foldEnds({ events }: Fold): [string, string] {
   const [first, last] = [events[0].date, events[events.length - 1].date]
-  return first <= last ? `${first} 至 ${last}` : `${last} 至 ${first}`
+  return first <= last ? [first, last] : [last, first]
 }
 
 function FoldButton({ fold, onToggle }: { fold: Fold; onToggle: () => void }) {
@@ -163,7 +171,7 @@ function FoldButton({ fold, onToggle }: { fold: Fold; onToggle: () => void }) {
       className={cx('-ml-1 inline-flex items-center gap-1 rounded-sm px-1 text-fg-2 hover:text-fg coarse:min-h-11', focusRing)}
     >
       <ChevronRight size={14} aria-hidden className={cx('shrink-0 text-fg-3 transition-transform duration-[120ms]', fold.open && 'rotate-90')} />
-      连续 {fold.events.length} 次更新
+      {tx('连续 {count} 次更新', { count: fold.events.length })}
     </button>
   )
 }
@@ -172,15 +180,15 @@ function FoldButton({ fold, onToggle }: { fold: Fold; onToggle: () => void }) {
 function FoldAmount({ fold }: { fold: Fold }) {
   const ends = [fold.events[0], fold.events[fold.events.length - 1]]
   if (ends[0].date > ends[1].date) ends.reverse()
-  return <span className="text-fg-2"><Pair from={<>估值 {cash(ends[0].amount, 'CNY')}</>} to={cash(ends[1].amount, 'CNY')} /></span>
+  return <span className="text-fg-2"><Pair from={<>{tx('估值 {cash}', { cash: cash(ends[0].amount, 'CNY') })}</>} to={cash(ends[1].amount, 'CNY')} /></span>
 }
 
 function TotalsNote({ skipped }: { skipped: number }) {
   return (
-    <MethodNote label="合计口径">
-      <p>按原币把列出的全部记录逐笔相加，没有折算；没显示完的和折叠起来的也算在内。</p>
-      <p>买入、卖出是成交金额，不含费用；费用是交易、基金申赎的费用和单独记录的费用；基金申购、赎回的本金不计入买入卖出。</p>
-      <p>已冲销的记录和冲销本身不计入。{skipped > 0 ? `这次有 ${skipped} 笔。` : ''}</p>
+    <MethodNote label={t('合计口径')}>
+      <p>{t('按原币把列出的全部记录逐笔相加，没有折算；没显示完的和折叠起来的也算在内。')}</p>
+      <p>{t('买入、卖出是成交金额，不含费用；费用是交易、基金申赎的费用和单独记录的费用；基金申购、赎回的本金不计入买入卖出。')}</p>
+      <p>{tx('已冲销的记录和冲销本身不计入。{skippedPart}', { skippedPart: skipped > 0 ? t('这次有 {skipped} 笔。', { skipped }) : '' })}</p>
     </MethodNote>
   )
 }
@@ -191,16 +199,16 @@ function Totals({ totals }: { totals: LedgerTotal[] }) {
     <span key={label} className="whitespace-nowrap">{label} <span className="text-fg"><LongValue value={fmtAmount(value, currency)} /></span></span>
   ))
   return (
-    <dl aria-label="合计" className="flex min-w-0 flex-col gap-1">
+    <dl aria-label={t('合计')} className="flex min-w-0 flex-col gap-1">
       {totals.map((total) => (
         <div key={total.currency} className="flex items-baseline gap-x-4">
           <dt className="w-8 shrink-0 text-fg-3">{total.currency}</dt>
           <dd className="flex min-w-0 flex-wrap gap-x-5 gap-y-0.5">
-            {figure('买入', total.buy, total.currency)}
-            {figure('卖出', total.sell, total.currency)}
-            {figure('费用', total.fees, total.currency)}
-            {figure('分红利息', total.income, total.currency)}
-            {[total.buy, total.sell, total.fees, total.income].every((value) => decSign(value) === 0) && <span className="text-fg-3">费用为 0</span>}
+            {figure(t('买入'), total.buy, total.currency)}
+            {figure(t('卖出'), total.sell, total.currency)}
+            {figure(t('费用'), total.fees, total.currency)}
+            {figure(t('分红利息'), total.income, total.currency)}
+            {[total.buy, total.sell, total.fees, total.income].every((value) => decSign(value) === 0) && <span className="text-fg-3">{t('费用为 0')}</span>}
           </dd>
         </div>
       ))}
@@ -259,27 +267,27 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
   const kindCell = (line: LedgerLine) => <Kind line={line} reversed={line.type === 'event' && reversed.has(line.event.id)} />
   const columns: Column<LedgerLine>[] = [
     {
-      key: 'date', label: '日期', width: 104,
+      key: 'date', label: t('日期'), width: 104,
       header: (
         <button
           type="button"
-          title={order === 'desc' ? '新的在前，点一下改成旧的在前' : '旧的在前，点一下改成新的在前'}
-          aria-label={`日期，${order === 'desc' ? '新的在前' : '旧的在前'}`}
+          title={order === 'desc' ? t('新的在前，点一下改成旧的在前') : t('旧的在前，点一下改成新的在前')}
+          aria-label={t('日期，{orderPart}', { orderPart: order === 'desc' ? t('新的在前') : t('旧的在前') })}
           onClick={() => set({ order: order === 'desc' ? 'asc' : 'desc' })}
           className={cx('-mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-fg', focusRing)}
         >
-          日期 {order === 'desc' ? <ArrowDown size={12} aria-hidden /> : <ArrowUp size={12} aria-hidden />}
+          {t('日期')}{' '}{order === 'desc' ? <ArrowDown size={12} aria-hidden /> : <ArrowUp size={12} aria-hidden />}
         </button>
       ),
       render: (line) => {
         if (line.type === 'event') return <span className={cx(numeric, line.part && 'text-fg-3')}>{line.event.date}</span>
-        const [from, to] = foldDays(line).split(' 至 ')
-        return <span className={cx('inline-flex flex-col py-1', numeric)}><span>{from}</span><span>至 {to.slice(0, 4) === from.slice(0, 4) ? to.slice(5) : to}</span></span>
+        const [from, to] = foldEnds(line)
+        return <span className={cx('inline-flex flex-col py-1', numeric)}><span>{from}</span><span>{tx('至 {toPart}', { toPart: to.slice(0, 4) === from.slice(0, 4) ? to.slice(5) : to })}</span></span>
       },
     },
-    { key: 'kind', header: '类型', hideUnder: SOURCE_APART, render: kindCell },
+    { key: 'kind', header: t('类型'), hideUnder: SOURCE_APART, render: kindCell },
     {
-      key: 'origin', header: '类型 / 来源', onlyUnder: SOURCE_APART,
+      key: 'origin', header: t('类型 / 来源'), onlyUnder: SOURCE_APART,
       render: (line) => (
         <span className="flex flex-col items-start">
           {kindCell(line)}
@@ -287,9 +295,9 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
         </span>
       ),
     },
-    { key: 'account', header: '账户', hideBelow: 'md', hideUnder: 760, render: (line) => <span className="text-fg-2">{line.type === 'fold' ? line.account : line.event.account ?? ''}</span> },
+    { key: 'account', header: t('账户'), hideBelow: 'md', hideUnder: 760, render: (line) => <span className="text-fg-2">{line.type === 'fold' ? line.account : line.event.account ?? ''}</span> },
     {
-      key: 'subject', header: '标的',
+      key: 'subject', header: t('标的'),
       render: (line) => (line.type === 'fold' ? <FoldButton fold={line} onToggle={() => setOpen((current) => toggled(current, line.key))} /> : (
         <div className={cx('max-w-[17rem] min-[1500px]:max-w-[24rem]', noteText(line.event.note) || noteMarks(line.event.note).length ? 'py-1.5' : undefined)}>
           <Subject event={line.event} names={names} lookup={lookup} />
@@ -297,10 +305,10 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
         </div>
       )),
     },
-    { key: 'quantity', header: '数量', numeric: true, hideUnder: APART, render: (line) => <Quantity line={line} /> },
-    { key: 'price', header: '价格', numeric: true, hideUnder: APART, render: (line) => <Price line={line} /> },
+    { key: 'quantity', header: t('数量'), numeric: true, hideUnder: APART, render: (line) => <Quantity line={line} /> },
+    { key: 'price', header: t('价格'), numeric: true, hideUnder: APART, render: (line) => <Price line={line} /> },
     {
-      key: 'trade', header: '数量 / 价格', numeric: true, onlyUnder: APART,
+      key: 'trade', header: t('数量 / 价格'), numeric: true, onlyUnder: APART,
       render: (line) => (
         <span className="inline-flex flex-col items-end">
           <Quantity line={line} />
@@ -309,22 +317,22 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
       ),
     },
     {
-      key: 'amount', header: side ? `金额（${side} 视角，原币）` : '金额（原币）', numeric: true,
+      key: 'amount', header: side ? t('金额（{side} 视角，原币）', { side }) : t('金额（原币）'), numeric: true,
       render: (line) => (line.type === 'fold' ? <FoldAmount fold={line} /> : <Amount event={line.event} side={side} />),
     },
     {
-      key: 'fee', header: '费用', numeric: true, hideBelow: 'sm', hideUnder: 820,
+      key: 'fee', header: t('费用'), numeric: true, hideBelow: 'sm', hideUnder: 820,
       render: (line) => {
         const e = line.type === 'event' ? line.event : null
         return e?.fee && ['buy', 'sell', 'fund_buy', 'fund_sell'].includes(e.kind) ? (
           <span className="inline-flex items-center justify-end gap-1">
-            {feeEstimated(e) && <Badge tone="warn" title="按费率估算，不是成交单上的费用">估算</Badge>}
+            {feeEstimated(e) && <Badge tone="warn" title={t('按费率估算，不是成交单上的费用')}>{t('估算')}</Badge>}
             {cash(e.fee, e.kind.startsWith('fund') ? 'CNY' : e.currency ?? 'CNY')}
           </span>
         ) : ''
       },
     },
-    { key: 'source', header: '来源', hideUnder: SOURCE_APART, render: (line) => <Source line={line} className="text-fg-2" /> },
+    { key: 'source', header: t('来源'), hideUnder: SOURCE_APART, render: (line) => <Source line={line} className="text-fg-2" /> },
   ]
 
   const actions = (line: LedgerLine) => {
@@ -335,10 +343,10 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
     return (
       <>
         {onCorrect && canCorrect(e) && (
-          <Button size="sm" variant="ghost" icon={PencilLine} disabledReason={writeBlocked} tipAlign="end" onClick={() => onCorrect(e)} aria-label={`更正 ${what}`}>更正</Button>
+          <Button size="sm" variant="ghost" icon={PencilLine} disabledReason={writeBlocked} tipAlign="end" onClick={() => onCorrect(e)} aria-label={t('更正 {what}', { what })}>{t('更正')}</Button>
         )}
         {onReverse && (
-          <Button size="sm" variant="ghost" icon={Undo2} loading={reversing === e.id} disabledReason={writeBlocked} tipAlign="end" onClick={() => onReverse(e)} aria-label={`冲销 ${what}`}>冲销</Button>
+          <Button size="sm" variant="ghost" icon={Undo2} loading={reversing === e.id} disabledReason={writeBlocked} tipAlign="end" onClick={() => onReverse(e)} aria-label={t('冲销 {what}', { what })}>{tc('action', '冲销')}</Button>
         )}
       </>
     )
@@ -347,7 +355,7 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
   const more = (line: LedgerLine) => {
     const items = actions(line)
     return items && (
-      <Popover align="end" label="更正或冲销" className="p-1" trigger={<IconButton icon={MoreHorizontal} label="更正或冲销" size="sm" tipAlign="end" className="-my-1.5 -mr-1.5" />}>
+      <Popover align="end" label={t('更正或冲销')} className="p-1" trigger={<IconButton icon={MoreHorizontal} label={t('更正或冲销')} size="sm" tipAlign="end" className="-my-1.5 -mr-1.5" />}>
         {(close) => <div className="flex gap-1" onClick={() => close()}>{items}</div>}
       </Popover>
     )
@@ -360,9 +368,9 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
   return (
     <div className="flex flex-col gap-3">
       <EventFilters filter={{ ...filter, order }} onChange={set} accounts={accounts} kinds={kinds} today={today} />
-      <Panel padding="none" aria-label="流水">
+      <Panel padding="none" aria-label={t('流水')}>
         <DataTable
-          caption="账本流水"
+          caption={t('账本流水')}
           columns={columns}
           rows={shown}
           rowKey={(line) => line.key}
@@ -395,8 +403,8 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
               <div className={cx('flex items-center justify-between gap-2 text-caption text-fg-3', numeric)}>
                 <p className="min-w-0">
                   <LongValue value={shortCard(cardLine(line.event))} />
-                  {feeEstimated(line.event) && <Badge tone="warn" className="ml-2">费用估算</Badge>}
-                  {reversed.has(line.event.id) && <Badge className="ml-2">已冲销</Badge>}
+                  {feeEstimated(line.event) && <Badge tone="warn" className="ml-2">{t('费用估算')}</Badge>}
+                  {reversed.has(line.event.id) && <Badge className="ml-2">{t('已冲销')}</Badge>}
                 </p>
                 {more(line)}
               </div>
@@ -404,18 +412,18 @@ export function EventsTable({ events, accounts, names, today, loading = false, o
             </div>
           ))}
           empty={filtering
-            ? <EmptyState title="没有符合筛选的记录" action={<Button size="sm" onClick={() => set(NO_FILTER)}>清除筛选</Button>} />
-            : <EmptyState title="还没有已确认的记录" description="记一笔并确认后，流水会出现在这里。" />}
+            ? <EmptyState title={t('没有符合筛选的记录')} action={<Button size="sm" onClick={() => set(NO_FILTER)}>{t('清除筛选')}</Button>} />
+            : <EmptyState title={t('还没有已确认的记录')} description={t('记一笔并确认后，流水会出现在这里。')} />}
           footer={filtered.length ? (
             <div className={cx('flex flex-col gap-2', numeric)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex flex-wrap items-baseline gap-x-3">
-                  共 {filtered.length} 笔 · {first === last ? first : `${first} 至 ${last}`}
+                  {tx('共 {count} 笔 · {firstPart}', { count: filtered.length, firstPart: first === last ? first : t('{first} 至 {last}', { first, last }) })}
                   {totals.length > 0 && <TotalsNote skipped={skipped} />}
                 </span>
                 {behind > 0 && (
                   <Button size="sm" variant="ghost" onClick={() => setLimit((value) => value + PAGE * 5)}>
-                    显示{order === 'desc' ? '更早' : '更晚'}的（还有 {behind} 笔）
+                    {tx('显示{orderPart}的（还有 {behind} 笔）', { orderPart: order === 'desc' ? t('更早') : t('更晚'), behind })}
                   </Button>
                 )}
               </div>

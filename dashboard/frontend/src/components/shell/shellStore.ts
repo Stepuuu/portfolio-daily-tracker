@@ -3,6 +3,7 @@
 import { create } from 'zustand'
 import type { EntryDraft } from '@/components/ledger/EntryDialog'
 import { parseTicker } from '@/features/ledger/entry'
+import { t } from '@/lib/i18n'
 
 /**
  * What 问助手 puts in the assistant's input for an instrument: "关于 SHA:600519：", with the exchange code
@@ -13,7 +14,7 @@ import { parseTicker } from '@/features/ledger/entry'
  */
 export function assistantPrefillFor(ticker: string | null | undefined): string | undefined {
   const code = parseTicker(ticker)
-  return code ? `关于 ${code}：` : undefined
+  return code ? t('关于 {code}：', { code }) : undefined
 }
 
 interface ShellState {

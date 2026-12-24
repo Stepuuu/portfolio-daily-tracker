@@ -10,6 +10,7 @@ import { instrumentKind } from '../today/rows.ts'
 import { feeEstimated, noteText, reversedIds } from './events.ts'
 import { kindLabel } from './kinds.ts'
 import type { LedgerAccount, LedgerEvent, LedgerState, PlanCheckItem, PlanRelation, Proposal } from './types.ts'
+import { t } from '../../lib/i18n.ts'
 
 const CURRENCY_ORDER = ['CNY', 'HKD', 'USD']
 
@@ -25,7 +26,7 @@ function cash(amount: string | undefined, currency: string | undefined): Shown {
 
 /** "费用 5.01", "费用 5.01（估算）" when the fee booked was the estimate. */
 function feeText(event: LedgerEvent, pick: ShownPick): string {
-  return `费用 ${pick(cash(event.fee ?? '0', event.kind.startsWith('fund_') ? 'CNY' : event.currency))}${feeEstimated(event) ? '（估算）' : ''}`
+  return t('费用 {pick}{feeEstimatedPart}', { pick: pick(cash(event.fee ?? '0', event.kind.startsWith('fund_') ? 'CNY' : event.currency)), feeEstimatedPart: feeEstimated(event) ? t('（估算）') : '' })
 }
 
 /** "示例宽基 SHA:DEMO", or the ticker alone when the name is the ticker. */
@@ -53,7 +54,7 @@ export function eventLine(
     case 'sell': {
       const currency = event.currency ?? 'CNY'
       const price = fmtLong(event.price, (value) => fmtPrice(value, currency, 'stock', { symbol: true, exact: true }))
-      body = [kind, subject, `${qty(event.quantity)} 股 @ ${pick(price)}`].join(' ')
+      body = [kind, subject, t('{qty} 股 @ {pick}', { qty: qty(event.quantity), pick: pick(price) })].join(' ')
       body += ` · ${feeText(event, pick)}`
       break
     }
@@ -64,29 +65,29 @@ export function eventLine(
       body = `${kind} ${pick(cash(event.amount, event.currency))} → ${pick(cash(event.received_amount, event.to_currency))}`
       break
     case 'split':
-      body = [kind, subject, `比例 ${qty(event.ratio)}`].join(' ')
+      body = [kind, subject, t('比例 {qty}', { qty: qty(event.ratio) })].join(' ')
       break
     case 'fund_buy':
     case 'fund_sell':
       body = `${kind} ${pick(cash(event.amount, 'CNY'))} · ${feeText(event, pick)}`
       break
     case 'fund_value':
-      body = `${kind} 调整为 ${pick(cash(event.amount, 'CNY'))}`
+      body = t('{kind} 调整为 {pick}', { kind, pick: pick(cash(event.amount, 'CNY')) })
       break
     case 'opening': {
       const count = event.positions?.length ?? 0
-      body = `${kind} ${account}${count ? ` · ${count} 项持仓` : ''}`
+      body = `${kind} ${account}${count ? t(' · {count} 项持仓', { count }) : ''}`
       break
     }
     case 'reverse': {
       const target = event.target_id ? lookup?.(event.target_id) : undefined
-      body = target ? `${kind}：${eventLine(target, undefined, names, pick)}` : `${kind}一笔记录`
+      body = target ? t('{kind}：{eventLine}', { kind, eventLine: eventLine(target, undefined, names, pick) }) : t('{kind}一笔记录', { kind })
       break
     }
     default:
       body = [kind, subject, pick(cash(event.amount, event.currency))].filter(Boolean).join(' ')
   }
-  if (event.fx_rate && event.currency && event.currency !== 'CNY') body += ` · 汇率 ${pick(fmtLong(event.fx_rate, String))}`
+  if (event.fx_rate && event.currency && event.currency !== 'CNY') body += t(' · 汇率 {pick}', { pick: pick(fmtLong(event.fx_rate, String)) })
   const tail = ['transfer', 'opening', 'reverse'].includes(event.kind) || !account ? '' : ` · ${account}`
   const words = event.kind !== 'reverse' ? noteText(event.note) : ''
   const note = words ? ` · ${words}` : ''
@@ -103,15 +104,15 @@ export function eventLineShown(
 /** "3 笔待入账 · 跳过 1 笔重复记录", or the receipt "已入账 3 笔 · 版本 12". */
 export function proposalStatus(proposal: Pick<Proposal, 'events' | 'duplicates' | 'receipt'>): string {
   const receipt = proposal.receipt
-  const head = receipt ? `已入账 ${receipt.applied} 笔 · 版本 ${receipt.revision}` : `${proposal.events.length} 笔待入账`
+  const head = receipt ? t('已入账 {applied} 笔 · 版本 {revision}', { applied: receipt.applied, revision: receipt.revision }) : t('{count} 笔待入账', { count: proposal.events.length })
   const duplicates = receipt ? receipt.duplicates : proposal.duplicates
-  return duplicates ? `${head} · 跳过 ${duplicates} 笔重复记录` : head
+  return duplicates ? t('{head} · 跳过 {duplicates} 笔重复记录', { head, duplicates }) : head
 }
 
 /** The toast after a confirmation: "已入账 1 笔 · 版本 12". */
 export function receiptMessage(receipt: { applied: number; revision: number; duplicates: number }): string {
-  const head = `已入账 ${receipt.applied} 笔 · 版本 ${receipt.revision}`
-  return receipt.duplicates ? `${head} · 跳过 ${receipt.duplicates} 笔重复记录` : head
+  const head = t('已入账 {applied} 笔 · 版本 {revision}', { applied: receipt.applied, revision: receipt.revision })
+  return receipt.duplicates ? t('{head} · 跳过 {duplicates} 笔重复记录', { head, duplicates: receipt.duplicates }) : head
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -150,7 +151,7 @@ function accountRows(before: LedgerAccount | undefined, after: LedgerAccount | u
   }
   const units = [...new Set([...Object.keys(before?.cash_balances ?? {}), ...Object.keys(after?.cash_balances ?? {})])].sort(byCurrency)
   for (const unit of units) {
-    push({ key: `cash:${unit}`, label: `${unit} 现金`, before: own(before?.cash_balances, unit) ?? null,
+    push({ key: `cash:${unit}`, label: t('{unit} 现金', { unit }), before: own(before?.cash_balances, unit) ?? null,
       after: own(after?.cash_balances, unit) ?? null, format: 'money', currency: unit })
   }
   const tickers = [...new Set([...Object.keys(before?.positions ?? {}), ...Object.keys(after?.positions ?? {})])]
@@ -161,17 +162,17 @@ function accountRows(before: LedgerAccount | undefined, after: LedgerAccount | u
     const currency = next?.currency ?? prev?.currency ?? 'CNY'
     const label = name !== ticker ? name : ticker
     const detail = name !== ticker ? ticker : undefined
-    push({ key: `qty:${ticker}`, label: `${label} 数量`, detail, before: prev?.quantity ?? null, after: next?.quantity ?? null,
+    push({ key: `qty:${ticker}`, label: t('{label} 数量', { label }), detail, before: prev?.quantity ?? null, after: next?.quantity ?? null,
       format: 'quantity', currency })
-    push({ key: `cost:${ticker}`, label: `${label} 单位成本`, detail, before: prev?.cost_price ?? null,
+    push({ key: `cost:${ticker}`, label: t('{label} 单位成本', { label }), detail, before: prev?.cost_price ?? null,
       after: next?.cost_price ?? null, format: 'price', currency })
   }
-  push({ key: 'contributed', label: '累计净投入', before: before?.contributed_cny ?? null, after: after?.contributed_cny ?? null,
+  push({ key: 'contributed', label: t('累计净投入'), before: before?.contributed_cny ?? null, after: after?.contributed_cny ?? null,
     format: 'money', currency: 'CNY' })
-  push({ key: 'fund', label: '基金估值', before: before?.fund_cny ?? null, after: after?.fund_cny ?? null, format: 'money', currency: 'CNY' })
+  push({ key: 'fund', label: t('基金估值'), before: before?.fund_cny ?? null, after: after?.fund_cny ?? null, format: 'money', currency: 'CNY' })
   const realized = [...new Set([...Object.keys(before?.realized ?? {}), ...Object.keys(after?.realized ?? {})])].sort(byCurrency)
   for (const unit of realized) {
-    push({ key: `realized:${unit}`, label: `已实现盈亏 ${unit}`, before: own(before?.realized, unit) ?? null,
+    push({ key: `realized:${unit}`, label: t('已实现盈亏 {unit}', { unit }), before: own(before?.realized, unit) ?? null,
       after: own(after?.realized, unit) ?? null, format: 'money', currency: unit })
   }
   return rows
@@ -195,7 +196,7 @@ export function changeRows(proposal: { before: LedgerState; after: LedgerState }
  */
 export function changeFigure(row: ChangeRow, side: 'before' | 'after'): Shown {
   const value = row[side]
-  if (value === null) return { text: '无' }
+  if (value === null) return { text: t('无') }
   if (row.format === 'quantity') return fmtLong(value, fmtQty)
   if (row.format === 'price') return costFigure(value, row[side === 'before' ? 'after' : 'before'], row)
   return fmtLong(value, (v) => fmtMoney(v, row.currency, { exact: true }))
@@ -215,7 +216,7 @@ export function changeValue(row: ChangeRow, side: 'before' | 'after'): string {
 }
 
 /** What the web says of a proposal the Feishu card made: it is confirmed there, never here. */
-export const CARD_ONLY = '在飞书卡片上确认：这份方案来自飞书卡片，卡片确认后会更新清单并生成日报。这里只能放弃它。'
+export const CARD_ONLY = t('在飞书卡片上确认：这份方案来自飞书卡片，卡片确认后会更新清单并生成日报。这里只能放弃它。')
 
 /** Why this proposal is confirmed elsewhere (the Feishu card), or null when it is confirmed here. */
 export function confirmElsewhere(proposal: { confirm_on?: string; receipt?: unknown }): string | null {
@@ -251,68 +252,68 @@ const NEGATIVE_CASH = /^(.+) (CNY|HKD|USD): negative cash (-?[\d.]+)$/
 /** The ledger's warnings in Chinese (it writes the negative-cash one in English). */
 export function warningText(warning: string): string {
   const match = NEGATIVE_CASH.exec(warning)
-  if (match) return `${match[1]} 的 ${match[2]} 现金将为负数：${fmtMoney(match[3], match[2], { exact: true })}`
+  if (match) return t('{match} 的 {match2} 现金将为负数：{match3}', { match: match[1], match2: match[2], match3: fmtMoney(match[3], match[2], { exact: true }) })
   return warning
 }
 
 // The ledger's own refusals (core/ledger.py, backend/api/ledger.py) are English; every one has its Chinese
 // text here (a test reads both sources and fails on a message without one). Chinese messages pass through.
 const LEDGER_ERRORS: [RegExp, (match: RegExpExecArray) => string][] = [
-  [/^Insufficient native cash/, () => '现金不足：勾选“允许融资”可记为负余额，或减少数量'],
-  [/^Cannot sell more shares than held/, () => '卖出数量超过持仓'],
-  [/^Trade currency does not match/, () => '币种与标的所在市场不符'],
-  [/^Split requires an existing position/, () => '拆股/送转需要该账户已有这只标的'],
-  [/^Transfer requires a different existing destination/, () => '转入账户必须是另一个已有账户'],
-  [/^FX exchange requires two different currencies/, () => '换汇需要两种不同的币种'],
-  [/^Insufficient CNY cash for fund purchase/, () => '人民币现金不足，无法申购；勾选“允许融资”可记为负余额'],
-  [/^Fund redemption exceeds recorded fund value/, () => '赎回金额超过记录的基金估值，请先调整基金估值'],
-  [/^Aggregate fund values use CNY/, () => '基金估值只能按人民币记录'],
-  [/^Aggregate fund transactions use CNY/, () => '基金申购和赎回只能按人民币记录'],
-  [/^Reversal target is missing/, () => '要冲销的记录不存在、已被冲销，或本身就是一笔冲销'],
-  [/^Reversal must follow the original event/, () => '冲销的日期不能早于原记录'],
-  [/^Account already exists: (.*)$/, (m) => `已有账户「${m[1]}」，期初余额只能建立一次`],
-  [/^Create an opening balance for account: (.*)$/, (m) => `账户「${m[1]}」还没有期初余额`],
-  [/^Duplicate opening position/, () => '期初持仓中同一标的出现了两次'],
-  [/^The ledger changed after this preview/, () => '账本在预览之后有了变化，请重新预览后再确认'],
-  [/^The ledger changed while this proposal was prepared/, () => '准备方案时账本有了变化，请重新生成方案'],
-  [/^An external ID already exists with different content/, () => '有流水号相同但内容不同的已入账记录，本次没有导入'],
-  [/^Use an exchange-qualified ticker/, () => '代码需带交易所前缀，如 SHA:600519、HKG:00700、NASDAQ:AAPL'],
-  [/^Date must be YYYY-MM-DD|^Invalid calendar date/, () => '日期格式应为 YYYY-MM-DD'],
-  [/^An explicit numeric amount is required/, () => '金额需要填写数字'],
-  [/^Invalid numeric amount/, () => '金额不是有效的数字'],
-  [/^Amount must be finite and within supported bounds/, () => '金额超出可记录的范围'],
-  [/^Amount has excessive decimal precision/, () => '金额的小数位数过多'],
-  [/^Amount has an invalid sign/, () => '金额的正负不对：这里需要大于 0（或不小于 0）的数'],
-  [/^Currency must be CNY, HKD or USD/, () => '币种只能是 CNY、HKD 或 USD'],
-  [/^(\S+) is required \(maximum 240 characters\)/, (m) => `${FIELD_LABEL[m[1]] ?? m[1]}不能为空，最多 240 个字符`],
-  [/^Each event must be an object/, () => '每一笔记录都必须是一个对象，请刷新页面后重试'],
-  [/^Unknown event fields: ?(.*)$/, (m) => `记录中有账本不认识的字段${m[1] ? `：${m[1]}` : ''}`],
-  [/^allow_margin must be a boolean/, () => '“允许融资”只能是或否'],
-  [/^Unsupported event kind/, () => '账本不支持这种记录类型'],
-  [/^cash_balances must be an object/, () => '期初现金的格式不对'],
-  [/^positions must be an array/, () => '期初持仓最多 1000 行'],
-  [/^Invalid opening position fields/, () => '期初持仓只能填写代码、名称、数量和单位成本'],
-  [/^Event is too large/, () => '这笔记录过大，无法入账'],
-  [/^Submit between 1 and 1000 events per proposal/, () => '一份方案需包含 1 到 1000 笔记录'],
-  [/^Proposal not found/, () => '方案不存在或已被放弃'],
-  [/^No dated holdings found/, () => '没有找到这个日期或之前的旧持仓文件，请手动建立期初余额'],
-  [/^Legacy cash disagrees with CNY cash_balances/, () => '旧持仓文件中的现金与人民币现金余额不一致，请先核对后再迁移'],
-  [/^Use the standard CSV template/, () => '请使用标准 CSV 模板，并为每一行填写流水号（external_id 列）'],
-  [/^CSV must be UTF-8 text/, () => 'CSV 需为 UTF-8 编码且小于 2 MB'],
-  [/^CSV requires unique column headers/, () => 'CSV 的列名有重复，请让每一列的表头各不相同'],
-  [/^CSV row (\S+) needs an external_id/, (m) => `CSV 第 ${m[1]} 行缺少流水号（external_id 列）`],
-  [/^CSV row (\S+) has the wrong number of columns/, (m) => `CSV 第 ${m[1]} 行的列数不对`],
-  [/^Use the opening or reversal preview for these event types/, () => '期初余额和冲销不能从 CSV 导入，请在账本页分别建立'],
-  [/^Import at most 1000 CSV rows at a time/, () => '一次最多导入 1000 行 CSV'],
-  [/^Write both the thesis and the conditions/, () => '请同时写下投资逻辑和判断失效的条件'],
-  [/^Demo mode is read-only/, () => '演示模式只读，不能修改账本'],
+  [/^Insufficient native cash/, () => t('现金不足：勾选“允许融资”可记为负余额，或减少数量')],
+  [/^Cannot sell more shares than held/, () => t('卖出数量超过持仓')],
+  [/^Trade currency does not match/, () => t('币种与标的所在市场不符')],
+  [/^Split requires an existing position/, () => t('拆股/送转需要该账户已有这只标的')],
+  [/^Transfer requires a different existing destination/, () => t('转入账户必须是另一个已有账户')],
+  [/^FX exchange requires two different currencies/, () => t('换汇需要两种不同的币种')],
+  [/^Insufficient CNY cash for fund purchase/, () => t('人民币现金不足，无法申购；勾选“允许融资”可记为负余额')],
+  [/^Fund redemption exceeds recorded fund value/, () => t('赎回金额超过记录的基金估值，请先调整基金估值')],
+  [/^Aggregate fund values use CNY/, () => t('基金估值只能按人民币记录')],
+  [/^Aggregate fund transactions use CNY/, () => t('基金申购和赎回只能按人民币记录')],
+  [/^Reversal target is missing/, () => t('要冲销的记录不存在、已被冲销，或本身就是一笔冲销')],
+  [/^Reversal must follow the original event/, () => t('冲销的日期不能早于原记录')],
+  [/^Account already exists: (.*)$/, (m) => t('已有账户「{m}」，期初余额只能建立一次', { m: m[1] })],
+  [/^Create an opening balance for account: (.*)$/, (m) => t('账户「{m}」还没有期初余额', { m: m[1] })],
+  [/^Duplicate opening position/, () => t('期初持仓中同一标的出现了两次')],
+  [/^The ledger changed after this preview/, () => t('账本在预览之后有了变化，请重新预览后再确认')],
+  [/^The ledger changed while this proposal was prepared/, () => t('准备方案时账本有了变化，请重新生成方案')],
+  [/^An external ID already exists with different content/, () => t('有流水号相同但内容不同的已入账记录，本次没有导入')],
+  [/^Use an exchange-qualified ticker/, () => t('代码需带交易所前缀，如 SHA:600519、HKG:00700、NASDAQ:AAPL')],
+  [/^Date must be YYYY-MM-DD|^Invalid calendar date/, () => t('日期格式应为 YYYY-MM-DD')],
+  [/^An explicit numeric amount is required/, () => t('金额需要填写数字')],
+  [/^Invalid numeric amount/, () => t('金额不是有效的数字')],
+  [/^Amount must be finite and within supported bounds/, () => t('金额超出可记录的范围')],
+  [/^Amount has excessive decimal precision/, () => t('金额的小数位数过多')],
+  [/^Amount has an invalid sign/, () => t('金额的正负不对：这里需要大于 0（或不小于 0）的数')],
+  [/^Currency must be CNY, HKD or USD/, () => t('币种只能是 CNY、HKD 或 USD')],
+  [/^(\S+) is required \(maximum 240 characters\)/, (m) => t('{FIELD_LABEL}不能为空，最多 240 个字符', { FIELD_LABEL: FIELD_LABEL[m[1]] ?? m[1] })],
+  [/^Each event must be an object/, () => t('每一笔记录都必须是一个对象，请刷新页面后重试')],
+  [/^Unknown event fields: ?(.*)$/, (m) => t('记录中有账本不认识的字段{mPart}', { mPart: m[1] ? t('：{m}', { m: m[1] }) : '' })],
+  [/^allow_margin must be a boolean/, () => t('“允许融资”只能是或否')],
+  [/^Unsupported event kind/, () => t('账本不支持这种记录类型')],
+  [/^cash_balances must be an object/, () => t('期初现金的格式不对')],
+  [/^positions must be an array/, () => t('期初持仓最多 1000 行')],
+  [/^Invalid opening position fields/, () => t('期初持仓只能填写代码、名称、数量和单位成本')],
+  [/^Event is too large/, () => t('这笔记录过大，无法入账')],
+  [/^Submit between 1 and 1000 events per proposal/, () => t('一份方案需包含 1 到 1000 笔记录')],
+  [/^Proposal not found/, () => t('方案不存在或已被放弃')],
+  [/^No dated holdings found/, () => t('没有找到这个日期或之前的旧持仓文件，请手动建立期初余额')],
+  [/^Legacy cash disagrees with CNY cash_balances/, () => t('旧持仓文件中的现金与人民币现金余额不一致，请先核对后再迁移')],
+  [/^Use the standard CSV template/, () => t('请使用标准 CSV 模板，并为每一行填写流水号（external_id 列）')],
+  [/^CSV must be UTF-8 text/, () => t('CSV 需为 UTF-8 编码且小于 2 MB')],
+  [/^CSV requires unique column headers/, () => t('CSV 的列名有重复，请让每一列的表头各不相同')],
+  [/^CSV row (\S+) needs an external_id/, (m) => t('CSV 第 {m} 行缺少流水号（external_id 列）', { m: m[1] })],
+  [/^CSV row (\S+) has the wrong number of columns/, (m) => t('CSV 第 {m} 行的列数不对', { m: m[1] })],
+  [/^Use the opening or reversal preview for these event types/, () => t('期初余额和冲销不能从 CSV 导入，请在账本页分别建立')],
+  [/^Import at most 1000 CSV rows at a time/, () => t('一次最多导入 1000 行 CSV')],
+  [/^Write both the thesis and the conditions/, () => t('请同时写下投资逻辑和判断失效的条件')],
+  [/^Demo mode is read-only/, () => t('演示模式只读，不能修改账本')],
   // A request the API's schema refused ("events: List should have at least 1 item ..."): a bug or an old page.
-  [/^[a-z_]+(?:\.[a-z0-9_]+)*: [A-Z]/, () => '提交的内容格式不对，请刷新页面后重试'],
+  [/^[a-z_]+(?:\.[a-z0-9_]+)*: [A-Z]/, () => t('提交的内容格式不对，请刷新页面后重试')],
 ]
 
 const FIELD_LABEL: Record<string, string> = {
-  account: '账户', kind: '类型', source: '来源', external_id: '流水号', target_id: '冲销对象', ticker: '标的', note: '备注',
-  name: '名称', to_account: '转入账户',
+  account: t('账户'), kind: t('类型'), source: t('来源'), external_id: t('流水号'), target_id: t('冲销对象'), ticker: t('标的'), note: t('备注'),
+  name: t('名称'), to_account: t('转入账户'),
 }
 
 /**
@@ -337,10 +338,10 @@ export function contributionsAsked(prompt: { date: string; accounts: string[] } 
  */
 export function correctionRefusal(message: string): string {
   if (/^Cannot sell more shares than held/.test(message)) {
-    return '更正后，会有一笔卖出超过当时的持仓，可能是当天在它之后的，也可能是更晚的。请先冲销那几笔卖出，更正完再重新录入。'
+    return t('更正后，会有一笔卖出超过当时的持仓，可能是当天在它之后的，也可能是更晚的。请先冲销那几笔卖出，更正完再重新录入。')
   }
   if (/^Insufficient native cash/.test(message)) {
-    return '更正后，会有一笔买入或转出的现金不够，可能是当天在它之后的，也可能是更晚的。可以勾选“允许融资”，或先冲销那几笔，更正完再重新录入。'
+    return t('更正后，会有一笔买入或转出的现金不够，可能是当天在它之后的，也可能是更晚的。可以勾选“允许融资”，或先冲销那几笔，更正完再重新录入。')
   }
   return ledgerErrorText(message)
 }
@@ -358,7 +359,7 @@ export function movedToDayEnd(events: LedgerEvent[], history: LedgerEvent[]): st
     const after = history.filter((event) => event.date === target.date && event.kind !== 'reverse' && !reversed.has(event.id)
       && (event.account === target.account || event.to_account === target.account) && place(event) > place(target))
     if (after.length) {
-      return `更正后的这笔算作 ${target.date} 的最后一笔：那天原记录之后还有 ${after.length} 笔，成本和已实现盈亏会按新的先后顺序计算。`
+      return t('更正后的这笔算作 {date} 的最后一笔：那天原记录之后还有 {count} 笔，成本和已实现盈亏会按新的先后顺序计算。', { date: target.date, count: after.length })
     }
   }
   return null
@@ -379,7 +380,7 @@ export function ledgerErrorText(message: string): string {
 // Trade plans
 
 export const RELATION_LABEL: Record<PlanRelation, string> = {
-  entry: '建仓', add: '加仓', reduce: '减仓', exit: '清仓', none: '无计划',
+  entry: t('建仓'), add: t('加仓'), reduce: t('减仓'), exit: t('清仓'), none: t('无计划'),
 }
 
 export interface PlanCheckLine {
@@ -403,7 +404,7 @@ function quotesTime(value: unknown): string | undefined {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   })
   for (const part of format.formatToParts(moment)) parts[part.type] = part.value
-  return `行情时间 ${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`
+  return t('行情时间 {year}-{month}-{day} {hour}:{minute}', { year: parts.year, month: parts.month, day: parts.day, hour: parts.hour, minute: parts.minute })
 }
 
 /** The plan check as lines; trades with no plan and nothing to say are left out. */
@@ -412,8 +413,8 @@ export function planCheckLines(items: PlanCheckItem[] | undefined): PlanCheckLin
     .filter((item) => item.relation !== 'none' || item.deviations.length > 0)
     .map((item) => {
       const hasPlan = item.relation !== 'none' && item.plan_id !== null
-      const title = [kindLabel(item.kind), item.ticker, item.quantity ? `${fmtQty(item.quantity)} 股` : ''].filter(Boolean).join(' ')
-      const relation = hasPlan ? `计划 #${item.plan_id} · ${RELATION_LABEL[item.relation]}` : RELATION_LABEL.none
+      const title = [kindLabel(item.kind), item.ticker, item.quantity ? t('{quantity} 股', { quantity: fmtQty(item.quantity) }) : ''].filter(Boolean).join(' ')
+      const relation = hasPlan ? t('计划 #{plan_id} · {RELATION_LABEL}', { plan_id: item.plan_id, RELATION_LABEL: RELATION_LABEL[item.relation] }) : RELATION_LABEL.none
       return {
         key: `${item.index}:${item.event_ref ?? ''}`,
         title,

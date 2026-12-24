@@ -20,6 +20,8 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import { usePageTitle } from '@/components/shell/usePageTitle'
 import { stockHref } from '@/components/stock'
 import { StockTrades } from '@/components/trades/StockTrades'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 /** Another stock, by code or name. */
 function StockSearch({ autoFocus = false }: { autoFocus?: boolean }) {
@@ -31,8 +33,8 @@ function StockSearch({ autoFocus = false }: { autoFocus?: boolean }) {
       onValueChange={setText}
       onPick={(choice) => { if (choice.ticker) navigate(stockHref(choice.ticker)) }}
       pickFirstOnEnter
-      ariaLabel="查找股票"
-      placeholder="代码或名称，如 600519 / 茅台 / 00700"
+      ariaLabel={t('查找股票')}
+      placeholder={t('代码或名称，如 600519 / 茅台 / 00700')}
       prefix={<Search size={16} aria-hidden />}
       autoFocus={autoFocus}
       className="w-full max-w-md"
@@ -85,7 +87,7 @@ function StockPage({ ticker }: { ticker: string }) {
       <StockHeader ticker={ticker} stock={stock} />
       {unknown && (
         <div className="flex flex-col gap-2">
-          <p className="text-table text-fg-2">没有取得 {ticker} 的名称和行情：代码可能写错了，或数据源暂时没有它。</p>
+          <p className="text-table text-fg-2">{tx('没有取得 {ticker} 的名称和行情：代码可能写错了，或数据源暂时没有它。', { ticker })}</p>
           <StockSearch />
         </div>
       )}
@@ -104,7 +106,7 @@ function StockPage({ ticker }: { ticker: string }) {
               <AlertSection ticker={ticker} label={label} stock={stock} />
               {backtests}
               {stock.watched?.note && (
-                <SideSection title="自选备注"><p className="whitespace-pre-wrap text-table text-fg">{stock.watched.note}</p></SideSection>
+                <SideSection title={t('自选备注')}><p className="whitespace-pre-wrap text-table text-fg">{stock.watched.note}</p></SideSection>
               )}
             </Panel>
             <StockReports ticker={ticker} />
@@ -114,7 +116,7 @@ function StockPage({ ticker }: { ticker: string }) {
       {stock.desk && stock.index && (
         <Panel padding="none" as="div" className="lg:max-w-[40rem]">
           <AlertSection ticker={ticker} label={label} stock={stock} />
-          {stock.watched?.note && <SideSection title="自选备注"><p className="whitespace-pre-wrap text-table text-fg">{stock.watched.note}</p></SideSection>}
+          {stock.watched?.note && <SideSection title={t('自选备注')}><p className="whitespace-pre-wrap text-table text-fg">{stock.watched.note}</p></SideSection>}
         </Panel>
       )}
       {lab && !stock.index && <Panel padding="none" as="div" className="lg:max-w-[40rem]">{backtests}</Panel>}
@@ -135,8 +137,8 @@ function NoStock({ asked }: { asked: string }) {
   usePageTitle(null)
   return (
     <Page>
-      <PageHeader title="查找股票" description="输入代码或名称，选中后打开它的行情、日线、持仓和你的买卖。" />
-      {asked && <EmptyState inline title={`“${asked.slice(0, 40)}” 不是可以识别的代码。`} description="写法是“交易所:代码”，如 SHA:600519、HKG:00700、NYSE:BRK.B。" />}
+      <PageHeader title={t('查找股票')} description={t('输入代码或名称，选中后打开它的行情、日线、持仓和你的买卖。')} />
+      {asked && <EmptyState inline title={t('“{asked}” 不是可以识别的代码。', { asked: asked.slice(0, 40) })} description={t('写法是“交易所:代码”，如 SHA:600519、HKG:00700、NYSE:BRK.B。')} />}
       <StockSearch autoFocus />
     </Page>
   )

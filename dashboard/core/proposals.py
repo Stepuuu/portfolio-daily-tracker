@@ -132,6 +132,7 @@ import uuid
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from core import desk_store
+from core.texts import current, msg
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,7 @@ PRUNE_BATCH = 200
 # Kinds whose applied and rejected proposals are kept past RETENTION_DAYS: the person's decision about them
 # is remembered (core/lessons.py: a lesson or profile change already decided is not proposed again).
 KEEP_DECIDED_KINDS = frozenset({"lesson", "profile"})
-DEMO_REFUSAL = "演示模式只读：助手的方案不会保存，也不能确认或放弃。"
+DEMO_REFUSAL = msg('演示模式只读：助手的方案不会保存，也不能确认或放弃。')
 
 MIGRATIONS = [[
     """CREATE TABLE proposals (
@@ -312,9 +313,9 @@ def propose(kind: str, payload: dict, source: str, ttl_seconds: Optional[float] 
         summary = entry.describe(copy.deepcopy(payload))
     except Exception as exc:
         logger.warning("proposal kind=%s describe failed: %s", kind, type(exc).__name__)
-        raise InvalidProposal("无法生成这项方案的说明，方案未保存。") from None
+        raise InvalidProposal(msg('无法生成这项方案的说明，方案未保存。')) from None
     if not isinstance(summary, str) or not summary.strip():
-        raise InvalidProposal("无法生成这项方案的说明，方案未保存。")
+        raise InvalidProposal(msg('无法生成这项方案的说明，方案未保存。'))
     summary = summary.strip()
     if len(summary) > MAX_SUMMARY:
         summary = summary[:MAX_SUMMARY - 1] + "…"
@@ -331,7 +332,7 @@ def propose(kind: str, payload: dict, source: str, ttl_seconds: Optional[float] 
         pending = db.execute("SELECT COUNT(*) FROM proposals WHERE status='pending' AND expires_ts>?",
                              (now,)).fetchone()[0]
         if pending >= MAX_PENDING:
-            raise ProposalError(f"待确认的方案已有 {pending} 条。请先在页面上确认或放弃一部分，再提出新的方案。")
+            raise ProposalError(msg('待确认的方案已有 {pending} 条。请先在页面上确认或放弃一部分，再提出新的方案。', pending=pending))
         identifier = uuid.uuid4().hex
         db.execute("INSERT INTO proposals(id, kind, kind_version, payload, summary, source, created_at, expires_ts) "
                    "VALUES (?,?,?,?,?,?,?,?)",
@@ -356,7 +357,7 @@ def confirm(proposal_id: str) -> dict:
     """
     refuse_in_demo()
     if any(flight.active and flight.proposal_id == proposal_id for flight in _confirming.get()):
-        raise Conflict("这项方案正在应用中，不能在应用过程中再次确认。")
+        raise Conflict(msg('这项方案正在应用中，不能在应用过程中再次确认。'))
     flight = _InFlight(proposal_id)
     token = _confirming.set(_confirming.get() + (flight,))
     try:
@@ -377,14 +378,13 @@ def _confirm(proposal_id: str) -> dict:
         if proposal["status"] == "applied":
             return proposal
         if proposal["status"] == "rejected":
-            raise Conflict("这项方案已被放弃，不能再确认。如仍需要，请重新提出。")
+            raise Conflict(msg('这项方案已被放弃，不能再确认。如仍需要，请重新提出。'))
         if proposal["status"] == "expired":
             db.execute("UPDATE proposals SET status='expired', resolved_at=? WHERE id=? AND status='pending'",
                        (desk_store.now(), proposal_id))
-            failure = Conflict("这项方案已过期，未做任何修改。如仍需要，请重新提出。")
+            failure = Conflict(msg('这项方案已过期，未做任何修改。如仍需要，请重新提出。'))
         elif _kind(proposal["kind"]).version != row["kind_version"]:
-            failure = Conflict("这项方案是由该功能的旧版本生成的，现在的版本可能会做不同的修改，因此不能确认。"
-                               "请放弃这项方案，需要时重新提出。")
+            failure = Conflict(msg('这项方案是由该功能的旧版本生成的，现在的版本可能会做不同的修改，因此不能确认。请放弃这项方案，需要时重新提出。'))
             db.execute("UPDATE proposals SET error=? WHERE id=?", (str(failure), proposal_id))
         else:
             entry = _kind(proposal["kind"])
@@ -398,11 +398,11 @@ def _confirm(proposal_id: str) -> dict:
                         except (TypeError, ValueError):
                             raise RuntimeError("apply must return a JSON value or None") from None
                 except ValueError as exc:  # includes ProposalError: the kind refused on purpose
-                    raise ApplyFailed(str(exc) or "这项方案未能应用。", True) from None
+                    raise ApplyFailed(str(exc) or msg('这项方案未能应用。'), True) from None
                 except Exception as exc:
                     logger.warning("proposal %s kind=%s apply failed: %s",
                                    proposal_id, proposal["kind"], type(exc).__name__)
-                    raise ApplyFailed("应用这项方案时出错，未做任何修改。方案仍在待确认列表中。", False) from None
+                    raise ApplyFailed(msg('应用这项方案时出错，未做任何修改。方案仍在待确认列表中。'), False) from None
             except (InvalidProposal, ApplyFailed) as exc:
                 failure = exc
                 db.execute("UPDATE proposals SET error=?, attempts=attempts+1 WHERE id=?", (str(exc), proposal_id))
@@ -428,15 +428,15 @@ def reject(proposal_id: str) -> dict:
         now = _now()
         proposal = _decode(_row(db, proposal_id), now)
         if proposal["status"] == "applied":
-            raise Conflict("这项方案已经应用，不能放弃。请在对应页面直接修改。")
+            raise Conflict(msg('这项方案已经应用，不能放弃。请在对应页面直接修改。'))
         if proposal["status"] == "pending":
             db.execute("UPDATE proposals SET status='rejected', resolved_at=? WHERE id=?",
                        (desk_store.now(), proposal_id))
         return _decode(_row(db, proposal_id), now)
 
 
-FORGET_ONLY_REJECTED = "只能删除已放弃的方案：待确认的请先确认或放弃，已确认的不能删除。"
-FORGET_ONLY_MEMORY = "只有已放弃的教训和偏好方案需要删除，其他方案会按期自动清理。"
+FORGET_ONLY_REJECTED = msg('只能删除已放弃的方案：待确认的请先确认或放弃，已确认的不能删除。')
+FORGET_ONLY_MEMORY = msg('只有已放弃的教训和偏好方案需要删除，其他方案会按期自动清理。')
 
 
 def forget(proposal_id: str) -> dict:
@@ -527,7 +527,7 @@ def list_proposals(status: Optional[str] = "pending", limit: int = 100,
     elif status in STATUSES:
         where, parameters = "status=?", (status,)
     else:
-        raise ProposalError("未知的方案状态。可用：pending、applied、rejected、expired、all。")
+        raise ProposalError(msg('未知的方案状态。可用：pending、applied、rejected、expired、all。'))
     if kinds is not None:
         wanted = sorted({kind for kind in kinds if isinstance(kind, str)})
         if not wanted:
@@ -555,7 +555,7 @@ def of_kind(kind: str, status: str) -> List[dict]:
     elif status in STATUSES:
         where, parameters = "status=?", (status,)
     else:
-        raise ProposalError("未知的方案状态。可用：pending、applied、rejected、expired。")
+        raise ProposalError(msg('未知的方案状态。可用：pending、applied、rejected、expired。'))
     if not desk_store.ready(SCHEMA, MIGRATIONS):
         return []
     with desk_store.connect() as db:
@@ -612,31 +612,31 @@ def _require_store() -> None:
 def _kind(kind) -> _Kind:
     entry = _kinds.get(kind) if isinstance(kind, str) else None
     if entry is None:
-        raise UnknownKind("未知的方案类型，系统无法处理这项方案。")
+        raise UnknownKind(msg('未知的方案类型，系统无法处理这项方案。'))
     return entry
 
 
 def _validated(kind, entry, payload):
     """Run the kind's ``validate``; return ``(payload, canonical JSON)``."""
     if not isinstance(payload, dict):
-        raise InvalidProposal("方案内容必须是一个对象。")
+        raise InvalidProposal(msg('方案内容必须是一个对象。'))
     try:
         result = entry.validate(copy.deepcopy(payload))
     except ValueError as exc:  # includes ProposalError
-        raise InvalidProposal(str(exc) or "方案内容未通过校验。") from None
+        raise InvalidProposal(str(exc) or msg('方案内容未通过校验。')) from None
     except Exception as exc:
         logger.warning("proposal kind=%s validate failed: %s", kind, type(exc).__name__)
-        raise InvalidProposal("方案内容未通过校验。") from None
+        raise InvalidProposal(msg('方案内容未通过校验。')) from None
     if result is None:
         result = payload
     if not isinstance(result, dict):
-        raise InvalidProposal("方案内容未通过校验。")
+        raise InvalidProposal(msg('方案内容未通过校验。'))
     try:
         encoded = desk_store.encode(result)
     except (TypeError, ValueError):
-        raise InvalidProposal("方案内容包含无法保存的数据。") from None
+        raise InvalidProposal(msg('方案内容包含无法保存的数据。')) from None
     if len(encoded) > MAX_PAYLOAD:
-        raise InvalidProposal("方案内容过大。")
+        raise InvalidProposal(msg('方案内容过大。'))
     return json.loads(encoded), encoded
 
 
@@ -649,7 +649,21 @@ def _row(db, proposal_id):
 
 
 def _not_found() -> NotFound:
-    return NotFound("方案不存在或已被清除。请刷新待确认列表。")
+    return NotFound(msg('方案不存在或已被清除。请刷新待确认列表。'))
+
+
+def _summary(row) -> str:
+    """The stored summary; for an English page the same words made again, which can be translated."""
+    entry = _kinds.get(row["kind"])
+    if current.get() == "en" and entry is not None:
+        try:
+            summary = entry.describe(json.loads(row["payload"]))
+        except Exception as exc:
+            logger.warning("proposal kind=%s describe failed: %s", row["kind"], type(exc).__name__)
+        else:
+            if summary == row["summary"]:
+                return summary
+    return row["summary"]
 
 
 def _decode(row, now: float) -> dict:
@@ -658,7 +672,7 @@ def _decode(row, now: float) -> dict:
         status = "expired"
     return {
         "id": row["id"], "kind": row["kind"], "status": status, "source": row["source"],
-        "summary": row["summary"], "payload": json.loads(row["payload"]),
+        "summary": _summary(row), "payload": json.loads(row["payload"]),
         "created_at": row["created_at"],
         "expires_at": datetime.fromtimestamp(row["expires_ts"], timezone.utc).isoformat(timespec="seconds"),
         "resolved_at": row["resolved_at"],

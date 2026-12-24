@@ -12,6 +12,8 @@ import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { useShell } from '@/components/shell/shellStore'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { QuietPanel } from './QuietPanel'
+import { t } from '@/lib/i18n'
+import { tx } from '@/lib/i18nRich'
 
 export function useAlertsFeed() {
   const status = useQuery({ queryKey: ['alerts', 'status'], queryFn: fetchAlertStatus, refetchInterval: 30_000, retry: false })
@@ -57,7 +59,7 @@ export function TodayAlerts({ feed, today, quiet = false, className }: { feed: A
   const openEntry = useShell((state) => state.openEntry)
   if (!feed.shown(today, quiet)) return null
   const state = feed.list(today)
-  const monitor = status.data ? monitorState(status.data) : { text: '提醒监控 状态不可用', tone: 'warn' as const, title: undefined }
+  const monitor = status.data ? monitorState(status.data) : { text: t('提醒监控 状态不可用'), tone: 'warn' as const, title: undefined }
   const monitorTitle = monitor?.title ?? (status.isError ? getApiErrorMessage(status.error) : undefined)
   const aside = (
     <>
@@ -65,15 +67,15 @@ export function TodayAlerts({ feed, today, quiet = false, className }: { feed: A
         ? <Badge tone="warn" title={monitorTitle}>{monitor.text}</Badge>
         : <span title={monitorTitle}>{monitor.text}</span>)}
       <MethodNote align="end">
-        <p>{status.data?.notice || `${ALERT_LIMITS}。`}</p>
+        <p>{status.data?.notice || t('{ALERT_LIMITS}。', { ALERT_LIMITS })}</p>
       </MethodNote>
     </>
   )
   if (state.kind !== 'list' && !state.staleText && state.kind !== 'unavailable') {
-    return <QuietPanel title="今日提醒" busy={state.kind === 'loading'} aside={aside} className={className}>{state.text}</QuietPanel>
+    return <QuietPanel title={t('今日提醒')} busy={state.kind === 'loading'} aside={aside} className={className}>{state.text}</QuietPanel>
   }
   return (
-    <Panel className={className} title="今日提醒" actions={<div className="flex flex-wrap items-baseline gap-x-3 text-table text-fg-3">{aside}</div>}>
+    <Panel className={className} title={t('今日提醒')} actions={<div className="flex flex-wrap items-baseline gap-x-3 text-table text-fg-3">{aside}</div>}>
       {state.staleText && (
         <p className="mb-2 flex items-start gap-1.5 text-table text-warn">
           <AlertTriangle size={14} aria-hidden className="mt-[3px] shrink-0" />
@@ -89,7 +91,7 @@ export function TodayAlerts({ feed, today, quiet = false, className }: { feed: A
                 <span className="min-w-0">
                   <span className={cx('mr-2 text-fg-3', numeric)}>{line.time}</span>
                   {line.text}
-                  {line.source && <span className={cx('ml-1 text-table text-fg-3', numeric)}>（{line.source}）</span>}
+                  {line.source && <span className={cx('ml-1 text-table text-fg-3', numeric)}>{tx('（{source}）', { source: line.source })}</span>}
                 </span>
                 {line.sell && (
                   <Button
@@ -99,7 +101,7 @@ export function TodayAlerts({ feed, today, quiet = false, className }: { feed: A
                     disabledReason={readOnlyReason}
                     onClick={() => openEntry({ kind: 'sell', ticker: event.ticker, name: event.name ?? undefined, account: event.account ?? undefined })}
                   >
-                    记一笔卖出
+                    {t('记一笔卖出')}
                   </Button>
                 )}
               </li>

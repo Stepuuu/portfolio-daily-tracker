@@ -31,6 +31,7 @@ import { holdingLink } from '@/features/backtest/model'
 import { decMul } from '@/features/ledger/decimal'
 import { QuoteLine, QuoteWarning } from './QuoteLine'
 import { Unavailable, money, signed } from './cells'
+import { language, t } from '@/lib/i18n'
 
 export interface HoldingsTableProps {
   data: TodayPayload | undefined
@@ -86,18 +87,18 @@ function RowActions({ row, readOnlyReason }: { row: HoldingRow; readOnlyReason: 
   const reason = readOnlyReason
   return (
     <>
-      <Button size="sm" variant="ghost" disabledReason={reason} onClick={() => openEntry({ ...draft, kind: 'buy' })}>买</Button>
+      <Button size="sm" variant="ghost" disabledReason={reason} onClick={() => openEntry({ ...draft, kind: 'buy' })}>{t('买')}</Button>
       {row.kind === 'position' && (
-        <Button size="sm" variant="ghost" disabledReason={reason} tipAlign="end" onClick={() => openEntry({ ...draft, kind: 'sell' })}>卖</Button>
+        <Button size="sm" variant="ghost" disabledReason={reason} tipAlign="end" onClick={() => openEntry({ ...draft, kind: 'sell' })}>{t('卖')}</Button>
       )}
       {row.kind === 'position' && row.ticker && (
-        <Link to={holdingLink(row.ticker, decMul(row.position?.quantity, row.position?.cost_price))} aria-label={`回测这只持仓：${row.name}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>回测</Link>
+        <Link to={holdingLink(row.ticker, decMul(row.position?.quantity, row.position?.cost_price))} aria-label={t('回测这只持仓：{name}', { name: row.name })} className={buttonClass({ variant: 'ghost', size: 'sm' })}>{t('回测')}</Link>
       )}
       <Popover
         align="end"
-        label={`${row.name} 更多操作`}
+        label={t('{name} 更多操作', { name: row.name })}
         className="w-44 p-1"
-        trigger={<IconButton icon={MoreHorizontal} label="更多操作" size="sm" tipAlign="end" />}
+        trigger={<IconButton icon={MoreHorizontal} label={t('更多操作')} size="sm" tipAlign="end" />}
       >
         {(close) => (
           <div className="flex flex-col">
@@ -108,7 +109,7 @@ function RowActions({ row, readOnlyReason }: { row: HoldingRow; readOnlyReason: 
                 openNewAlert({ ticker: row.ticker ?? undefined, name: row.name, account: row.account })
               }}
             >
-              设提醒
+              {t('设提醒')}
             </MenuItem>
             <MenuItem
               hint={readOnlyReason}
@@ -117,7 +118,7 @@ function RowActions({ row, readOnlyReason }: { row: HoldingRow; readOnlyReason: 
                 openAssistant(assistantPrefillFor(row.ticker))
               }}
             >
-              问助手
+              {t('问助手')}
             </MenuItem>
           </div>
         )}
@@ -178,7 +179,7 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
   const cost = (row: HoldingRow) => {
     const figure = costFigure(row)
     if (figure === null) return ''
-    return figure.text === UNAVAILABLE ? <Unavailable title="账本中没有这项持仓的成本" /> : <LongValue value={figure} />
+    return figure.text === UNAVAILABLE ? <Unavailable title={t('账本中没有这项持仓的成本')} /> : <LongValue value={figure} />
   }
   const profitPct = (row: HoldingRow) => signed(fmtPct(position(row)!.total_pnl_pct, { signed: true }), position(row)!.total_pnl_pct)
   // An estimated total makes every weight an estimate: the account's own line says that once, and the reason is each title.
@@ -187,24 +188,25 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
     const held = position(row)!
     if (held.weight_pct === null) return <Unavailable />
     const mark = weightEstimate(held, totalsQuality, totalsReason)
-    return <span title={mark ?? undefined}>{weightText(held)}{mark && !everyWeight && <span className="ml-1 text-caption text-warn">估算</span>}</span>
+    return <span title={mark ?? undefined}>{weightText(held)}{mark && !everyWeight && <span className="ml-1 text-caption text-warn">{t('估算')}</span>}</span>
   }
 
   const columns: Column<HoldingRow>[] = [
     {
-      key: 'name', header: '名称 / 代码', label: '名称',
+      key: 'name', header: t('名称 / 代码'), label: t('名称'),
       render: (row) => {
         const quote = position(row)
         return (
           // Wide enough that the row's buttons, which appear over its end, leave a short name free to click.
-          <div className="min-w-60 py-1.5">
+          // English names are long: a longer one is cut, or the last columns would leave the panel.
+          <div className={cx('min-w-60 py-1.5', language() === 'en' && 'max-w-60')}>
             <div className="flex min-w-0 items-center gap-2">
               {quote && row.ticker ? (
                 <StockLink ticker={row.ticker} name={row.name} />
               ) : (
                 <span className={cx('truncate', row.debt ? 'text-warn' : isBalance(row) ? 'text-fg-2' : 'font-medium text-fg')}>{row.name}</span>
               )}
-              {row.kind === 'closed' && <Badge>今日清仓</Badge>}
+              {row.kind === 'closed' && <Badge>{t('今日清仓')}</Badge>}
             </div>
             {quote && (
               <QuoteLine
@@ -218,7 +220,7 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
       sortValue: (row) => (isHolding(row) ? row.name : null),
     },
     {
-      key: 'price', header: tight ? '现价 / 涨跌幅' : '现价', numeric: true,
+      key: 'price', header: tight ? t('现价 / 涨跌幅') : t('现价'), numeric: true,
       render: (row) => {
         const quote = position(row)
         if (!quote) return ''
@@ -227,12 +229,12 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
       },
     },
     {
-      key: 'change', header: '涨跌幅', numeric: true,
+      key: 'change', header: t('涨跌幅'), numeric: true,
       render: (row) => (position(row) ? change(row) : ''),
       sortValue: (row) => barSize(position(row)?.change_pct ?? null),
     },
     {
-      key: 'day', header: '今日盈亏', numeric: true,
+      key: 'day', header: t('今日盈亏'), numeric: true,
       render: (row) => {
         const quote = position(row)
         return quote ? signed(money(quote.day_pnl, row.currency, true), quote.day_pnl) : ''
@@ -240,7 +242,7 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
       sortValue: (row) => barSize(position(row)?.day_pnl_cny ?? null),
     },
     {
-      key: 'qty', header: laptop ? '数量 / 成本' : '数量', numeric: true, hideBelow: 'md', hideUnder: 820,
+      key: 'qty', header: laptop ? t('数量 / 成本') : t('数量'), numeric: true, hideBelow: 'md', hideUnder: 820,
       render: (row) => {
         const quote = position(row)
         if (!quote) return ''
@@ -249,11 +251,11 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
       },
     },
     {
-      key: 'cost', header: '成本', numeric: true, hideBelow: 'lg', hideUnder: 980,
+      key: 'cost', header: t('成本'), numeric: true, hideBelow: 'lg', hideUnder: 980,
       render: cost,
     },
     {
-      key: 'value', header: tight ? '市值 / 占比' : '市值', numeric: true,
+      key: 'value', header: tight ? t('市值 / 占比') : t('市值'), numeric: true,
       render: (row) => {
         if (isBalance(row)) return row.debt ? <span className="text-warn">{money(row.amount, row.currency)}</span> : money(row.amount, row.currency)
         if (row.kind === 'closed') return ''
@@ -263,7 +265,7 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
       sortValue: (row) => (row.kind === 'position' ? barSize(position(row)!.market_value_cny) : null),
     },
     {
-      key: 'pnl', header: '持仓盈亏', numeric: true, hideBelow: 'sm',
+      key: 'pnl', header: t('持仓盈亏'), numeric: true, hideBelow: 'sm',
       render: (row) => {
         if (row.kind !== 'position') return ''
         const profit = signed(money(position(row)!.total_pnl, row.currency, true), position(row)!.total_pnl)
@@ -272,12 +274,12 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
       sortValue: (row) => (row.kind === 'position' ? barSize(position(row)!.total_pnl_cny) : null),
     },
     {
-      key: 'pnlPct', header: '收益率', numeric: true, hideBelow: 'lg', hideUnder: 980,
+      key: 'pnlPct', header: t('收益率'), numeric: true, hideBelow: 'lg', hideUnder: 980,
       render: (row) => (row.kind === 'position' ? profitPct(row) : ''),
       sortValue: (row) => (row.kind === 'position' ? barSize(position(row)!.total_pnl_pct) : null),
     },
     {
-      key: 'weight', header: '占比', numeric: true, hideBelow: 'md', hideUnder: 820,
+      key: 'weight', header: t('占比'), numeric: true, hideBelow: 'md', hideUnder: 820,
       render: (row) => {
         if (row.kind !== 'position') return ''
         const bar = weightBar(position(row)!.weight_pct, heaviest)
@@ -315,9 +317,9 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
         <div className="flex items-baseline justify-between gap-3 text-body">
           <span className="flex min-w-0 items-baseline gap-2">
             {row.ticker ? <StockLink ticker={row.ticker} name={row.name} /> : <span className="truncate font-medium text-fg">{row.name}</span>}
-            {row.ticker && fired?.has(identityKey(row.ticker) ?? row.ticker) && <Badge tone="warn" className="shrink-0">已触发</Badge>}
+            {row.ticker && fired?.has(identityKey(row.ticker) ?? row.ticker) && <Badge tone="warn" className="shrink-0">{t('已触发')}</Badge>}
           </span>
-          <span className="shrink-0 text-fg">{row.kind === 'closed' ? <span className="text-fg-3">今日清仓</span> : money(quote.market_value, row.currency)}</span>
+          <span className="shrink-0 text-fg">{row.kind === 'closed' ? <span className="text-fg-3">{t('今日清仓')}</span> : money(quote.market_value, row.currency)}</span>
         </div>
         <div className="flex items-baseline justify-between gap-3 text-table">
           <span className="flex min-w-0 items-baseline gap-2">
@@ -345,17 +347,17 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
             {key}
             <span className="font-normal text-fg-3">
               {wrapText([
-                `${summary?.holdings ?? 0} 项持仓`, summary?.closedToday ? `今日清仓 ${summary.closedToday}` : '', summary?.missing ?? '',
+                t('{holdings} 项持仓', { holdings: summary?.holdings ?? 0 }), summary?.closedToday ? t('今日清仓 {closedToday}', { closedToday: summary.closedToday }) : '', summary?.missing ?? '',
               ].filter(Boolean).join(' · '))}
             </span>
-            {summary?.quality === 'estimated' && <span className="text-caption font-normal text-warn" title="部分行情或汇率未经核实，账户合计为估算">估算</span>}
+            {summary?.quality === 'estimated' && <span className="text-caption font-normal text-warn" title={t('部分行情或汇率未经核实，账户合计为估算')}>{t('估算')}</span>}
             {summary && accountWeightsEstimated(summary, totalsQuality) && (
-              <span className="text-caption font-normal text-warn" title={`账户合计已核实；占比按组合合计计算，组合合计为估算（${totalsReason ?? '组合中有未经核实的价格或汇率'}）`}>占比估算</span>
+              <span className="text-caption font-normal text-warn" title={t('账户合计已核实；占比按组合合计计算，组合合计为估算（{totalsReason}）', { totalsReason: totalsReason ?? t('组合中有未经核实的价格或汇率') })}>{t('占比估算')}</span>
             )}
             {summary?.marginDebtCny && (
               <span className={cx('font-normal text-warn', numeric)}>
-                融资负债 <LongValue value={fmtAmount(summary.marginDebtCny, 'CNY')} />
-                {times && <span className="whitespace-nowrap"> · 杠杆 <LongValue value={times} /></span>}
+                {t('融资负债')}{' '}<LongValue value={fmtAmount(summary.marginDebtCny, 'CNY')} />
+                {times && <span className="whitespace-nowrap">{' '}{t('· 杠杆')}{' '}<LongValue value={times} /></span>}
               </span>
             )}
           </span>
@@ -363,7 +365,7 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
             <button
               type="button"
               aria-expanded={isOpen}
-              title={isOpen ? '收起现金和基金' : '展开现金和基金'}
+              title={isOpen ? t('收起现金和基金') : t('展开现金和基金')}
               onClick={() => setOpened((current) => (current.includes(key) ? current.filter((name) => name !== key) : [...current, key]))}
               className={cx('-ml-1 flex w-fit max-w-full items-start gap-1 rounded-sm px-1 text-left text-caption font-normal text-fg-2 hover:text-fg coarse:min-h-11 coarse:items-center', numeric, focusRing)}
             >
@@ -387,21 +389,21 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
     <div id={HOLDINGS_ID} className="min-w-0 scroll-mt-20">
       <Panel
         padding="none"
-        title="持仓"
+        title={t('持仓')}
         description={data ? quotes.caption ?? undefined : <Skeleton w={200} className="my-1" />}
         actions={names.length > 1 ? (
           <Select
             size="sm"
-            aria-label="显示账户"
+            aria-label={t('显示账户')}
             className="w-36"
             value={account}
             onChange={(event) => setAccount(event.target.value)}
-            options={[{ value: ALL, label: '全部账户' }, ...names.map((name) => ({ value: name, label: name }))]}
+            options={[{ value: ALL, label: t('全部账户') }, ...names.map((name) => ({ value: name, label: name }))]}
           />
         ) : undefined}
       >
         <DataTable
-          caption="持仓"
+          caption={t('持仓')}
           columns={beside}
           rows={shown}
           rowKey={(row) => row.key}
@@ -425,7 +427,7 @@ export function HoldingsTable({ data, renderRowExtra, fired }: HoldingsTableProp
               }
             },
           }}
-          footer="港股、美股按原币显示；账户行为人民币合计（含现金和基金，减去融资负债），按当前汇率折算。今日盈亏不含分红和单独记录的费用。"
+          footer={t('港股、美股按原币显示；账户行为人民币合计（含现金和基金，减去融资负债），按当前汇率折算。今日盈亏不含分红和单独记录的费用。')}
         />
       </Panel>
     </div>

@@ -1,5 +1,6 @@
 import axios from "axios";
 import type { AxiosError } from "axios";
+import { languageHeaders, t } from '../lib/i18n.ts';
 
 const API_BASE = "/api";
 const REQUEST_TIMEOUT_MS = 10000;
@@ -15,7 +16,7 @@ const api = axios.create({
 // 请求拦截器
 api.interceptors.request.use(
   (config) => {
-    // 可以添加认证 token 等
+    for (const [name, value] of Object.entries(languageHeaders())) config.headers.set(name, value);
     return config;
   },
   (error) => {
@@ -24,7 +25,7 @@ api.interceptors.request.use(
 );
 
 /** A 200 answer that is text instead of data: a proxy's or a gateway's own page, or an empty body. */
-const NOT_DATA = "后端返回的不是数据（可能是代理或网关自己的页面），请刷新后重试";
+const NOT_DATA = t('后端返回的不是数据（可能是代理或网关自己的页面），请刷新后重试');
 
 // 响应拦截器
 api.interceptors.response.use(
@@ -58,6 +59,15 @@ export function httpStatus(error: unknown): number | undefined {
 /** What the web framework answers by itself, in English and without a reason: read as no detail at all. */
 const BARE = new Set(["Not Found", "Method Not Allowed", "Internal Server Error"]);
 
+/**
+ * The backend's Chinese text of a refusal, for rules that read it (features/alerts/rules.ts `fieldForError`): an English
+ * answer carries it beside the English one. The shown message when there is none.
+ */
+export function apiErrorOriginal(error: unknown): string {
+  const original = (error as AxiosError<{ detail_original?: unknown }> | undefined)?.response?.data?.detail_original;
+  return typeof original === "string" ? original : getApiErrorMessage(error);
+}
+
 export function getApiErrorMessage(error: unknown): string {
   const axiosError = error as AxiosError<{
     detail?: unknown;
@@ -79,21 +89,21 @@ export function getApiErrorMessage(error: unknown): string {
             : "";
           return `${field ? field + ": " : ""}${String(item.msg)}`;
         }
-        return "请检查输入内容";
+        return t('请检查输入内容');
       })
-      .join("；");
+      .join(t('；'));
   }
-  if (status === 401) return detail || "鉴权失败，请检查 API Key";
-  if (status === 403) return detail || "没有权限访问当前 API";
-  if (status === 404) return detail || "没有找到要读取的内容（404）：后端可能是旧版本，或内容已不存在";
-  if (status === 413) return detail || "上传的内容太大，请减少或缩小文件后再试";
-  if (status === 429) return detail || "请求过于频繁，已触发限流";
-  if (status === 504) return detail || "服务器响应超时，请稍后再试";
-  if (status && status >= 500) return detail || `服务器出错（${status}），请稍后再试`;
-  if (axiosError.code === "ECONNABORTED" || axiosError.code === "ETIMEDOUT") return "请求超时，请稍后重试";
-  if (axiosError.code === "ERR_NETWORK") return "连接不上后端，请检查网络后重试";
+  if (status === 401) return detail || t('鉴权失败，请检查 API Key');
+  if (status === 403) return detail || t('没有权限访问当前 API');
+  if (status === 404) return detail || t('没有找到要读取的内容（404）：后端可能是旧版本，或内容已不存在');
+  if (status === 413) return detail || t('上传的内容太大，请减少或缩小文件后再试');
+  if (status === 429) return detail || t('请求过于频繁，已触发限流');
+  if (status === 504) return detail || t('服务器响应超时，请稍后再试');
+  if (status && status >= 500) return detail || t('服务器出错（{status}），请稍后再试', { status });
+  if (axiosError.code === "ECONNABORTED" || axiosError.code === "ETIMEDOUT") return t('请求超时，请稍后重试');
+  if (axiosError.code === "ERR_NETWORK") return t('连接不上后端，请检查网络后重试');
   if (detail) return detail;
-  return (!status && axiosError.message) || `请求失败${status ? `（${status}）` : ""}，请稍后重试`;
+  return (!status && axiosError.message) || t('请求失败{statusPart}，请稍后重试', { statusPart: status ? t('（{status}）', { status }) : "" });
 }
 
 export default api;

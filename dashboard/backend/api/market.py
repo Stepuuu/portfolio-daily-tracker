@@ -44,16 +44,17 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from core.provider_errors import log_failure
+from core.texts import msg
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 FAKE_BARS_FILE = 'fake_bars.json'
-ADJUST_LABELS = {'qfq': '前复权', 'yahoo_auto_adjust': '复权（雅虎）', 'none': '不复权'}
-INDEX_LABEL, INDEX_NOTE = '指数点位', '指数点位，不含分红。'
-DEMO_NOTE = '演示用的虚构日线，不是真实行情。'
-NO_FAKE_BARS = '模拟行情不联网，没有日线数据。'
-SCRIPTED_LABEL = '模拟日线'
+ADJUST_LABELS = {'qfq': msg('前复权'), 'yahoo_auto_adjust': msg('复权（雅虎）'), 'none': msg('不复权')}
+INDEX_LABEL, INDEX_NOTE = msg('指数点位'), msg('指数点位，不含分红。')
+DEMO_NOTE = msg('演示用的虚构日线，不是真实行情。')
+NO_FAKE_BARS = msg('模拟行情不联网，没有日线数据。')
+SCRIPTED_LABEL = msg('模拟日线')
 
 
 class QuoteRequest(BaseModel):
@@ -72,7 +73,7 @@ def get_service():
     from backend.main import get_agent_service
     service = get_agent_service()
     if service is None:
-        raise HTTPException(status_code=503, detail="服务尚未初始化")
+        raise HTTPException(status_code=503, detail=msg('服务尚未初始化'))
     return service
 
 
@@ -106,7 +107,7 @@ async def get_quote(symbol: str, market: str = "a_share"):
         print(f"[API] 未找到行情: {symbol}")
 
     if quote is None:
-        raise HTTPException(status_code=404, detail=f"未找到股票: {symbol}")
+        raise HTTPException(status_code=404, detail=msg('未找到股票: {symbol}', symbol=symbol))
 
     return quote
 
@@ -152,7 +153,7 @@ async def get_quotes(request: BatchQuoteRequest):
             results.append({
                 "symbol": symbol,
                 "market": market,
-                "error": "未找到数据"
+                "error": msg('未找到数据')
             })
 
     return {"quotes": results}
@@ -173,7 +174,7 @@ async def search_stocks(keyword: str):
     # 目前返回空结果
     return {
         "results": [],
-        "message": "搜索功能开发中"
+        "message": msg('搜索功能开发中')
     }
 
 
@@ -199,7 +200,8 @@ def _scripted_bars(instrument):
     rows = script.get(instrument.ticker)
     if rows is not None:
         if not isinstance(rows, list) or not all(isinstance(row, dict) and _iso_date(row.get('date')) for row in rows):
-            raise HTTPException(502, f'日线暂不可用：{SCRIPTED_LABEL}的数据格式不正确（每一行都需要 YYYY-MM-DD 格式的日期）')
+            raise HTTPException(502, msg('日线暂不可用：{scripted_label}的数据格式不正确（每一行都需要 YYYY-MM-DD 格式的日期）',
+                                         scripted_label=SCRIPTED_LABEL))
         rows = [row for row in rows if _iso_date(row['date']) <= today]
     return FakeBarSource({instrument.ticker: rows} if rows is not None else {}, today=today, label=SCRIPTED_LABEL), clock
 
@@ -227,9 +229,10 @@ async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Qu
     try:
         instrument = parse(ticker)
     except InstrumentError:
-        raise HTTPException(422, '代码格式不正确，请使用“交易所:代码”，例如 SHA:600519。') from None
+        raise HTTPException(422, msg('代码格式不正确，请使用“交易所:代码”，例如 SHA:600519。')) from None
     if instrument.ticker in INDICES_WITHOUT_BARS:
-        raise HTTPException(422, f'{INDICES_WITHOUT_BARS[instrument.ticker]}目前没有可用的日线来源。')
+        raise HTTPException(422, msg('{indices_without_bars}目前没有可用的日线来源。',
+                                     indices_without_bars=INDICES_WITHOUT_BARS[instrument.ticker]))
     index = instrument.kind == 'index'
     clock = None
     if fake_requested():
@@ -239,13 +242,13 @@ async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Qu
     try:
         result = await source.get_daily(instrument.ticker, days, ADJUST_NONE if index else ADJUST_QFQ)
     except BarError as exc:
-        where = f'（{exc.source}）' if exc.source and exc.source != 'bars' else ''
-        raise HTTPException(502, f'日线暂不可用：{exc}{where}') from None
+        where = msg('（{source}）', source=exc.source) if exc.source and exc.source != 'bars' else ''
+        raise HTTPException(502, msg('日线暂不可用：{exc}{where}', exc=exc, where=where)) from None
     if clock is not None:
         # The scripted clock is "now" for scripted data, so a bar of today is judged against it.
         result.fetched_at = moment(clock.now())
     if not result.bars:
-        raise HTTPException(502, f'日线暂不可用：数据源没有返回日线（{result.source}）')
+        raise HTTPException(502, msg('日线暂不可用：数据源没有返回日线（{source}）', source=result.source))
     demo = isinstance(source, DemoBarSource)
     provisional, calendar, _notes = _session(result)
     data_date = result.bars[-1]['date']
@@ -254,7 +257,8 @@ async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Qu
         coverage['latest_expected'] = latest_session(clock or SessionClock(), instrument.market).isoformat()
     notes = list(result.notes)
     if data_date < coverage['latest_expected']:
-        notes.append(f'日线截至 {data_date}，最近交易日（{coverage["latest_expected"]}）的数据还没有。')
+        notes.append(msg('日线截至 {data_date}，最近交易日（{latest_expected}）的数据还没有。', data_date=data_date,
+                         latest_expected=coverage["latest_expected"]))
     adjust_label = INDEX_LABEL if index else ADJUST_LABELS.get(result.adjust, result.adjust)
     adjust_note = DEMO_NOTE if demo else INDEX_NOTE if index else ADJUST_NOTES.get(result.adjust, '')
     columns = ('open', 'high', 'low', 'close', 'volume')
