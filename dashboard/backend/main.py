@@ -17,7 +17,7 @@ from backend.api import chat, portfolio, market, memory, suggestions, settings
 from backend.api import backtest, portfolio_tracker, ledger, lab
 from backend import extensions, features
 from backend.services.agent_service import AgentService
-from backend.trusted_hosts import HostAllowList, allowed_hosts
+from backend.trusted_hosts import HostAllowList, SameSiteWrites, allowed_hosts
 from core import sqlite_guard
 from core.lab_service import LabService
 
@@ -90,7 +90,9 @@ async def protect_demo_data(request, call_next):
     if (os.environ.get("TRACKER_DEMO_MODE") == "1"
             and request.method not in {"GET", "HEAD", "OPTIONS"}
             and not (request.method == "POST" and (request.url.path == "/api/lab/runs"
-                     or request.url.path == "/api/backtest/runs" or request.url.path.startswith("/api/backtest/runs/") and request.url.path.endswith(("/cancel", "/reflect"))
+                     or request.url.path in ("/api/backtest/runs", "/api/backtest/sweeps")
+                     or request.url.path.startswith("/api/backtest/sweeps/") and request.url.path.endswith("/cancel")
+                     or request.url.path.startswith("/api/backtest/runs/") and request.url.path.endswith(("/cancel", "/reflect"))
                      or request.url.path.startswith("/api/lab/runs/") and request.url.path.endswith(("/cancel", "/retry"))))):
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=403, content={"detail": "Demo mode is read-only"})
@@ -105,6 +107,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# No page of another site may change anything here (the browser sends its request even though it hides the answer).
+app.add_middleware(SameSiteWrites, allowed_hosts=allowed_hosts())
 
 # The API has no authentication. Answer only for loopback names, the Compose
 # service name and TRACKER_ALLOWED_HOSTS (read here, once, at startup), so a

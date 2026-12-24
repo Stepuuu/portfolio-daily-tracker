@@ -52,3 +52,10 @@ def test_official_env_key_never_goes_to_third_party(tmp_path, monkeypatch):
     config.switch_api_group('third_party')
     assert config.get_current_api_group()['api_key'] == ''
     assert 'synthetic-official-key' not in config.config_file.read_text()
+
+
+def test_a_web_address_is_not_a_home_directory():
+    machine_path = scanner.PATTERNS['machine-specific path']
+    assert machine_path.search('open("/' + 'home/someone/ledger")')
+    assert machine_path.search('"error\\n/' + 'home/someone/ledger"'), 'after a written line break'
+    assert not machine_path.search('https://news.example/news/' + 'home/2020010100/en')

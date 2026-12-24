@@ -21,21 +21,18 @@
                              refused (422, ``ALREADY_MIGRATED``) whatever account name is asked for.
 
 Reads never create or change a file. Writes are refused in demo mode (403: the
-application's middleware answers first, these routes check again) and when
-the request comes from a page of another site (403: an ``Origin`` header whose
-host is not one the API answers for). Beyond that the guard is the one every
-settings route has: ``backend.trusted_hosts`` (loopback names only). Bodies
+application's middleware answers first, these routes check again). Beyond that
+the guards are the ones every route has: ``backend.trusted_hosts`` (loopback
+names only, no writes from a page of another site). Bodies
 are read by hand and answered with fixed Chinese messages, so no error ever
 echoes what was sent; the API key appears in no response, log line or URL.
 """
 import logging
 from typing import Any, Optional
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from backend.api.desk_errors import desk_call
-from backend.trusted_hosts import allowed_hosts, normalize_host
 from core import legacy_migration, llm_setup, setup_checks
 from core.ledger import Conflict, LedgerError
 
@@ -49,20 +46,6 @@ LAB_REFUSED = '研究模式（TRACKER_LAB_ONLY=1）不使用账本。'
 def _writable(request: Request) -> None:
     if setup_checks.mode() == 'demo':
         raise HTTPException(403, DEMO_REFUSED)
-    origin = request.headers.get('origin')
-    if origin is None:
-        return
-    hosts = allowed_hosts()
-    if '*' in hosts:
-        return
-    try:
-        netloc = urlsplit(origin).netloc
-    except ValueError:
-        netloc = ''
-    host = normalize_host(netloc) if netloc else None
-    if not host or not any(host == pattern or (pattern.startswith('*.') and host.endswith(pattern[1:]))
-                           for pattern in hosts):
-        raise HTTPException(403, '只接受本机页面发来的设置请求。')
 
 
 async def _body(request: Request) -> Any:

@@ -21,13 +21,20 @@ router = APIRouter()
 
 # 对话历史保存目录
 CONVERSATIONS_DIR = Path("data/conversations")
-CONVERSATIONS_DIR.mkdir(parents=True, exist_ok=True)
 
 # 图片保存目录
 IMAGES_DIR = Path("data/conversation_images")
-IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+for _directory in (CONVERSATIONS_DIR, IMAGES_DIR):
+    _directory.mkdir(parents=True, exist_ok=True)
+    try:
+        _directory.chmod(0o700)     # 对话里有持仓：不给本机的其他用户读
+    except OSError:
+        pass                        # 目录属于别的用户（例如容器挂载），保持原样
 STORED_IMAGE_PREFIX = "data/conversation_images/"
 IMAGE_MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_IMAGES = 8
+MAX_IMAGE_PIXELS = 50_000_000     # 几百 KB 的 PNG 可以展开成几个 GB
 
 
 class ChatRequest(BaseModel):
@@ -98,6 +105,8 @@ def _save_image_to_disk(image_b64: str, image_type: str, turn_id: str, index: in
         # 创建缩略图以节省磁盘空间
         if HAS_PIL:
             img = PILImage.open(io.BytesIO(raw))
+            if img.width * img.height > MAX_IMAGE_PIXELS:
+                raise ValueError("图片像素过大")
             img.thumbnail((800, 800), PILImage.Resampling.LANCZOS)
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=75)
@@ -106,7 +115,7 @@ def _save_image_to_disk(image_b64: str, image_type: str, turn_id: str, index: in
         else:
             filepath.write_bytes(raw)
     except Exception as e:
-        print(f"[图片保存] 保存失败: {e}")
+        print(f"[图片保存] 保存失败: {type(e).__name__}")
         return ""
     
     return str(filepath)
@@ -215,19 +224,20 @@ async def chat_with_image(
     # 转换 extract_data 为布尔值
     should_extract = extract_data.lower() in ("true", "1", "yes")
 
-    print(f"[图片上传] message={message[:50]}..., extract_data={should_extract}")
-
     # 读取所有图片
     image_list = []
     if images:
+        if len(images) > MAX_IMAGES:
+            raise HTTPException(413, f"一次最多上传 {MAX_IMAGES} 张图片。")
         for image in images:
             if not image.filename:
                 continue
-            content = await image.read()
+            content = await image.read(MAX_IMAGE_BYTES + 1)
+            if len(content) > MAX_IMAGE_BYTES:
+                raise HTTPException(413, f"单张图片不能超过 {MAX_IMAGE_BYTES // 1024 // 1024} MB。")
             image_data = base64.b64encode(content).decode("utf-8")
             image_type = image.content_type or "image/png"
             image_list.append({"data": image_data, "type": image_type})
-            print(f"[图片上传] 收到图片: {image.filename}, {len(content)} 字节, 类型: {image_type}")
 
     try:
         if image_list:
@@ -236,7 +246,6 @@ async def chat_with_image(
                 images=image_list,
                 extract_data=should_extract
             )
-            print(f"[图片上传] 导入持仓数: {result.get('imported_positions', 0)}")
         else:
             if should_extract:
                 result = await service.chat_with_extraction(message)
