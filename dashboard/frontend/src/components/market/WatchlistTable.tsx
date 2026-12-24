@@ -1,17 +1,19 @@
 // The watchlist table: 名称 / 代码 (with the quote's source, time and state), 现价, 涨跌幅, 涨跌额, 备注
 // (edited in place), 提醒 (rules for the listing; 不可用 when the rules could not be read, never 0) and row
-// actions (上移 · 下移 · 设提醒 · 移出). A row opens the stock drawer. Phones get two-line rows like Today's
-// holdings. An unavailable quote reads 不可用 with its reason, never 0.
+// actions (上移 · 下移 · 设提醒 · 移出). A row and its name open the stock's page. Phones get two-line rows
+// like Today's holdings, with the actions while the list is being arranged. An unavailable quote reads 不可用
+// with its reason, never 0.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, BellPlus, X } from 'lucide-react'
-import { Badge, Button, DataTable, IconButton, Input, cx, focusRing, numeric, type Column } from '@/components/ui'
+import { Badge, Button, DataTable, IconButton, Input, cx, focusRing, numeric, useMediaQuery, type Column } from '@/components/ui'
 import { fmtPct, UNAVAILABLE } from '@/lib/format'
 import { changeAmount, displayName, hasPrice, ruleCountFor, type WatchlistItem } from '@/features/market/watchlist'
 import { currencyOf, fmtTickerPrice } from '@/features/market/format'
 import { signed } from '@/components/today/cells'
 import { openNewAlert } from '@/components/alerts/alertDialogStore'
+import { StockLink, stockHref } from '@/components/stock'
 import { QuoteMeta } from './QuoteMeta'
-import { openStockDrawer } from './stockDrawerStore'
 
 export interface WatchlistTableProps {
   items: WatchlistItem[]
@@ -23,6 +25,10 @@ export interface WatchlistTableProps {
   rulesState: { loading: boolean; error: string | null }
   /** Why writes are refused (demo, or the app mode is not known), else undefined. */
   readOnly?: string
+  /** The rows stand in the person's own order, so 上移 and 下移 mean something. */
+  movable: boolean
+  /** Phones: the row buttons and the note fields are there (整理). */
+  arranging: boolean
   onMove: (ticker: string, delta: -1 | 1) => void
   onRemove: (item: WatchlistItem) => void
   onNote: (ticker: string, note: string | null) => Promise<unknown>
@@ -108,12 +114,14 @@ function NoteCell({ item, readOnly, onSave }: { item: WatchlistItem; readOnly?: 
   )
 }
 
-export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, readOnly, onMove, onRemove, onNote, empty }: WatchlistTableProps) {
+export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, readOnly, movable, arranging, onMove, onRemove, onNote, empty }: WatchlistTableProps) {
+  const navigate = useNavigate()
+  const phone = useMediaQuery('(max-width: 639px)')
   const price = (item: WatchlistItem) => {
     const quote = item.quote
     if (!hasPrice(quote)) return <span className="text-fg-3" title={quote?.quote.reason ?? '没有可用行情'}>{UNAVAILABLE}</span>
     const currency = quote.currency ?? currencyOf(item.ticker)
-    return fmtTickerPrice(quote.price, item.ticker, currency, { symbol: currency !== 'CNY', exact: true })
+    return fmtTickerPrice(quote.price, item.ticker, currency, { symbol: true, exact: true })
   }
   const pct = (item: WatchlistItem) => {
     const value = hasPrice(item.quote) ? item.quote.change_pct : null
@@ -134,13 +142,11 @@ export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, 
     return <span className={count ? 'text-fg' : 'text-fg-3'} title={count ? `${count} 条启用的提醒` : '没有启用的提醒'}>{count}</span>
   }
   const name = (item: WatchlistItem) => (
-    <div className="min-w-0 py-1.5">
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate font-medium text-fg">{displayName(item)}</span>
-        {item.in_holdings && <Badge>持仓</Badge>}
-      </div>
-      <QuoteMeta ticker={item.ticker} quote={item.quote} today={today} />
-    </div>
+    <StockLink
+      ticker={item.ticker}
+      name={displayName(item)}
+      sub={<QuoteMeta ticker={item.ticker} quote={item.quote} today={today} extra={item.in_holdings && <Badge>持仓</Badge>} />}
+    />
   )
   const position = (item: WatchlistItem) => items.findIndex((entry) => entry.ticker === item.ticker)
 
@@ -164,8 +170,8 @@ export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, 
     const label = displayName(item)
     return (
       <>
-        <IconButton icon={ArrowUp} size="sm" label={`上移 ${label}`} disabled={index <= 0 && !readOnly} disabledReason={readOnly} onClick={() => onMove(item.ticker, -1)} />
-        <IconButton icon={ArrowDown} size="sm" label={`下移 ${label}`} disabled={index >= items.length - 1 && !readOnly} disabledReason={readOnly} onClick={() => onMove(item.ticker, 1)} />
+        {movable && <IconButton icon={ArrowUp} size="sm" label={`上移 ${label}`} disabled={index <= 0 && !readOnly} disabledReason={readOnly} onClick={() => onMove(item.ticker, -1)} />}
+        {movable && <IconButton icon={ArrowDown} size="sm" label={`下移 ${label}`} disabled={index >= items.length - 1 && !readOnly} disabledReason={readOnly} onClick={() => onMove(item.ticker, 1)} />}
         <Button size="sm" variant="ghost" icon={BellPlus} disabledReason={readOnly} onClick={() => openNewAlert({ ticker: item.ticker, name: label })}>设提醒</Button>
         <IconButton icon={X} size="sm" label={`移出 ${label}`} disabledReason={readOnly} tipAlign="end" onClick={() => onRemove(item)} />
       </>
@@ -177,7 +183,7 @@ export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-body font-medium text-fg">{displayName(item)}</span>
+            <StockLink ticker={item.ticker} name={displayName(item)} className="text-body" />
             {item.in_holdings && <Badge>持仓</Badge>}
             {(rules(item) ?? 0) > 0 && <Badge>提醒 {rules(item)}</Badge>}
             {rules(item) === null && !rulesState.loading && <Badge title={rulesState.error ?? undefined}>提醒 {UNAVAILABLE}</Badge>}
@@ -189,7 +195,9 @@ export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, 
           <div className="text-table">{pct(item)} <span className="ml-1">{amount(item)}</span></div>
         </div>
       </div>
-      {item.note && <p className="text-table text-fg-2">{item.note}</p>}
+      {phone && arranging
+        ? <div className="text-table"><NoteCell item={item} readOnly={readOnly} onSave={(note) => onNote(item.ticker, note)} /></div>
+        : item.note && <p className="text-table text-fg-2">{item.note}</p>}
     </div>
   )
 
@@ -202,8 +210,8 @@ export function WatchlistTable({ items, loading, today, ruleCounts, rulesState, 
       loading={loading}
       mobile="cards"
       card={card}
-      onRowClick={(item) => openStockDrawer(item.ticker, displayName(item))}
-      rowActions={actions}
+      onRowClick={(item) => navigate(stockHref(item.ticker))}
+      rowActions={phone && !arranging ? undefined : actions}
       empty={empty}
     />
   )

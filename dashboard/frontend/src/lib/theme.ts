@@ -15,7 +15,7 @@ export const DEFAULT_THEME_PREFERENCE: ThemePreference = 'system'
 /** Token names, as CSS variables without the leading dashes. */
 export const TOKEN_NAMES = [
   'bg', 'surface', 'surface-2', 'surface-3', 'border', 'border-input',
-  'text', 'text-2', 'text-3', 'accent', 'accent-fg', 'up', 'down', 'warn',
+  'text', 'text-2', 'text-3', 'accent', 'accent-fg', 'up', 'down', 'warn', 'chart-2', 'chart-3',
 ] as const
 export type TokenName = (typeof TOKEN_NAMES)[number]
 

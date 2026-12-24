@@ -9,6 +9,7 @@ import { SHORTCUTS } from '@/components/shell/ShortcutsDialog'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme'
 import { ABOUT_TIPS, ASSISTANT_KEYS, DOC_LINKS, MODE_LABEL } from '@/features/settings/about'
+import { ENGLISH_README } from '@/lib/repo'
 
 function Keys({ rows }: { rows: [string, string][] }) {
   return (
@@ -35,6 +36,9 @@ export function AboutSection() {
           <dt className="text-fg-3">运行模式</dt>
           <dd className="text-fg">{mode ? MODE_LABEL[mode] : '不可用'}</dd>
         </dl>
+        <p lang="en" className="mt-3 text-table text-fg-3">
+          The interface is in Chinese: <a href={ENGLISH_README} target="_blank" rel="noopener noreferrer" className={cx('rounded-sm text-accent underline underline-offset-4', focusRing)}>English README</a>
+        </p>
       </Panel>
       <Panel title="外观" description="只保存在这个浏览器里。">
         <Field label="主题">

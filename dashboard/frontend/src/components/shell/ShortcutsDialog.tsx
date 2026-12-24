@@ -1,11 +1,12 @@
 import { Dialog } from '@/components/ui'
+import { searchKeys } from '@/features/market/searchShortcut'
 import { useShell } from './shellStore'
 import { useAppMode } from './useAppMode'
 
 /** The app's keys (also listed in 设置 › 关于与帮助). */
 export const SHORTCUTS: [string, string][] = [
   ['N', '记一笔'],
-  ['⌘K 或 /', '搜索代码 / 名称'],
+  [`${searchKeys(globalThis.navigator?.platform)} 或 /`, '搜索代码 / 名称'],
   ['?', '快捷键'],
   ['Esc', '关闭对话框、抽屉或助手'],
 ]

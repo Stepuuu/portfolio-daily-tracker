@@ -4,7 +4,8 @@
 // on and lists them. The backend's 409 / 422 messages are shown as they are. Every way of submitting (Enter,
 // 保存草稿, 保存并启用) shares one in-flight guard, so a slow save is never sent twice. An edit sends only what
 // changed, with the version it was made against; a plan changed meanwhile is refused (409) and the dialog
-// lists what changed. The price hint keeps the backend's digits, with the quote's source, time and status.
+// lists what changed. A save without an answer is looked up before anything is said or sent again, so no plan is
+// stored twice. The price hint keeps the backend's digits, with the quote's source, time and status.
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Badge, Button, DateInput, Dialog, Field, InlineAlert, MoneyInput, NumberInput, SegmentedControl, Select, Textarea, cx, toast } from '@/components/ui'
@@ -12,15 +13,17 @@ import { TickerInput } from '@/components/inputs/TickerInput'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { fmtDate, fmtNumber, fmtPrice } from '@/lib/format'
 import { getApiErrorMessage, httpStatus } from '@/services/api'
-import { activatePlan, createPlan, fetchPlan, updatePlan } from '@/services/plans'
+import { activatePlan, createPlan, fetchPlan, fetchPlans, updatePlan } from '@/services/plans'
 import { fetchQuotes } from '@/services/today'
 import {
   currencyOf, editRequest, emptyForm, estimateMaxLoss, formFromPlan, formToBody, missingFields, type FormField, type PlanForm, type SizeMode,
 } from '@/features/plans/form'
-import { useCachedToday, usePlanDetail, useRefreshPlans } from '@/features/plans/hooks'
+import { useCachedToday, usePlanDetail, usePlanList, useRefreshPlans } from '@/features/plans/hooks'
+import { UnknownOutcome, lostAnswer, notConfirmed, planHolds, readBack, storedPlan } from '@/features/plans/readBack'
 import { usePlanUi, type PlanFormRequest } from '@/features/plans/store'
-import { alertRuleText, changedFields, sameListing } from '@/features/plans/view'
-import type { Plan, PlanDetail } from '@/features/plans/types'
+import { alertRuleText, changedFields, isEnded, plansOfListing, sameListing } from '@/features/plans/view'
+import type { Plan, PlanBody, PlanDetail } from '@/features/plans/types'
+import { isMidday } from '@/features/market/watchlist'
 import { quoteLine } from '@/features/today/quoteStatus'
 import { DISPLAY_ZONE } from '@/features/today/session'
 
@@ -39,7 +42,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
   const todayDate = today ? fmtDate(today.as_of, { timeZone: DISPLAY_ZONE }) : fmtDate(new Date(), { timeZone: DISPLAY_ZONE })
   const [form, setForm] = useState<PlanForm>(() => (plan ? formFromPlan(plan) : emptyForm(todayDate, request.mode === 'new' ? request.preset : undefined)))
   const [errors, setErrors] = useState<Partial<Record<FormField, string>>>({})
-  const [apiError, setApiError] = useState<{ message: string; saved: boolean; changes?: string[] } | null>(null)
+  const [apiError, setApiError] = useState<{ title: string; message: string; saved: boolean; changes?: string[] } | null>(null)
   const [busy, setBusy] = useState<'draft' | 'activate' | null>(null)
   // The plan as last saved from this dialog: later saves are edits of it.
   const [saved, setSaved] = useState<Plan | null>(null)
@@ -47,6 +50,9 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
   const [accountTouched, setAccountTouched] = useState(false)
   // One save at a time, whichever way it was asked for (Enter, 保存草稿, 保存并启用).
   const inFlight = useRef(false)
+  /** The last new plan that got no answer: what was sent, and the plans there were before it. */
+  const lost = useRef<{ sent: PlanBody; known: ReadonlySet<number> | null } | null>(null)
+  const [checking, setChecking] = useState(false)
 
   const locked = plan?.status === 'active'
   const editing = plan !== null || saved !== null
@@ -65,6 +71,9 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
   const price = quoted?.price ?? null
   const accounts = (today?.accounts ?? []).map((account) => account.name)
   const heldIn = (today?.accounts ?? []).filter((account) => account.positions.some((row) => sameListing(row.ticker, ticker))).map((account) => account.name)
+  const plans = usePlanList().data?.items
+  // The open plans this one would stand beside: only one of an account can be active.
+  const beside = plan || saved || !ticker ? [] : plansOfListing(plans ?? [], ticker, form.account || null).filter((item) => !isEnded(item.status))
   const estimate = estimateMaxLoss(form)
   const reason = readOnlyReason
 
@@ -85,6 +94,57 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
     }
   }
 
+  const look = async <T,>(read: () => Promise<T | undefined>, waits?: number[]) => {
+    setChecking(true)
+    const found = await readBack(read, waits)
+    setChecking(false)
+    return found
+  }
+
+  /** The form as a new plan: stored now, or found among the plans when the answer to it was lost. */
+  const create = async (body: PlanBody): Promise<Plan> => {
+    const before = lost.current
+    const known = before ? before.known : plans ? new Set(plans.map((item) => item.id)) : null
+    const find = (sent: PlanBody) => async () => storedPlan((await fetchPlans('all')).items, sent, known)
+    if (before) {
+      const found = await look(find(before.sent), [0])
+      if (found.state === 'unreadable') throw new UnknownOutcome(notConfirmed(found.state, '个计划', '保存草稿'))
+      if (found.state === 'stored') {
+        lost.current = null
+        setSaved(found.record)
+        return update(found.record, body)
+      }
+    }
+    try {
+      return await createPlan(body)
+    } catch (exc) {
+      if (!lostAnswer(httpStatus(exc))) throw exc
+      lost.current = { sent: body, known }
+      const found = await look(find(body))
+      if (found.state !== 'stored') throw new UnknownOutcome(notConfirmed(found.state, '个计划', '保存草稿'))
+      lost.current = null
+      return found.record
+    }
+  }
+
+  /** The form as an edit of `base`. A lost answer, and a refusal because of it (409), may mean that it is stored. */
+  const update = async (base: Plan, body: PlanBody): Promise<Plan> => {
+    const edit = planHolds(base, body) ? null : editRequest(base, form)
+    if (!edit) return base
+    try {
+      return await updatePlan(base.id, edit)
+    } catch (exc) {
+      const unanswered = lostAnswer(httpStatus(exc))
+      if (!unanswered && httpStatus(exc) !== 409) throw exc
+      const found = await look(async () => {
+        const now = await fetchPlan(base.id)
+        return planHolds(now, body) ? now : undefined
+      }, unanswered ? undefined : [0])
+      if (found.state === 'stored') return found.record
+      throw unanswered ? new UnknownOutcome(notConfirmed(found.state, '次修改', base.status === 'draft' ? '保存草稿' : '保存')) : exc
+    }
+  }
+
   const save = async (activate: boolean) => {
     const missing = missingFields(form)
     setErrors(missing)
@@ -94,12 +154,8 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
     const base = saved ?? plan
     let current: Plan
     try {
-      if (base === null) {
-        current = await createPlan(formToBody(form))
-      } else {
-        const edit = editRequest(base, form)
-        current = edit ? await updatePlan(base.id, edit) : base
-      }
+      const body = formToBody(form)
+      current = base === null ? await create(body) : await update(base, body)
       setSaved(current)
       await refresh()
     } catch (exc) {
@@ -112,7 +168,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
           changes = undefined
         }
       }
-      setApiError({ message: getApiErrorMessage(exc), saved: false, changes })
+      setApiError({ title: exc instanceof UnknownOutcome ? '结果未知' : '没有保存', message: getApiErrorMessage(exc), saved: false, changes })
       setBusy(null)
       return
     }
@@ -123,12 +179,29 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
       openPlan(current.id)
       return
     }
+    const { id } = current
     try {
-      const activated = current.status === 'active' ? await fetchPlan(current.id) : await activatePlan(current.id)
+      let activated: PlanDetail
+      if (current.status === 'active') activated = await fetchPlan(id)
+      else {
+        try {
+          activated = await activatePlan(id)
+        } catch (exc) {
+          if (!lostAnswer(httpStatus(exc))) throw exc
+          const found = await look(async () => {
+            const now = await fetchPlan(id)
+            return now.status === 'active' ? now : undefined
+          })
+          if (found.state !== 'stored') throw new UnknownOutcome('没有收到后端的回答，还不知道计划有没有启用。')
+          activated = found.record
+        }
+      }
       await refresh()
       setResult(activated)
     } catch (exc) {
-      setApiError({ message: getApiErrorMessage(exc), saved: true })
+      setApiError({
+        title: exc instanceof UnknownOutcome ? '已保存为草稿，是否启用未知' : '已保存为草稿，但没有启用', message: getApiErrorMessage(exc), saved: true,
+      })
     } finally {
       setBusy(null)
     }
@@ -161,7 +234,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
 
   const sizeLabel = form.sizeMode === 'weight' ? '计划仓位（占组合）' : '计划股数'
   // The backend's digits, its source and time, and amber when the quote is not verified (stale, 昨收价 ...).
-  const line = quoted ? quoteLine(quoted.quote, todayDate, quoted.estimated, quoted.estimated_reason) : null
+  const line = quoted ? quoteLine(quoted.quote, todayDate, quoted.estimated, quoted.estimated_reason, isMidday(ticker, quoted.quote, today?.session)) : null
   const priceHint = price && quoted ? (
     <span title={line?.chip?.title ?? undefined}>
       现价 {fmtPrice(price, currency ?? 'CNY', 'stock', { symbol: (currency ?? 'CNY') !== 'CNY', exact: true })}
@@ -183,6 +256,7 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
       onClose={close}
       size="md"
       closeOnBackdrop={false}
+      askBeforeDiscard
       title={plan ? '编辑交易计划' : '新建交易计划'}
       description="写下为什么买、什么情况说明判断错了；价格和仓位可以之后再补。计划只用于记录和提醒，不会下单。"
       footer={(
@@ -200,8 +274,9 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
         noValidate
         onSubmit={(event) => { event.preventDefault(); void submit(false) }}
       >
+        {checking && <p role="status" className="text-table text-fg-2">没有收到后端的回答，正在核对是否已经存入…</p>}
         {apiError && (
-          <InlineAlert tone="warn" title={apiError.saved ? '已保存为草稿，但没有启用' : '没有保存'}>
+          <InlineAlert tone="warn" title={apiError.title}>
             {apiError.message}
             {apiError.changes && apiError.changes.length > 0 && (
               <div className="mt-1">
@@ -240,6 +315,11 @@ function Body({ request, plan: opened }: { request: PlanFormRequest; plan: Plan 
         </div>
         {heldIn.length > 1 && !form.account && !locked && (
           <p className="-mt-2 text-table text-fg-3">这只标的在 {heldIn.join('、')} 都有持仓，可以选定一个账户。</p>
+        )}
+        {beside.length > 0 && (
+          <p className="-mt-2 text-table text-fg-2">
+            {`已有${beside.map((item) => `${item.status_label}的计划 #${item.id}`).join('、')}；同一账户同一标的只能启用一个，也可以关闭后去修改它。`}
+          </p>
         )}
         <Field label="为什么买" required error={errors.thesis}>
           <Textarea rows={2} value={form.thesis} onChange={(event) => { set('thesis', event.target.value); setErrors((c) => ({ ...c, thesis: undefined })) }} />

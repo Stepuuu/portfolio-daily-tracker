@@ -5,6 +5,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { IconButton, Skeleton, cx, useMediaQuery } from '@/components/ui'
 import { firstFocusable, focusables } from '@/components/ui/hooks'
+import { PageBoundary } from './PageBoundary'
 import { useShell } from './shellStore'
 
 // Loaded when the dock first opens: the chat panel brings the Markdown renderer with it.
@@ -88,17 +89,18 @@ export function AssistantDock() {
     return () => window.clearTimeout(timer)
   }, [open, mounted, text, prefillId])
 
-  // Esc closes the dock when it lies over the page (focus then goes back, see above).
+  // Esc closes the dock from inside it, at any width (focus then goes back, see above).
   useEffect(() => {
-    if (!open || wide) return
+    if (!open) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      // While an input method composes, Esc drops its candidates.
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector('dialog[open]')) return
       if (!root.current?.contains(document.activeElement)) return
       close()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, wide, close])
+  }, [open, close])
 
   // Phones: the dock covers the page, so focus stays inside it.
   useEffect(() => {
@@ -161,9 +163,11 @@ export function AssistantDock() {
         <IconButton icon={X} label="关闭助手" size="sm" onClick={close} tipAlign="end" tipSide="bottom" />
       </div>
       <div className="min-h-0 flex-1">
-        <Suspense fallback={<div className="p-4" aria-busy="true"><Skeleton lines={3} /></div>}>
-          <ChatPanel />
-        </Suspense>
+        <PageBoundary place="assistant" part="助手">
+          <Suspense fallback={<div className="p-4" aria-busy="true"><Skeleton lines={3} /></div>}>
+            <ChatPanel />
+          </Suspense>
+        </PageBoundary>
       </div>
     </aside>
   )

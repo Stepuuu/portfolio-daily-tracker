@@ -2,11 +2,19 @@ import React, { Component, ErrorInfo } from 'react'
 import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
+import { isChunkError } from './components/shell/pageError'
+import { queryDefaults } from './components/shell/queryDefaults'
+import { followThemeColor } from './components/shell/themeColor'
+import { noteRename } from './features/performance/renamed'
 import { followThemePreference } from './lib/theme'
 import './styles/index.css'
 
+// Before this version stores anything: did an earlier one leave something in this browser?
+noteRename()
+
 // index.html chose the theme before the first paint; from here a 跟随系统 preference follows the system.
 followThemePreference()
+followThemeColor()
 
 class ErrorBoundary extends Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null }
@@ -14,11 +22,15 @@ class ErrorBoundary extends Component<{ children: React.ReactNode }, { error: Er
   componentDidCatch(error: Error, info: ErrorInfo) { console.error('[ErrorBoundary]', error, info) }
   render() {
     if (this.state.error) {
-      // Outside the router and the kit (either may be what failed): plain elements on the theme tokens.
+      // Outside the router and the kit (either may be what failed): plain elements on the theme tokens. A page that
+      // fails is caught inside the app frame (components/shell/PageBoundary.tsx); this is for everything around it.
+      const outdated = isChunkError(this.state.error)
       return (
         <div role="alert" className="min-h-screen bg-bg p-8 text-fg">
-          <h1 className="text-page">页面出错了</h1>
-          <p className="mt-2 text-body text-fg-2">这一页没能显示。刷新页面再试；问题持续时，把下面的错误信息附在问题反馈里。</p>
+          <h1 className="text-page">{outdated ? '已有新版本，请刷新' : '页面出错了'}</h1>
+          <p className="mt-2 text-body text-fg-2">
+            {outdated ? '程序刚更新过，或网络中断：需要的文件没有读到。' : '这一页没能显示。'}刷新页面再试；问题持续时，把下面的错误信息附在问题反馈里。
+          </p>
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -35,14 +47,7 @@ class ErrorBoundary extends Component<{ children: React.ReactNode }, { error: Er
   }
 }
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30000,
-      refetchOnWindowFocus: false,
-    },
-  },
-})
+const queryClient = new QueryClient({ defaultOptions: queryDefaults })
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -1,10 +1,11 @@
-// Phones (< 768 px): a bottom bar 今日 · 行情 · 记一笔 · 助手 · 更多; 更多 opens a sheet with the other
-// sections. Research-only mode shows its two sections and nothing else.
-import { NavLink } from 'react-router-dom'
+// Phones (< 768 px): a bottom bar 今日 · 行情 · 记一笔 · 助手 · 更多; 更多 opens a sheet with the pages of
+// 今日 and 行情 that the bar does not open, and the other sections. Research-only mode shows its two
+// sections and nothing else.
+import { Link } from 'react-router-dom'
 import { MessageSquare, MoreHorizontal, Plus, type LucideIcon } from 'lucide-react'
 import { Drawer, cx, focusRing, toast } from '@/components/ui'
-import { mobileSplit } from '@/lib/navigation'
-import type { NavSection } from '@/routes'
+import { mobileSplit, moreGroups } from '@/lib/navigation'
+import type { NavSection, PageRoute } from '@/routes'
 import { useShell } from './shellStore'
 import { useAppMode } from './useAppMode'
 import { useNavModel } from './useNavModel'
@@ -30,31 +31,32 @@ function BarButton({
   )
 }
 
-function SectionLink({ section, active }: { section: NavSection; active: boolean }) {
+function SectionLink({ section, home, active }: { section: NavSection; home: string; active: boolean }) {
   const Icon = section.icon
   return (
-    <NavLink
-      to={section.pages[0].path}
+    <Link
+      to={home}
       aria-current={active ? 'page' : undefined}
       className={cx(ITEM, active ? 'text-accent' : 'text-fg-2', focusRing, 'focus-visible:-outline-offset-2')}
     >
       <Icon size={20} aria-hidden />
       {section.label}
-    </NavLink>
+    </Link>
   )
 }
 
 export function MobileNav() {
-  const { sections, current, ready } = useNavModel()
-  const { lab, readOnlyReason } = useAppMode()
+  const { sections, current, home, ready } = useNavModel()
+  const { mode, lab, readOnlyReason } = useAppMode()
   const shell = useShell()
-  if (!ready) return <nav aria-label="主导航" className="h-14 shrink-0 border-t border-line bg-surface md:hidden" />
+  if (!ready || !mode) return <nav aria-label="主导航" className="h-14 shrink-0 border-t border-line bg-surface md:hidden" />
   const { primary, more } = mobileSplit(sections)
+  const groups = moreGroups<PageRoute, NavSection>(sections, mode)
   const inMore = more.some((section) => section.id === current?.section.id)
   return (
     <>
       <nav aria-label="主导航" className="flex h-14 shrink-0 items-stretch border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-        {primary.map((section) => <SectionLink key={section.id} section={section} active={current?.section.id === section.id} />)}
+        {primary.map((section) => <SectionLink key={section.id} section={section} home={home(section)} active={current?.section.id === section.id} />)}
         {!lab && (
           <>
             <BarButton icon={Plus} label="记一笔" accent onClick={() => shell.openEntry()} disabledReason={readOnlyReason} />
@@ -65,7 +67,7 @@ export function MobileNav() {
       </nav>
       <Drawer open={shell.moreOpen} onClose={() => shell.setMoreOpen(false)} title="更多">
         <nav aria-label="更多页面" className="-mx-2 flex flex-col gap-4">
-          {more.map((section) => {
+          {groups.map((section) => {
             const Icon = section.icon
             return (
               <section key={section.id}>
@@ -74,22 +76,25 @@ export function MobileNav() {
                   {section.label}
                 </h3>
                 <ul>
-                  {section.pages.map((page) => (
-                    <li key={page.path}>
-                      <NavLink
-                        to={page.path}
-                        end
-                        onClick={() => shell.setMoreOpen(false)}
-                        className={({ isActive }) => cx(
-                          'flex h-11 items-center rounded-md px-2 text-body',
-                          isActive ? 'bg-accent/10 font-medium text-accent' : 'text-fg hover:bg-surface-2',
-                          focusRing,
-                        )}
-                      >
-                        {page.label}
-                      </NavLink>
-                    </li>
-                  ))}
+                  {section.pages.map((page) => {
+                    const open = current?.entry === page.path
+                    return (
+                      <li key={page.path}>
+                        <Link
+                          to={page.path}
+                          aria-current={open ? (current.page.path === page.path ? 'page' : 'true') : undefined}
+                          onClick={() => shell.setMoreOpen(false)}
+                          className={cx(
+                            'flex h-11 items-center rounded-md px-2 text-body',
+                            open ? 'bg-accent/10 font-medium text-accent' : 'text-fg hover:bg-surface-2',
+                            focusRing,
+                          )}
+                        >
+                          {page.label}
+                        </Link>
+                      </li>
+                    )
+                  })}
                 </ul>
               </section>
             )

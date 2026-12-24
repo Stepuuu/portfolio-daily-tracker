@@ -6,6 +6,7 @@
 // other writes answer 403.
 import axios from 'axios'
 import api, { getApiErrorMessage, httpStatus } from './api'
+import type { SweepBody, SweepSnapshot } from '@/features/backtest/sweep'
 import type {
   ApiRefusal, CacheStats, CachedSymbol, Defaults, DownloadAnswer, HistoryList, PresetList, ReflectionSnapshot, RunBody, RunSnapshot,
   StrategyInfo, StrategySource,
@@ -36,7 +37,6 @@ export function refusal(error: unknown): ApiRefusal {
     : []
   let message = getApiErrorMessage(error)
   if (status === 403 && message === 'Demo mode is read-only') message = '演示模式只读：这个操作会改动保存的数据'
-  if (status !== undefined && status >= 500 && typeof data?.detail !== 'string') message = `服务器出错（${status}），请稍后再试`
   return { status, message, errors }
 }
 
@@ -58,6 +58,26 @@ export async function fetchRun(id: string, withResult = true, signal?: AbortSign
   return (await api.get<RunSnapshot>(`${BASE}/runs/${encodeURIComponent(id)}${query}`, { signal, ...SLOW })).data
 }
 
+/** The run's state and, once it has completed, its figures without the tables (`?figures=true`): for comparing runs. */
+export async function fetchFigures(id: string): Promise<RunSnapshot> {
+  return (await api.get<RunSnapshot>(`${BASE}/runs/${encodeURIComponent(id)}?figures=true`, SLOW)).data
+}
+
+export const sweepKey = (id: string) => [...BACKTEST_KEY, 'sweep', id] as const
+
+/** Starts a parameter search (202); poll it with fetchSweep. Results stay in the server's memory only. */
+export async function startSweep(body: SweepBody): Promise<{ sweep_id: string; runs: number }> {
+  return (await api.post(`${BASE}/sweeps`, body, SLOW)).data
+}
+
+export async function fetchSweep(id: string, signal?: AbortSignal): Promise<SweepSnapshot> {
+  return (await api.get<SweepSnapshot>(`${BASE}/sweeps/${encodeURIComponent(id)}`, { signal, ...SLOW })).data
+}
+
+export async function cancelSweep(id: string): Promise<void> {
+  await api.post(`${BASE}/sweeps/${encodeURIComponent(id)}/cancel`)
+}
+
 export async function cancelRun(id: string): Promise<RunSnapshot> {
   return (await api.post(`${BASE}/runs/${encodeURIComponent(id)}/cancel`)).data
 }
@@ -72,9 +92,9 @@ export function exportUrl(id: string, format: 'csv' | 'json' = 'csv'): string {
   return `/api${BASE}/runs/${encodeURIComponent(id)}/export?format=${format}`
 }
 
-/** One page of saved runs, newest first; `offset` skips the ones already listed. */
-export async function fetchHistory(limit = 100, offset = 0): Promise<HistoryList> {
-  return (await api.get<HistoryList>(`${BASE}/history`, { params: { limit, offset } })).data
+/** One page of saved runs, newest first; `offset` skips the ones already listed, `symbol` keeps one instrument's. */
+export async function fetchHistory(limit = 100, offset = 0, symbol?: string): Promise<HistoryList> {
+  return (await api.get<HistoryList>(`${BASE}/history`, symbol ? { params: { limit, offset, symbol } } : { params: { limit, offset } })).data
 }
 
 export async function deleteHistory(id: string): Promise<void> {

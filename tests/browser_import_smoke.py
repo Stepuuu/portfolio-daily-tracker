@@ -235,9 +235,13 @@ with ExitStack() as stack:
             shot('import-preview.png', full=True)
             expect(propose_button()).to_have_text('生成入账预览（5 笔 · 第 1/1 批）')
             assert ledger()['revision'] == 1, 'nothing is booked before 确认入账'
-            propose_button().click()
+            asked = []
+            page.on('request', lambda request: asked.append(request.url) if request.method == 'POST' and '/propose' in request.url else None)
+            # Both clicks of a double click, before the button is drawn as busy: one request.
+            propose_button().evaluate('node => { node.click(); node.click() }')
             review = page.get_by_role('region', name='核对入账')
             expect(review).to_contain_text('5 笔待入账')
+            assert len(asked) == 1, asked
             assert 'step=4' in page.url
             assert len(ledger()['pending']) == 1 and ledger()['revision'] == 1
             shot('import-review.png', full=True)

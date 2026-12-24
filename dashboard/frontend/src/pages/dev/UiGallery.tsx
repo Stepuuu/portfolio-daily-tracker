@@ -7,14 +7,15 @@ import {
 } from 'lucide-react'
 import {
   Badge, Button, Checkbox, DataTable, DateInput, Dialog, Drawer, EmptyState, Field, IconButton, InlineAlert, Input,
-  LongValue, MoneyInput, NumberInput, PageHeader, Panel, Popover, SegmentedControl, Select, Skeleton, Stat, StatGroup, Tabs,
+  MoneyInput, NumberInput, PageHeader, Panel, Popover, SegmentedControl, Select, Skeleton, Stat, StatGroup, StatStrip, Tabs,
   TableSkeleton, Textarea, Toaster, cx, numeric, toast, useTheme, useTokens, type Column,
 } from '@/components/ui'
 import {
-  UNAVAILABLE, fmtCompact, fmtLong, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty, toneOf, type Currency,
+  UNAVAILABLE, fmtCompact, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty, toneOf, type Currency,
 } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { applyTheme, followThemePreference, type Theme, type TokenName } from '@/lib/theme'
+import { GalleryCharts } from './GalleryCharts'
 import { accountTotals, holdings, ledgerEvents, totals, type Holding, type LedgerEvent } from './galleryData'
 
 // ------------------------------------------------------------------------------------------------
@@ -184,15 +185,24 @@ function TodayExample({ onOpenEntry, onOpenStock }: { onOpenEntry: () => void; o
           </>
         )}
       />
-      <StatGroup>
-        <Stat size="lg" label="总资产" value={fmtMoney(totals.totalValue, 'CNY')} />
-        <Stat size="lg" label="今日盈亏" tone="auto" value={fmtMoney(totals.dayPnl, 'CNY', { signed: true })}
-          sub={change(fmtPct(totals.dayPnlPct, { signed: true }), totals.dayPnlPct)} />
-        <Stat size="lg" label="总盈亏" tone="auto" value={fmtMoney(totals.totalPnl, 'CNY', { signed: true })}
-          sub={change(fmtPct(totals.totalPnlPct, { signed: true }), totals.totalPnlPct)} />
-        <Stat size="lg" label="现金" value={fmtMoney(totals.cash[0][1], totals.cash[0][0])}
-          sub={<span className="text-fg-2">{totals.cash.slice(1).map(([ccy, v]) => fmtMoney(v, ccy)).join(' · ')}</span>} />
-      </StatGroup>
+      <StatStrip
+        ariaLabel="总览"
+        items={[
+          { label: '总资产', size: 'display', value: fmtMoney(totals.totalValue, 'CNY') },
+          {
+            label: '今日盈亏', size: 'lg', tone: 'auto', value: fmtMoney(totals.dayPnl, 'CNY', { signed: true }),
+            sub: change(fmtPct(totals.dayPnlPct, { signed: true }), totals.dayPnlPct),
+          },
+          {
+            label: '总盈亏', size: 'lg', tone: 'auto', value: fmtMoney(totals.totalPnl, 'CNY', { signed: true }),
+            sub: change(fmtPct(totals.totalPnlPct, { signed: true }), totals.totalPnlPct),
+          },
+          {
+            label: '现金', value: fmtMoney(totals.cash[0][1], totals.cash[0][0]),
+            sub: <span className="text-fg-2">{totals.cash.slice(1).map(([ccy, v]) => fmtMoney(v, ccy)).join(' · ')}</span>,
+          },
+        ]}
+      />
       <InlineAlert
         title="待确认 2 笔"
         action={<Button size="sm" variant="secondary">核对方案</Button>}
@@ -478,7 +488,8 @@ function EntryForm({ id, onPreview }: { id: string; onPreview?: () => void }) {
 // Reference: type and colour
 
 const TYPE_SCALE: [string, string, string][] = [
-  ['text-figure', '28 / 36 · 600', '¥616,954.45'],
+  ['text-display', '32 / 40 · 600', '¥616,954.45'],
+  ['text-figure', '24 / 32 · 600', '¥616,954.45'],
   ['text-page', '20 / 28 · 600', '账本'],
   ['text-title', '16 / 24 · 600', '记一笔'],
   ['text-body', '14 / 22 · 400', '正文、输入框与按钮'],
@@ -491,13 +502,14 @@ const ROLES: [TokenName, string, string][] = [
   ['border', 'bg-line', '分隔线'], ['border-input', 'bg-line-input', '控件边框'], ['text', 'bg-fg', '主文字'],
   ['text-2', 'bg-fg-2', '标签、持平'], ['text-3', 'bg-fg-3', '说明、时间'], ['accent', 'bg-accent', '主按钮、链接、焦点'],
   ['up', 'bg-up', '上涨、盈利'], ['down', 'bg-down', '下跌、亏损'], ['warn', 'bg-warn', '错误、警告、过期'],
+  ['chart-2', 'bg-chart-2', '图表第二条线'], ['chart-3', 'bg-chart-3', '图表第三条线'],
 ]
 
 function Reference() {
   const tokens = useTokens()
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <Panel title="字号" description="只用这六档；数字一律等宽（tabular-nums）。">
+      <Panel title="字号" description="只用这七档；display 每页最多一个；数字一律等宽（tabular-nums）。">
         <dl className="flex flex-col gap-3">
           {TYPE_SCALE.map(([name, spec, sample]) => (
             <div key={name} className="flex items-baseline justify-between gap-4">
@@ -505,13 +517,7 @@ function Reference() {
               <dd className={cx(name, numeric, 'truncate text-right')}>{sample}</dd>
             </div>
           ))}
-          <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3">
-            <dt className="shrink-0 text-caption text-fg-3"><span className="text-fg-2">LongValue</span> · 超过 8 位小数</dt>
-            <dd className={cx('text-table', numeric, 'text-right')}>
-              <LongValue value={fmtLong('32.016666666666666666666666667', (value) => fmtPrice(value, 'CNY', 'stock', { exact: true }))} />
-              <span className="ml-2 text-fg-3">悬停看完整值</span>
-            </dd>
-          </div>
+
         </dl>
       </Panel>
       <Panel title="颜色" description="红只表示上涨，绿只表示下跌；错误和警告用琥珀色。">
@@ -534,7 +540,7 @@ function Reference() {
 // The gallery
 
 const SECTIONS: [string, string][] = [
-  ['today', '今日'], ['ledger', '账本'], ['form', '记一笔'], ['feedback', '反馈与状态'], ['controls', '控件'], ['reference', '字号与颜色'],
+  ['today', '今日'], ['charts', '数字与图表'], ['ledger', '账本'], ['form', '记一笔'], ['feedback', '反馈与状态'], ['controls', '控件'], ['reference', '字号与颜色'],
 ]
 
 export default function UiGallery() {
@@ -584,8 +590,12 @@ export default function UiGallery() {
       </header>
 
       <main className="mx-auto flex max-w-[1280px] flex-col gap-8 px-4 pb-16 pt-6 sm:px-6">
-        <GallerySection id="today" title="示例页面 · 今日" uses="PageHeader · StatGroup / Stat · InlineAlert · Panel · DataTable（分组、行操作、手机卡片） · Popover">
+        <GallerySection id="today" title="示例页面 · 今日" uses="PageHeader · StatStrip · InlineAlert · Panel · DataTable（分组、行操作、手机卡片） · Popover">
           <TodayExample onOpenEntry={() => setEntryOpen(true)} onOpenStock={setStock} />
+        </GallerySection>
+
+        <GallerySection id="charts" title="数字与图表" uses="StatStrip · ChartFrame · TimeSeries · MonthlyHeatmap · BarList · QueryState · LongValue · MethodNote">
+          <GalleryCharts />
         </GallerySection>
 
         <GallerySection id="ledger" title="示例页面 · 账本" uses="PageHeader（路由标签） · 筛选控件 · DataTable（排序、吸顶表头、行备注）">
@@ -711,13 +721,13 @@ export default function UiGallery() {
                 onChange={setTab}
                 items={[
                   { id: 'brief', label: '今日简报' }, { id: 'plans', label: '计划', count: 3 },
-                  { id: 'history', label: '组合走势' }, { id: 'lessons', label: '教训', count: 1 },
+                  { id: 'history', label: '收益与回撤' }, { id: 'lessons', label: '教训', count: 1 },
                 ]}
               />
               <p className="pt-4 text-body text-fg-2">
                 {tab === 'brief' ? '盘前 08:45 自动生成；每条事实都注明来源和时间。'
                   : tab === 'plans' ? '3 个计划进行中，1 个已触发止损。'
-                    : tab === 'history' ? '组合走势：净值、净投入与回撤。' : '1 条教训待确认。'}
+                    : tab === 'history' ? '收益与回撤：收益率、净资产和累计净投入。' : '1 条教训待确认。'}
               </p>
             </Panel>
             <Panel title="弹出层与分段">
@@ -797,6 +807,7 @@ export default function UiGallery() {
         onClose={() => setEntryOpen(false)}
         title="记一笔"
         closeOnBackdrop={false}
+        askBeforeDiscard
         footer={(
           <>
             <Button onClick={() => setEntryOpen(false)}>取消</Button>

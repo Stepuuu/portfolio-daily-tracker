@@ -42,7 +42,10 @@ export function TipBubble({
       aria-hidden={hidden || undefined}
       className={cx(
         'pointer-events-none absolute z-50 hidden w-max max-w-[16rem] whitespace-normal rounded-md bg-fg px-2 py-1 text-left text-caption font-normal text-bg shadow-overlay',
-        'group-hover/tip:block group-has-[:focus-visible]/tip:block',
+        // A name the button already carries is a help for a pointer that hovers. A tap leaves a touch screen "hovering",
+        // and a menu the button has opened says more: in both cases the bubble would only cover what is under it.
+        hidden ? '[@media(hover:hover)]:group-hover/tip:block group-has-[[aria-expanded=true]]/tip:!hidden' : 'group-hover/tip:block',
+        'group-has-[:focus-visible]/tip:block',
         side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2',
         align === 'center' && 'left-1/2 -translate-x-1/2',
         align === 'start' && 'left-0',

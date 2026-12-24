@@ -1,11 +1,15 @@
 import { Tabs } from '@/components/ui'
-import { useNavModel } from './useNavModel'
+import { useNavModel, useWideNav } from './useNavModel'
 
-/** Tabs for the pages of the current section (研究: 工作台 · 回测), when it has more than one. */
+/**
+ * Tabs for the pages of the current section (研究: 回测 · 交易复盘 · 工作台), when it has more than one.
+ * Only below 1280 px: from there the sidebar lists the same pages.
+ */
 export function SectionTabs() {
-  const { current, sections } = useNavModel()
-  const section = sections.find((item) => item.id === current?.section.id)
-  if (!section || section.pages.length < 2) return null
+  const { current } = useNavModel()
+  const wide = useWideNav()
+  const section = current?.section
+  if (wide || !section || section.pages.length < 2) return null
   return (
     <div className="px-4 pt-2 text-body md:px-6">
       <Tabs

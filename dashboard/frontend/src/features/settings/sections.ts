@@ -8,7 +8,7 @@ export type SectionId = 'accounts' | 'models' | 'data' | 'automation' | 'prefere
 export interface SettingsSection {
   id: SectionId
   label: string
-  /** One sentence under the section title. */
+  /** One sentence about it, on hover in the list; the section's own panels say it on the page. */
   description: string
   /** Modes that show it; every mode when omitted. */
   modes?: Mode[]

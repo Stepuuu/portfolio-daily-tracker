@@ -1,6 +1,6 @@
 // 项目 / 变更前 / 变更后 for each account a preview touches. A value that did not exist (a new account, a
-// new position, a position sold out) reads 无, never 0. An average cost with more than 8 places is ≈ rounded
-// to 8, its full value on hover and for screen readers.
+// new position, a position sold out) reads 无, never 0. An average cost with more than 8 places is rounded as on the
+// other pages, its full value one tap away.
 import { Badge, DataTable, LongValue, cx, type Column } from '@/components/ui'
 import { changeFigure, changeRows, type ChangeRow } from '@/features/ledger/review'
 import type { LedgerState } from '@/features/ledger/types'

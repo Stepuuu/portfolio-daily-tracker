@@ -13,6 +13,10 @@ written after a pause. Journeys:
   refusals are shown in Chinese next to their field (the form's own and the service's 422), never as a
   toast; 历史: open, rerun (same data shown), delete; 数据 lists the cache and clears one; 策略文件 runs a
   built-in strategy through the same form; 1100 px and 390 px without sideways scrolling;
+* 几种方法一起比 and 参数搜索: from a holding to four methods in two clicks; six stocks in a grid without a 429;
+  neither is kept in 历史; the maps of a search outline one combination in both parts and a cell opens the
+  backtest with the same figure; after a restart a comparison link gives the same figures and a search link
+  says the search is gone, with its form filled, and runs it again;
 * demo mode: from a holding on 今日 to a result in two clicks, on fictional data said to be fictional;
   history and cache are not kept and the page says so;
 * research-only mode: the page works and calls no desk endpoint.
@@ -93,6 +97,14 @@ def full_screenshot(page, path):
     page.wait_for_timeout(200)
     page.screenshot(path=str(path))
     page.set_viewport_size(size)
+
+
+def scrolls(table):
+    """Whether a table of limited height has more than it shows; only then the keyboard stops at it to scroll it."""
+    more, stop = table.evaluate("""t => { const box = t.parentElement
+        return [box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1, box.tabIndex === 0] }""")
+    assert more == stop, (more, stop)
+    return more
 
 
 def no_sideways_scroll(page, width):
@@ -187,6 +199,12 @@ with ExitStack() as stack:
             expect(headline).to_contain_text("一直持有")
             caveats = result.get_by_role("region", name="可信度提醒").locator("li")
             assert caveats.count() >= 2, caveats.count()
+            every = page.request.get(f"{api}/backtest/runs/{re.search(r'run=([^&]+)', page.url).group(1)}").json()["result"]["caveats"]
+            expect(result.locator("[data-caveat]")).to_have_count(len(every))      # all on the page, the warnings first
+            order = result.locator("[data-caveat]").evaluate_all("items => items.map(item => item.dataset.caveat)")
+            assert order == [item["code"] for level in ("warning", "info") for item in every if item["level"] == level], order
+            for index in range(len(every)):
+                expect(result.locator("[data-caveat]").nth(index)).to_be_visible()
             expect(caveats.filter(has_text="参数是在这同一段历史上看的结果")).to_have_count(1)
             expect(comparison("same_stock")).to_contain_text("%")
             expect(comparison("index")).to_contain_text("标普500")
@@ -207,7 +225,8 @@ with ExitStack() as stack:
             served = page.request.get(f"{api}/backtest/runs/{run_id}").json()["result"]
             assert served["prices"] and served["monthly_returns"], "the service sends the price rows and the months"
             expect(result.locator("[data-chart='equity']")).to_be_visible()
-            expect(result.locator("[data-chart='drawdown']").get_by_role("img", name=re.compile("^回撤：.*最深 -"))).to_be_visible()
+            expect(result.locator("[data-chart='equity']")).to_contain_text(re.compile("最深 -"))
+            expect(result.locator("[data-chart='drawdown']")).to_contain_text(re.compile("最大回撤 -"))
             price = result.locator("[data-chart='price']")
             chart = price.get_by_role("img", name=re.compile("^价格走势：US:AAPL .*前复权"))
             expect(chart).to_be_visible()
@@ -231,15 +250,29 @@ with ExitStack() as stack:
             expect(reading).to_have_count(0)
             monthly = result.get_by_role("table", name="月度收益")
             expect(monthly).to_be_visible()
-            years = sorted({entry["year"] for entry in served["monthly_returns"]})
-            expect(monthly.locator("tbody tr")).to_have_count(12)                 # a row per month, a column per year
-            for year in years:
-                expect(monthly.get_by_role("columnheader", name=f"{year}年")).to_be_visible()
+            years = sorted({entry["year"] for entry in served["monthly_returns"]}, reverse=True)
+            expect(monthly.get_by_role("rowheader")).to_have_text([str(year) for year in years])   # a row per year, the newest first
+            expect(monthly.get_by_role("columnheader", name=re.compile("^[0-9]+月$"))).to_have_count(12)
+            shown = monthly.locator("tbody").inner_text().count("%")
+            assert shown == len(served["monthly_returns"]) + len(years), shown       # every month and each year's own figure
             widths = monthly.evaluate("t => [t.parentElement.scrollWidth, t.parentElement.clientWidth]")
             assert widths[0] <= widths[1], widths                                 # every year in view, no inner scroll
-            expect(monthly).to_contain_text("%")
-            expect(monthly).to_contain_text("—")                                # months outside the run say so
             results["charts"] = {"sell_markers": sells, "buy_markers": buys, "months": len(served["monthly_returns"])}
+
+            # A phone lists the fills as cards: the first ten, the others a tap away.
+            total = buys + sells
+            assert total > 10, "too few fills to prove anything"
+            page.set_viewport_size({"width": 390, "height": 844})
+            fills = result.get_by_role("list", name="逐笔成交").locator("> li")
+            expect(fills).to_have_count(10)
+            result.get_by_role("region", name="逐笔成交").get_by_role("button", name=re.compile("^再显示")).click()
+            expect(fills).to_have_count(min(30, total))
+            page.set_viewport_size({"width": 1440, "height": 900})
+            expect(result.get_by_role("table", name="逐笔成交").locator("tbody tr")).to_have_count(total)
+            results["phone_cards"] = total
+            # Of the tables with a limited height the long one is a tab stop, the short one is not.
+            assert scrolls(result.get_by_role("table", name="逐笔成交"))
+            assert not scrolls(result.get_by_role("table", name="没有完全成交的委托"))
 
             # -- AI 解读: asked for, pending, then shown as the model's reading ---------------------------
             reading = result.get_by_role("region", name="AI 解读")
@@ -289,6 +322,33 @@ with ExitStack() as stack:
             expect(result).to_contain_text("US:MSFT")
             results["progress"] = "passed"
 
+            # -- a run that starts after the person went to another page is offered there and moves nobody ----------
+            held = []
+            starting = re.compile(r".*/api/backtest/runs$")
+            page.goto(url + "/backtest?ticker=NASDAQ:MSFT&preset=ma_trend")
+            expect(form.get_by_role("radio", name=re.compile("均线趋势"))).to_be_checked(timeout=20000)
+            # The default the run will use stands in the field as a value.
+            expect(form.get_by_role("group", name="均线趋势的参数").get_by_label("均线天数")).to_have_value("20")
+            page.route(starting, lambda route: held.append(route) if route.request.method == "POST" else route.continue_())
+            run_button.click()
+            for _ in range(200):
+                if held:
+                    break
+                page.wait_for_timeout(50)
+            assert held, "开始回测 sent nothing"
+            page.get_by_role("navigation", name="主导航").get_by_role("link", name="流水", exact=True).click()
+            expect(page).to_have_url(f"{url}/ledger")
+            held[0].continue_()
+            offer = toasts.get_by_role("button", name="查看")
+            expect(offer).to_be_visible(timeout=20000)
+            page.wait_for_timeout(500)
+            assert page.url == f"{url}/ledger", page.url
+            page.unroute(starting)
+            offer.click()
+            wait_result()
+            expect(result).to_contain_text("US:MSFT")
+            results["started_elsewhere"] = "passed"
+
             # -- comparisons unavailable: 不可用 with the reasons, never 0 --------------------------------
             page.goto(url + "/backtest?ticker=HKG:00700&preset=ma_trend&capital=100")
             expect(form.get_by_role("radio", name=re.compile("均线趋势"))).to_be_checked(timeout=20000)
@@ -302,7 +362,7 @@ with ExitStack() as stack:
             expect(index).to_contain_text("不可用")
             expect(index).to_contain_text("恒生指数")
             assert "%" not in index.inner_text(), index.inner_text()
-            unfilled = result.get_by_role("table", name="没有成交的委托")
+            unfilled = result.get_by_role("table", name="没有完全成交的委托")
             expect(unfilled).to_contain_text("一手超过可用资金")
             assert "¥" not in result.inner_text(), "a HKD run shows no ¥"
             expect(result.get_by_role("region", name="关键数字")).to_contain_text("HK$")
@@ -344,8 +404,8 @@ with ExitStack() as stack:
             shot(page, "backtest-history.png")
             us_row.get_by_role("link", name="US:AAPL", exact=True).click()
             wait_result()
-            expect(result.get_by_role("heading", level=2)).to_contain_text("US:AAPL")
-            expect(result.get_by_role("heading", level=2)).to_contain_text("超跌反弹")
+            expect(result.get_by_role("heading", level=2).first).to_contain_text("US:AAPL")
+            expect(result.get_by_role("heading", level=2).first).to_contain_text("超跌反弹")
             expect(comparison("index")).to_contain_text("标普500")
             # the reading generated earlier is the server's: reopened, it is shown, not offered again
             opened_reading = result.get_by_role("region", name="AI 解读")
@@ -384,7 +444,7 @@ with ExitStack() as stack:
             cache = page.get_by_role("table", name="已缓存的行情")
             expect(cache.locator("tbody tr").filter(has_text="US:AAPL")).to_have_count(1, timeout=20000)
             aapl = cache.locator("tbody tr").filter(has_text="US:AAPL").first
-            expect(aapl).to_contain_text("yfinance")                               # the source /data/cache sends
+            expect(aapl).to_contain_text("fixture.synthetic")                      # the source /data/cache sends
             expect(aapl).to_contain_text("完整")
             expect(page.get_by_text("来源、下载时间和是否完整：不可用", exact=False)).to_have_count(0)
             expect(cache).to_contain_text("前复权 ")                               # what each adjustment holds
@@ -532,7 +592,7 @@ with ExitStack() as stack:
             parts = result.get_by_role("region", name="旧版本记录")
             expect(parts).to_contain_text("每一笔完整交易（买入到卖出）的明细")
             expect(result.get_by_role("region", name="完整交易")).to_contain_text("不可用：旧版本没有保存")
-            expect(result.get_by_role("region", name="没有成交的委托")).to_contain_text("不可用：旧版本没有保存")
+            expect(result.get_by_role("region", name="没有完全成交的委托")).to_contain_text("不可用：旧版本没有保存")
             expect(result.get_by_text("每个信号都成交了")).to_have_count(0)
             expect(result.get_by_role("region", name="假设与数据")).to_contain_text("复权不可用")
             expect(comparison("same_stock")).to_contain_text("不可用")
@@ -540,6 +600,143 @@ with ExitStack() as stack:
             page.unroute("**/api/backtest/runs/legacy1*")
             page.unroute("**/api/backtest/history?*")
             results["legacy_run"] = "passed"
+
+            # -- 几种方法一起比: from a holding to four methods in two clicks, nothing kept in 历史 ----------------
+            def kept():
+                return page.request.get(f"{api}/backtest/history?limit=1").json()["stats"]["total_runs"]
+
+            def cells(table):
+                return [row.inner_text().split() for row in table.locator("tbody tr").all()]
+
+            before, statuses = kept(), []
+            page.on("response", lambda response: statuses.append(response.status) if "/api/backtest/" in response.url else None)
+            compared = page.get_by_role("article", name="比较结果")
+            compare_form = page.get_by_role("form", name="几种方法一起比")
+            page.goto(url + "/backtest")
+            questions = page.get_by_role("list", name=re.compile("^关于.+的问题$"))
+            expect(questions.get_by_role("link")).to_have_count(4, timeout=20000)      # one holding here can be backtested
+            shot(page, "backtest-questions.png")
+            questions.get_by_role("link", name=re.compile("^几种方法哪个更适合它")).click()                 # click 1
+            sent = len(posted)
+            compare_form.get_by_role("button", name="开始比较").click()                                   # click 2
+            expect(compared.locator("[data-compare-reading]")).to_be_visible(timeout=60000)
+            bodies = [json.loads(body) for _url, body in posted[sent:]]
+            assert [body["preset"] for body in bodies] == ["buy_and_hold", "ma_trend", "rsi_rebound", "breakout"], bodies
+            assert all(body["save"] is False and "params" not in body for body in bodies), bodies
+            expect(compared.get_by_role("img", name=re.compile("^四种方法的净值走势"))).to_be_visible()
+            expect(compared.locator("[data-compare-notice]")).to_have_text("从几个方法里挑最好的，本身就是在同一段历史上挑选，不代表以后有效。")
+            table = compared.get_by_role("table", name="四种方法的各项数字")
+            expect(table.get_by_role("columnheader")).to_contain_text(["项目", "一直持有", "均线趋势", "超跌反弹", "突破"])
+            # the figures are the backtests' own: each column against the run its link opens
+            totals = table.locator("tbody tr").first.locator("td")
+            links = table.get_by_role("link", name=re.compile("的完整回测$"))
+            expect(links).to_have_count(4)
+            for index in range(4):
+                run = re.search(r"run=([^&]+)", links.nth(index).get_attribute("href")).group(1)
+                value = page.request.get(f"{api}/backtest/runs/{run}").json()["result"]["facts"]["total_return"]
+                shown = totals.nth(index).inner_text().split()[0]
+                assert abs(float(shown.rstrip("%")) - value * 100) < 0.0051, (shown, value)
+            compare_link, compare_figures = page.url, cells(table)
+            shot(page, "backtest-compare.png", full=True)
+
+            # -- one of the four runs read other bars: said so, no difference and no order ---------------------
+            def other_bars(route):
+                answer = route.fetch()
+                body = answer.json()
+                if body.get("result") and body["result"]["facts"]["strategy"]["id"] == "breakout":
+                    body["result"]["manifest"]["data_sha256"] = "0" * 64
+                route.fulfill(response=answer, json=body)
+            page.route("**/api/backtest/runs/*figures=true*", other_bars)
+            page.reload()
+            compare_form.get_by_role("button", name="开始比较").click()
+            differs = compared.get_by_role("status").or_(compared.get_by_role("alert")).or_(compared.locator("div")) \
+                .filter(has_text="这几次回测用的日期或数据不一样，不排高低").first
+            expect(differs).to_be_visible(timeout=60000)
+            expect(differs).to_contain_text("突破")
+            expect(compared.locator("[data-compare-reading]")).to_have_count(0)
+            gaps = table.locator("tbody tr").nth(1).locator("td")
+            assert [gaps.nth(index).inner_text().strip() for index in range(4)] == ["—"] * 4, gaps.all_inner_texts()
+            shot(page, "backtest-compare-differs.png")
+            page.unroute("**/api/backtest/runs/*figures=true*")
+            results["compare_differs"] = "passed"
+
+            # -- six stocks: a grid, no 429, each cell opens its backtest ----------------------------------
+            six = "US:AAPL,HKG:00700,SHA:600519,SHA:600036,SHE:000333,NASDAQ:DEMO"
+            page.goto(url + f"/backtest?tab=quick&methods=1&tickers={six}&period=1y&capital=500000")
+            compare_form.get_by_role("button", name="开始比较").click()
+            expect(compared.locator("[data-compare-reading]")).to_be_visible(timeout=120000)
+            grid = compared.get_by_role("table", name="各只股票用三种方法和一直持有的差距")
+            expect(grid.locator("[data-compare-row]")).to_have_count(6)
+            expect(grid.get_by_role("link", name=re.compile("打开完整回测$"))).to_have_count(18)
+            assert 429 not in statuses, statuses
+            expect(page.get_by_text("没有跑成")).to_have_count(0)
+            assert kept() == before, "a comparison is not kept in 历史"
+            shot(page, "backtest-grid.png", full=True)
+            page.set_viewport_size({"width": 390, "height": 844})
+            no_sideways_scroll(page, 390)
+            phone = compared.get_by_role("list", name="各只股票和一直持有的差距")
+            expect(phone.locator("[data-compare-row]")).to_have_count(6)
+            shot(page, "backtest-grid-mobile.png", full=True)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            grid.get_by_role("link", name=re.compile("均线趋势.*打开完整回测$")).first.click()
+            wait_result()
+            expect(result.get_by_role("heading", level=2).first).to_contain_text("均线趋势")
+            assert kept() == before
+            results["compare"] = "passed"
+
+            # -- 参数搜索: two maps with one combination outlined; a cell opens the backtest of the same figure ---
+            searched = page.get_by_role("article", name="搜索结果")
+            sweep_form = page.get_by_role("form", name="参数搜索")
+            page.goto(url + "/backtest?tab=sweep&tickers=US:AAPL&preset=breakout&period=3y&metric=total_return")
+            sweep_form.get_by_role("button", name="开始搜索").click()
+            expect(searched).to_be_visible(timeout=60000)
+            assert "sweep=" in page.url and "grid.high_days=" in page.url, page.url
+            for part in ("train", "test"):
+                expect(searched.locator(f"[data-sweep-map='{part}'] a")).to_have_count(12)
+                expect(searched.locator(f"[data-sweep-map='{part}'] a[data-picked]")).to_have_count(1)
+            place = [searched.locator(f"[data-sweep-map='{part}'] a[data-picked]").get_attribute("aria-label").split("，", 1)[1].split("：")[0]
+                     for part in ("train", "test")]
+            assert place[0] == place[1], place
+            answer = page.request.get(f"{api}/backtest/sweeps/{re.search(r'sweep=([^&]+)', page.url).group(1)}").json()["result"]["tickers"][0]
+            closed, code = answer["rows"][0]["test"]["closed_trades"], answer["verdict"]["code"]
+            assert (code in ("few_trades", "no_trades")) == (closed < 5), (code, closed)
+            expect(searched.locator("[data-verdict]")).to_have_attribute("data-verdict", code)
+            assert kept() == before, "a search is not kept in 历史"
+            shot(page, "backtest-sweep.png", full=True)
+            sweep_link = page.url
+            page.set_viewport_size({"width": 390, "height": 844})
+            no_sideways_scroll(page, 390)
+            cut = searched.locator("p span").evaluate_all("items => items.filter(item => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== 'inline').length")
+            assert cut == 0, "no parameter name is cut off"
+            shot(page, "backtest-sweep-mobile.png", full=True)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            cell = searched.locator("[data-sweep-map='test'] a[data-picked]")
+            figure = cell.inner_text().strip()
+            cell.click()
+            expect(form.get_by_role("radio", name=re.compile("突破"))).to_be_checked(timeout=20000)
+            run_button.click()
+            wait_result()
+            expect(comparison("strategy")).to_contain_text(figure if figure != "没有交易" else "0.00%")
+            results["sweep"] = "passed"
+
+            # -- after a restart: the comparison gives the same figures; the search is gone and runs again --------
+            page.goto("about:blank")
+            stop(server)
+            server = backend()
+            sent = len(posted)
+            page.goto(compare_link)
+            expect(compare_form.get_by_role("button", name="开始比较")).to_be_visible(timeout=60000)
+            page.wait_for_timeout(500)
+            assert len(posted) == sent, "a link runs nothing by itself"
+            compare_form.get_by_role("button", name="开始比较").click()
+            expect(compared.locator("[data-compare-reading]")).to_be_visible(timeout=60000)
+            assert cells(table) == compare_figures, (cells(table), compare_figures)
+            page.goto(sweep_link)
+            expect(page.get_by_text("这次搜索已不在内存里")).to_be_visible(timeout=20000)
+            expect(sweep_form.get_by_label("创几日新高买入：候选值")).to_have_value("20, 40, 60, 120")
+            page.get_by_role("button", name="重新运行").click()
+            expect(searched).to_be_visible(timeout=60000)
+            results["restart"] = "passed"
 
             # -- widths ------------------------------------------------------------------------------------
             page.goto(url + "/backtest?tab=history")
@@ -576,6 +773,11 @@ with ExitStack() as stack:
             expect(result.get_by_text("演示数据，不是真实行情")).to_be_visible()
             expect(result.get_by_role("region", name="可信度提醒")).to_contain_text("演示数据")
             expect(result.get_by_text("没有保存到历史")).to_be_visible()
+            if result.get_by_role("region", name="需要注意").count() == 0:         # no warning: the chart begins on the first screen
+                page.evaluate("document.getElementById('main').scrollTop = 0")
+                top = result.locator("[data-chart='equity']").evaluate("item => item.getBoundingClientRect().top")
+                assert top < 900, top
+                results["chart_top"] = round(top)
             expect(comparison("index")).to_contain_text("不可用")
             expect(comparison("index")).to_contain_text("演示模式没有指数行情")
             expect(comparison("same_stock")).to_contain_text("%")
@@ -609,6 +811,9 @@ with ExitStack() as stack:
             run_button.click()
             wait_result()
             shot(page, "backtest-lab.png")
+            page.goto(url + "/backtest?tab=quick&methods=1&tickers=SHA:600519&period=1y&capital=500000")
+            compare_form.get_by_role("button", name="开始比较").click()
+            expect(compared.locator("[data-compare-reading]")).to_be_visible(timeout=60000)
             assert not desk_calls, desk_calls
             results["lab_mode"] = "passed"
         except Exception:

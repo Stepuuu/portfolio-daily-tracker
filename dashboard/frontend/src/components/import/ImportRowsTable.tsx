@@ -47,7 +47,8 @@ function Cells({ row, lines, field, numericCell = false }: { row: ImportRow; lin
         const note = NOTE[field as FigureField] ? line[NOTE[field as FigureField]!] : null
         return (
           <span key={line.key} className={cx('flex flex-col', needed.has(field) && 'text-warn')}>
-            <LongValue value={value} />
+            {/* In a box of its own: as an item of the column the button would leave the right edge of a figure's cell. */}
+            <span><LongValue value={value} /></span>
             {note && <span className="text-caption text-fg-3">{note}</span>}
           </span>
         )

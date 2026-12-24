@@ -33,15 +33,20 @@ export default {
         up: token('up'),
         down: token('down'),
         warn: token('warn'),
+        // Further lines of a chart (fill, stroke and key swatches), never text or status.
+        chart: { 2: token('chart-2'), 3: token('chart-3') },
       },
-      // New names, so the default sizes used by legacy pages do not shift.
+      // New names, so the default sizes used by legacy pages do not shift. In rem, so that they follow the text size the
+      // browser is set to: 12/16, 13/20, 14/22, 16/24, 20/28, 24/32 and 32/40 px at the usual 16 px.
       fontSize: {
-        caption: ['12px', { lineHeight: '16px' }],
-        table: ['13px', { lineHeight: '20px' }],
-        body: ['14px', { lineHeight: '22px' }],
-        title: ['16px', { lineHeight: '24px', fontWeight: '600' }],
-        page: ['20px', { lineHeight: '28px', fontWeight: '600' }],
-        figure: ['28px', { lineHeight: '36px', fontWeight: '600', letterSpacing: '-0.01em' }],
+        caption: ['0.75rem', { lineHeight: '1rem' }],
+        table: ['0.8125rem', { lineHeight: '1.25rem' }],
+        body: ['0.875rem', { lineHeight: '1.375rem' }],
+        title: ['1rem', { lineHeight: '1.5rem', fontWeight: '600' }],
+        page: ['1.25rem', { lineHeight: '1.75rem', fontWeight: '600' }],
+        figure: ['1.5rem', { lineHeight: '2rem', fontWeight: '600', letterSpacing: '-0.01em' }],
+        // The one number a page leads with.
+        display: ['2rem', { lineHeight: '2.5rem', fontWeight: '600', letterSpacing: '-0.015em' }],
       },
       fontFamily: {
         sans: [
@@ -73,9 +78,14 @@ export default {
     },
   },
   plugins: [
-    // `coarse:` targets touch screens (bigger rows and hit areas).
+    // `coarse:` targets touch screens (bigger rows and hit areas). `cq-md:`, `cq-xl:` and `cq-2xl:` follow the width of
+    // the nearest `[container-type:inline-size]` element instead of the screen, so a strip of figures fits whatever
+    // space the sidebar or a column leaves it.
     plugin(({ addVariant }) => {
       addVariant('coarse', '@media (pointer: coarse)')
+      addVariant('cq-md', '@container (min-width: 600px)')
+      addVariant('cq-xl', '@container (min-width: 960px)')
+      addVariant('cq-2xl', '@container (min-width: 1120px)')
     }),
   ],
 }

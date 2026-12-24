@@ -8,7 +8,8 @@ import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  MODES, allowedIn, documentTitle, findPage, homePath, mobileSplit, normalizePath, resolveAppMode, resolveRedirect, visibleSections,
+  MODES, allowedIn, documentTitle, entryOf, findPage, homePath, listedPages, matchesPattern, mobileSplit, moreGroups,
+  normalizePath, placeOf, resolveAppMode, resolveRedirect, sectionHome, visibleSections,
 } from '../src/lib/navigation.ts';
 import { SETTINGS_SECTIONS } from '../src/features/settings/sections.ts';
 
@@ -38,6 +39,30 @@ test('six sections in the plan order, each with at least one page', () => {
     assert.ok(section.icon, `${section.id} has an icon`);
     assert.ok(['primary', 'more'].includes(section.mobile), section.id);
   }
+});
+
+/** Every page of the navigation with its label, per section, for a mode and an answer about the reports part. */
+const shown = (mode, reports) => Object.fromEntries(
+  visibleSections(sections, mode, { research_reports: reports }).map((section) => [section.id, section.pages.map((page) => `${page.label} ${page.path}`)]),
+);
+
+test('the pages of each section, in order; 公司研报 only when the backend has it', () => {
+  const desk = {
+    today: ['今日 /', '收益与回撤 /tracker'],
+    market: ['自选 /market', '提醒 /alerts'],
+    ledger: ['流水 /ledger', '持仓与成本 /ledger/positions', '导入 /ledger/import'],
+    review: ['今日简报 /review', '计划 /plans', '笔记 /notes'],
+    research: ['回测 /backtest', '交易复盘 /trades', '公司研报 /reports', '工作台 /lab'],
+    settings: ['设置 /settings'],
+  };
+  for (const mode of ['full', 'demo']) {
+    assert.deepEqual(shown(mode, 'present'), desk, mode);
+    // Neither listed while it is not known, nor when it is not there.
+    for (const state of ['unknown', 'absent']) {
+      assert.deepEqual(shown(mode, state), { ...desk, research: ['回测 /backtest', '交易复盘 /trades', '工作台 /lab'] }, `${mode} ${state}`);
+    }
+  }
+  assert.deepEqual(shown('lab', 'absent'), { research: ['回测 /backtest', '工作台 /lab'], settings: ['设置 /settings'] });
 });
 
 test('every navigation path resolves to its own page, backed by a file that exists', () => {
@@ -90,6 +115,58 @@ test('modes: lab shows only 研究 and 设置; full and demo show all six', () =
   assert.ok(!allowedIn(findPage(sections, '/').page, 'lab'));
 });
 
+test('a section link opens its first page; in research-only mode 研究 still starts at 工作台', () => {
+  const home = (mode) => Object.fromEntries(visibleSections(sections, mode).map((section) => [section.id, sectionHome(section, mode)]));
+  assert.deepEqual(home('full'), { today: '/', market: '/market', ledger: '/ledger', review: '/review', research: '/backtest', settings: '/settings' });
+  assert.deepEqual(home('demo'), home('full'));
+  assert.deepEqual(home('lab'), { research: '/lab', settings: '/settings' });
+  // A home the section does not show (a page of another mode) is not a dead link.
+  assert.equal(sectionHome({ id: 'x', label: 'x', mobile: 'more', pages: [{ path: '/a', label: 'a' }], home: { full: '/gone' } }, 'full'), '/a');
+});
+
+test('pages outside the navigation are marked under an entry the mode shows', () => {
+  const place = (path, mode, reports = 'present') => placeOf(visibleSections(sections, mode, { research_reports: reports }), hiddenRoutes, path, mode);
+  const brief = (found) => found && [found.section.id, found.page.path, found.entry];
+  for (const mode of ['full', 'demo']) assert.deepEqual(brief(place('/stock', mode)), ['market', '/stock', '/market'], mode);
+  assert.deepEqual(brief(place('/stock', 'lab')), ['research', '/stock', '/backtest'], '行情 is not shown in research-only mode');
+  assert.deepEqual(brief(place('/reports/r-1', 'full')), ['research', '/reports/:id', '/reports']);
+  assert.deepEqual(brief(place('/reports/', 'full')), ['research', '/reports', '/reports']);
+  assert.equal(place('/reports/r-1', 'full', 'absent'), null);
+  assert.deepEqual(brief(place('/settings/about', 'lab')), ['settings', '/settings/:section', '/settings']);
+  assert.deepEqual(brief(place('/ledger/import', 'full')), ['ledger', '/ledger/import', '/ledger/import']);
+  assert.deepEqual(brief(place('/', 'full')), ['today', '/', '/']);
+  assert.equal(place('/nowhere', 'full'), null);
+  // Every hidden page inside the shell that names an entry names one that exists in each mode showing it.
+  for (const route of hiddenRoutes.filter((item) => item.under)) {
+    for (const mode of MODES.filter((item) => allowedIn(route, item))) {
+      const paths = visibleSections(sections, mode).flatMap((section) => section.pages.map((page) => page.path));
+      assert.ok(paths.includes(entryOf(route, mode)), `${route.path} in ${mode}`);
+    }
+  }
+  assert.ok(matchesPattern('/reports/:id', '/reports/a%20b/'));
+  for (const path of ['/reports', '/reports/', '/reports/a/b', '/report/a']) assert.ok(!matchesPattern('/reports/:id', path), path);
+});
+
+test('the sidebar does not repeat a page that has its section\'s name', () => {
+  const listed = Object.fromEntries(sections.map((section) => [section.id, listedPages(section).map((page) => page.label)]));
+  assert.deepEqual(listed.today, ['收益与回撤']);
+  assert.deepEqual(listed.settings, []);
+  assert.deepEqual(listed.ledger, ['流水', '持仓与成本', '导入']);
+});
+
+test('更多 also lists the pages of 今日 and 行情 that the bottom bar does not open', () => {
+  const groups = moreGroups(visibleSections(sections, 'full', { research_reports: 'present' }), 'full');
+  assert.deepEqual(groups.map((section) => [section.label, section.pages.map((page) => page.label)]), [
+    ['今日', ['收益与回撤']],
+    ['行情', ['提醒']],
+    ['账本', ['流水', '持仓与成本', '导入']],
+    ['计划与复盘', ['今日简报', '计划', '笔记']],
+    ['研究', ['回测', '交易复盘', '公司研报', '工作台']],
+    ['设置', ['设置']],
+  ]);
+  assert.deepEqual(moreGroups(visibleSections(sections, 'lab'), 'lab'), [], 'the bar shows both sections of research-only mode');
+});
+
 test('phones: 今日 and 行情 in the bottom bar, the rest under 更多; lab mode puts both of its in the bar', () => {
   const full = mobileSplit(visibleSections(sections, 'full'));
   assert.deepEqual(full.primary.map((section) => section.id), ['today', 'market']);
@@ -136,7 +213,7 @@ test('redirects: every removed v3.2 path leads to its new home, with its query a
     assert.ok(!pagePaths.has(from), `${from} is not also a page`);
     assert.equal(resolveRedirect(redirects, to), null, `${to} does not redirect again`);
   }
-  // 组合走势 keeps its old path until it moves to /history (UI-4).
+  // 收益与回撤 (once 组合走势) keeps its path.
   assert.ok(pagePaths.has('/tracker'));
   // The removed pages are gone from the table.
   for (const removed of ['/memory', '/help', '/dashboard', '/portfolio']) {
@@ -234,7 +311,7 @@ const GATED = {
     handlers: ['const handleSubmit', 'const handleNewConversation'],
     controls: ['type="submit"', 'onClick={handleNewConversation}', 'fileInputRef.current?.click()'],
   },
-  'components/ConversationHistory.tsx': { handlers: ['const handleResumeConversation'], controls: ['onClick={handleResumeConversation}'] },
+  'components/ConversationHistory.tsx': { handlers: ['const resume = async'], controls: ['onClick={() => void resume()}'] },
   'pages/settings/ModelSection.tsx': { handlers: ['async function save'], controls: ['type="submit" variant="primary"'] },
   'components/lab/LabConnections.tsx': { handlers: ['async function saveDraft'], controls: ['保存连接'] },
   'pages/settings/PreferencesSection.tsx': {

@@ -10,6 +10,7 @@ import { fmtDate, fmtDateTime, fmtPct, fmtQty, longLine, longLineOrNull, toneOf,
 import { pnlTextClass } from '@/lib/pnlColor'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useShell } from '@/components/shell/shellStore'
+import { nameOf, useMidday, useNames } from '@/components/market/hooks'
 import { usePlanDetail, useRefreshPlans, useTodayLookup } from '@/features/plans/hooks'
 import { usePlanUi } from '@/features/plans/store'
 import {
@@ -83,7 +84,7 @@ function MarketSection({ plan }: { plan: PlanDetail }) {
   const quantity = quantityLine(market, plan)
   const weight = weightLine(market, plan)
   // As Today's row: amber when the backend counts the price as an estimate (a New York close before it settles).
-  const line = marketQuoteLine(market, null)
+  const line = marketQuoteLine(market, null, useMidday(plan.ticker, market.quote))
   return (
     <Section title="当前行情">
       <Facts
@@ -142,12 +143,20 @@ function Deviations({ link }: { link: PlanLink }) {
   )
 }
 
+const TITLE = 'inline-block max-w-full align-bottom'
+
+/** An ended plan has no market block, and its stock may no longer be held: the name is asked for. */
+function EndedName({ ticker }: { ticker: string }) {
+  return <PlanName ticker={ticker} name={nameOf(useNames([ticker]), ticker) ?? undefined} className={TITLE} />
+}
+
 export function PlanDrawer() {
   const id = usePlanUi((state) => state.viewId)
   const close = usePlanUi((state) => state.closePlan)
   const openForm = usePlanUi((state) => state.openForm)
   const openEntry = useShell((state) => state.openEntry)
   const { readOnlyReason } = useAppMode()
+
   const lookup = useTodayLookup()
   const query = usePlanDetail(id)
   const refresh = useRefreshPlans()
@@ -208,7 +217,7 @@ export function PlanDrawer() {
       <Drawer
         open={id !== null}
         onClose={close}
-        title={plan ? <PlanName ticker={plan.ticker} name={name} className="inline-block max-w-full align-bottom" /> : '交易计划'}
+        title={!plan ? '交易计划' : ended && !name ? <EndedName ticker={plan.ticker} /> : <PlanName ticker={plan.ticker} name={name} className={TITLE} />}
         description={plan && chip ? (
           <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone={chip.tone}>{chip.label}</Badge>

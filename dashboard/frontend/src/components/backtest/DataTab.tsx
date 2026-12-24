@@ -8,7 +8,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, Trash2, Upload } from 'lucide-react'
-import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, cx, focusRing, numeric, toast, type Column } from '@/components/ui'
+import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, MethodNote, Panel, Select, cx, focusRing, numeric, toast, type Column } from '@/components/ui'
 import { UNAVAILABLE, fmtQty } from '@/lib/format'
 import { cacheProvenance, downloadReport, type DownloadReport } from '@/features/backtest/result'
 import {
@@ -44,9 +44,8 @@ function CsvImport({ readOnlyReason, onDone }: { readOnlyReason: string | undefi
     }
   }
   return (
-    <section aria-label="导入 CSV" className="flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-surface p-4">
-      <h2 className="text-title text-fg">导入 CSV</h2>
-      <p className="text-table text-fg-3">UTF-8 编码，列至少有 date、open、high、low、close、volume。回测按所选的复权方式读取数据，导入时要选对。</p>
+    <Panel aria-label="导入 CSV" title="导入 CSV" description="UTF-8 编码，列至少有 date、open、high、low、close、volume。回测按所选的复权方式读取数据，导入时要选对。">
+     <div className="flex min-w-0 flex-col gap-3">
       <div className="grid min-w-0 gap-3 sm:grid-cols-3">
         <Field label="代码">
           <Input value={symbol} onChange={(event) => setSymbol(event.target.value)} placeholder="如 SHA:600519" autoComplete="off" spellCheck={false} />
@@ -75,14 +74,15 @@ function CsvImport({ readOnlyReason, onDone }: { readOnlyReason: string | undefi
         </InlineAlert>
       )}
       {answer?.provisional_note && <InlineAlert tone="warn" title="有临时数据没有保存">{answer.provisional_note}</InlineAlert>}
-    </section>
+     </div>
+    </Panel>
   )
 }
 
 export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | undefined; today: string }) {
   const client = useQueryClient()
-  const stats = useQuery({ queryKey: [...CACHE_KEY, 'stats'], queryFn: fetchCacheStats, retry: 1 })
-  const symbols = useQuery({ queryKey: [...CACHE_KEY, 'symbols'], queryFn: fetchCachedSymbols, retry: 1 })
+  const stats = useQuery({ queryKey: [...CACHE_KEY, 'stats'], queryFn: fetchCacheStats })
+  const symbols = useQuery({ queryKey: [...CACHE_KEY, 'symbols'], queryFn: fetchCachedSymbols })
   const [clearing, setClearing] = useState<CachedSymbol | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [report, setReport] = useState<(DownloadReport & { symbol: string }) | null>(null)
@@ -112,10 +112,13 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
 
   if (stats.data?.kept === false) {
     return (
-      <EmptyState
-        title="演示模式不保存行情"
-        description="演示回测用程序按固定种子生成的虚构 K 线，每次现算，不下载、不写入缓存，所以这里是空的。"
-      />
+      <Panel>
+        <EmptyState
+          inline
+          title="演示模式不保存行情"
+          description="演示回测用程序按固定种子生成的虚构 K 线，每次现算，不下载、不写入缓存，所以这里是空的。"
+        />
+      </Panel>
     )
   }
 
@@ -138,11 +141,7 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
     },
   ]
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <p className="text-table text-fg-2">
-        回测时缺的行情会自动下载并存在本地；这里列出已缓存的标的，以及每种复权方式存到哪一天、来源和最近一次下载。
-        来源或下载时间是{UNAVAILABLE}：这份缓存写入时还没有记录；完整性是{UNAVAILABLE}：没有记录下载区间。
-      </p>
+    <div className="flex min-w-0 flex-col gap-6">
       {(symbols.isError || stats.isError) && (
         <InlineAlert tone="warn" title="读不到行情缓存" action={<Button size="sm" onClick={() => void refresh()}>重试</Button>}>
           {refusal(symbols.error ?? stats.error).message}
@@ -162,6 +161,17 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
           </InlineAlert>
         </section>
       )}
+      <Panel
+        padding="none"
+        title="已缓存的行情"
+        description="回测时缺的行情会自动下载并存在本地，下次直接用。"
+        actions={(
+          <MethodNote align="end">
+            <p>每只标的列出每种复权方式存到哪一天、来源和最近一次下载。</p>
+            <p>来源或下载时间是{UNAVAILABLE}：这份缓存写入时还没有记录；完整性是{UNAVAILABLE}：没有记录下载区间。</p>
+          </MethodNote>
+        )}
+      >
       <DataTable
         caption="已缓存的行情"
         columns={columns}
@@ -192,6 +202,7 @@ export function DataTab({ readOnlyReason, today }: { readOnlyReason: string | un
         )}
         empty={<EmptyState title="还没有缓存的行情" description="跑一次回测，用到的日线会存在这里，下次直接用本地数据。" />}
       />
+      </Panel>
       <CsvImport readOnlyReason={readOnlyReason} onDone={() => void refresh()} />
       <Dialog
         open={clearing !== null}

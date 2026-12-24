@@ -1,9 +1,9 @@
 // 假设与数据: what the run assumed (lot rule, commission and the dated fee line as the service wrote it,
 // slippage, adjustment, warm-up) and the bars it used (source, dates, completeness, hashes).
 import type { ReactNode } from 'react'
-import { Badge, cx, numeric } from '@/components/ui'
+import { Badge, Panel, cx, numeric } from '@/components/ui'
 import { UNAVAILABLE, fmtQty } from '@/lib/format'
-import { adjustFact, commissionText, coverageRows, lotText, moneyText, pctText } from '@/features/backtest/result'
+import { adjustFact, commissionText, coverageRows, lotText, moneyText, rateText } from '@/features/backtest/result'
 import type { RunResult } from '@/features/backtest/types'
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -27,22 +27,22 @@ export function Assumptions({ result }: { result: RunResult }) {
   const warmup = typeof facts.warmup_bars === 'number' ? `${fmtQty(facts.warmup_bars)} 根 K 线${facts.warmup_auto ? '（按方法自动取）' : ''}，在开始日期之前，不计入收益` : UNAVAILABLE
   const coverage = coverageRows(result)
   return (
-    <section aria-label="假设与数据" className="flex min-w-0 flex-col gap-4">
-      <h3 className="text-title text-fg">假设与数据</h3>
+    <Panel aria-label="假设与数据" title="假设与数据">
+     <div className="flex min-w-0 flex-col gap-5">
       <dl className="flex min-w-0 flex-col gap-3">
         <Row label="费用与成交">{result.assumptions?.line_zh ?? UNAVAILABLE}</Row>
         <Row label="佣金">{commissionText(facts)}</Row>
         <Row label="每手股数">{lotText(facts.lot)}</Row>
-        <Row label="滑点">{typeof slippage === 'number' ? `每边 ${pctText(slippage, { signed: false })}` : UNAVAILABLE}</Row>
+        <Row label="滑点">{typeof slippage === 'number' ? `每边 ${rateText(slippage)}` : UNAVAILABLE}</Row>
         <Row label="复权">{adjustFact(facts.adjust)}</Row>
         <Row label="预热">{warmup}</Row>
         <Row label="本金"><span className={numeric}>{moneyText(facts.capital, facts.currency)}</span></Row>
       </dl>
       <div className="flex min-w-0 flex-col gap-3">
-        <h4 className="text-body font-medium text-fg-2">用到的行情</h4>
+        <h3 className="text-body font-medium text-fg-2">用到的行情</h3>
         {coverage.length === 0 && <p className="text-table text-fg-3">这次结果没有记录行情来源（{UNAVAILABLE}）。</p>}
         {coverage.map((item) => (
-          <dl key={`${item.ticker}-${item.role}`} className="flex min-w-0 flex-col gap-2 border-l-2 border-line pl-3">
+          <dl key={`${item.ticker}-${item.role}`} className="flex min-w-0 flex-col gap-2 border-t border-line pt-3">
             <Row label={item.role}><span className={numeric}>{item.ticker}</span> · {item.adjust}</Row>
             <Row label="来源">{item.source}</Row>
             <Row label="日期">
@@ -58,7 +58,7 @@ export function Assumptions({ result }: { result: RunResult }) {
             <Row label="数据指纹"><Hash value={item.sha} /></Row>
           </dl>
         ))}
-        <dl className="flex min-w-0 flex-col gap-2">
+        <dl className="flex min-w-0 flex-col gap-2 border-t border-line pt-3">
           <Row label="全部数据指纹"><Hash value={manifest.data_sha256} /></Row>
           <Row label="版本">
             <span className={cx('text-table text-fg-2', numeric)}>
@@ -67,6 +67,7 @@ export function Assumptions({ result }: { result: RunResult }) {
           </Row>
         </dl>
       </div>
-    </section>
+     </div>
+    </Panel>
   )
 }

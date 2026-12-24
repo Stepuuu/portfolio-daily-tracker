@@ -1,10 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { isCancelledError, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { APP_STATUS_KEY, answersAsThisApp, fetchAppStatus, type AppStatus } from '@/services/app'
+import { APP_STATUS_KEY, FEATURES, answersAsThisApp, fetchAppStatus, type AppStatus, type FeatureName } from '@/services/app'
 import { httpStatus } from '@/services/api'
-import { DEMO_REASON, UNKNOWN_MODE_REASON, isMissingRoute, resolveAppMode, statusMode, type Mode } from '@/lib/navigation'
+import { DEMO_REASON, UNKNOWN_MODE_REASON, isMissingRoute, resolveAppMode, statusMode, type FeatureState, type Mode } from '@/lib/navigation'
 
 export { DEMO_REASON, UNKNOWN_MODE_REASON }
+
+/** Every optional part and whether the backend has it. */
+export type Features = Record<FeatureName, FeatureState>
 
 export interface AppMode {
   /**
@@ -24,14 +27,38 @@ export interface AppMode {
    */
   readOnlyReason: string | undefined
   status: AppStatus | undefined
+  /** Which optional parts the backend has (`useFeature`). */
+  features: Features
   /** Ask again now (the unknown notice's 重试). */
   retry: () => void
 }
 
-type StatusRead =
+export type StatusRead =
   | { ok: true; status: AppStatus }
-  /** `absent`: an older backend of this app without the endpoint (full mode). */
-  | { ok: false; httpStatus: number | undefined; absent: boolean }
+  /**
+   * `absent`: an older backend of this app without the endpoint (full mode). `features`: the last list read
+   * before this failure, kept so that a page of an optional part does not go away with one failed read.
+   */
+  | { ok: false; httpStatus: number | undefined; absent: boolean; features?: string[] }
+
+function featureList(read: StatusRead | undefined): string[] | undefined {
+  if (!read) return undefined
+  if (!read.ok) return read.absent ? [] : read.features
+  return Array.isArray(read.status.features) ? read.status.features : []
+}
+
+/** A failed read with the features known before it; any other read as it is. */
+export function keepFeatures(previous: StatusRead | undefined, next: StatusRead): StatusRead {
+  if (next.ok || next.absent) return next
+  const features = featureList(previous)
+  return features ? { ...next, features } : next
+}
+
+/** Each optional part as present, absent, or unknown while no status has ever been read. */
+export function featureStates(read: StatusRead | undefined): Features {
+  const list = featureList(read)
+  return Object.fromEntries(FEATURES.map((name) => [name, list ? (list.includes(name) ? 'present' : 'absent') : 'unknown'])) as Features
+}
 
 /**
  * One read of the status, settled either way: a failure is a result too (with its HTTP status), so a
@@ -110,15 +137,17 @@ export function useModeFollowsBackend(): void {
  * and every write control follow it without a reload.
  */
 export function useAppMode(): AppMode {
+  const client = useQueryClient()
   const query = useQuery({
     queryKey: STATUS_READ_KEY,
-    queryFn: readStatus,
+    queryFn: async () => keepFeatures(client.getQueryData<StatusRead>(STATUS_READ_KEY), await readStatus()),
     staleTime: Infinity,
     retry: false,
     refetchOnMount: false,
     refetchInterval: (current) => statusRefetchInterval(current.state.data),
   })
   const read = query.data
+  const features = useMemo(() => featureStates(read), [read])
   const resolved = resolveAppMode({
     mode: read?.ok ? read.status.mode : undefined,
     failed: read !== undefined && !read.ok,
@@ -130,6 +159,7 @@ export function useAppMode(): AppMode {
     demo: resolved.mode === 'demo',
     lab: resolved.mode === 'lab',
     status: read?.ok ? read.status : undefined,
+    features,
     retry: () => void query.refetch(),
   }
 }

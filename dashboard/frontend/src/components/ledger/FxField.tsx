@@ -29,7 +29,7 @@ export function ReferenceRate({ currency, fx, today, onUse }: {
   if (!fx || fx.status === 'unavailable' || !fx.rate) {
     return <span>参考汇率不可用{fx?.reason ? `（${fx.reason}）` : ''}，请按银行实际汇率填写</span>
   }
-  const chip = statusChip({ ...fx, fetched_at: null, session_date: null }, today)
+  const chip = statusChip({ ...fx, fetched_at: null, session_date: null }, today, false, null, false)
   const time = shortTime(fx.quote_time, today)
   const fill = rateFill(fx)
   return (

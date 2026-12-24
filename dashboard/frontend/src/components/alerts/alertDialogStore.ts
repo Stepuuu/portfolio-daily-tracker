@@ -1,4 +1,4 @@
-// The new-alert dialog, openable from anywhere: Today's 设提醒, the stock drawer, the watchlist and the
+// The new-alert dialog, openable from anywhere: Today's 设提醒, a stock's page, the watchlist and the
 // 提醒 page. `openNewAlert({ ticker, name, kind, threshold, account })` prefills it; `openEditAlert(rule)`
 // changes an existing rule (threshold, account, note). Mounted once by the shell (GlobalSearch).
 import { create } from 'zustand'

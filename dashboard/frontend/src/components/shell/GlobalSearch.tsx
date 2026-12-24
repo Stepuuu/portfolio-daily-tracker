@@ -1,13 +1,14 @@
 // The global ticker search in the header (plan EN-2): ⌘K or / focuses it, type a code or a name, pick
-// a result and the stock drawer opens. From 1024 px it is a field in the header; below that an icon that
-// opens the same field in a dialog. It also hosts the stock drawer and the alert dialog, so that any page
-// can open them (`openStockDrawer`, `openNewAlert`).
+// a result and its stock page opens. From 1024 px it is a field in the header; below that an icon that
+// opens the same field in a dialog. It also hosts the overlays that any page can open (MarketOverlays).
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { Dialog, IconButton } from '@/components/ui'
 import { InstrumentCombobox } from '@/components/inputs/InstrumentCombobox'
 import { MarketOverlays } from '@/components/market/MarketOverlays'
-import { openStockDrawer } from '@/components/market/stockDrawerStore'
+import { stockHref } from '@/components/stock'
+import { searchKeys } from '@/features/market/searchShortcut'
 import type { InstrumentResult } from '@/lib/instrument'
 
 export const SEARCH_ID = 'global-search'
@@ -27,11 +28,11 @@ export function focusSearch() {
 const PLACEHOLDER = '搜索代码 / 名称'
 
 function Shortcut() {
-  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
-  return <kbd className="rounded border border-line px-1 font-sans text-caption text-fg-3">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+  return <kbd className="rounded border border-line px-1 font-sans text-caption text-fg-3">{searchKeys(navigator.platform)}</kbd>
 }
 
 export function GlobalSearch() {
+  const navigate = useNavigate()
   const [text, setText] = useState('')
   const [sheet, setSheet] = useState(false)
   const [sheetText, setSheetText] = useState('')
@@ -39,7 +40,10 @@ export function GlobalSearch() {
     setText('')
     setSheetText('')
     setSheet(false)
-    if (choice.ticker) openStockDrawer(choice.ticker, choice.name)
+    if (!choice.ticker) return
+    // The keyboard goes with the reader: space and the arrows scroll the page that opens.
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    navigate(stockHref(choice.ticker))
   }
   return (
     <>
@@ -56,7 +60,7 @@ export function GlobalSearch() {
           placeholder={PLACEHOLDER}
           prefix={<Search size={14} aria-hidden />}
           suffix={text ? undefined : <Shortcut />}
-          className="w-56"
+          className="w-[min(14rem,22vw)] xl:w-[min(12rem,22vw)] min-[1440px]:w-[min(14rem,22vw)]"
           listMinWidth={400}
           align="end"
         />
@@ -64,7 +68,7 @@ export function GlobalSearch() {
       <span className="lg:hidden">
         <IconButton id={`${SEARCH_ID}-icon`} icon={Search} label={PLACEHOLDER} tipSide="bottom" tipAlign="end" onClick={() => setSheet(true)} />
       </span>
-      <Dialog open={sheet} onClose={() => setSheet(false)} title="搜索代码 / 名称" description="选中后打开详情：行情、日线、持仓和提醒。">
+      <Dialog open={sheet} onClose={() => setSheet(false)} title="搜索代码 / 名称" description="选中后打开股票页">
         <InstrumentCombobox
           value={sheetText}
           onValueChange={setSheetText}

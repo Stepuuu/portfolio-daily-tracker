@@ -2,11 +2,17 @@
 import api from './api'
 import type { Mode } from '@/lib/navigation'
 
+/** An optional part that an extension adds (docs/EXTENSIONS.md): company reports. */
+export type FeatureName = 'research_reports'
+export const FEATURES: FeatureName[] = ['research_reports']
+
 export interface AppStatus {
   /** full, lab (TRACKER_LAB_ONLY=1: research only) or demo (read-only fictional data). */
   mode: Mode
   ledger: { active: boolean | null; revision: number | null }
   version: string
+  /** The optional parts this backend has; left out when there are none. */
+  features?: string[]
 }
 
 export const APP_STATUS_KEY = ['app-status'] as const

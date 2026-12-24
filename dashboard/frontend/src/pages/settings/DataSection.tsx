@@ -38,7 +38,7 @@ function QuotesPanel() {
 }
 
 function BarCachePanel() {
-  const stats = useQuery({ queryKey: [...CACHE_KEY, 'stats'], queryFn: fetchCacheStats, retry: 1 })
+  const stats = useQuery({ queryKey: [...CACHE_KEY, 'stats'], queryFn: fetchCacheStats })
   const facts = stats.data ? cacheFacts(stats.data) : null
   return (
     <Panel

@@ -110,7 +110,7 @@ export function Popover({ trigger, children, align = 'start', label, defaultOpen
 
   return (
     <>
-      <span ref={anchor} className="inline-flex">{triggerElement}</span>
+      <span ref={anchor} className="inline-flex max-w-full">{triggerElement}</span>
       {open && host && createPortal(
         <div
           ref={panel}

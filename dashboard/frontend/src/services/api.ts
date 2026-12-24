@@ -23,9 +23,18 @@ api.interceptors.request.use(
   },
 );
 
+/** A 200 answer that is text instead of data: a proxy's or a gateway's own page, or an empty body. */
+const NOT_DATA = "后端返回的不是数据（可能是代理或网关自己的页面），请刷新后重试";
+
 // 响应拦截器
 api.interceptors.response.use(
   (response) => {
+    // Every answer of the API is JSON, which axios has read by now; what still is text cannot be shown as data. The
+    // error carries no response: whether a write behind it happened is unknown, as with a lost answer.
+    if (typeof response.data === "string" && response.status !== 204 && !response.config.responseType) {
+      console.error("API Error:", NOT_DATA, response.config.url);
+      return Promise.reject(new Error(NOT_DATA));
+    }
     return response;
   },
   (error) => {
@@ -35,7 +44,8 @@ api.interceptors.response.use(
       error.response?.data?.detail ||
       error.response?.data?.message ||
       error.message;
-    console.error("API Error:", detail);
+    // What the reports extension answers may name its own files: the page shows its own text, and nothing is logged.
+    if (!error.config?.url?.startsWith("/research")) console.error("API Error:", detail);
     return Promise.reject(error);
   },
 );
@@ -44,6 +54,9 @@ api.interceptors.response.use(
 export function httpStatus(error: unknown): number | undefined {
   return (error as AxiosError | undefined)?.response?.status;
 }
+
+/** What the web framework answers by itself, in English and without a reason: read as no detail at all. */
+const BARE = new Set(["Not Found", "Method Not Allowed", "Internal Server Error"]);
 
 export function getApiErrorMessage(error: unknown): string {
   const axiosError = error as AxiosError<{
@@ -56,7 +69,7 @@ export function getApiErrorMessage(error: unknown): string {
     axiosError.response?.data?.detail ||
     axiosError.response?.data?.message ||
     axiosError.response?.data?.error;
-  let detail = typeof raw === "string" ? raw : "";
+  let detail = typeof raw === "string" && !BARE.has(raw) ? raw : "";
   if (Array.isArray(raw)) {
     detail = raw
       .map((item) => {
@@ -72,11 +85,15 @@ export function getApiErrorMessage(error: unknown): string {
   }
   if (status === 401) return detail || "鉴权失败，请检查 API Key";
   if (status === 403) return detail || "没有权限访问当前 API";
+  if (status === 404) return detail || "没有找到要读取的内容（404）：后端可能是旧版本，或内容已不存在";
+  if (status === 413) return detail || "上传的内容太大，请减少或缩小文件后再试";
   if (status === 429) return detail || "请求过于频繁，已触发限流";
-  if (status === 504) return detail || "上游服务超时，请稍后重试";
-  if (status && status >= 500) return detail || `上游服务错误 (${status})`;
-  if (axiosError.code === "ECONNABORTED") return "请求超时，请稍后重试";
-  return detail || axiosError.message || "请求失败，请稍后重试";
+  if (status === 504) return detail || "服务器响应超时，请稍后再试";
+  if (status && status >= 500) return detail || `服务器出错（${status}），请稍后再试`;
+  if (axiosError.code === "ECONNABORTED" || axiosError.code === "ETIMEDOUT") return "请求超时，请稍后重试";
+  if (axiosError.code === "ERR_NETWORK") return "连接不上后端，请检查网络后重试";
+  if (detail) return detail;
+  return (!status && axiosError.message) || `请求失败${status ? `（${status}）` : ""}，请稍后重试`;
 }
 
 export default api;

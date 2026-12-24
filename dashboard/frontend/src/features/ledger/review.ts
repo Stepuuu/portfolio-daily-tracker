@@ -1,12 +1,13 @@
 // What a ledger preview says, in words: one line per event, the 项目 / 变更前 / 变更后 rows per account
 // ("无" where a value did not exist, never 0), the backend's warnings and refusals in Chinese, and the
 // trade-plan check. Every amount keeps the backend's digits (an ETF fill at 1.234 with a 0.004 fee reads
-// exactly so); a figure with more than 8 places (a derived price, an average cost) is shown ≈ rounded to 8
-// with its full value kept (lib/format.ts `fmtLong`). Pure TypeScript.
+// exactly so); a derived price with more than 8 places is shown ≈ rounded to 8 and such an average cost as on the
+// other pages, both with the full value kept (lib/format.ts `fmtLong`, `fmtCost`). Pure TypeScript.
 import {
-  fmtLong, fmtMoney, fmtNumber, fmtPrice, fmtQty, longLine, shownText, type NumericInput, type Shown, type ShownPick,
+  fmtCost, fmtLong, fmtMoney, fmtPrice, fmtQty, longLine, shownText, type NumericInput, type Shown, type ShownPick,
 } from '../../lib/format.ts'
-import { feeEstimated, noteText } from './events.ts'
+import { instrumentKind } from '../today/rows.ts'
+import { feeEstimated, noteText, reversedIds } from './events.ts'
 import { kindLabel } from './kinds.ts'
 import type { LedgerAccount, LedgerEvent, LedgerState, PlanCheckItem, PlanRelation, Proposal } from './types.ts'
 
@@ -24,7 +25,7 @@ function cash(amount: string | undefined, currency: string | undefined): Shown {
 
 /** "费用 5.01", "费用 5.01（估算）" when the fee booked was the estimate. */
 function feeText(event: LedgerEvent, pick: ShownPick): string {
-  return `费用 ${pick(fmtLong(event.fee ?? '0', (value) => fmtNumber(value, { exact: true })))}${feeEstimated(event) ? '（估算）' : ''}`
+  return `费用 ${pick(cash(event.fee ?? '0', event.kind.startsWith('fund_') ? 'CNY' : event.currency))}${feeEstimated(event) ? '（估算）' : ''}`
 }
 
 /** "示例宽基 SHA:DEMO", or the ticker alone when the name is the ticker. */
@@ -35,7 +36,7 @@ export function subjectOf(event: Pick<LedgerEvent, 'ticker' | 'name'>, names?: R
 }
 
 /**
- * One line for an event: "2026-11-17 买入 示例宽基 SHA:DEMO 100 股 @ 61.20 · 费用 5.00 · 长期账户".
+ * One line for an event: "2026-11-17 买入 示例宽基 SHA:DEMO 100 股 @ ¥61.20 · 费用 ¥5.00 · 长期账户".
  * `lookup` finds the event a reversal undoes; `names` gives names for tickers stored without one. A figure
  * with more than 8 places reads "≈…" (`pick` = `fullText` gives every digit; see `eventLineShown`).
  */
@@ -51,7 +52,7 @@ export function eventLine(
     case 'buy':
     case 'sell': {
       const currency = event.currency ?? 'CNY'
-      const price = fmtLong(event.price, (value) => fmtPrice(value, currency, 'stock', { symbol: currency !== 'CNY', exact: true }))
+      const price = fmtLong(event.price, (value) => fmtPrice(value, currency, 'stock', { symbol: true, exact: true }))
       body = [kind, subject, `${qty(event.quantity)} 股 @ ${pick(price)}`].join(' ')
       body += ` · ${feeText(event, pick)}`
       break
@@ -196,8 +197,16 @@ export function changeFigure(row: ChangeRow, side: 'before' | 'after'): Shown {
   const value = row[side]
   if (value === null) return { text: '无' }
   if (row.format === 'quantity') return fmtLong(value, fmtQty)
-  if (row.format === 'price') return fmtLong(value, (v) => fmtPrice(v, row.currency, 'stock', { symbol: row.currency !== 'CNY', exact: true }))
+  if (row.format === 'price') return costFigure(value, row[side === 'before' ? 'after' : 'before'], row)
   return fmtLong(value, (v) => fmtMoney(v, row.currency, { exact: true }))
+}
+
+/** An average cost that repeats reads as on every other page, unless that would hide the change; one with few places keeps them. */
+function costFigure(value: string, other: string | null, { key, currency }: ChangeRow): Shown {
+  const exact = fmtLong(value, (v) => fmtPrice(v, currency, 'stock', { symbol: true, exact: true }))
+  if (!exact.full) return exact
+  const short = (cost: string) => fmtCost(cost, currency, instrumentKind(key.slice('cost:'.length)))
+  return other !== null && short(other).text === short(value).text ? exact : short(value)
 }
 
 /** `changeFigure` as text. */
@@ -288,10 +297,10 @@ const LEDGER_ERRORS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^Proposal not found/, () => '方案不存在或已被放弃'],
   [/^No dated holdings found/, () => '没有找到这个日期或之前的旧持仓文件，请手动建立期初余额'],
   [/^Legacy cash disagrees with CNY cash_balances/, () => '旧持仓文件中的现金与人民币现金余额不一致，请先核对后再迁移'],
-  [/^Use the standard CSV template/, () => '请使用标准 CSV 模板，并为每一行填写 external_id'],
+  [/^Use the standard CSV template/, () => '请使用标准 CSV 模板，并为每一行填写流水号（external_id 列）'],
   [/^CSV must be UTF-8 text/, () => 'CSV 需为 UTF-8 编码且小于 2 MB'],
   [/^CSV requires unique column headers/, () => 'CSV 的列名有重复，请让每一列的表头各不相同'],
-  [/^CSV row (\S+) needs an external_id/, (m) => `CSV 第 ${m[1]} 行缺少 external_id`],
+  [/^CSV row (\S+) needs an external_id/, (m) => `CSV 第 ${m[1]} 行缺少流水号（external_id 列）`],
   [/^CSV row (\S+) has the wrong number of columns/, (m) => `CSV 第 ${m[1]} 行的列数不对`],
   [/^Use the opening or reversal preview for these event types/, () => '期初余额和冲销不能从 CSV 导入，请在账本页分别建立'],
   [/^Import at most 1000 CSV rows at a time/, () => '一次最多导入 1000 行 CSV'],
@@ -321,6 +330,41 @@ export function missingContributions(error: unknown): string[] {
 export function contributionsAsked(prompt: { date: string; accounts: string[] } | null, date: string): string[] {
   return prompt && prompt.date === date ? prompt.accounts : []
 }
+
+/**
+ * Why a correction was refused. The ledger counts every later record again with the corrected entry in place, so
+ * the one that no longer fits is often another than the one on the form.
+ */
+export function correctionRefusal(message: string): string {
+  if (/^Cannot sell more shares than held/.test(message)) {
+    return '更正后，会有一笔卖出超过当时的持仓，可能是当天在它之后的，也可能是更晚的。请先冲销那几笔卖出，更正完再重新录入。'
+  }
+  if (/^Insufficient native cash/.test(message)) {
+    return '更正后，会有一笔买入或转出的现金不够，可能是当天在它之后的，也可能是更晚的。可以勾选“允许融资”，或先冲销那几笔，更正完再重新录入。'
+  }
+  return ledgerErrorText(message)
+}
+
+/**
+ * A corrected entry keeps its original's place within the day (`corrects`, written by the ledger). Where that is not
+ * possible it counts as the last one of its day; said when other records of the account follow that day.
+ */
+export function movedToDayEnd(events: LedgerEvent[], history: LedgerEvent[]): string | null {
+  const reversed = reversedIds([...history, ...events])
+  for (const [index, reversal] of events.entries()) {
+    const target = reversal.kind === 'reverse' ? history.find((event) => event.id === reversal.target_id) : undefined
+    const entry = events[index + 1]
+    if (!target || !entry || entry.kind === 'reverse' || entry.corrects || entry.date !== target.date || entry.account !== target.account) continue
+    const after = history.filter((event) => event.date === target.date && event.kind !== 'reverse' && !reversed.has(event.id)
+      && (event.account === target.account || event.to_account === target.account) && place(event) > place(target))
+    if (after.length) {
+      return `更正后的这笔算作 ${target.date} 的最后一笔：那天原记录之后还有 ${after.length} 笔，成本和已实现盈亏会按新的先后顺序计算。`
+    }
+  }
+  return null
+}
+
+const place = (event: LedgerEvent) => event.place ?? event._sequence ?? 0
 
 /** A ledger error in Chinese; messages that are already Chinese (or unknown) are kept. */
 export function ledgerErrorText(message: string): string {

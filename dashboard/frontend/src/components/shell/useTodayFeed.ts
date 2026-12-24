@@ -20,7 +20,6 @@ export function useTodayFeed() {
     enabled: mode !== undefined && mode !== 'lab',
     refetchInterval: (query) => pollIntervalMs(query.state.data),
     refetchOnWindowFocus: true,
-    retry: 1,
     staleTime: 0,
   })
 }

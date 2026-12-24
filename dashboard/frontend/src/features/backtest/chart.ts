@@ -45,19 +45,6 @@ export function chartData(result: Pick<RunResult, 'equity' | 'benchmark' | 'fact
   return { dates, series, drawdown: equity.map((row) => (finite(row.drawdown) ? row.drawdown : null)) }
 }
 
-export interface Geometry {
-  width: number
-  height: number
-  /** SVG path per series key. */
-  paths: Record<string, string>
-  /** y of the start line (value 1). */
-  baseY: number
-  min: number
-  max: number
-  x: (index: number) => number
-  y: (value: number) => number
-}
-
 function linePath(values: (number | null)[], x: (index: number) => number, y: (value: number) => number): string {
   let path = ''
   let pen = false
@@ -70,47 +57,6 @@ function linePath(values: (number | null)[], x: (index: number) => number, y: (v
     pen = true
   })
   return path
-}
-
-/** Paths for the lines in a `width` × `height` box with `pad` pixels above and below. */
-export function equityGeometry(data: ChartData, width: number, height: number, pad = 8): Geometry | null {
-  const count = data.dates.length
-  if (count < 2 || width <= 0) return null
-  const all = data.series.flatMap((series) => series.values.filter(finite))
-  if (!all.length) return null
-  let min = Math.min(1, ...all)
-  let max = Math.max(1, ...all)
-  if (max - min < 1e-9) {
-    min -= 0.01
-    max += 0.01
-  }
-  const x = (index: number) => (index / (count - 1)) * width
-  const y = (value: number) => pad + (1 - (value - min) / (max - min)) * (height - 2 * pad)
-  const paths: Record<string, string> = {}
-  for (const series of data.series) paths[series.key] = linePath(series.values, x, y)
-  return { width, height, paths, baseY: y(1), min, max, x, y }
-}
-
-/** The drawdown as an area hanging from 0 (top) down to the deepest point (bottom). */
-export function drawdownPath(drawdown: (number | null)[], width: number, height: number): string | null {
-  const count = drawdown.length
-  const values = drawdown.filter(finite)
-  if (count < 2 || !values.length) return null
-  const deepest = Math.min(...values)
-  if (deepest >= 0) return null
-  const x = (index: number) => (index / (count - 1)) * width
-  const y = (value: number) => (value / deepest) * height
-  let path = `M0 0`
-  drawdown.forEach((value, index) => {
-    path += `L${x(index).toFixed(1)} ${y(finite(value) ? Math.min(0, value) : 0).toFixed(1)}` // exact-ok: pixels
-  })
-  return `${path}L${width} 0Z`
-}
-
-/** The date index under a horizontal position. */
-export function indexAt(count: number, width: number, offsetX: number): number {
-  if (count < 2 || width <= 0) return 0
-  return Math.max(0, Math.min(count - 1, Math.round((offsetX / width) * (count - 1)))) // exact-ok: an index
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -187,14 +133,20 @@ export interface PriceGeometry {
   y: (value: number) => number
 }
 
-/** The close line and the scale, in a `width` × `height` box with `pad` pixels above and below. */
-export function priceGeometry(data: PriceData, width: number, height: number, pad = 14): PriceGeometry | null {
+/** Every price the chart draws: the closes and the prices of the markers. */
+export const drawnPrices = (data: PriceData): number[] => [...data.closes.filter(finite), ...data.markers.map((marker) => marker.value)]
+
+/**
+ * The close line and the scale, in a `width` × `height` box with `pad` pixels above and below. The scale runs from
+ * the lowest to the highest price drawn, or over `span` (an axis with round marks).
+ */
+export function priceGeometry(data: PriceData, width: number, height: number, pad = 14, span?: { min: number; max: number }): PriceGeometry | null {
   const count = data.dates.length
   if (count < 2 || width <= 0) return null
-  const all = [...data.closes.filter(finite), ...data.markers.map((marker) => marker.value)]
+  const all = drawnPrices(data)
   if (!all.length) return null
-  const min = Math.min(...all)
-  const max = Math.max(...all)
+  const min = span?.min ?? Math.min(...all)
+  const max = span?.max ?? Math.max(...all)
   const x = (index: number) => (index / (count - 1)) * width
   // A flat price sits in the middle (the labels stay prices the result has, nothing is widened).
   const y = (value: number) => (max === min ? height / 2 : pad + (1 - (value - min) / (max - min)) * (height - 2 * pad))

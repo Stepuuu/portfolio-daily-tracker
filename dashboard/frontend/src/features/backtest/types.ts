@@ -79,6 +79,8 @@ export interface RunBody {
   adjust?: string
   allow_unadjusted?: boolean
   benchmark?: string
+  /** Bars before the period that only feed the indicators; left out, the method decides. */
+  warmup?: number
   save?: boolean
 }
 

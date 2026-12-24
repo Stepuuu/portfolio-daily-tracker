@@ -119,7 +119,7 @@ export function alertsListState<E extends AlertEventLike>(input: AlertsListInput
   const rules = input.status.rules_enabled
   const none = rules === undefined
     ? '今天还没有触发提醒。'
-    : rules ? `今天还没有触发提醒（已启用 ${rules} 条规则）。` : '设置止损、目标价等规则后，当天触发的提醒会列在这里。'
+    : rules ? `今天还没有触发提醒（已启用 ${rules} 条规则）。` : '还没有启用的提醒规则。'
   return { kind: 'empty', fired, text: stale && rules && asOf ? `截至 ${asOf}，${none}` : none, stale, staleText }
 }
 
@@ -133,5 +133,5 @@ export function monitorState(status: MonitorStatus | undefined): { text: string;
   return { text: `提醒监控 ${line.label}`, tone: line.warn ? 'warn' : 'neutral', title: line.message }
 }
 
-/** The short version of the backend's guarantee notice, shown under the panel title. */
+/** Behind 口径 on the panel while the backend's own notice, which says the same and more, has not been read. */
 export const ALERT_LIMITS = '仅在后端运行且市场交易时检查 · 后端关闭时不会提醒 · 不是委托，不会下单'

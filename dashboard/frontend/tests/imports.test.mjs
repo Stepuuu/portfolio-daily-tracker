@@ -269,8 +269,8 @@ test('a price worked out as 成交金额 ÷ 数量 is ≈ rounded to 8 places, k
   assert.equal(review.priceNote, DERIVED_PRICE);
   // The duplicate's line names its price the same way, the full line kept for the title.
   const duplicate = rowExplanation(row({ status: 'possible_duplicate', duplicate_of: { ...BUY, price, quantity: '300', source: 'import:示例账户', source_label: '交割单导入' } }));
-  assert.match(duplicate.reference.text, /@ ≈32\.01666667/);
-  assert.match(duplicate.reference.full, /@ 32\.016666666666666666666666667/);
+  assert.match(duplicate.reference.text, /@ ≈¥32\.01666667/);
+  assert.match(duplicate.reference.full, /@ ¥32\.016666666666666666666666667/);
 });
 
 test('a 港股通 row is two lines: 换汇 and the HKD trade with the currency symbol', () => {
@@ -320,7 +320,7 @@ test('reasons are the backend words; a duplicate names the existing event, its l
       name: '贵州茅台', source_label: '手工' } });
   const explained = rowExplanation(duplicate);
   assert.deepEqual(explained.reasons, [why]);
-  assert.deepEqual(explained.reference, { text: '已有记录（手工）：2026-11-03 买入 贵州茅台 SHA:600519 100 股 @ 1,680.00 · 费用 5.00' });
+  assert.deepEqual(explained.reference, { text: '已有记录（手工）：2026-11-03 买入 贵州茅台 SHA:600519 100 股 @ ¥1,680.00 · 费用 ¥5.00' });
   assert.equal(explained.unfixable, null);
   // The backend's source label wins; a split says the shares it added.
   const split = rowExplanation(row({ status: 'possible_duplicate', category: 'split', duplicate_of: { id: 's', source: 'corporate-action', date: '2026-11-05',

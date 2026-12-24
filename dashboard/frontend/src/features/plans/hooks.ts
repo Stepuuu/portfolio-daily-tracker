@@ -16,12 +16,12 @@ const DETAIL_REFRESH_MS = 30_000
 
 /** Every plan, newest first. */
 export function usePlanList() {
-  return useQuery({ queryKey: PLAN_LIST_KEY, queryFn: () => fetchPlans('all'), refetchInterval: LIST_REFRESH_MS, retry: 1 })
+  return useQuery({ queryKey: PLAN_LIST_KEY, queryFn: () => fetchPlans('all'), refetchInterval: LIST_REFRESH_MS })
 }
 
 /** The active plans with their market blocks, fetched once for the page that shows chips and the agenda (Today). */
 export function useActivePlans() {
-  return useQuery({ queryKey: ACTIVE_PLANS_KEY, queryFn: () => fetchPlans('active', { market: true }), staleTime: 15_000, refetchInterval: 60_000, retry: 1 })
+  return useQuery({ queryKey: ACTIVE_PLANS_KEY, queryFn: () => fetchPlans('active', { market: true }), staleTime: 15_000, refetchInterval: 60_000 })
 }
 
 export function usePlanDetail(id: number | null) {
@@ -30,7 +30,6 @@ export function usePlanDetail(id: number | null) {
     queryFn: () => fetchPlan(id as number),
     enabled: id !== null,
     refetchInterval: DETAIL_REFRESH_MS,
-    retry: 1,
   })
 }
 
@@ -47,7 +46,7 @@ export interface OpenDetails {
 export function useOpenDetails(items: PlanItem[] | undefined): OpenDetails {
   const ids = (items ?? []).filter((plan) => !isEnded(plan.status)).map((plan) => plan.id)
   const results = useQueries({
-    queries: ids.map((id) => ({ queryKey: planDetailKey(id), queryFn: () => fetchPlan(id), refetchInterval: DETAIL_REFRESH_MS, retry: 1 })),
+    queries: ids.map((id) => ({ queryKey: planDetailKey(id), queryFn: () => fetchPlan(id), refetchInterval: DETAIL_REFRESH_MS })),
   })
   const stamp = results.map((result) => `${result.dataUpdatedAt}:${result.errorUpdatedAt}`).join(',')
   return useMemo(() => {

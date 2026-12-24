@@ -89,7 +89,7 @@ test('every text role reaches 4.5:1 on bg, surface, surface-2 and surface-3 in b
 // Badge or a count), as the browser does. The scan below fails when a migrated file uses a fill that is
 // not listed, so a new one gets its contrast computed before it ships.
 const FILLS = {
-  'fg/.05': ['text', 'text-2', 'text-3', 'accent'],         // InlineAlert (info), PendingProposals and its link
+  'fg/.05': ['text', 'text-2', 'text-3', 'accent'],         // PendingProposals and its link
   'fg/.06': ['text', 'text-2'],                             // hover: ghost button, nav item, bell, toast close
   'fg/.08': ['text-2'],                                     // neutral Badge, Tabs count, skeleton
   'fg/10': ['text', 'text-2'],                              // ghost button pressed
@@ -99,9 +99,16 @@ const FILLS = {
   'accent/90': ['accent-fg'],                               // CSV import file picker (a label styled as a primary button) hover
   'warn/10': ['warn', 'text', 'text-2', 'text-3'],          // InlineAlert (warn), ConnectionBanner, warn Badge
   'warn/15': ['warn'],                                      // warn-outline pressed, PlanChip (warn) hover
-  'up/10': ['up'],                                          // up Badge, P&L panel, buy badge
-  'down/10': ['down'],
+  'up/10': ['up', 'text'],                                  // up Badge, P&L panel, buy badge; heatmap cell under 1%
+  'down/10': ['down', 'text'],
+  'up/20': ['text'],                                        // heatmap cells: under 3%, under 6%, above
+  'up/30': ['text'],
+  'up/40': ['text'],
+  'down/20': ['text'],
+  'down/30': ['text'],
+  'down/40': ['text'],
   'surface-2/50': TEXT_ROLES,                               // DataTable group header over surface
+  'accent/20': ['text'], 'accent/30': ['text'], 'accent/40': ['text'],   // package E: the ratio maps of 参数搜索
 };
 // Fills with no text on them: marks that need 3:1 against what is around them.
 const MARKS = { 'up/70': 'up', 'down/70': 'down' };
@@ -193,6 +200,14 @@ test('the focus ring (accent) is visible against every surface: 3:1', () => {
   }
 });
 
+test('the chosen segment of a SegmentedControl stands out from its track by its outline: 3:1', () => {
+  for (const [theme, tokens] of Object.entries(THEMES)) {
+    assert.ok(contrast(tokens['border-input'].rgb, tokens['surface-2'].rgb) >= NON_TEXT, theme);
+  }
+  const kit = readFileSync(join(SRC, 'components', 'ui', 'Tabs.tsx'), 'utf8');
+  assert.match(kit, /'bg-surface-3 [^']*\bring-line-input(?![\w/])/, 'the outline at full strength: the fills alone are 1.1:1 apart');
+});
+
 test('control outlines (border-input) reach 3:1 against every surface', () => {
   const failures = [];
   for (const [theme, tokens] of Object.entries(THEMES)) {
@@ -202,6 +217,28 @@ test('control outlines (border-input) reach 3:1 against every surface', () => {
     }
   }
   assert.deepEqual(failures, []);
+});
+
+test('every chart line reaches 3:1 on the panel it is drawn on, in both themes', () => {
+  // TimeSeries: own, benchmark, basis, cat2, cat3, and the marks on the axis.
+  const failures = [];
+  for (const [theme, tokens] of Object.entries(THEMES)) {
+    for (const line of ['accent', 'text-2', 'text-3', 'chart-2', 'chart-3', 'warn', 'down']) {
+      const ratio = contrast(tokens[line].rgb, tokens.surface.rgb);
+      if (ratio < NON_TEXT) failures.push(`${theme} ${line}: ${ratio.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test('the chart colours stay in charts: never text, never a fill behind text', () => {
+  const offenders = [];
+  for (const file of migratedFiles()) {
+    readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+      if (/\b(?:text|border|ring|outline|decoration)-chart-[23]\b/.test(line)) offenders.push(`${file.slice(SRC.length + 1)}:${index + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(offenders, []);
 });
 
 test('warn (amber) is a clearly different hue from up (red), so an error never reads as a gain', () => {

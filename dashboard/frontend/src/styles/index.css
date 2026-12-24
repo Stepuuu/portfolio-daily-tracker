@@ -15,6 +15,15 @@ body {
   color: rgb(var(--text));
 }
 
+/* An iPhone zooms the page when a field under 16 px gets the focus, so every field is 16 px on touch screens. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Scrollbars follow the theme. */
 ::-webkit-scrollbar {
   width: 8px;

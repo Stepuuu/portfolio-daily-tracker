@@ -9,8 +9,9 @@ reload, an emotional trigger and a lesson are added and deleted; a pending lesso
 into the lessons, a profile proposal rejected, a rejected lesson and a rejected profile suggestion forgotten; 立即运行 shows the scheduler's
 refusal; the three backup downloads start and are what they say; the theme switch; demo mode disables
 every save with its reason and still downloads the desk backup; research-only mode shows only its three
-sections. The restyled pages (组合走势, the research workbench, the assistant and its history) are opened
-too. No page errors. Set TRACKER_SCREENSHOT_DIR to keep screenshots (each section, dark and light, 1440
+sections. The restyled pages (收益与回撤, the research workbench, the assistant and its history) are opened
+too; in 对话历史 an answer that arrives late never shows under another day, a failed one says so, and a phone
+shows one pane at a time. No page errors. Set TRACKER_SCREENSHOT_DIR to keep screenshots (each section, dark and light, 1440
 and 390 px).
 """
 from contextlib import ExitStack
@@ -391,21 +392,44 @@ assert lessons.propose_profile('risk_tolerance', 'moderate')['status'] == 'pendi
             probe = browser.new_page(color_scheme=system, viewport={"width": 1440, "height": 900})
             if saved:
                 probe.add_init_script(f"localStorage.setItem('pdt.theme', '{saved}')")
-            probe.route("**/src/main.tsx", lambda route: route.abort())
+            probe.route("**/src/main.tsx*", lambda route: route.abort())
             probe.goto(url + "/settings/about")
             assert probe.evaluate(theme) == expected, (system, saved)
             assert probe.evaluate("document.getElementById('root').childElementCount") == 0, "the app did not run"
             probe.close()
         results["theme"] = "passed"
 
-        # -- the restyled pages: 组合走势, the workbench, the assistant and its history --------------------
+        # -- 组合走势 has a new name: said once to a browser an earlier version was used in, never to a new one ----
+        for old, told in (("portfolio-research-draft-v1", True), ("pdt.entry.kind", True), ("something-else", False)):
+            visitor = browser.new_context(color_scheme="dark", viewport={"width": 1440, "height": 900}, locale="zh-CN")
+            probe = visitor.new_page()
+            # As it was found: in the storage before this version ran for the first time.
+            probe.add_init_script(f"if (localStorage.length === 0) localStorage.setItem('{old}', '{{}}')")
+            probe.goto(url + "/tracker")
+            expect(probe.get_by_role("heading", name="收益与回撤")).to_be_visible(timeout=30000)
+            note = probe.get_by_text("组合走势已改名为收益与回撤", exact=False)
+            if told:
+                expect(note).to_be_visible()
+                probe.get_by_role("button", name="知道了").click()
+                expect(note).to_have_count(0)
+                probe.reload()
+                expect(probe.get_by_role("heading", name="收益与回撤")).to_be_visible(timeout=30000)
+            expect(note).to_have_count(0)
+            visitor.close()
+        results["renamed"] = "passed"
+
+        # -- the restyled pages: 收益与回撤, the workbench, the assistant and its history --------------------
         for theme in ("dark", "light"):
             page.evaluate(f"localStorage.setItem('pdt.theme', '{theme}')")
             suffix = "" if theme == "dark" else "-light"
             for width, height, name in ((1440, 900, "desktop"), (390, 844, "mobile")):
                 page.set_viewport_size({"width": width, "height": height})
                 page.goto(url + "/tracker")
-                expect(page.get_by_role("heading", name="投资组合跟踪")).to_be_visible(timeout=30000)
+                expect(page.get_by_role("heading", name="收益与回撤")).to_be_visible(timeout=30000)
+                day = page.get_by_role("group", name="当日持仓")
+                expect(day).to_be_visible()
+                if name == "mobile":      # folded on a phone: its heading opens it
+                    day.get_by_role("button", name=re.compile("当日持仓")).first.click()
                 expect(page.get_by_label("快照日期")).to_be_visible()
                 page.wait_for_timeout(800)   # the charts draw
                 no_sideways_scroll(page, f"tracker at {width}")
@@ -434,6 +458,65 @@ assert lessons.propose_profile('risk_tolerance', 'moderate')['status'] == 'pendi
             expect(history).to_have_count(0)
         page.evaluate("localStorage.removeItem('pdt.theme')")
         results["restyled_pages"] = "passed"
+
+        # -- 对话历史: a late answer never shows under another day; a failed one says so; one pane on a phone ----
+        saved = out / "data" / "conversations"      # the backend keeps them under its working directory
+        saved.mkdir(parents=True, exist_ok=True)
+        for day in ("2026-11-12", "2026-11-13", "2026-11-16"):
+            (saved / f"chat_{day}.jsonl").write_text(json.dumps(
+                {"timestamp": f"{day}T10:05:00", "user": f"{day} 的问题", "assistant": f"{day} 的回答"}, ensure_ascii=False) + "\n", encoding="utf-8")
+        late, broken = [], [True]
+        page.route("**/api/chat/conversations/2026-11-16", lambda route: late.append(route))
+        page.route("**/api/chat/conversations/2026-11-12",
+                   lambda route: route.fulfill(status=404, json={"detail": "对话记录不存在"}) if broken[0] else route.continue_())
+        for width, height in ((1440, 900), (390, 844)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.goto(url + "/")
+            page.get_by_role("button", name="助手", exact=True).first.click()    # in the header, or a phone's bottom bar
+            dock = page.get_by_role("complementary", name="助手")
+            dock.get_by_role("button", name="历史", exact=True).click()
+            history = page.get_by_role("dialog", name="对话历史")
+            days = history.get_by_role("navigation", name="有记录的日期")
+            back = history.get_by_role("button", name="返回日期列表")
+
+            def choose(day):
+                if not days.is_visible():
+                    back.click()
+                days.get_by_role("button", name=re.compile(day)).click()
+
+            waiting = len(late)
+            choose("11月16日")
+            deadline = time.monotonic() + 20
+            while len(late) == waiting and time.monotonic() < deadline:
+                page.wait_for_timeout(50)
+            choose("11月13日")
+            expect(history.get_by_text("2026-11-13 的回答")).to_be_visible(timeout=20000)
+            late[-1].fulfill(json={"date": "2026-11-16", "turns": [
+                {"timestamp": "2026-11-16T10:05:00", "user": "迟到的问题", "assistant": "迟到的回答"}]})
+            page.wait_for_timeout(500)
+            expect(history.get_by_role("heading", level=3)).to_have_text("2026年11月13日星期五")
+            expect(history.get_by_text("迟到的回答")).to_have_count(0)
+            box = history.get_by_role("region", name="2026年11月13日星期五的对话").bounding_box()
+            assert box["width"] > 300, (width, box)
+            if width < 768:       # one of the two at a time, and the focus follows
+                expect(days).to_be_hidden()
+                back.click()
+                expect(days.get_by_role("button", name=re.compile("11月13日"))).to_be_focused()
+            else:
+                expect(back).to_be_hidden()
+            broken[0] = True
+            choose("11月12日")
+            expect(history.get_by_text("这天的对话读取失败")).to_be_visible(timeout=20000)
+            broken[0] = False
+            history.get_by_role("button", name="重试").click()
+            expect(history.get_by_text("2026-11-12 的回答")).to_be_visible(timeout=20000)
+            page.keyboard.press("Escape")
+            expect(history).to_have_count(0)
+            expect(dock.get_by_role("button", name="历史", exact=True)).to_be_focused()
+        page.unroute("**/api/chat/conversations/2026-11-16")
+        page.unroute("**/api/chat/conversations/2026-11-12")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        results["conversation_history"] = "passed"
         stop(server)
 
         # -- demo mode: every save disabled with its reason; downloads still work -------------------------

@@ -4,7 +4,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { actionBadgeClass, actionColor, actionDirection, pnlBarClass, pnlDirection, pnlHex, pnlPanelClass, pnlTextClass } from '../src/lib/pnlColor.ts';
+import {
+  actionBadgeClass, actionColor, actionDirection, pnlBarClass, pnlDirection, pnlHeatClass, pnlTextClass,
+} from '../src/lib/pnlColor.ts';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -18,7 +20,7 @@ test('direction follows the sign; zero and missing values are flat', () => {
 
 // The helpers return the `up` / `down` token classes; the next test checks those tokens are red and green.
 test('red is up and green is down in every helper', () => {
-  for (const helper of [pnlTextClass, pnlPanelClass, pnlBarClass]) {
+  for (const helper of [pnlTextClass, pnlBarClass]) {
     assert.match(helper(5), /-up\b/, helper.name);
     assert.doesNotMatch(helper(5), /down|red|green/, helper.name);
     assert.match(helper(-5), /-down\b/, helper.name);
@@ -28,32 +30,35 @@ test('red is up and green is down in every helper', () => {
   assert.match(pnlTextClass(5, 'light'), /text-up\b.*theme-light/);
   assert.match(pnlTextClass(-5, 'light'), /text-down\b.*theme-light/);
   assert.doesNotMatch(pnlTextClass(0, 'light'), /-up\b|down/);
-  assert.notEqual(pnlHex(0), pnlHex(1));
-  assert.notEqual(pnlHex(0), pnlHex(-1));
 });
 
-test('the up token is red and the down token green in both themes; pnlHex falls back to the dark tokens', () => {
+test('the up token is red and the down token green in both themes', () => {
   const css = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8');
   const block = (theme) => css.slice(css.indexOf(`[data-theme='${theme}']`)).split('}')[0];
   const rgb = (theme, name) => block(theme).match(new RegExp(`--${name}:\\s*(\\d+) (\\d+) (\\d+);`)).slice(1).map(Number);
-  const hex = (parts) => `#${parts.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
   for (const theme of ['dark', 'light']) {
     const [ur, ug, ub] = rgb(theme, 'up');
     const [dr, dg, db] = rgb(theme, 'down');
     assert.ok(ur > ug && ur > ub, `${theme} --up is red`);
     assert.ok(dg > dr && dg > db, `${theme} --down is green`);
   }
-  // Outside a browser there is no stylesheet to read.
-  assert.equal(pnlHex(1), hex(rgb('dark', 'up')));
-  assert.equal(pnlHex(-1), hex(rgb('dark', 'down')));
-  assert.equal(pnlHex(0), hex(rgb('dark', 'text-3')));
 });
 
 test('a direction can be passed instead of a number', () => {
   assert.equal(pnlTextClass('up'), pnlTextClass(1));
   assert.equal(pnlTextClass('down', 'light'), pnlTextClass(-1, 'light'));
-  assert.equal(pnlPanelClass('flat'), pnlPanelClass(0));
-  assert.equal(pnlHex('down'), pnlHex(-3));
+});
+
+test('heatmap cells: red for a gain, green for a loss, deeper for more, neutral for nothing', () => {
+  const steps = [1, 2, 3, 4];
+  assert.equal(new Set(steps.map((step) => pnlHeatClass(1, step))).size, 4);
+  for (const step of steps) {
+    assert.match(pnlHeatClass(0.02, step), /^bg-up\/\d+$/);
+    assert.match(pnlHeatClass(-0.02, step), /^bg-down\/\d+$/);
+    assert.equal(pnlHeatClass(0, step), 'bg-surface-2');
+  }
+  assert.equal(pnlHeatClass(0.02, 0), 'bg-surface-2');
+  assert.equal(pnlHeatClass(null, 4), 'bg-surface-2');
 });
 
 // Guard against the convention diverging again: a sign test that picks between a red and a

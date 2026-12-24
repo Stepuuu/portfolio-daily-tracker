@@ -8,10 +8,11 @@ import {
   buttonClass,
   Failure,
   Field,
-  inputClass,
+  Input,
   Loading,
   Panel,
   primaryClass,
+  Select,
 } from "./LabUi";
 
 const emptyProfile = (): LabConnection => ({
@@ -197,8 +198,7 @@ export default function LabConnections() {
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="连接名称">
-                <input
-                  className={inputClass}
+                <Input
                   required
                   maxLength={80}
                   value={draft.name}
@@ -207,8 +207,7 @@ export default function LabConnections() {
                 />
               </Field>
               <Field label="接入方式">
-                <select
-                  className={inputClass}
+                <Select
                   value={draft.provider}
                   onChange={(e) =>
                     setDraft({
@@ -230,7 +229,7 @@ export default function LabConnections() {
                       {provider.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
               <Field
                 label="模型名称"
@@ -240,8 +239,7 @@ export default function LabConnections() {
                     : "填写服务提供方实际支持的模型 ID。"
                 }
               >
-                <input
-                  className={inputClass}
+                <Input
                   required={
                     draft.provider === "openai" ||
                     draft.provider === "anthropic"
@@ -253,8 +251,7 @@ export default function LabConnections() {
                 />
               </Field>
               <Field label="单次模型调用超时（秒）">
-                <input
-                  className={inputClass}
+                <Input
                   type="number"
                   min={10}
                   max={300}
@@ -271,8 +268,7 @@ export default function LabConnections() {
                     label="API 地址（可选）"
                     help="留空使用服务默认地址。地址中不要包含密钥。"
                   >
-                    <input
-                      className={inputClass}
+                    <Input
                       type="url"
                       value={draft.base_url || ""}
                       onChange={(e) =>
@@ -285,8 +281,7 @@ export default function LabConnections() {
                     label="密钥环境变量名"
                     help="填写变量名称；密钥在启动后端的环境中设置。"
                   >
-                    <input
-                      className={inputClass}
+                    <Input
                       pattern="[A-Z][A-Z0-9_]*"
                       value={draft.api_key_env || ""}
                       onChange={(e) =>

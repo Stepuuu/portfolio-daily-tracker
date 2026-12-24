@@ -39,6 +39,18 @@ export interface TodayRow {
   quote: Quote
   estimated: boolean
   estimated_reason: string | null
+  /** The listing: `HKG:700` and `HKG:00700` are one. Absent from an older backend. */
+  identity?: string | null
+}
+
+/** What is borrowed and how much is invested; absent from an older backend. */
+export interface Borrowing {
+  /** Borrowed cash in CNY: the negative currency balances, as a positive amount; "0.00" without any. */
+  margin_debt_cny?: string | null
+  /** Positions and fund: what is invested, whoever's money it is. */
+  gross_cny?: string | null
+  /** gross / net assets ("1.2" is 120%); null when the net assets are not positive. */
+  leverage?: string | null
 }
 
 /** One non-verified input behind a figure. */
@@ -57,7 +69,7 @@ export interface UnavailableEntry {
   field?: string
 }
 
-export interface TodayAccount {
+export interface TodayAccount extends Borrowing {
   name: string
   positions: TodayRow[]
   /** Rows sold out in their session (quantity 0); their day profit is in the totals. */
@@ -73,7 +85,7 @@ export interface TodayAccount {
   estimated: EstimatedEntry[]
 }
 
-export interface TodayTotals {
+export interface TodayTotals extends Borrowing {
   by_currency: Record<string, { market_value: string | null; cash: string | null }>
   total_cny: string | null
   day_pnl_cny: string | null
@@ -138,6 +150,12 @@ export interface QuoteObject {
   price: string | null
   prev_close: string | null
   change_pct: string | null
+  /** The session's own (`quote.session_date`); null or absent when the source does not give them. */
+  open?: string | null
+  high?: string | null
+  low?: string | null
+  /** Shares. */
+  volume?: string | null
   currency: string | null
   quote: Quote
   estimated: boolean

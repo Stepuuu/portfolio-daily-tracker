@@ -1,18 +1,14 @@
 import { useState } from "react";
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { BookOpen, Download } from "lucide-react";
 import type { LabRun } from "@/services/lab";
-import { UNAVAILABLE } from "@/lib/format";
-import { useTokens } from "@/components/ui";
+import { UNAVAILABLE, axisNumber } from "@/lib/format";
+import { ChartFrame, InlineAlert, ScrollBox, StatStrip, TimeSeries } from "@/components/ui";
+import {
+  baselineName,
+  labConclusion,
+  maeNote,
+} from "@/features/lab/conclusion";
+import { experimentText } from "@/features/lab/names";
 import { Panel, buttonClass } from "./LabUi";
 
 export const record = (value: unknown): Record<string, unknown> =>
@@ -41,6 +37,7 @@ export function metric(
   return record(record(run.result?.metrics)[phase])[key];
 }
 
+const MARKETS: Record<string, string> = { CN: "A 股", HK: "港股", US: "美股" };
 const methodNotes: Array<[string, string]> = [
   [
     "Research only:",
@@ -71,6 +68,11 @@ const methodNotes: Array<[string, string]> = [
 function warningLabel(warning: string): string {
   const note = methodNotes.find(([prefix]) => warning.startsWith(prefix));
   if (note) return note[1];
+  const mixed = /^Mixed markets: ([A-Z, ]+)\./.exec(warning);
+  if (mixed) {
+    const names = mixed[1].split(", ").map((code) => MARKETS[code] ?? code);
+    return `数据里混有 ${names.join("、")}：交易日、费用和币种不同，合并曲线只用它们都有交易的日子。`;
+  }
   return warning
     .replace("missing OHLCV ratio", "行情字段缺失比例")
     .replace("zero-volume ratio", "零成交量比例")
@@ -79,21 +81,48 @@ function warningLabel(warning: string): string {
 }
 const dataWarning = (warning: string) =>
   !methodNotes.some(([prefix]) => warning.startsWith(prefix)) &&
-  /synthetic|missing|zero-volume|calendar gap|合成|缺失|数据异常/i.test(
+  /^Mixed markets|synthetic|missing|zero-volume|calendar gap|合成|缺失|数据异常/i.test(
     warning,
   );
+
+/** A model's error for a Stat: four places, or null for 不可用. */
+const shown = (value: unknown) =>
+  finite(value) === null ? null : number(value);
+
+/** What the experiment predicted, for results made before the target was recorded too. */
+export function resultTarget(run: LabRun): string {
+  const config = record(record(run.result?.manifest).config);
+  if (typeof config.target === "string") return config.target;
+  const template = String(run.result?.template || run.request.template_id);
+  if (template === "volatility") return "forward_volatility";
+  return ["momentum", "mean_reversion"].includes(template)
+    ? "forward_return"
+    : template;
+}
+
+/** The two net-value lines of the test period; null when there are not two days to join. */
+export function netValues(equity: unknown) {
+  const rows = (Array.isArray(equity) ? equity.map(record) : []).filter(
+    (row) => typeof row.date === "string",
+  );
+  if (rows.length < 2) return null;
+  const line = (key: "strategy" | "benchmark") => ({
+    values: rows.map((row) => finite(row[key])),
+    text: rows.map((row) =>
+      finite(row[key]) === null ? null : number(row[key]),
+    ),
+  });
+  return {
+    dates: rows.map((row) => String(row.date).slice(0, 10)),
+    strategy: line("strategy"),
+    benchmark: line("benchmark"),
+  };
+}
 
 function comparisonProtocol(run: LabRun): string {
   const manifest = record(run.result?.manifest),
     config = record(manifest.config);
-  const finalTemplate = String(run.result?.template || run.request.template_id);
-  const target =
-    config.target ||
-    (finalTemplate === "volatility"
-      ? "forward_volatility"
-      : ["momentum", "mean_reversion"].includes(finalTemplate)
-        ? "forward_return"
-        : finalTemplate);
+  const target = resultTarget(run);
   return JSON.stringify([
     manifest.input_hash ||
       record(run.result?.dataset).id ||
@@ -120,7 +149,7 @@ export function ResultComparison({ runs }: { runs: LabRun[] }) {
           : "这些实验的数据、预测目标、预测期或时间划分不同，结果不宜直接排名。"
       }
     >
-      <div className="overflow-x-auto">
+      <ScrollBox label="实验比较，可左右滚动">
         <table className="w-full whitespace-nowrap text-left text-table">
           <thead className="text-caption text-fg-3">
             <tr>
@@ -150,22 +179,31 @@ export function ResultComparison({ runs }: { runs: LabRun[] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </Panel>
   );
 }
 
 export default function LabResult({ run }: { run: LabRun }) {
   const [showMethod, setShowMethod] = useState(false);
-  const tokens = useTokens();
   const result = run.result || {};
   const metrics = record(result.metrics);
   const test = record(metrics.test),
     validation = record(metrics.validation);
   const manifest = record(result.manifest);
-  const equity = Array.isArray(result.equity)
-    ? (result.equity as Array<Record<string, unknown>>)
-    : [];
+  const config = record(manifest.config);
+  const target = resultTarget(run);
+  const conclusion = labConclusion({
+    improvement: finite(test.improvement_pct),
+    validationImprovement: finite(validation.improvement_pct),
+    samples: finite(test.samples),
+    stocks: Array.isArray(manifest.symbols) ? manifest.symbols.length : 1,
+    horizon: finite(config.horizon ?? run.request.params.horizon),
+    lookback: finite(config.lookback ?? run.request.params.lookback),
+    target,
+    synthetic: record(result.dataset).synthetic === true,
+  });
+  const curve = netValues(result.equity);
   const warnings = strings(result.warnings);
   const dataWarnings = warnings.filter(dataWarning);
   const assumptions = warnings.filter((warning) => !dataWarning(warning));
@@ -197,111 +235,95 @@ export default function LabResult({ run }: { run: LabRun }) {
           </a>
         }
       >
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            ["验证误差 MAE", number(validation.model_mae), "用于比较候选方案"],
-            ["测试误差 MAE", number(test.model_mae), "越低，预测越接近实际"],
-            ["基线测试误差", number(test.baseline_mae), "与简单预测方法对照"],
-            [
-              "相对基线改善",
-              finite(test.improvement_pct) === null
-                ? UNAVAILABLE
-                : `${number(test.improvement_pct, 2)}%`,
-              "负值表示不及基线",
-            ],
-          ].map(([title, value, help]) => (
-            <div
-              key={title}
-              className="rounded-lg border border-line bg-bg p-3"
-            >
-              <div className="text-caption text-fg-3">{title}</div>
-              <div className="my-2 text-page tabular-nums text-fg">
-                {value}
-              </div>
-              <p className="text-caption leading-5 text-fg-3">{help}</p>
-            </div>
-          ))}
+        <div className="flex min-w-0 flex-col gap-4">
+          <p data-lab-conclusion="" className="text-title text-fg">
+            {conclusion.text}
+          </p>
+          <StatStrip
+            ariaLabel="误差"
+            items={[
+              {
+                label: "测试误差 MAE",
+                value: shown(test.model_mae),
+                note: "没见过的数据",
+              },
+              {
+                label: "基线测试误差",
+                value: shown(test.baseline_mae),
+                note: baselineName(target, finite(config.lookback)),
+              },
+              {
+                label: "相对基线改善",
+                value:
+                  finite(test.improvement_pct) === null
+                    ? null
+                    : `${number(test.improvement_pct, 2)}%`,
+                note: "负值表示不及基线",
+              },
+              {
+                label: "验证误差 MAE",
+                value: shown(validation.model_mae),
+                note: "用来选方案",
+              },
+            ]}
+          />
+          {dataWarnings.length > 0 && (
+            <InlineAlert tone="warn">
+              {dataWarnings.map((w, i) => (
+                <p key={i}>{warningLabel(w)}</p>
+              ))}
+            </InlineAlert>
+          )}
+          <p className="text-table text-fg-3">
+            {maeNote(target, finite(test.model_mae))}验证样本{" "}
+            {finite(validation.samples) ?? UNAVAILABLE} 个，测试样本{" "}
+            {finite(test.samples) ?? UNAVAILABLE} 个。
+          </p>
         </div>
-        {dataWarnings.length > 0 && (
-          <div
-            role="status"
-            className="mt-4 space-y-2 rounded-md bg-warn/10 px-3 py-2 text-caption leading-6 text-fg"
-          >
-            {dataWarnings.map((w, i) => (
-              <p key={i}>{warningLabel(w)}</p>
-            ))}
-          </div>
-        )}
-        <p className="mt-3 text-caption leading-6 text-fg-3">
-          验证样本 {finite(validation.samples) ?? UNAVAILABLE} · 测试样本{" "}
-          {finite(test.samples) ?? UNAVAILABLE} · 误差单位与预测目标一致
-        </p>
       </Panel>
-      {equity.length > 1 && (
-        <Panel
+      {curve && (
+        <ChartFrame
           title="测试期净值与基准"
-          detail="同一测试区间，从 1 开始比较；模拟结果与真实成交可能不同。"
+          legend={[
+            {
+              id: "strategy",
+              label: "策略（含成本）",
+              value: curve.strategy.text.at(-1) ?? undefined,
+              tone: "own",
+            },
+            {
+              id: "benchmark",
+              label: "基准（一直持有）",
+              value: curve.benchmark.text.at(-1) ?? undefined,
+              tone: "benchmark",
+            },
+          ]}
+          caption="粗略模拟：不含整手、T+1、涨跌停和印花税。两条线都从 1 开始。"
+          readoutFigures={2}
         >
-          <div
-            className="h-64 w-full min-w-0"
-            role="img"
-            aria-label="测试期策略与基准净值曲线"
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={equity}
-                margin={{ top: 8, right: 8, left: -15, bottom: 0 }}
-              >
-                <CartesianGrid
-                  vertical={false}
-                  stroke={tokens.border}
-                  strokeDasharray="3 4"
-                />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: tokens["text-3"], fontSize: 10 }}
-                  stroke={tokens.border}
-                  minTickGap={35}
-                  tickFormatter={(v) => String(v).slice(5, 10)}
-                />
-                <YAxis
-                  domain={["auto", "auto"]}
-                  tick={{ fill: tokens["text-3"], fontSize: 10 }}
-                  stroke={tokens.border}
-                  tickFormatter={(v) => Number(v).toFixed(2)}
-                />
-                <Tooltip
-                  contentStyle={{
-                    background: tokens.surface,
-                    border: `1px solid ${tokens.border}`,
-                    borderRadius: 6,
-                    color: tokens.text,
-                  }}
-                  formatter={(v: unknown) => number(v)}
-                />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line
-                  type="linear"
-                  dataKey="strategy"
-                  name="策略（含成本）"
-                  stroke={tokens.accent}
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="linear"
-                  dataKey="benchmark"
-                  name="基准"
-                  stroke={tokens["text-3"]}
-                  strokeWidth={1.5}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </Panel>
+          <TimeSeries
+            label="测试期策略与基准净值曲线"
+            dates={curve.dates}
+            lines={[
+              {
+                id: "strategy",
+                label: "策略（含成本）",
+                tone: "own",
+                values: curve.strategy.values,
+                display: curve.strategy.text,
+              },
+              {
+                id: "benchmark",
+                label: "基准（一直持有）",
+                tone: "benchmark",
+                values: curve.benchmark.values,
+                display: curve.benchmark.text,
+              },
+            ]}
+            baseline={{ value: 1, label: "起点" }}
+            formatAxis={axisNumber}
+          />
+        </ChartFrame>
       )}
       <Panel
         title="理解这次研究"
@@ -367,12 +389,12 @@ export default function LabResult({ run }: { run: LabRun }) {
           title="候选实验"
           detail="自动研究通过验证集反馈改进方案，测试结果不会反馈到本轮调参。"
         >
-          <div className="overflow-x-auto">
+          <ScrollBox label="候选实验，可左右滚动">
             <table className="w-full whitespace-nowrap text-left text-table">
               <thead className="text-caption text-fg-3">
                 <tr>
                   <th className="pb-3 pr-4">实验</th>
-                  <th className="pb-3 pr-4">模板 / 回看 / 预测期</th>
+                  <th className="pb-3 pr-4">设定</th>
                   <th className="pb-3 pr-4">验证 MAE</th>
                   <th className="pb-3">状态</th>
                 </tr>
@@ -395,9 +417,7 @@ export default function LabResult({ run }: { run: LabRun }) {
                         )}
                       </td>
                       <td className="pr-4">
-                        {String(spec.template_id || spec.template || UNAVAILABLE)} /{" "}
-                        {String(spec.lookback ?? UNAVAILABLE)} /{" "}
-                        {String(spec.horizon ?? UNAVAILABLE)}
+                        {experimentText(spec)}
                       </td>
                       <td className="tabular-nums pr-4">
                         {number(val.model_mae)}
@@ -415,7 +435,7 @@ export default function LabResult({ run }: { run: LabRun }) {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         </Panel>
       )}
       <Panel
@@ -454,9 +474,11 @@ export default function LabResult({ run }: { run: LabRun }) {
           {showMethod ? "收起" : "查看"}方法配置
         </button>
         {showMethod && (
-          <pre className="mt-3 max-h-80 overflow-auto rounded-lg bg-bg p-3 text-caption leading-6 text-fg-3">
-            {JSON.stringify(manifest.config || run.request.params, null, 2)}
-          </pre>
+          <ScrollBox label="方法配置，可滚动" className="mt-3 max-h-80 rounded-lg bg-bg p-3">
+            <pre className="w-fit text-caption leading-6 text-fg-3">
+              {JSON.stringify(manifest.config || run.request.params, null, 2)}
+            </pre>
+          </ScrollBox>
         )}
       </Panel>
     </div>

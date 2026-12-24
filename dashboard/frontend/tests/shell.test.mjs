@@ -23,6 +23,43 @@ test('问助手 prefills only the validated exchange code, never a name', () => 
   }
 });
 
+test('every stock leads to one address, with the ticker in the query', async () => {
+  const { stockHref } = await import('../src/components/stock/href.ts');
+  assert.equal(stockHref('SHA:DEMO'), '/stock?ticker=SHA:DEMO');
+  assert.equal(stockHref(' NYSE:DEMO.B '), '/stock?ticker=NYSE:DEMO.B', 'a dot stays out of the path');
+  assert.equal(stockHref('IDX:000300'), '/stock?ticker=IDX:000300');
+  for (const ticker of ['SHA:DEMO', 'NYSE:DEMO.B', 'SHA:A&B=C#D%25 E+F', '示例:一']) {
+    assert.equal(new URL(stockHref(ticker), 'http://x').searchParams.get('ticker'), ticker, ticker);
+    assert.equal(new URL(stockHref(ticker), 'http://x').pathname, '/stock');
+  }
+});
+
+test('the open page can name itself for the tab and the header', () => {
+  const { useShell } = shell;
+  assert.equal(useShell.getState().pageTitle, null);
+  useShell.getState().setPageTitle('示例宽基');
+  assert.equal(useShell.getState().pageTitle, '示例宽基');
+  useShell.getState().setPageTitle(null);
+  assert.equal(useShell.getState().pageTitle, null);
+});
+
+test('记一笔 without a draft is about what the open page shows', () => {
+  const { useShell } = shell;
+  const { openEntry, setPageEntry, closeEntry } = useShell.getState();
+  openEntry();
+  assert.deepEqual(useShell.getState().entry, {}, 'an ordinary page: an empty form');
+  setPageEntry({ ticker: 'SHA:DEMO', name: '示例宽基' });
+  openEntry();
+  assert.deepEqual(useShell.getState().entry, { ticker: 'SHA:DEMO', name: '示例宽基' });
+  openEntry({ kind: 'sell', ticker: 'HKG:00700' });
+  assert.deepEqual(useShell.getState().entry, { kind: 'sell', ticker: 'HKG:00700' }, 'a button\'s own draft wins');
+  closeEntry();
+  setPageEntry(null);
+  openEntry();
+  assert.deepEqual(useShell.getState().entry, {}, 'the page was left');
+  closeEntry();
+});
+
 // Every 问助手 is covered, the stock drawer's included (the market package's round-3 fix).
 const PENDING_ELSEWHERE = new Set([]);
 
@@ -42,4 +79,30 @@ test('no 问助手 builds its prefill from anything but assistantPrefillFor', ()
   };
   walk(SRC);
   assert.deepEqual(offenders, []);
+});
+
+test('the other pages\' files are read one after another while idle, and never on a metered or slow connection', async () => {
+  const { mayPrefetch, prefetchPages } = await import('../src/components/shell/pagePrefetch.ts');
+  assert.ok(mayPrefetch(undefined) && mayPrefetch({ effectiveType: '4g' }));
+  assert.ok(!mayPrefetch({ saveData: true, effectiveType: '4g' }) && !mayPrefetch({ effectiveType: '3g' }) && !mayPrefetch({ effectiveType: 'slow-2g' }));
+  let open = 0;
+  let most = 0;
+  const order = [];
+  const load = (name) => async () => {
+    open += 1;
+    most = Math.max(most, open);
+    await null;
+    open -= 1;
+    order.push(name);
+  };
+  assert.equal(await prefetchPages(['a', 'b', 'c'].map(load), async () => true), 3);
+  assert.deepEqual([order, most], [['a', 'b', 'c'], 1]);
+  // The person left, or a file cannot be read: nothing more is asked for, and nothing is thrown.
+  let turns = 0;
+  assert.equal(await prefetchPages(['d', 'e'].map(load), async () => (turns += 1) < 2), 1);
+  assert.equal(await prefetchPages([load('f'), async () => { throw new Error('gone'); }, load('g')], async () => true), 1);
+  assert.ok(!order.includes('g'));
+  // Every page of the table can be read ahead.
+  const { hiddenRoutes, navPages } = await import('../src/routes.tsx');
+  for (const page of [...navPages, ...hiddenRoutes]) assert.equal(typeof page.element.load, 'function', page.path);
 });

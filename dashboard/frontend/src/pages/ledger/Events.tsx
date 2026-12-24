@@ -1,5 +1,5 @@
-// 账本 › 流水 (/ledger): the confirmed events with filters and 冲销, under the account lines and the previews
-// waiting for confirmation. `?proposal=<id>` opens that preview's review.
+// 账本 › 流水 (/ledger): the confirmed events with filters, 更正 and 冲销, under the account lines and the previews
+// waiting for confirmation. `?proposal=<id>` opens that preview's review; the filters are in the address too.
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
@@ -7,9 +7,11 @@ import { FileUp } from 'lucide-react'
 import { Button, buttonClass, toast } from '@/components/ui'
 import { getApiErrorMessage } from '@/services/api'
 import { proposeEvents } from '@/services/ledger'
+import { correctionDraft } from '@/features/ledger/correction'
 import { tickerNames } from '@/features/ledger/events'
 import { ledgerErrorText } from '@/features/ledger/review'
 import type { LedgerEvent } from '@/features/ledger/types'
+import { useShell } from '@/components/shell/shellStore'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { EventsTable } from '@/components/ledger/EventsTable'
 import { useLedgerCalendar, useLedgerEvents } from '@/components/ledger/useLedger'
@@ -17,6 +19,7 @@ import { LedgerFrame } from './LedgerFrame'
 
 export default function LedgerEvents() {
   const { readOnlyReason } = useAppMode()
+  const openEntry = useShell((state) => state.openEntry)
   const history = useLedgerEvents()
   // The backend's today (Beijing time); null while it cannot say.
   const today = useLedgerCalendar().calendar?.today ?? null
@@ -39,7 +42,9 @@ export default function LedgerEvents() {
         </Link>
       )}
     >
-      {(ledger, openProposal) => (
+      {(ledger, openProposal) => {
+        const names = tickerNames(events, ledger.accounts)
+        return (
         <>
           {history.isError && (
             <p role="alert" className="text-table text-warn">
@@ -50,15 +55,17 @@ export default function LedgerEvents() {
           <EventsTable
             events={events}
             accounts={Object.keys(ledger.accounts)}
-            names={tickerNames(events, ledger.accounts)}
+            names={names}
             today={today}
             loading={history.isPending}
             reversing={reverse.isPending ? reverse.variables?.id ?? null : null}
             writeBlocked={readOnlyReason}
+            onCorrect={(event) => openEntry(correctionDraft(event, names))}
             onReverse={(event) => reverse.mutate(event, { onSuccess: (proposal) => openProposal(proposal.id) })}
           />
         </>
-      )}
+        )
+      }}
     </LedgerFrame>
   )
 }

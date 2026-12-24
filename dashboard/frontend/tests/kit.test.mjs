@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_THEME_PREFERENCE, THEME_STORAGE_KEY, resolveTheme } from '../src/lib/theme.ts';
+import { DEFAULT_THEME_PREFERENCE, THEME_STORAGE_KEY, TOKEN_NAMES, resolveTheme } from '../src/lib/theme.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { paths } = JSON.parse(readFileSync(join(ROOT, 'tests', 'migrated.json'), 'utf8'));
@@ -59,7 +59,7 @@ test('migrated files take colours, font sizes and shadows from the tokens only',
   for (const file of FILES) {
     readFileSync(join(ROOT, file), 'utf8').split('\n').forEach((line, index) => {
       if (PALETTE.test(line)) offenders.push(`${file}:${index + 1}: palette colour: ${line.trim()}`);
-      if (LEGACY_SIZE.test(line)) offenders.push(`${file}:${index + 1}: use text-caption/table/body/title/page/figure: ${line.trim()}`);
+      if (LEGACY_SIZE.test(line)) offenders.push(`${file}:${index + 1}: use text-caption/table/body/title/page/figure/display: ${line.trim()}`);
       if (LEGACY_SHADOW.test(line)) offenders.push(`${file}:${index + 1}: only overlays get a shadow (shadow-overlay): ${line.trim()}`);
     });
   }
@@ -72,6 +72,33 @@ test('every kit module is exported from components/ui/index.ts', () => {
   for (const name of readdirSync(dir)) {
     if (name === 'index.ts') continue;
     assert.match(index, new RegExp(`from '\\./${name.replace(/\.tsx?$/, '')}'`), `${name} is exported`);
+  }
+});
+
+test('every font size of the config is known to tailwind-merge, or cx() would drop it next to a colour', () => {
+  const config = readFileSync(join(ROOT, 'tailwind.config.js'), 'utf8');
+  const block = config.slice(config.indexOf('fontSize: {'), config.indexOf('fontFamily: {'));
+  const sizes = [...block.matchAll(/^\s+(\w+): \['/gm)].map((match) => match[1]);
+  assert.ok(sizes.includes('display') && sizes.includes('figure'), sizes.join(' '));
+  // rem, not px: the text follows the size a browser is set to.
+  assert.equal([...block.matchAll(/^\s+\w+: \['[\d.]+rem', \{ lineHeight: '[\d.]+rem'/gm)].length, sizes.length);
+  const merge = readFileSync(join(ROOT, 'src', 'components', 'ui', 'cx.ts'), 'utf8');
+  for (const size of sizes) assert.match(merge, new RegExp(`'${size}'`), size);
+});
+
+test('fields are 16 px on touch screens, so an iPhone does not zoom the page', () => {
+  const css = readFileSync(join(ROOT, 'src', 'styles', 'index.css'), 'utf8');
+  const block = css.slice(css.indexOf('@media (pointer: coarse)'));
+  assert.match(block.slice(0, block.indexOf('\n}')), /input[\s\S]*select[\s\S]*textarea[\s\S]*font-size: 16px !important/);
+});
+
+test('the dark fallbacks for charts outside a browser are the dark tokens', () => {
+  const css = readFileSync(join(ROOT, 'src', 'styles', 'tokens.css'), 'utf8').split("[data-theme='light']")[0];
+  const hooks = readFileSync(join(ROOT, 'src', 'components', 'ui', 'hooks.ts'), 'utf8');
+  for (const name of TOKEN_NAMES) {
+    const hex = new RegExp(`--${name}: [\\d ]+; /\\* (#[0-9a-f]{6})`).exec(css)?.[1];
+    assert.ok(hex, name);
+    assert.match(hooks, new RegExp(`'?${name}'?: '${hex}'`), `${name} is ${hex}`);
   }
 });
 

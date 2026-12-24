@@ -1,15 +1,17 @@
 // 今日提醒: today's fired alerts and the monitor's state, with the honest limits. Hidden when the backend
 // has no alerts API (an older backend: 404), never filled with made-up content. Only an answered,
 // current history may say that nothing fired: a pending request says so, a failed one is 不可用, and a
-// failed refresh marks what is shown as possibly outdated (rules in features/today/alerts.ts).
+// failed refresh marks what is shown as possibly outdated (rules in features/today/alerts.ts). One line while
+// nothing fired; how and when rules are checked is behind 口径, a monitor that is not working stays in sight.
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { Badge, Button, Panel, cx, numeric } from '@/components/ui'
+import { Badge, Button, MethodNote, Panel, cx, numeric } from '@/components/ui'
 import { ALERT_LIMITS, alertLine, alertsListState, monitorState, todaysEvents } from '@/features/today/alerts'
 import { fetchAlertEvents, fetchAlertStatus } from '@/services/today'
 import { getApiErrorMessage, httpStatus } from '@/services/api'
 import { useShell } from '@/components/shell/shellStore'
 import { useAppMode } from '@/components/shell/useAppMode'
+import { QuietPanel } from './QuietPanel'
 
 export function useAlertsFeed() {
   const status = useQuery({ queryKey: ['alerts', 'status'], queryFn: fetchAlertStatus, refetchInterval: 30_000, retry: false })
@@ -28,6 +30,10 @@ export function useAlertsFeed() {
     status,
     events,
     available: !absent && (status.isSuccess || status.isError),
+    /** The history has not answered yet: nothing may be said to have fired or not. */
+    loading: !absent && events.isPending,
+    /** The latest request for the history failed: what fired today may be missing. */
+    failed: !absent && events.isError,
     list,
     /**
      * `quiet` (nothing held): the panel shows only when something fired today, or when it cannot tell
@@ -43,8 +49,9 @@ export function useAlertsFeed() {
   }
 }
 
-export function TodayAlerts({ today, quiet = false, className }: { today: string | null; quiet?: boolean; className?: string }) {
-  const feed = useAlertsFeed()
+export type AlertsFeed = ReturnType<typeof useAlertsFeed>
+
+export function TodayAlerts({ feed, today, quiet = false, className }: { feed: AlertsFeed; today: string | null; quiet?: boolean; className?: string }) {
   const { status } = feed
   const { readOnlyReason } = useAppMode()
   const openEntry = useShell((state) => state.openEntry)
@@ -52,19 +59,21 @@ export function TodayAlerts({ today, quiet = false, className }: { today: string
   const state = feed.list(today)
   const monitor = status.data ? monitorState(status.data) : { text: '提醒监控 状态不可用', tone: 'warn' as const, title: undefined }
   const monitorTitle = monitor?.title ?? (status.isError ? getApiErrorMessage(status.error) : undefined)
+  const aside = (
+    <>
+      {monitor && (monitor.tone === 'warn'
+        ? <Badge tone="warn" title={monitorTitle}>{monitor.text}</Badge>
+        : <span title={monitorTitle}>{monitor.text}</span>)}
+      <MethodNote align="end">
+        <p>{status.data?.notice || `${ALERT_LIMITS}。`}</p>
+      </MethodNote>
+    </>
+  )
+  if (state.kind !== 'list' && !state.staleText && state.kind !== 'unavailable') {
+    return <QuietPanel title="今日提醒" busy={state.kind === 'loading'} aside={aside} className={className}>{state.text}</QuietPanel>
+  }
   return (
-    <Panel
-      className={className}
-      title="今日提醒"
-      description={(
-        <span className="mt-0.5 flex flex-col items-start gap-1" title={status.data?.notice}>
-          {monitor && (monitor.tone === 'warn'
-            ? <Badge tone="warn" title={monitorTitle}>{monitor.text}</Badge>
-            : <span title={monitorTitle}>{monitor.text}</span>)}
-          <span>{ALERT_LIMITS}</span>
-        </span>
-      )}
-    >
+    <Panel className={className} title="今日提醒" actions={<div className="flex flex-wrap items-baseline gap-x-3 text-table text-fg-3">{aside}</div>}>
       {state.staleText && (
         <p className="mb-2 flex items-start gap-1.5 text-table text-warn">
           <AlertTriangle size={14} aria-hidden className="mt-[3px] shrink-0" />
@@ -98,12 +107,7 @@ export function TodayAlerts({ today, quiet = false, className }: { today: string
           })}
         </ul>
       ) : (
-        <p
-          className={cx('text-table', state.kind === 'unavailable' ? 'text-warn' : 'text-fg-3')}
-          aria-busy={state.kind === 'loading' || undefined}
-        >
-          {state.text}
-        </p>
+        <p className={cx('text-table', state.kind === 'unavailable' ? 'text-warn' : 'text-fg-3')}>{state.text}</p>
       )}
     </Panel>
   )

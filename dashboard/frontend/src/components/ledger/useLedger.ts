@@ -5,7 +5,9 @@ import {
   LEDGER_CALENDAR_KEY, LEDGER_EVENTS_KEY, LEDGER_KEY, asOfKey, fetchAsOf, fetchCalendar, fetchEvents, fetchLedger,
   fetchProposal, proposalKey,
 } from '@/services/ledger'
+import { PERFORMANCE_KEY } from '@/services/performance'
 import { TODAY_KEY } from '@/services/today'
+import { TRADES_KEY } from '@/services/trades'
 import type { LedgerCalendar } from '@/lib/entryDefaults'
 import { useAppMode } from '@/components/shell/useAppMode'
 
@@ -42,7 +44,7 @@ const CALENDAR_MAX_AGE_MS = 5 * 60_000
 export function useLedgerCalendar(): { calendar: LedgerCalendar | null; loading: boolean } {
   const { mode } = useAppMode()
   const query = useQuery({
-    queryKey: LEDGER_CALENDAR_KEY, queryFn: fetchCalendar, enabled: mode !== undefined && mode !== 'lab', refetchInterval: 60_000, staleTime: 30_000, retry: 1,
+    queryKey: LEDGER_CALENDAR_KEY, queryFn: fetchCalendar, enabled: mode !== undefined && mode !== 'lab', refetchInterval: 60_000, staleTime: 30_000,
   })
   const fresh = query.data && !query.isError && Date.now() - query.dataUpdatedAt < CALENDAR_MAX_AGE_MS
   return { calendar: fresh ? query.data! : null, loading: query.isPending }
@@ -65,11 +67,13 @@ export function useProposal(id: string | null | undefined) {
   return useQuery({ queryKey: proposalKey(id ?? ''), queryFn: () => fetchProposal(id!), enabled: Boolean(id), retry: false })
 }
 
-/** After a confirmation: every ledger view, the 待确认 count and Today's holdings read again. */
+/** After a confirmation: every ledger view, the 待确认 count, Today's holdings and what is worked out from the trades read again. */
 export async function invalidateLedger(client: QueryClient): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith('ledger') }),
     client.invalidateQueries({ queryKey: TODAY_KEY }),
+    client.invalidateQueries({ queryKey: PERFORMANCE_KEY }),
+    client.invalidateQueries({ queryKey: TRADES_KEY }),
   ])
 }
 

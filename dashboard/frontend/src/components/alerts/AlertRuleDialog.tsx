@@ -7,7 +7,7 @@
 // anywhere with `openNewAlert(draft)` / `openEditAlert(rule)`.
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { AxiosError } from 'axios'
+
 import { AlertTriangle } from 'lucide-react'
 import {
   Button, Dialog, Field, Input, InlineAlert, NumberInput, SegmentedControl, Select, cx, numeric, toast,
@@ -15,16 +15,18 @@ import {
 import { currencySymbol, fmtDate } from '@/lib/format'
 import { exchangeLabel, sameTicker } from '@/lib/instrument'
 import {
-  KIND_OPTIONS, accountAfterTickerChange, conditionText, fieldForError, kindLabel, previewLine, priceBasis, quickPicks, splitThreshold,
+  KIND_OPTIONS, accountAfterTickerChange, conditionText, fieldForError, kindLabel, previewLine, priceBasis, quickPicks, sameRule, splitThreshold,
   thresholdValue, tickerError, weightContext, type AlertField, type AlertKind,
 } from '@/features/alerts/rules'
+import { lostAnswer, notConfirmed, readBack } from '@/features/plans/readBack'
 import { currencyOf, fmtTickerPrice } from '@/features/market/format'
 import { DISPLAY_ZONE } from '@/features/today/session'
 import { TickerInput } from '@/components/inputs/TickerInput'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useTodayFeed } from '@/components/shell/useTodayFeed'
-import { ALERTS_KEY, createAlertRule, updateAlertRule } from '@/services/alerts'
-import { errorText, useQuote } from '@/components/market/hooks'
+import { ALERTS_KEY, createAlertRule, fetchAlertRules, updateAlertRule } from '@/services/alerts'
+import { httpStatus } from '@/services/api'
+import { errorText, useMidday, useQuote } from '@/components/market/hooks'
 import { useAlertDialog, type AlertDraft } from './alertDialogStore'
 
 const WHOLE = ''
@@ -55,6 +57,7 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
   const complete = editing ? editing.ticker : chosen
   const quote = useQuote(complete)
   const object = quote.data?.quote ?? null
+  const midday = useMidday(complete, object?.quote)
   const currency = object?.currency ?? (complete ? currencyOf(complete) : 'CNY')
   // The search may not know a name (no name index); the quote usually does.
   const label = name ?? object?.name ?? null
@@ -72,7 +75,7 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
     })
     : null
   const picks = complete ? quickPicks(kind, object?.price ?? null, complete) : []
-  const basis = complete && (kind === 'stop_loss' || kind === 'target_price') && picks.length ? priceBasis(object, complete, date) : null
+  const basis = complete && (kind === 'stop_loss' || kind === 'target_price') && picks.length ? priceBasis(object, complete, date, midday) : null
   const wholeLabel = kind === 'position_weight_max' ? '整个组合' : '不限账户'
 
   // A different kind clears a threshold typed for the old one (a price is not a percentage).
@@ -93,7 +96,16 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
     mutationFn: async () => {
       const body = { threshold, account: account || null, note: note.trim() || null }
       if (editing) return updateAlertRule(editing.id, body)
-      return createAlertRule({ ticker: complete!, kind, ...body })
+      const rule = { ticker: complete!, kind, ...body }
+      try {
+        return await createAlertRule(rule)
+      } catch (exc) {
+        // Without an answer it may be stored. The backend keeps one of each rule, so the same one there is this one.
+        if (!lostAnswer(httpStatus(exc))) throw exc
+        const found = await readBack(async () => (await fetchAlertRules({ quotes: false })).items.find((item) => sameRule(item, rule)))
+        if (found.state === 'stored') return found.record
+        throw new Error(notConfirmed(found.state, '条提醒', '保存提醒'))
+      }
     },
     onSuccess: (rule) => {
       void client.invalidateQueries({ queryKey: ALERTS_KEY })
@@ -102,7 +114,7 @@ function AlertForm({ draft, formId, onDone }: { draft: AlertDraft; formId: strin
     },
     onError: (exc) => {
       const detail = errorText(exc)
-      const status = (exc as AxiosError)?.response?.status
+      const status = httpStatus(exc)
       const field = status === 422 || status === 409 ? fieldForError(detail) : null
       setErrors(field ? { [field]: detail } : { form: detail })
     },
@@ -279,6 +291,7 @@ export default function AlertRuleDialog() {
       onClose={close}
       title={rule ? '编辑提醒' : '新建提醒'}
       closeOnBackdrop={false}
+      askBeforeDiscard
       footer={(
         <>
           <Button variant="ghost" onClick={close}>取消</Button>

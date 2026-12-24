@@ -1,11 +1,17 @@
-// What the result view says: every figure as the service computed it (its own digits) or 不可用 with the
-// reason the service gave, in the run's own currency; caveats all shown, warnings first; comparisons that
-// may be missing; the assumptions and data behind the run. Pure TypeScript so node tests can load it.
+// What the result view says: every figure is the service's or 不可用 with the reason the service gave, in the
+// run's own currency; caveats all shown, warnings first; comparisons that may be missing; the assumptions
+// and data behind the run. Pure TypeScript so node tests can load it.
+//
+// Figures the engine works out (returns, amounts, averages, ratios) are shown with a few places and keep their
+// full value one tap away (`Shown`, LongValue). What it records about a trade (the fill price, each fee, the
+// quantity) keeps every digit.
 //
 // Colours follow the product rule: a gain is up (red), a loss is down (green), and a drawdown is a loss.
 // Status (completed, failed, a caveat's level) is never gain/loss: neutral or warn (amber).
+import { decShift, decSub } from '../ledger/decimal.ts'
+import { percentChange } from '../market/decimal.ts'
 import {
-  UNAVAILABLE, fmtLong, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty, longLine, ratioPercent, toneOf, type Shown,
+  UNAVAILABLE, fmtAmount, fmtCost, fmtLong, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty, fmtRatio, longLine, toneOf, type Shown,
 } from '../../lib/format.ts'
 import type {
   CacheDetail, Caveat, Coverage, DownloadAnswer, LegacyInfo, EndMark, EndMarkPosition, Facts, Fill, HistoryRow, MonthlyReturn, RoundTrip, RunResult, RunSnapshot, RunStatus,
@@ -20,24 +26,56 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 // -------------------------------------------------------------------------------------------------
 // Figures
 
-// The service's figures are binary floats: one with more than 8 places as shown (0.1 + 0.2, a slipped fill
-// price) is ≈ rounded to 8 with the full value kept (lib/format.ts `fmtLong`); the *Figure forms carry it for
-// the tables' titles, the *Text forms are their text.
+// The *Figure forms carry the full value for LongValue, the *Text forms are their text (chart readouts, labels).
 
-/** A ratio as a signed percent with every digit it has: 0.182345 → "+18.2345%"; null → 不可用. */
+/** A ratio as a signed percent: 0.182345 → "+18.23%", the full value kept; null → 不可用. */
 export function pctFigure(value: unknown, options: { signed?: boolean } = {}): Shown {
-  if (!finite(value)) return { text: UNAVAILABLE }
-  const signed = options.signed ?? true
-  return fmtLong(ratioPercent(value), (percent) => fmtPct(percent, { exact: true, digits: 2, signed }))
+  return finite(value) ? fmtRatio(value, { signed: options.signed ?? true }) : { text: UNAVAILABLE }
 }
 
 export function pctText(value: unknown, options: { signed?: boolean } = {}): string {
   return pctFigure(value, options).text
 }
 
-/** Money in the run's currency ("¥", "HK$", "$"), cents padded, nothing rounded away. */
+/** An amount the engine works out (a profit, an ending value), in the run's currency ("¥", "HK$", "$"). */
 export function moneyFigure(value: unknown, currency: string, options: { signed?: boolean } = {}): Shown {
-  return finite(value) ? fmtLong(value, (v) => fmtMoney(v, currency, { exact: true, digits: 2, signed: options.signed })) : { text: UNAVAILABLE }
+  return finite(value) ? fmtAmount(value, currency, options) : { text: UNAVAILABLE }
+}
+
+/** An amount recorded with a trade (a fee): every digit; a longer one is shortened with its full value kept. */
+export function recordedMoney(value: unknown, currency: string): Shown {
+  return finite(value) ? fmtLong(value, (v) => fmtMoney(v, currency, { exact: true, digits: 2 })) : { text: UNAVAILABLE }
+}
+
+/** A ratio such as the Sharpe ratio, two places, the full value kept. */
+export function ratioFigure(value: unknown): Shown {
+  if (!finite(value)) return { text: UNAVAILABLE }
+  const text = fmtNumber(value, { digits: 2 }) // exact-ok: the full value stays in `full`
+  const full = fmtNumber(value, { exact: true, digits: 2 })
+  return full === text ? { text } : { text, full, label: `${text}，完整值 ${full}` }
+}
+
+/** The service's number as plain decimal text (no exponent), for exact arithmetic on it; null when it is none. */
+export const decimalText = (value: unknown): string | null =>
+  (finite(value) ? fmtNumber(value, { exact: true, digits: 0 }).replace(/,/g, '') : null)
+
+/** `a` − `b` of two of the service's ratios, exactly (points of return, as a ratio); null when one is missing. */
+export const ratioGap = (a: unknown, b: unknown): string | null => decSub(decimalText(a), decimalText(b))
+
+/** A difference of two returns as a signed percent. */
+export const gapFigure = (gap: string | null): Shown => (gap === null ? { text: UNAVAILABLE } : fmtRatio(gap, { signed: true }))
+
+/** The same difference in percentage points, "+12.34": what names it says 百分点, so it is not read as a return. */
+export function pointsFigure(gap: string | null): Shown {
+  const { text, full } = gapFigure(gap)
+  const bare = (figure: string) => figure.replace(/%$/, '')
+  return { text: bare(text), ...(full === undefined ? {} : { full: bare(full) }) }
+}
+
+/** An amount without its currency, for a row that names it. */
+export function bareMoney(value: unknown): Shown {
+  const shown = moneyFigure(value, '')
+  return { ...shown, text: shown.text.trim(), ...(shown.full ? { full: shown.full.trim() } : {}) }
 }
 
 export function moneyText(value: unknown, currency: string, options: { signed?: boolean } = {}): string {
@@ -54,7 +92,7 @@ export function drawdownTone(value: unknown): Tone {
   return finite(value) && value !== 0 ? 'down' : 'flat'
 }
 
-type MetricKind = 'pct' | 'pct_unsigned' | 'drawdown' | 'money' | 'ratio' | 'count' | 'days' | 'bars'
+type MetricKind = 'pct' | 'pct_unsigned' | 'drawdown' | 'money' | 'balance' | 'ratio' | 'count' | 'days' | 'bars'
 
 export interface MetricSpec {
   key: string
@@ -92,36 +130,40 @@ export const METRICS: MetricSpec[] = [
   { key: 'winning_trades', label: '盈利笔数', kind: 'count' },
   { key: 'losing_trades', label: '亏损笔数', kind: 'count' },
   { key: 'breakeven_trades', label: '持平笔数', kind: 'count' },
-  { key: 'final_value', label: '期末资产', kind: 'money' },
+  { key: 'final_value', label: '期末资产', kind: 'balance' },
 ]
 
 export interface MetricView {
   key: string
   label: string
   /** null: 不可用 (see `reason`). */
-  value: string | null
+  value: Shown | null
   tone: Tone
   reason: string | null
   note: string | null
 }
 
-function metricValue(kind: MetricKind, value: number, currency: string): string {
+function metricValue(kind: MetricKind, value: number, currency: string): Shown {
   switch (kind) {
     case 'pct':
     case 'drawdown':
-      return pctText(value)
+      return pctFigure(value)
     case 'pct_unsigned':
-      return pctText(value, { signed: false })
+      return pctFigure(value, { signed: false })
     case 'money':
-      return moneyText(value, currency, { signed: true })
+      return moneyFigure(value, currency, { signed: true })
+    case 'balance':
+      return moneyFigure(value, currency)
     case 'ratio':
-      return fmtNumber(value, { exact: true, digits: 2 })
-    case 'days':
-      return `${fmtNumber(value, { exact: true, digits: 0 })} 天`
+      return ratioFigure(value)
+    case 'days': {
+      const shown = ratioFigure(value)
+      return longLine((pick) => `${pick(shown).replace(/\.0+$/, '')} 天`)
+    }
     case 'bars':
-      return `${fmtQty(value)} 个交易日`
+      return { text: `${fmtQty(value)} 个交易日` }
     case 'count':
-      return `${fmtQty(value)} 笔`
+      return { text: `${fmtQty(value)} 笔` }
   }
 }
 
@@ -155,32 +197,53 @@ export function allMetrics(result: Pick<RunResult, 'metrics' | 'metric_notes' | 
 export interface KeyFigure {
   key: string
   label: string
-  value: string | null
+  value: Shown | null
   tone: Tone
   reason: string | null
-  sub?: string
+  /** One quiet line under the figure. */
+  note?: string
 }
 
-/** The Stat row (six at most): the run's own result. Every value is the facts' figure or 不可用. */
-export function keyFigures(result: Pick<RunResult, 'facts' | 'metrics'>): KeyFigure[] {
+/** What holding the same stock earned, from the facts or the comparison's own part; null when it is unknown. */
+export function sameStockReturn(result: Partial<Pick<RunResult, 'facts' | 'benchmark'>>): number | null {
+  const value = finite(result.facts?.same_stock_return) ? result.facts!.same_stock_return : result.benchmark?.same_stock?.total_return
+  return finite(value) ? value : null
+}
+
+/**
+ * The strip a result opens with: did it earn more than holding the stock, how far it fell on the way, and on how
+ * many trades that rests. Every value is the service's figure or 不可用; 差距 is one subtraction of two of them.
+ */
+export function keyFigures(result: Pick<RunResult, 'facts' | 'metrics'> & Partial<Pick<RunResult, 'benchmark'>>): KeyFigure[] {
   const facts = result.facts
   const reasons = (result.metrics?.undefined ?? {}) as Record<string, string>
   const currency = facts.currency
-  const figure = (key: string, label: string, value: unknown, text: (v: number) => string, tone: Tone, reason?: string | null): KeyFigure => ({
-    key, label, value: finite(value) ? text(value) : null, tone: finite(value) ? tone : 'flat',
+  const figure = (key: string, label: string, value: unknown, show: (v: number) => Shown, tone: Tone, reason?: string | null): KeyFigure => ({
+    key, label, value: finite(value) ? show(value) : null, tone: finite(value) ? tone : 'flat',
     reason: finite(value) ? null : reason ?? reasons[key] ?? '没有这个数字',
   })
-  const closed = facts.closed_trades
-  const trades = figure('closed_trades', '完成交易', closed, (v) => `${fmtQty(v)} 笔`, 'flat')
-  if (finite(closed) && finite(facts.winning_trades)) trades.sub = `盈利 ${fmtQty(facts.winning_trades)} 笔`
-  const annual = figure('annualized_return', '年化收益', facts.annualized_return, (v) => pctText(v), gainTone(facts.annualized_return))
+  const same = sameStockReturn(result)
+  const sameReason = facts.same_stock_reason || result.benchmark?.same_stock?.reason || '服务没有给出原因'
+  const gap = finite(facts.total_return) && same !== null ? ratioGap(facts.total_return, same) : null
+  const total = figure('total_return', '总收益', facts.total_return, (v) => pctFigure(v), gainTone(facts.total_return))
+  total.note = [
+    finite(facts.annualized_return) ? `年化 ${pctText(facts.annualized_return)}` : null,
+    finite(facts.final_value) ? `期末资产 ${moneyText(facts.final_value, currency)}` : null,
+  ].filter(Boolean).join(' · ') || undefined
+  const drawdown = figure('max_drawdown', '最大回撤', facts.max_drawdown, (v) => pctFigure(v), drawdownTone(facts.max_drawdown))
+  if (facts.max_drawdown_peak && facts.max_drawdown_trough) drawdown.note = `${facts.max_drawdown_peak} → ${facts.max_drawdown_trough}`
+  const trades = figure('closed_trades', '完成交易', facts.closed_trades, (v) => ({ text: `${fmtQty(v)} 笔` }), 'flat')
+  if (finite(facts.closed_trades) && finite(facts.winning_trades)) trades.note = `盈利 ${fmtQty(facts.winning_trades)} 笔`
   return [
-    figure('total_return', '总收益', facts.total_return, (v) => pctText(v), gainTone(facts.total_return)),
-    annual,
-    figure('max_drawdown', '最大回撤', facts.max_drawdown, (v) => pctText(v), drawdownTone(facts.max_drawdown)),
-    figure('final_value', '期末资产', facts.final_value, (v) => moneyText(v, currency), 'flat'),
+    total,
+    { ...figure('same_stock_return', '一直持有', same, (v) => pctFigure(v), gainTone(same), sameReason), note: same === null ? undefined : '同一只，同样本金和费用' },
+    {
+      key: 'gap', label: '差距', value: gap === null ? null : pointsFigure(gap), tone: gap === null ? 'flat' : toneOf(gap),
+      reason: gap === null ? '缺少可以比较的收益' : null, note: gap === null ? undefined : '百分点，总收益减去一直持有',
+    },
+    drawdown,
     trades,
-    figure('fees_total', '费用合计', facts.fees_total, (v) => moneyText(v, currency), 'flat', '没有费用记录'),
+    { ...figure('fees_total', '费用', facts.fees_total, (v) => moneyFigure(v, currency), 'flat', '没有费用记录'), note: finite(facts.fees_total) ? '佣金、税费，不含滑点' : undefined },
   ]
 }
 
@@ -190,7 +253,7 @@ export function keyFigures(result: Pick<RunResult, 'facts' | 'metrics'>): KeyFig
 export interface Comparison {
   key: 'strategy' | 'same_stock' | 'index'
   label: string
-  value: string | null
+  value: Shown | null
   tone: Tone
   /** Why there is no value (shown with 不可用). */
   reason: string | null
@@ -199,24 +262,24 @@ export interface Comparison {
 /** 这个方法 vs 一直持有 (same stock, same costs) vs the index; each may be 不可用 with the service's reason. */
 export function comparisons(result: Pick<RunResult, 'facts' | 'benchmark' | 'metrics'>): Comparison[] {
   const facts = result.facts
-  const same = finite(facts.same_stock_return) ? facts.same_stock_return : result.benchmark?.same_stock?.total_return
+  const same = sameStockReturn(result)
   const index = finite(facts.index_return) ? facts.index_return : result.benchmark?.index?.total_return
   const reasons = (result.metrics?.undefined ?? {}) as Record<string, string>
   const indexLabel = facts.index_name || result.benchmark?.index?.name || facts.index_ticker || '大盘指数'
   return [
     {
       key: 'strategy', label: facts.strategy?.name ? `这个方法（${facts.strategy.name}）` : '这个方法',
-      value: finite(facts.total_return) ? pctText(facts.total_return) : null, tone: gainTone(facts.total_return),
+      value: finite(facts.total_return) ? pctFigure(facts.total_return) : null, tone: gainTone(facts.total_return),
       reason: finite(facts.total_return) ? null : reasons.total_return ?? '没有算出收益',
     },
     {
       key: 'same_stock', label: '一直持有（同一只股票）',
-      value: finite(same) ? pctText(same) : null, tone: gainTone(same),
+      value: finite(same) ? pctFigure(same) : null, tone: gainTone(same),
       reason: finite(same) ? null : facts.same_stock_reason || result.benchmark?.same_stock?.reason || '服务没有给出原因',
     },
     {
       key: 'index', label: indexLabel,
-      value: finite(index) ? pctText(index) : null, tone: gainTone(index),
+      value: finite(index) ? pctFigure(index) : null, tone: gainTone(index),
       reason: finite(index) ? null
         : facts.index_reason || (facts.index_ticker || result.benchmark?.index ? '服务没有给出原因' : '这次没有选择对比指数'),
     },
@@ -246,8 +309,6 @@ export const RERUN_WORDS: Record<string, string> = {
   engine_changed: '回测程序的版本变了',
   legacy_fees_translated: '旧版记录的卖出佣金含印花税，按旧含义计算',
 }
-
-export const RERUN_CODES = Object.keys(RERUN_WORDS)
 
 /** true / false / null as 相同 / 不同 / 无法核对. */
 export function triState(value: boolean | null | undefined): { text: string; tone: 'neutral' | 'warn' } {
@@ -384,9 +445,9 @@ const FEE_NAMES: Record<string, string> = {
 export function feeFigure(fill: Pick<Fill, 'fees' | 'commission'>, currency: string): Shown {
   const parts = Object.entries(fill.fees ?? {}).filter(([, value]) => finite(value))
   if (!parts.length) {
-    return finite(fill.commission) ? longLine((pick) => `佣金 ${pick(moneyFigure(fill.commission, currency))}`) : { text: UNAVAILABLE }
+    return finite(fill.commission) ? longLine((pick) => `佣金 ${pick(recordedMoney(fill.commission, currency))}`) : { text: UNAVAILABLE }
   }
-  return longLine((pick) => parts.map(([name, value]) => `${FEE_NAMES[name] ?? name} ${pick(moneyFigure(value, currency))}`).join(' · '))
+  return longLine((pick) => parts.map(([name, value]) => `${FEE_NAMES[name] ?? name} ${pick(recordedMoney(value, currency))}`).join(' · '))
 }
 
 export function feeParts(fill: Pick<Fill, 'fees' | 'commission'>, currency: string): string {
@@ -398,6 +459,12 @@ export function priceKind(facts: Pick<Facts, 'kind'>): 'stock' | 'etf' {
   return facts.kind === 'etf' ? 'etf' : 'stock'
 }
 
+/** An average the engine works out over a trade's fills. */
+export function averageFigure(value: unknown, facts: Pick<Facts, 'currency' | 'kind'>): Shown {
+  return finite(value) ? fmtCost(value, facts.currency, priceKind(facts)) : { text: UNAVAILABLE }
+}
+
+/** A recorded price (a fill, a close): every digit. */
 export function priceFigure(value: unknown, facts: Pick<Facts, 'currency' | 'kind'>): Shown {
   return finite(value) ? fmtLong(value, (v) => fmtPrice(v, facts.currency, priceKind(facts), { exact: true })) : { text: UNAVAILABLE }
 }
@@ -458,7 +525,7 @@ export function priceSummary(data: PriceData, facts: Pick<Facts, 'currency' | 'k
   const n = markerCounts(data)
   const parts = [`买入 ${n.buy} 次`, `卖出 ${n.sell} 次`]
   if (n.endMark) parts.push(`期末估值 ${n.endMark} 次（没有卖出）`)
-  if (n.unfilled) parts.push(`没有成交的委托 ${n.unfilled} 个`)
+  if (n.unfilled) parts.push(`没有完全成交的委托 ${n.unfilled} 个`)
   if (n.undrawn) parts.push(`${n.undrawn} 个日期不在价格数据里，没有画出`)
   return `价格走势：${facts.ticker} ${data.dates[0] ?? ''} 至 ${data.dates[count - 1] ?? ''} 的收盘价（${adjustText(facts.adjust)}，和成交价同一口径），`
     + `从 ${priceText(first, facts)} 到 ${priceText(last, facts)}；${parts.join('，')}。左右方向键逐个查看买卖点。`
@@ -492,6 +559,43 @@ export function monthlyRows(entries: MonthlyReturn[] | null | undefined): Monthl
   return rows
 }
 
+export interface MonthCell { month: number; ratio: string | null; partial: boolean }
+export interface YearRow { year: number; months: MonthCell[]; total: string | null }
+
+const lastOfMonth = (day: string) => {
+  const [year, month] = day.split('-').map(Number)
+  return `${day.slice(0, 7)}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, '0')}`
+}
+
+/**
+ * The monthly returns for the heatmap, newest year first. A month is marked as not whole when the run starts
+ * inside it or ends before its last day. A year's total is the change of the service's net value over the days
+ * of that year in the run (the first year against the capital): exact decimals, not months added up.
+ */
+export function heatmapYears(result: Partial<Pick<RunResult, 'monthly_returns' | 'equity' | 'facts'>>): YearRow[] {
+  const period = result.facts?.period
+  const first = period?.first_date ?? result.equity?.[0]?.date ?? null
+  const last = period?.last_date ?? result.equity?.[result.equity.length - 1]?.date ?? null
+  const from = period?.requested_start ?? first
+  const until = period?.requested_end ?? last
+  const starts = first && from && from > `${first.slice(0, 7)}-01` ? first.slice(0, 7) : null
+  const ends = last && until && until < lastOfMonth(last) ? last.slice(0, 7) : null
+  const close = new Map<number, number>()
+  for (const row of result.equity ?? []) if (finite(row?.net_value) && typeof row.date === 'string') close.set(Number(row.date.slice(0, 4)), row.net_value) // exact-ok: a calendar year
+  return monthlyRows(result.monthly_returns).map(({ year, months }) => {
+    const before = close.get(year - 1) ?? (first?.startsWith(String(year)) ? 1 : undefined)
+    return {
+      year,
+      months: months.flatMap((value, index): MonthCell[] => {
+        if (value === undefined) return []
+        const key = `${year}-${String(index + 1).padStart(2, '0')}`
+        return [{ month: index + 1, ratio: decimalText(value), partial: key === starts || key === ends }]
+      }),
+      total: decShift(percentChange(decimalText(before), decimalText(close.get(year)), 6), -2),
+    }
+  }).reverse()
+}
+
 // -------------------------------------------------------------------------------------------------
 // Assumptions and data
 
@@ -519,12 +623,15 @@ export function lotText(lot: Facts['lot']): string {
   return `每手 ${lot.minimum} 股${override}`
 }
 
+/** A fee or slippage rate as it was set: "0.025%", every digit. */
+export const rateText = (value: unknown): string => (finite(value) ? fmtPct(value, { ratio: true, exact: true, digits: 2 }) : UNAVAILABLE)
+
 /** The commission the run used, as a sentence: what was set, or the market default it fell back to. */
 export function commissionText(facts: Pick<Facts, 'commission' | 'currency'>): string {
   const c = facts.commission
   if (!c) return UNAVAILABLE
   const unit = { CNY: '元', HKD: '港元', USD: '美元' }[facts.currency] ?? facts.currency
-  const rate = (value: number | null | undefined) => (finite(value) ? pctText(value, { signed: false }) : null)
+  const rate = (value: number | null | undefined) => (finite(value) ? rateText(value) : null)
   const fallback = rate(c.default_rate)
   const minimum = finite(c.min) ? c.min : c.default_min
   // Every figure taken from the market's defaults: say it once; otherwise mark the defaulted ones.

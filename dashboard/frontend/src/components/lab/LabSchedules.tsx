@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { labService, type LabRequest, type LabSchedule } from "@/services/lab";
 import { getApiErrorMessage } from "@/services/api";
-import { buttonClass, Failure, Field, inputClass, Panel } from "./LabUi";
+import { Checkbox } from "@/components/ui";
+import { buttonClass, Failure, Field, Input, Panel } from "./LabUi";
 
 export default function Schedules({
   draft,
@@ -101,8 +102,7 @@ export default function Schedules({
           }}
         >
           <Field label="安排名称">
-            <input
-              className={inputClass}
+            <Input
               required
               maxLength={80}
               name="name"
@@ -111,8 +111,7 @@ export default function Schedules({
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="运行间隔（小时）">
-              <input
-                className={inputClass}
+              <Input
                 name="hours"
                 type="number"
                 min={1}
@@ -122,8 +121,7 @@ export default function Schedules({
               />
             </Field>
             <Field label="最多运行次数">
-              <input
-                className={inputClass}
+              <Input
                 name="runs"
                 type="number"
                 min={1}
@@ -133,27 +131,18 @@ export default function Schedules({
               />
             </Field>
           </div>
-          <div className="rounded-lg border border-line p-3">
-            <label className="flex items-center gap-2 text-body text-fg">
-              <input
-                key={draft.dataset_id}
-                type="checkbox"
-                name="refresh_data"
-                disabled={!canRefresh}
-                aria-describedby="schedule-refresh-help"
-                className="h-4 w-4 accent-cyan-400 disabled:cursor-not-allowed"
-              />
-              每次运行前更新数据
-            </label>
-            <p
-              id="schedule-refresh-help"
-              className="mt-2 text-caption leading-6 text-fg-3"
-            >
-              {canRefresh
+          <Checkbox
+            key={draft.dataset_id}
+            className="flex"
+            name="refresh_data"
+            disabled={!canRefresh}
+            label="每次运行前更新数据"
+            description={
+              canRefresh
                 ? "沿用股票、起始日期与复权口径，更新到运行当天并保存新版本。缓存本身可能仍未更新。未勾选时使用固定版本。"
-                : "仅有来源信息的缓存或市场数据支持刷新。CSV 与合成数据需导入新版本后新建安排。"}
-            </p>
-          </div>
+                : "仅有来源信息的缓存或市场数据支持刷新。CSV 与合成数据需导入新版本后新建安排。"
+            }
+          />
           <button
             className={buttonClass}
             disabled={

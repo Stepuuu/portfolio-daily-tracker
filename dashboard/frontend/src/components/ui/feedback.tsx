@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { AlertTriangle, Info, type LucideIcon } from 'lucide-react'
 import { cx } from './cx'
+import { wrapText } from './wrapText'
 
 export interface EmptyStateProps {
   title: ReactNode
@@ -8,16 +9,38 @@ export interface EmptyStateProps {
   /** One or two buttons: what to do next. */
   action?: ReactNode
   icon?: LucideIcon
+  /**
+   * One left-aligned line (title, description, next step) for a section with nothing in it, instead of an
+   * empty block.
+   */
+  inline?: boolean
+  /** The title is the heading of the page: there is nothing else on it. */
+  page?: boolean
+  /** Anything more, under the description (a short list, a link). */
+  children?: ReactNode
   className?: string
 }
 
 /** What to show when there is nothing yet: a short title, one sentence, and the next step. */
-export function EmptyState({ title, description, action, icon: Icon, className }: EmptyStateProps) {
+export function EmptyState({ title, description, action, icon: Icon, inline = false, page = false, children, className }: EmptyStateProps) {
+  const Title = page ? 'h1' : 'p'
+  if (inline) {
+    return (
+      <div className={cx('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-table text-fg-3', className)}>
+        {Icon && <Icon size={16} className="shrink-0" aria-hidden />}
+        <p className="min-w-0 text-fg-2">{wrapText(title)}</p>
+        {description && <p className="min-w-0">{wrapText(description)}</p>}
+        {action}
+        {children}
+      </div>
+    )
+  }
   return (
     <div className={cx('flex flex-col items-center justify-center px-6 py-8 text-center', className)}>
       {Icon && <Icon size={20} className="mb-2 text-fg-3" aria-hidden />}
-      <p className="text-body font-medium text-fg">{title}</p>
-      {description && <p className="mt-1 max-w-sm text-table text-fg-3">{description}</p>}
+      <Title className="text-body font-medium text-fg">{title}</Title>
+      {description && <p className="mt-1 max-w-sm text-table text-fg-3">{wrapText(description)}</p>}
+      {children && <div className="mt-2 max-w-sm text-table text-fg-2">{children}</div>}
       {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   )
@@ -76,7 +99,7 @@ export function InlineAlert({ tone = 'info', title, children, action, className 
   return (
     <div
       role={tone === 'warn' ? 'alert' : 'status'}
-      className={cx('flex items-start gap-3 rounded-md px-3 py-2 text-body', tone === 'warn' ? 'bg-warn/10' : 'bg-fg/[.05]', className)}
+      className={cx('flex items-start gap-3 rounded-md px-3 py-2 text-body', tone === 'warn' ? 'bg-warn/10' : 'bg-surface-2 shadow-[inset_0_0_0_1px_rgb(var(--border))]', className)}
     >
       <Icon size={16} aria-hidden className={cx('mt-[3px] shrink-0', tone === 'warn' ? 'text-warn' : 'text-fg-3')} />
       <div className="min-w-0 flex-1">

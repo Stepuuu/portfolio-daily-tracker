@@ -8,7 +8,11 @@
 // 预览入账 against the account's current profile. Fees, prices and FX rates that did not come from the
 // person keep their origin (features/ledger/entry.ts `provenanceMarks`). Logic lives in
 // features/ledger/entry.ts and lib/entryDefaults.ts.
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
+//
+// A correction (`original`) starts from the booked event. What the account held or had in cash is not checked here:
+// the ledger as of that day still holds the original, and only the backend's preview replays it without. So 允许
+// 融资 is offered from the start, and an entry that says the same as the original is not previewed.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, MessageSquare } from 'lucide-react'
 import {
@@ -24,15 +28,16 @@ import {
   browserStorage, dateLabel, defaultAccount, defaultCurrency, defaultDate, defaultKind, marketOfTicker, type LedgerCalendar,
 } from '@/lib/entryDefaults'
 import { shortTime } from '@/features/today/quoteStatus'
+import { CORRECTABLE, correctionEvents, sameEntry } from '@/features/ledger/correction'
 import { decMul, decPositive, isDecimal } from '@/features/ledger/decimal'
 import {
-  CURRENCIES, KIND_FIELDS, TICKER_HINT, bShareRefusal, buildEvents, cashEffect, emptyValues, entryCurrency, feeToBook, lotStep,
-  needsFxRate, parseTicker, resolveTicker, tickerCurrency, validateEntry, withCurrency, withTicker,
+  CURRENCIES, KIND_FIELDS, PRICE_BASIS, TICKER_HINT, bShareRefusal, buildEvents, cashEffect, emptyValues, entryCurrency, feeToBook, lotStep,
+  needsFxRate, parseTicker, resolveTicker, sameRequest, tickerCurrency, validateEntry, withCurrency, withTicker,
   type Currency, type EntryContext, type EntryErrors, type EntryValues, type EventInput,
 } from '@/features/ledger/entry'
 import { heldPosition, heldQuantity } from '@/features/ledger/events'
 import { isEntryKind, type EntryKind } from '@/features/ledger/kinds'
-import type { FeeEstimate, LedgerAccount, LedgerAsOf } from '@/features/ledger/types'
+import type { FeeEstimate, LedgerAccount, LedgerAsOf, LedgerEvent } from '@/features/ledger/types'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useTodayFeed } from '@/components/shell/useTodayFeed'
 import { useShell } from '@/components/shell/shellStore'
@@ -48,8 +53,13 @@ export interface EntryFormProps {
   /** The form's id; the dialog's 预览入账 button submits it from the footer. */
   id: string
   draft: EntryDraft
-  /** Preview these events. Resolves when the review is showing; throws with the reason otherwise. */
-  onPreview: (events: EventInput[], values: EntryValues) => Promise<void>
+  /** 更正: the booked event this entry replaces. */
+  original?: LedgerEvent
+  /**
+   * Preview these events. Resolves when the review is showing, or an error is. `current` says whether the form
+   * still holds what was sent: an answer for something else is not shown (false: the form says so).
+   */
+  onPreview: (events: EventInput[], values: EntryValues, current: () => boolean) => Promise<boolean>
   onBusyChange: (busy: boolean) => void
   /** Leave the dialog (the assistant link). */
   onClose: () => void
@@ -83,6 +93,7 @@ function initialValues(draft: EntryDraft, accounts: string[], known: boolean, ca
   const kind = defaultKind(!known || accounts.length > 0, storage, draft.kind)
   const currency = draft.currency && (CURRENCIES as string[]).includes(draft.currency) ? draft.currency as Currency : defaultCurrency(storage)
   const trade = KIND_FIELDS[kind].trade
+  const received = draft.toCurrency && (CURRENCIES as string[]).includes(draft.toCurrency) ? { toCurrency: draft.toCurrency as Currency } : {}
   return emptyValues({
     kind,
     account: kind === 'opening' ? '' : defaultAccount(accounts, storage, draft.account),
@@ -91,8 +102,15 @@ function initialValues(draft: EntryDraft, accounts: string[], known: boolean, ca
     name: draft.name ?? '',
     quantity: draft.quantity ?? '',
     price: draft.price ?? '',
+    fee: draft.fee ?? '',
+    amount: draft.amount ?? '',
+    fxRate: draft.fxRate ?? '',
+    toAccount: draft.toAccount ?? '',
+    receivedAmount: draft.receivedAmount ?? '',
+    allowMargin: draft.allowMargin ?? false,
     note: draft.note ?? '',
     currency,
+    ...received,
   })
 }
 
@@ -102,7 +120,7 @@ function accountOn(day: LedgerAsOf | undefined, account: string): LedgerAccount 
   return day.accounts[account] ?? null
 }
 
-export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFieldRef }: EntryFormProps) {
+export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClose, lastFieldRef }: EntryFormProps) {
   const client = useQueryClient()
   const ledger = useLedger()
   const feed = useTodayFeed()
@@ -117,9 +135,20 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
   const [submitted, setSubmitted] = useState(false)
   const [selected, setSelected] = useState<InstrumentResult | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  const [unchanged, setUnchanged] = useState(false)
+  // The fields stay usable while a preview is on its way; one that was sent before a change is dropped.
+  const [overtaken, setOvertaken] = useState(false)
+  const newest = useRef(values)
+  useLayoutEffect(() => {
+    newest.current = values
+  }, [values])
   const busy = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
-  const patch = (next: Partial<EntryValues>) => setValues((current) => ({ ...current, ...next }))
+  const patch = (next: Partial<EntryValues>) => {
+    setUnchanged(false)
+    setOvertaken(false)
+    setValues((current) => ({ ...current, ...next }))
+  }
 
   // Data that arrives after the dialog opened fills what is still at its default.
   useEffect(() => {
@@ -151,7 +180,8 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
   // -- the ledger on the entry's date, by the backend ------------------------------------------------
   const dateOk = isDate(values.date)
   const asOf = useLedgerAsOf(dateOk ? values.date : null)
-  const dayAccount = accountOn(asOf.data && asOf.data.as_of === values.date ? asOf.data : undefined, values.account)
+  // Not for a correction: that day's ledger still has the original in it.
+  const dayAccount = original ? undefined : accountOn(asOf.data && asOf.data.as_of === values.date ? asOf.data : undefined, values.account)
   const heldQty = dayAccount === undefined ? undefined : heldQuantity(dayAccount ?? undefined, ticker)
   const dayCash = dayAccount === undefined ? undefined : dayAccount?.cash_balances ?? {}
   const backdated = Boolean(today && dateOk && values.date !== today)
@@ -220,6 +250,7 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
   const context: EntryContext = {
     accounts, ticker, held: heldQty, feeEstimate: estimate?.total ?? null, feeBasis: estimate?.basis ?? null,
     source: draft.source && KEPT_SOURCES.has(draft.source) ? draft.source : undefined,
+    corrects: original,
   }
   const effect = cashEffect(values, ticker, dayCash, fields.trade ? feeToBook(values, estimate?.total ?? null) : null)
   const short = Boolean(effect?.short) && fields.margin
@@ -240,10 +271,12 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
     busy.current = true
     onBusyChange(true)
     setSubmitted(true)
+    setOvertaken(false)
+    const current = () => sameRequest(newest.current, values)
     try {
       // What the backend says now: the ledger at the entry's date, and the fee at the account's current profile.
       let day: LedgerAsOf | undefined
-      if (dateOk && ledger.data) {
+      if (dateOk && ledger.data && !original) {
         try {
           day = await client.fetchQuery({
             queryKey: asOfKey(values.date, ledger.data.revision), queryFn: () => fetchAsOf(values.date), staleTime: 0,
@@ -281,7 +314,13 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
         return
       }
       setAnnouncement('')
-      await onPreview(buildEvents(ready, check), ready)
+      const entered = buildEvents(ready, check)
+      if (original && sameEntry(original, entered[0])) {
+        setUnchanged(true)
+        return
+      }
+      const shown = current() && await onPreview(original ? correctionEvents(original, entered[0], today) : entered, ready, current)
+      if (!shown) setOvertaken(true)
     } finally {
       busy.current = false
       onBusyChange(false)
@@ -317,7 +356,8 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
     <Button size="sm" variant="ghost" className="-my-1 ml-1 text-accent hover:text-accent" onClick={() => patch({ quantity: heldQty })}>全部</Button>
   ) : null
   let quantityHint: ReactNode = lot ? 'A 股按 100 股一手' : undefined
-  if (values.kind === 'sell' && ticker && dateOk) {
+  if (values.kind === 'sell' && ticker && dateOk && original) quantityHint = '够不够卖以预览结果为准'
+  else if (values.kind === 'sell' && ticker && dateOk) {
     if (heldQty) quantityHint = <span className={numeric}>可卖 {fmtQty(heldQty)} 股{backdated ? `（${values.date} 日终）` : ''}{all}</span>
     else if (asOf.isError) quantityHint = '暂时读不到该日的持仓，以预览结果为准'
     else if (heldQty === undefined) quantityHint = '正在读取该日的持仓…'
@@ -329,7 +369,7 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
   const priceHint = fill ? (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
       <span className={numeric}>
-        按{fill.basis === 'price' ? '现价' : '昨收'}填入{fill.source ? ` · ${fill.source}` : ''}{fill.time ? ` ${shortTime(fill.time, today)}` : ''}
+        按{PRICE_BASIS[fill.basis]}填入{fill.source ? ` · ${fill.source}` : ''}{fill.time ? ` ${shortTime(fill.time, today)}` : ''}
       </span>
       {fill.estimated && <Badge tone="warn" title="行情未经核实，请按成交回报核对">估算</Badge>}
     </span>
@@ -367,7 +407,11 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
           {getApiErrorMessage(ledger.error)}
         </InlineAlert>
       )}
-      <KindPicker value={values.kind} onChange={setKind} disabled={noAccounts ? (kind) => kind !== 'opening' : undefined} />
+      <KindPicker
+        value={values.kind}
+        onChange={setKind}
+        disabled={original ? (kind) => !CORRECTABLE.includes(kind) : noAccounts ? (kind) => kind !== 'opening' : undefined}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         {fields.opening ? (
@@ -414,6 +458,7 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
               loading={quoteQuery.isPending}
               failed={quoteQuery.isError}
               today={today}
+              date={values.date}
               onPrice={(price, priceFill) => patch({ price, priceFill })}
             />
           )}
@@ -545,7 +590,7 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
       {effect && (effect.turnover || effect.after !== null) && (
         <CashLine effect={effect} on={backdated ? values.date : null} />
       )}
-      {fields.margin && (short || values.allowMargin) && (
+      {fields.margin && (short || values.allowMargin || original) && (
         <div className="flex flex-col gap-1">
           <Checkbox
             checked={values.allowMargin}
@@ -566,7 +611,11 @@ export function EntryForm({ id, draft, onPreview, onBusyChange, onClose, lastFie
         <p className="-mt-2 text-table text-fg-3">来自交易计划 #{draft.planId}；确认前会对照计划检查。</p>
       )}
 
-      <p className="flex flex-wrap items-center gap-x-1 text-table text-fg-3">
+      {/* Next to the button that was pressed. */}
+      {unchanged && <div role="alert"><InlineAlert tone="warn">和原记录一样，没有要更正的内容。</InlineAlert></div>}
+      {overtaken && <div role="alert"><InlineAlert tone="warn">生成预览时内容又改过，那份预览没有采用。请再预览一次。</InlineAlert></div>}
+
+      <p className={cx('flex-wrap items-center gap-x-1 text-table text-fg-3', original ? 'hidden' : 'flex')}>
         也可以：
         <Button
           size="sm"

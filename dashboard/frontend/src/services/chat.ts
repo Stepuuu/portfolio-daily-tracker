@@ -1,5 +1,6 @@
 import api, { getApiErrorMessage } from './api'
 import type { ChatResponse } from '@/types'
+import type { ConversationFile, ConversationTurn } from '@/lib/conversationHistory'
 import { readChatStream, ChatStreamCancelledError, ChatStreamTimeoutError } from './chatStream'
 
 const CHAT_REQUEST_TIMEOUT_MS = 120000
@@ -82,20 +83,20 @@ export const chatService = {
   },
 
   // 获取所有对话记录列表
-  async getConversations() {
-    const response = await api.get('/chat/conversations')
+  async getConversations(signal?: AbortSignal): Promise<ConversationFile[]> {
+    const response = await api.get<{ conversations: ConversationFile[] }>('/chat/conversations', { signal })
     return response.data.conversations
   },
 
   // 获取指定日期的对话记录
-  async getConversationByDate(date: string) {
-    const response = await api.get(`/chat/conversations/${date}`)
+  async getConversationByDate(date: string, signal?: AbortSignal): Promise<{ date: string; turns: ConversationTurn[] }> {
+    const response = await api.get<{ date: string; turns: ConversationTurn[] }>(`/chat/conversations/${date}`, { signal })
     return response.data
   },
 
   // 加载指定对话到当前会话中
-  async loadConversation(date: string) {
-    const response = await api.post(`/chat/conversations/${date}/load`)
+  async loadConversation(date: string): Promise<{ turns: ConversationTurn[] }> {
+    const response = await api.post<{ turns: ConversationTurn[] }>(`/chat/conversations/${date}/load`)
     return response.data
   },
 }

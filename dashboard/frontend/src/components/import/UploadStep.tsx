@@ -2,7 +2,7 @@
 // the picker. Files over the API's limit are refused before anything is sent; every other refusal is the
 // backend's own Chinese text under a title for its status (413 too large, 415 unreadable, 422 invalid).
 // Read-only (demo, unknown mode): the zone explains why and holds no file input, so nothing is uploaded.
-import { useId, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Download, FileUp, Loader2, Lock, Upload } from 'lucide-react'
 import { Button, Field, InlineAlert, Input, Panel, Select, cx, numeric } from '@/components/ui'
@@ -33,6 +33,8 @@ function sizeText(bytes: number): string {
 export interface UploadStepProps {
   /** Ledger accounts, in order. */
   accounts: string[]
+  /** The ledger has not answered yet: a file given now waits for its account instead of being refused. */
+  accountsLoading?: boolean
   readOnlyReason?: string
   onUploaded: (session: ImportSession) => void
   /** The import in progress, if any: shown with 换一个文件. */
@@ -40,7 +42,7 @@ export interface UploadStepProps {
   onReplace?: () => void
 }
 
-export function UploadStep({ accounts, readOnlyReason, onUploaded, current, onReplace }: UploadStepProps) {
+export function UploadStep({ accounts, accountsLoading = false, readOnlyReason, onUploaded, current, onReplace }: UploadStepProps) {
   const inputId = useId()
   // null until the person picks: the first account, once the ledger has answered.
   const [choice, setChoice] = useState<string | null>(null)
@@ -50,6 +52,7 @@ export function UploadStep({ accounts, readOnlyReason, onUploaded, current, onRe
   const [failure, setFailure] = useState<Failure | null>(null)
   const [accountError, setAccountError] = useState<string | null>(null)
   const lastFile = useRef<File | null>(null)
+  const [waiting, setWaiting] = useState<File | null>(null)
   const selected = choice !== null && (choice === NEW_ACCOUNT || accounts.includes(choice)) ? choice : accounts[0] ?? NEW_ACCOUNT
   const account = selected === NEW_ACCOUNT ? newName.trim() : selected
 
@@ -63,6 +66,10 @@ export function UploadStep({ accounts, readOnlyReason, onUploaded, current, onRe
     if (!file || readOnlyReason || upload.isPending) return
     setFailure(null)
     lastFile.current = file
+    if (accountsLoading && choice === null) {
+      setWaiting(file)
+      return
+    }
     if (!account) {
       setAccountError('请选择账户或填写新账户名称')
       return
@@ -73,6 +80,12 @@ export function UploadStep({ accounts, readOnlyReason, onUploaded, current, onRe
     }
     upload.mutate(file)
   }
+
+  useEffect(() => {
+    if (!waiting || accountsLoading) return
+    setWaiting(null)
+    send(waiting)
+  }, [waiting, accountsLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault()
@@ -167,7 +180,7 @@ export function UploadStep({ accounts, readOnlyReason, onUploaded, current, onRe
                 onDragLeave={() => setDragging(false)}
                 onDrop={onDrop}
               >
-                {upload.isPending ? (
+                {upload.isPending || waiting ? (
                   <>
                     <Loader2 size={20} aria-hidden className="animate-spin text-accent motion-reduce:animate-none" />
                     <span role="status" className="text-body text-fg">正在读取 {lastFile.current?.name ?? '文件'}…</span>
@@ -211,8 +224,8 @@ export function UploadStep({ accounts, readOnlyReason, onUploaded, current, onRe
         )}
 
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-3">
-          <FileUp size={14} aria-hidden />
-          本系统的标准 CSV 模板（每行一个 external_id）也在这里导入。
+          <FileUp size={14} aria-hidden className="max-sm:hidden" />
+          按本系统的标准 CSV 模板填好的文件也在这里导入，每一行要有自己的流水号，免得重复入账。
           <Button size="sm" variant="ghost" icon={Download} onClick={() => download(TEMPLATE_URL)}>下载模板</Button>
         </p>
       </div>

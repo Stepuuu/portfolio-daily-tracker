@@ -5,11 +5,12 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, RotateCcw, Trash2 } from 'lucide-react'
-import { Button, DataTable, Dialog, EmptyState, InlineAlert, buttonClass, cx, numeric, toast, type Column } from '@/components/ui'
+import { Button, DataTable, Dialog, EmptyState, InlineAlert, Panel, buttonClass, cx, focusRing, numeric, toast, type Column } from '@/components/ui'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { backtestHref } from '@/features/backtest/model'
 import { HISTORY_PAGE, historyRows, historyView, nextHistoryOffset, type HistoryView } from '@/features/backtest/result'
 import { HISTORY_KEY, deleteHistory, exportUrl, fetchHistory, refusal, rerunHistory } from '@/services/backtest'
+import { here } from './hooks'
 
 export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefined }) {
   const client = useQueryClient()
@@ -19,7 +20,6 @@ export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefi
     queryFn: ({ pageParam }) => fetchHistory(HISTORY_PAGE, pageParam),
     initialPageParam: 0,
     getNextPageParam: (_last, pages) => nextHistoryOffset(pages),
-    retry: 1,
   })
   const [deleting, setDeleting] = useState<HistoryView | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -29,8 +29,13 @@ export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefi
   const total = typeof stats?.total_runs === 'number' ? stats.total_runs : null
 
   const rerun = useMutation({
+    onMutate: () => ({ still: here() }),
     mutationFn: (id: string) => rerunHistory(id, false),
-    onSuccess: (answer) => navigate(backtestHref({ run: answer.run_id })),
+    onSuccess: (answer, _id, { still }) => {
+      const open = () => navigate(backtestHref({ run: answer.run_id }))
+      if (still()) open()
+      else toast.success('回测已经开始', { action: { label: '查看', onClick: open } })
+    },
     onError: (exc) => setProblem(refusal(exc).message),
   })
   const remove = useMutation({
@@ -47,7 +52,7 @@ export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefi
     {
       key: 'instrument', header: '标的', sortValue: (row) => row.instrument,
       render: (row) => (
-        <Link to={backtestHref({ run: row.id })} className="font-medium text-fg hover:underline">
+        <Link to={backtestHref({ run: row.id })} className={cx('rounded-sm font-medium text-fg hover:underline', focusRing)}>
           <span className={numeric}>{row.instrument}</span>
         </Link>
       ),
@@ -63,10 +68,13 @@ export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefi
 
   if (history.isSuccess && !kept) {
     return (
-      <EmptyState
-        title="演示模式不保存回测"
-        description="演示用的是程序生成的虚构行情，每次回测只在打开它的页面里查看，不写入历史；正常模式下每次回测都会保存在这里。"
-      />
+      <Panel>
+        <EmptyState
+          inline
+          title="演示模式不保存回测"
+          description="演示用的是程序生成的虚构行情，每次回测只在打开它的页面里查看，不写入历史；正常模式下每次回测都会保存在这里。"
+        />
+      </Panel>
     )
   }
 
@@ -78,6 +86,7 @@ export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefi
         </InlineAlert>
       )}
       {problem && <InlineAlert tone="warn" action={<Button size="sm" variant="ghost" onClick={() => setProblem(null)}>知道了</Button>}>{problem}</InlineAlert>}
+      <Panel as="div" padding="none">
       <DataTable
         caption="回测历史"
         columns={columns}
@@ -102,8 +111,15 @@ export function HistoryTab({ readOnlyReason }: { readOnlyReason: string | undefi
             </Button>
           </>
         )}
-        empty={<EmptyState title="还没有保存的回测" description="在快速回测里跑一次，结果会自动保存在这里，可以随时打开、重跑或导出。" />}
+        empty={(
+          <EmptyState
+            title="还没有保存的回测"
+            description="在快速回测里跑一次，结果会自动保存在这里，可以随时打开、重跑或导出。"
+            action={<Link to={backtestHref({})} className={buttonClass({ size: 'sm' })}>去跑一次</Link>}
+          />
+        )}
       />
+      </Panel>
       {rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-table text-fg-3">
           <span className={numeric}>已列出 {rows.length} 条{total !== null ? `，共 ${total} 条` : ''}</span>

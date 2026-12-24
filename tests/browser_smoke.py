@@ -10,11 +10,14 @@ with 可卖 / 全部 and 返回修改 (focus back on its field; the abandoned pr
 rate taken only by 按参考汇率 and cleared with the currency; a dividend with 标的 and 再记一笔 keeping account
 and date; the CSV template imported through 导入 and its de-duplication; reversal; the assistant's
 proposal reviewed from Today's link with a durable receipt across a reload; a proposal confirmed in place
-from the 待确认 tray; a missing link; research notes; the /portfolio redirect; positions at exact cost; the
-390 px sheet, form and review.
+from the 待确认 tray; a missing link; 更正 of an entry the Feishu card booked (one proposal reverses it and books
+the corrected one; leaving it changes nothing; the card stays a duplicate); the 流水 filters in the address, their
+exact sums and folded fund valuations; the close filling the price of its own session; the backup under 更多;
+research notes; the /portfolio redirect; positions at cost; the 390 px sheet, form, review and filters.
 Install Playwright and its Chromium first. Set TRACKER_SCREENSHOT_DIR to keep screenshots.
 """
 from contextlib import ExitStack
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 import json
 import os
@@ -151,6 +154,13 @@ with ExitStack() as stack:
 
         dialog = page.locator('dialog[open]')
 
+        def leave():
+            """Esc on a form something was typed in, and the answer that gives it up."""
+            page.keyboard.press('Escape')
+            expect(dialog.get_by_role('alert').filter(has_text='放弃已填内容？')).to_be_visible()
+            dialog.get_by_role('button', name='放弃', exact=True).click()
+            expect(dialog).to_have_count(0)
+
         # -- opening balances from the legacy holdings file -----------------------------------------
         page.goto(url + '/ledger')
         expect(page.get_by_text('还没有账户', exact=True)).to_be_visible(timeout=60000)
@@ -226,7 +236,7 @@ with ExitStack() as stack:
         page.keyboard.up('Enter')
         assert ledger_state()['revision'] == revision, 'a held Enter booked the preview'
         expect(dialog.get_by_role('button', name='确认入账', exact=True)).to_be_enabled()
-        expect(review).to_contain_text('费用 5.02（估算）')
+        expect(review).to_contain_text('费用 ¥5.02（估算）')
         expect(review).to_contain_text('费用为估算：按账户费率估算')
         callout = review.get_by_role('region', name='对照交易计划')
         expect(callout).to_contain_text(f'计划 #{plan_id} · 建仓')
@@ -276,7 +286,8 @@ with ExitStack() as stack:
             lost.append(route.request.url)
             route.abort()
         page.route('**/api/ledger/proposals/*/confirm', lose_answer)
-        dialog.get_by_role('button', name='确认入账', exact=True).click()
+        # Both clicks of a double click, before the button is drawn as busy: still one request.
+        dialog.get_by_role('button', name='确认入账', exact=True).evaluate('node => { node.click(); node.click() }')
         expect(toast()).to_contain_text('已入账 1 笔')
         expect(page.get_by_role('dialog', name='核对入账')).to_have_count(0)
         page.unroute('**/api/ledger/proposals/*/confirm')
@@ -284,6 +295,43 @@ with ExitStack() as stack:
         assert ledger_state()['accounts']['长期账户']['cash_balances']['USD'] == '949'
         results['trade'] = 'passed'
         results['lost_answer_read_back'] = 'passed'
+
+        # -- after the close, the entry's own session's close can fill the price; another day's cannot -------
+        page.get_by_role('main').get_by_role('button', name='记一笔').click()
+        form = page.get_by_role('dialog', name='记一笔')
+        label(form, '标的').fill('NASDAQ:DEMO')
+        label(form, '数量').focus()   # the suggestions close
+        expect(label(form, '日期')).to_have_value('2026-11-16')   # New York's latest session
+        expect(form).to_contain_text('收盘价 119.60')
+        form.get_by_role('button', name='按收盘价', exact=True).click()
+        expect(label(form, '价格')).to_have_value('119.6')
+        expect(form).to_contain_text('按收盘价填入 · 模拟行情')
+        label(form, '日期').fill('2026-11-13')
+        expect(form.get_by_role('button', name='按收盘价', exact=True)).to_have_count(0)
+        results['close_price'] = 'passed'
+
+        # -- what was typed is not lost to one Esc or a click on the close button: it asks first --------------
+        label(form, '数量').focus()
+        page.keyboard.press('Escape')
+        question = form.get_by_role('alert').filter(has_text='放弃已填内容？')
+        expect(question).to_be_visible()
+        expect(form.get_by_role('button', name='继续填写')).to_be_focused()
+        page.keyboard.press('Escape')   # Esc on the question is the safe answer
+        expect(question).to_have_count(0)
+        expect(label(form, '数量')).to_be_focused()
+        expect(label(form, '价格')).to_have_value('119.6')
+        form.get_by_role('button', name='关闭', exact=True).click()
+        expect(question).to_be_visible()
+        shot('entry-discard')
+        form.get_by_role('button', name='继续填写').click()
+        expect(label(form, '价格')).to_have_value('119.6')
+        leave()
+        # Nothing typed, nothing to ask.
+        page.get_by_role('main').get_by_role('button', name='记一笔').click()
+        expect(dialog).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
+        results['discard_question'] = 'passed'
 
         # -- a sale from Today's row: 可卖 and 全部; 返回修改 keeps the form; closing books nothing --------
         page.goto(url + '/')
@@ -313,7 +361,7 @@ with ExitStack() as stack:
         form = page.get_by_role('dialog', name='记一笔')
         expect(label(form, '数量')).to_have_value('100')
         expect(label(form, '数量')).to_be_focused()   # back where the entry was being made
-        page.keyboard.press('Escape')
+        page.keyboard.press('Escape')   # everything came from the row and its buttons: nothing was typed
         expect(dialog).to_have_count(0)
         deadline = time.monotonic() + 15
         while sale_id in [p['id'] for p in ledger_state()['pending']]:
@@ -447,7 +495,8 @@ with ExitStack() as stack:
         # -- positions at cost ---------------------------------------------------------------------------
         positions = page.get_by_role('table', name='持仓与成本')
         expect(positions.get_by_text('示例蓝筹', exact=True)).to_be_visible()
-        expect(positions).to_contain_text('¥20.0502')   # (2,000 + 5.02) / 100, every digit the ledger has
+        # (2,000 + 5.02) / 100: an average cost has three places, and the button on it every digit the ledger has.
+        expect(positions.get_by_role('button', name='¥20.0502')).to_contain_text('¥20.050')
         shot('ledger-positions', full=True)
         results['positions'] = 'passed'
 
@@ -458,17 +507,186 @@ with ExitStack() as stack:
         page.keyboard.press('Escape')
         results['missing_link'] = 'passed'
 
+        # -- 更正: an entry the Feishu card booked, replaced in one proposal ----------------------------
+        card = {'kind': 'buy', 'date': '2026-11-16', 'account': '长期账户', 'ticker': 'SHA:603999', 'name': '示例蓝筹', 'currency': 'CNY',
+                'quantity': '100', 'price': '21', 'fee': '5.02', 'note': '分批 〔费用为估算：按账户费率估算〕',
+                'source': 'feishu-card', 'external_id': 'card-1'}
+        # As the card does it: only the card confirms what it proposed, so this one is booked in the ledger's own process.
+        subprocess.run([sys.executable, '-c', 'import json, sys\nfrom core.ledger import active_ledger\nledger = active_ledger()\n'
+                        'ledger.confirm(ledger.propose([json.loads(sys.argv[1])])["id"])', json.dumps(card)], env=env, check=True)
+        before = ledger_state()
+
+        def stored():
+            return page.request.get(f'{api}/ledger/events').json()['events']
+
+        def no_preview_left():
+            deadline = time.monotonic() + 15
+            while ledger_state()['pending']:
+                assert time.monotonic() < deadline, 'an abandoned preview does not wait in 待确认'
+                page.wait_for_timeout(100)
+
+        booked = len(stored())
+        page.goto(url + '/ledger')
+        correct = events.get_by_role('button', name='更正 2026-11-16 买入 SHA:603999')
+        correct.click()
+        form = page.get_by_role('dialog', name='更正 2026-11-16 买入')
+        expect(form).to_contain_text('2026-11-16 买入 示例蓝筹 SHA:603999 100 股 @ ¥21.00')
+        expect(form).to_contain_text('来源 飞书卡片')
+        expect(label(form, '数量')).to_have_value('100')
+        expect(label(form, '价格')).to_have_value('21')
+        expect(label(form, '费用')).to_have_value('')   # it was the estimate: estimated again for the corrected figures
+        expect(label(form, '备注')).to_have_value('分批')
+        form.get_by_role('button', name='预览入账').click()
+        expect(form).to_contain_text('和原记录一样，没有要更正的内容')
+        assert ledger_state()['pending'] == [], 'nothing to correct makes no preview'
+        shot('entry-correct')
+        # A change made while the preview is on its way: that preview is for something else and is dropped.
+        waiting = []
+        page.route('**/api/ledger/proposals', lambda route: waiting.append(route))
+        label(form, '价格').fill('20.4')
+        label(form, '价格').press('Enter')
+        for _ in range(100):
+            if waiting:
+                break
+            page.wait_for_timeout(50)
+        label(form, '备注').fill('分批，后来改的')
+        waiting[0].continue_()
+        expect(form).to_contain_text('生成预览时内容又改过，那份预览没有采用。请再预览一次。')
+        expect(dialog.get_by_role('button', name='确认入账', exact=True)).to_have_count(0)
+        page.unroute('**/api/ledger/proposals')
+        no_preview_left()
+        label(form, '备注').fill('分批')
+        label(form, '价格').fill('20.5')
+        label(form, '价格').press('Enter')
+        review = dialog.get_by_role('region', name='核对入账')
+        expect(review).to_contain_text('2 笔待入账')
+        expect(review).to_contain_text('冲销：2026-11-16 买入 示例蓝筹 SHA:603999 100 股 @ ¥21.00')
+        expect(review).to_contain_text('更正自 2026-11-16 买入 · 记录 ')
+        shot('entry-correct-review')
+        # Leaving the review changes nothing.
+        leave()
+        no_preview_left()
+        assert ledger_state()['accounts'] == before['accounts'] and ledger_state()['revision'] == before['revision']
+        assert len(stored()) == booked
+        correct.click()
+        label(form, '价格').fill('20.5')
+        with page.expect_response(lambda r: r.url.endswith('/api/ledger/proposals') and r.request.method == 'POST') as made:
+            label(form, '价格').press('Enter')
+        assert [event['kind'] for event in made.value.json()['events']] == ['reverse', 'buy'], 'one proposal with both'
+        expect(dialog.get_by_role('button', name='确认入账', exact=True)).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(toast()).to_contain_text('已入账 2 笔')
+        after = stored()
+        assert len(after) == booked + 2 and ledger_state()['revision'] == before['revision'] + 1
+        original = next(event for event in after if event.get('external_id') == 'card-1')
+        undone, entered = after[-2:]
+        assert undone['kind'] == 'reverse' and undone['target_id'] == original['id'] and undone['date'] >= original['date'], undone
+        assert entered['price'] == '20.5' and entered['source'] == 'manual' and not entered.get('external_id'), entered
+        assert original['id'][:8] in entered['note'], entered['note']
+        held = ledger_state()['accounts']['长期账户']['positions']['SHA:603999']['quantity']
+        assert held == before['accounts']['长期账户']['positions']['SHA:603999']['quantity'], held
+        expect(events.locator('tbody tr').filter(has_text='已冲销').filter(has_text='¥21.00')).to_have_count(1)
+        # The card imported once more is still known: the reversed original keeps its id.
+        again = page.request.post(f'{api}/ledger/proposals', data={'events': [card], 'transient': True}).json()
+        assert again['duplicates'] == 1 and again['events'] == [], again
+        page.request.delete(f'{api}/ledger/proposals/{again["id"]}')
+        results['correction'] = 'passed'
+
+        # -- the filters are in the address; they survive a tab change and a reload; the sums are exact -----
+        def rows():
+            return events.locator('tbody tr')
+
+        def summed():
+            """The line under the list, once the list has settled."""
+            text = None
+            while text != (text := events.locator('tfoot').inner_text()):
+                page.wait_for_timeout(400)
+            return text
+
+        search = page.get_by_label('搜索流水')
+        search.fill('飞书')
+        expect(rows()).to_have_count(1)
+        expect(page).to_have_url(re.compile(r'[?&]q=%E9%A3%9E%E4%B9%A6'))
+        page.get_by_role('button', name='清除筛选').first.click()
+        expect(page).to_have_url(f'{url}/ledger')
+        page.get_by_role('group', name='筛选').get_by_label('账户').select_option('长期账户')
+        page.get_by_label('从', exact=True).fill('2026-09-02')
+        page.get_by_label('到', exact=True).fill(TODAY)
+        expect(events.get_by_text('期初余额', exact=True)).to_have_count(0)
+        filtered = page.url
+        assert 'from=2026-09-02' in filtered and f'to={TODAY}' in filtered and 'account=' in filtered, filtered
+        kept = summed()
+        page.get_by_role('navigation', name='主导航').get_by_role('link', name='持仓与成本').click()
+        expect(page.get_by_role('table', name='持仓与成本')).to_be_visible()
+        page.get_by_role('navigation', name='主导航').get_by_role('link', name='流水').click()
+        expect(page).to_have_url(filtered)
+        assert summed() == kept, (summed(), kept)
+        page.reload()
+        expect(events.locator('tfoot')).to_contain_text('共 ', timeout=20000)
+        assert page.url == filtered and summed() == kept, (page.url, summed(), kept)
+        gone = {event['target_id'] for event in stored() if event['kind'] == 'reverse'}
+        counted = [event for event in stored() if event.get('account') == '长期账户' and event['id'] not in gone and '2026-09-02' <= event['date'] <= TODAY]
+
+        def total(unit, figure):
+            exact = sum((figure(event) for event in counted if event.get('currency') == unit), Decimal(0))
+            return f'{exact.quantize(Decimal("0.01"), ROUND_HALF_UP):,}'
+
+        sums = page.locator('dl[aria-label="合计"] > div')
+        for unit, symbol in (('CNY', '¥'), ('USD', '$')):
+            line = sums.filter(has_text=unit).inner_text().replace('\n', ' ')
+            bought = total(unit, lambda e: Decimal(e['quantity']) * Decimal(e['price']) if e['kind'] == 'buy' else Decimal(0))
+            fees = total(unit, lambda e: Decimal(e.get('fee') or 0) + (Decimal(e['amount']) if e['kind'] == 'fee' else 0))
+            assert f'买入 {symbol}{bought}' in line and f'费用 {symbol}{fees}' in line, (line, bought, fees)
+        # A link to a proposal opens it, whatever is filtered, and closing it leaves the filters alone.
+        linked = page.request.post(f'{api}/ledger/proposals', data={'events': [
+            {'kind': 'fund_value', 'date': f'2026-11-{day}', 'account': '研究账户', 'currency': 'CNY', 'amount': value}
+            for day, value in (('12', '5001'), ('13', '5002.5'), ('16', '4999'))]}).json()
+        page.goto(f'{filtered}&proposal={linked["id"]}')
+        expect(dialog.get_by_role('region', name='核对入账')).to_contain_text('3 笔待入账')
+        dialog.get_by_role('button', name='确认入账', exact=True).click()
+        expect(toast()).to_contain_text('已入账 3 笔')
+        dialog.get_by_role('button', name='关闭', exact=True).first.click()
+        expect(page).to_have_url(filtered)
+        # Valuations in a row are one line, counted one by one; it opens.
+        page.goto(url + '/ledger?kind=fund_value')
+        fold = events.get_by_role('button', name='连续 3 次更新')
+        expect(fold).to_be_visible()
+        expect(events.locator('tfoot')).to_contain_text('共 3 笔')
+        expect(rows()).to_have_count(1)
+        fold.click()
+        expect(rows()).to_have_count(4)   # the line stays, the three under it
+        shot('ledger-filtered', full=True)
+        results['filters'] = 'passed'
+
+        # -- 备份 and 导出 are under 更多 ----------------------------------------------------------------
+        page.get_by_role('main').get_by_role('button', name='更多', exact=True).click()
+        with page.expect_download() as saved:
+            page.get_by_role('dialog', name='更多').get_by_role('button', name='备份').click()
+        assert saved.value.suggested_filename == 'ledger-backup.sqlite3', saved.value.suggested_filename
+        results['backup'] = 'passed'
+
         # -- research notes, now under 计划与复盘 › 笔记 ----------------------------------------------
         page.goto(url + '/notes')
         label(page, '标的').fill('NASDAQ:EXAMPLE')
         page.get_by_label('投资逻辑 / 本次复盘结论').fill('虚构研究示例：检验产品需求是否持续。')
         page.get_by_label('什么情况说明判断失效？').fill('虚构条件：后续证据不支持原假设。')
         page.get_by_label('计划复查日期').fill('2026-09-30')
-        page.get_by_role('button', name='保存研究记录').click()
-        expect(toast()).to_contain_text('研究记录已保存')
+        page.get_by_role('button', name='保存笔记').click()
+        expect(toast()).to_contain_text('笔记已保存')
         expect(page.get_by_role('region', name='研究笔记')).to_contain_text('虚构研究示例')
         shot('notes')
         results['journal'] = 'passed'
+
+        # -- a small laptop: two figures share a column instead of the last columns being cut off ---------
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.goto(url + '/ledger')
+        for name in ('类型 / 来源', '数量 / 价格', '费用'):
+            expect(events.get_by_role('columnheader', name=name, exact=True)).to_be_visible()
+        expect(events).to_contain_text('飞书卡片')
+        fits = events.locator('xpath=..').evaluate('node => [node.scrollWidth, node.clientWidth]')
+        assert fits[0] <= fits[1], fits
+        shot('ledger-1024')
+        results['small_laptop'] = 'passed'
 
         # -- phones: the dialog is a full-height sheet; nothing scrolls sideways -----------------------
         page.set_viewport_size({'width': 390, 'height': 844})
@@ -479,6 +697,15 @@ with ExitStack() as stack:
         main = page.evaluate("(() => { const m = document.getElementById('main'); return [m.scrollWidth, m.clientWidth] })()")
         assert main[0] <= main[1], main
         shot('ledger-mobile', full=True)
+        # The search stays in sight; the other filters are behind one button that counts them.
+        filters = page.get_by_role('group', name='筛选')
+        expect(filters.get_by_label('账户')).to_have_count(0)
+        filters.get_by_role('button', name='筛选').click()
+        filters.get_by_label('账户').select_option('研究账户')
+        expect(filters.get_by_role('button', name='筛选 1')).to_be_visible()
+        assert page.evaluate('document.body.scrollWidth') <= 390
+        filters.get_by_role('button', name='清除筛选').click()
+        expect(filters.get_by_role('button', name='筛选', exact=True)).to_be_visible()
         page.get_by_role('navigation', name='主导航').get_by_role('button', name='记一笔').click()
         sheet = page.get_by_role('dialog', name='记一笔')
         expect(sheet).to_be_visible()
@@ -497,8 +724,7 @@ with ExitStack() as stack:
         expect(mobile_review).to_contain_text('1 笔待入账')
         assert page.evaluate("document.querySelector('dialog[open]').scrollWidth <= 390")
         shot('entry-mobile-review')
-        page.keyboard.press('Escape')
-        expect(dialog).to_have_count(0)
+        leave()
         results['mobile_width'] = 390
 
         # -- old paths -----------------------------------------------------------------------------------
@@ -506,7 +732,7 @@ with ExitStack() as stack:
         page.goto(url + '/portfolio')
         expect(page).to_have_url(f'{url}/ledger')
         page.reload()
-        expect(page.get_by_text('已冲销', exact=True)).to_be_visible()
+        expect(page.get_by_text('已冲销', exact=True).first).to_be_visible()
         results['legacy_redirect'] = 'passed'
         results['reload'] = 'passed'
 

@@ -18,7 +18,7 @@ export function tickerPriceDigits(ticker: string, currency: string = currencyOf(
 }
 
 /**
- * "61.20", "382.400"; with `symbol` "HK$382.400" (a column that mixes currencies). With `exact` the
+ * "61.20", "382.400"; with `symbol` "¥61.20", "HK$382.400" (never on an index, which has points). With `exact` the
  * market's digits are a minimum and nothing is rounded: a stored threshold "11.004" or an average cost
  * "12.345679" keeps every digit.
  */
@@ -28,7 +28,7 @@ export function fmtTickerPrice(
 ): string {
   const digits = tickerPriceDigits(ticker, currency)
   const index = ticker.toUpperCase().startsWith('IDX:')
-  return options.symbol && !index && currency !== 'CNY'
+  return options.symbol && !index
     ? fmtMoney(value, currency, { digits, signed: options.signed, exact: options.exact })
     : fmtNumber(value, { digits, signed: options.signed, exact: options.exact })
 }

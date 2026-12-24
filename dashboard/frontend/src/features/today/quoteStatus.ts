@@ -1,9 +1,11 @@
 // What a row says about its quote: the source and time, and a chip for anything that is not a fresh
-// price. Wording rules (plan 2.7): 实时 / 延迟 / 已过期 hh:mm / 收盘价 / 时间未知 / 不可用. Amber (`warn`)
+// price. Wording rules (plan 2.7): 实时 / 延迟 / 已过期 hh:mm / 收盘价 / 时间未知 / 不可用. In a market's midday
+// break the morning's last price (features/today/session.ts `isMorningPrice`) is 午间价: the day has no close yet. The
+// callers must say which it is (`midday`), so that none forgets it. Amber (`warn`)
 // marks every price the backend does not count as verified (the row is then estimated or unavailable).
 import { fmtDate, fmtTime } from '../../lib/format.ts'
-import { DISPLAY_ZONE, sourceLabel } from './session.ts'
-import type { Quote, QuoteStatus } from './types.ts'
+import { DISPLAY_ZONE, MARKETS, MARKET_LABEL, marketOf, sourceLabel } from './session.ts'
+import type { Market, Quote, QuoteStatus, TodayRow } from './types.ts'
 
 export type ChipTone = 'neutral' | 'warn'
 
@@ -36,7 +38,7 @@ export function shortTime(iso: string | null | undefined, today: string | null, 
 }
 
 /** The chip for a quote status. `estimated` comes from the row (or quote object). */
-export function statusChip(quote: Quote, today: string | null, estimated = false, estimatedReason: string | null = null): Chip | null {
+export function statusChip(quote: Quote, today: string | null, estimated: boolean, estimatedReason: string | null, midday: boolean): Chip | null {
   const reason = quote.reason ?? undefined
   switch (quote.status) {
     case 'live':
@@ -45,8 +47,12 @@ export function statusChip(quote: Quote, today: string | null, estimated = false
       return { label: '延迟', tone: 'neutral', title: reason ?? '行情延迟，非实时价格' }
     case 'closed': {
       const when = shortTime(quote.quote_time, today)
+      const label = midday ? '午间价' : '收盘价'
       // A close from a market without a holiday table is not verified: the row is estimated.
-      return { label: when ? `收盘价 ${when}` : '收盘价', tone: estimated ? 'warn' : 'neutral', title: (estimated ? estimatedReason : null) ?? reason }
+      return {
+        label: when ? `${label} ${when}` : label, tone: estimated ? 'warn' : 'neutral',
+        title: (estimated ? estimatedReason : null) ?? reason ?? (midday ? '上午最后的价格，下午开盘后继续变动' : undefined),
+      }
     }
     case 'stale': {
       const when = shortTime(quote.quote_time, today)
@@ -62,14 +68,17 @@ export function statusChip(quote: Quote, today: string | null, estimated = false
   }
 }
 
+/** Whether the source itself says the listing is suspended; "可能无成交、停牌" is only a guess at why a price is old. */
+export const isSuspended = (quote: Pick<Quote, 'reason'> | null | undefined): boolean => /(?:^|：|标记)停牌(?:，|$)/.test(quote?.reason ?? '')
+
 /** Everything the quote line under a holding's name shows. */
 export function quoteLine(
-  quote: Quote, today: string | null, estimated = false, estimatedReason: string | null = null,
+  quote: Quote, today: string | null, estimated: boolean, estimatedReason: string | null, midday: boolean,
 ): QuoteLine {
   const source = sourceLabel(quote.source)
   const fresh = quote.status === 'live' || quote.status === 'delayed'
   const time = fresh ? shortTime(quote.quote_time, today, true) : ''
-  const chip = statusChip(quote, today, estimated, estimatedReason)
+  const chip = statusChip(quote, today, estimated, estimatedReason, midday)
   // The status chip already says "estimated" for the quote's own reasons; a verified quote on an
   // estimated row means another input (the currency rate) is not verified.
   const estimate = estimated && VERIFIED.includes(quote.status) && chip?.tone !== 'warn'
@@ -78,9 +87,58 @@ export function quoteLine(
   return { meta: [source, time].filter(Boolean).join(' '), chip, estimate }
 }
 
-/** Whether a figure computed from this quote is missing (the row's cells then say 不可用). */
-export function priceMissing(quote: Quote): boolean {
-  return quote.status === 'unavailable'
+type QuotedRow = Pick<TodayRow, 'ticker' | 'quote' | 'estimated'>
+
+export interface SharedQuotes {
+  /** "模拟行情 · A股、港股 收盘价 12-23 · 美股 实时": what the rows of each market have in common; null for nothing. */
+  caption: string | null
+  /** The caption says it all for this row: its own line needs no source and no chip. */
+  covers: (row: QuotedRow) => boolean
+}
+
+const STATE_TEXT: Record<string, string> = { live: '实时', delayed: '延迟', closed: '收盘价', midday: '午间价' }
+
+/** Source and state of a verified quote, as one text to compare; null for anything a row must say itself. */
+function quoteState(row: QuotedRow, midday: boolean): string | null {
+  if (row.estimated || !VERIFIED.includes(row.quote.status)) return null
+  const closed = row.quote.status === 'closed'
+  return [row.quote.source ?? '', closed && midday ? 'midday' : row.quote.status, closed && !midday ? row.quote.session_date ?? '' : ''].join('|')
+}
+
+/**
+ * What most rows of a market say alike goes into one caption over the table; a row keeps its own source and
+ * chip only when it differs, or when its price is not verified. `midday`: whether a row's price is the morning's last.
+ */
+export function sharedQuotes(rows: QuotedRow[], midday: (row: QuotedRow) => boolean): SharedQuotes {
+  const states = new Map<Market, string>()
+  for (const market of MARKETS) {
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const state = marketOf(row.ticker) === market ? quoteState(row, midday(row)) : null
+      if (state !== null) counts.set(state, (counts.get(state) ?? 0) + 1)
+    }
+    const [most] = [...counts].sort((a, b) => b[1] - a[1])
+    if (most) states.set(market, most[0])
+  }
+  const sources = new Set([...states.values()].map((state) => state.split('|')[0]))
+  const oneSource = sources.size === 1 ? sourceLabel([...sources][0]) : ''
+  const markets = new Map<string, Market[]>()
+  for (const [market, state] of states) markets.set(state, [...(markets.get(state) ?? []), market])
+  const parts = [...markets].map(([state, held]) => {
+    const [source, status, day] = state.split('|')
+    return [
+      held.map((market) => MARKET_LABEL[market]).join('、'), oneSource ? '' : sourceLabel(source),
+      STATE_TEXT[status], day.slice(5),
+    ].filter(Boolean).join(' ')
+  })
+  return {
+    caption: parts.length ? [oneSource, ...parts].filter(Boolean).join(' · ') : null,
+    covers: (row) => {
+      const market = marketOf(row.ticker)
+      const state = market === null ? null : quoteState(row, midday(row))
+      return market !== null && state !== null && states.get(market) === state
+    },
+  }
 }
 
 const ESTIMATE_STATUS: Record<string, string> = {

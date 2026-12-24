@@ -1,29 +1,18 @@
-import { useState, useEffect } from 'react'
-import { X, Calendar, MessageSquare, Clock, ChevronRight, PlayCircle, Image as ImageIcon } from 'lucide-react'
-import { chatService } from '@/services/chat'
-import SafeMarkdown from './SafeMarkdown'
-import { useAppStore } from '@/store'
-import { busyHint } from '@/lib/conversationOps'
-import { buttonClass, cx, focusRing, numeric } from '@/components/ui'
+// 对话历史: the saved days of the conversation with the assistant, to read again or to continue. The days and the
+// chosen one stand side by side; on a phone one of them at a time, with a way back. Every day is a query of its
+// own, so an answer that arrives late never shows under another day.
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowLeft, ChevronRight, Image as ImageIcon, MessageSquare, PlayCircle } from 'lucide-react'
+import { Button, Dialog, EmptyState, IconButton, QueryState, cx, focusRing, numeric, toast } from '@/components/ui'
 import { useAppMode } from '@/components/shell/useAppMode'
-import type { ChatMessage } from '@/types'
+import { conversationDay, conversationImage, conversationTime, fileSize, resumedMessages, type ConversationTurn } from '@/lib/conversationHistory'
+import { busyHint } from '@/lib/conversationOps'
+import { chatService, getApiErrorMessage } from '@/services/chat'
+import { useAppStore } from '@/store'
+import SafeMarkdown from './SafeMarkdown'
 
-interface ConversationFile {
-  date: string
-  file: string
-  size: number
-}
-
-interface ConversationTurn {
-  timestamp: string
-  user: string
-  assistant: string
-  has_image: boolean
-  images_count?: number
-  image_paths?: string[]
-  suggestions?: any[]
-  risks?: any[]
-}
+const CONVERSATIONS_KEY = ['chat', 'conversations'] as const
 
 interface ConversationHistoryProps {
   isOpen: boolean
@@ -31,266 +20,175 @@ interface ConversationHistoryProps {
 }
 
 export default function ConversationHistory({ isOpen, onClose }: ConversationHistoryProps) {
-  const [conversations, setConversations] = useState<ConversationFile[]>([])
-  const [selectedConversation, setSelectedConversation] = useState<ConversationTurn[] | null>(null)
-  const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const setMessages = useAppStore(state => state.setMessages)
-  // A reply, a resume or a new-conversation reset is already running (shared state, so it
-  // also holds after this modal was closed). Resuming now would replace the message list under it.
-  const conversationOp = useAppStore(state => state.conversationOp)
-  const chatBusy = conversationOp.active !== null
-  const beginConversationOp = useAppStore(state => state.beginConversationOp)
-  const finishConversationOp = useAppStore(state => state.finishConversationOp)
-  // Resuming loads the conversation into the model's context: not in the demo or an unknown mode.
-  const { readOnlyReason } = useAppMode()
+  return (
+    <Dialog open={isOpen} onClose={onClose} title="对话历史" size="lg" className="h-[80vh] max-w-6xl">
+      <History onClose={onClose} />
+    </Dialog>
+  )
+}
 
+/** Mounted while the dialog is open, so the list is read again each time. */
+function History({ onClose }: { onClose: () => void }) {
+  const [date, setDate] = useState<string | null>(null)
+  // Today's conversation grows while the chat is used: what was read before is shown at once and read again.
+  const days = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: ({ signal }) => chatService.getConversations(signal), staleTime: 0 })
+  const list = useRef<HTMLElement>(null)
+  const back = useRef<HTMLButtonElement>(null)
+  const last = useRef<string | null>(null)
+
+  // On a phone the pane that had the focus is gone: it goes to the way back, and from there to the day it came
+  // from. Where both panes are shown the way back is not, and focus() on it does nothing.
   useEffect(() => {
-    if (isOpen) {
-      loadConversations()
-    }
-  }, [isOpen])
-
-  const loadConversations = async () => {
-    try {
-      const data = await chatService.getConversations()
-      setConversations(data)
-    } catch (error) {
-      console.error('Failed to load conversations:', error)
-    }
-  }
-
-  const loadConversationDetail = async (date: string) => {
-    setIsLoading(true)
-    try {
-      const data = await chatService.getConversationByDate(date)
-      setSelectedConversation(data.turns)
-      setSelectedDate(date)
-    } catch (error) {
-      console.error('Failed to load conversation detail:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleResumeConversation = async () => {
-    if (readOnlyReason) return
-    if (!selectedDate) return
-    const token = beginConversationOp('resume')
-    if (token === null) return
-    setIsLoading(true)
-    try {
-      // 告诉后端加载这个会话为当前上下文
-      const result = await chatService.loadConversation(selectedDate)
-      // Superseded while waiting: the answer no longer belongs to the current conversation.
-      if (!finishConversationOp(token)) return
-      const { turns } = result
-
-      // 更新前端状态
-      const newMessages: ChatMessage[] = []
-      turns.forEach((turn: any) => {
-        // 重建用户消息，还原图片路径
-        const userMsg: ChatMessage = {
-          role: 'user',
-          content: turn.user,
-          timestamp: turn.timestamp,
-        }
-        if (turn.image_paths && turn.image_paths.length > 0) {
-          userMsg.images = turn.image_paths.map((p: string) => `/api/chat/conversation-images/${p}`)
-        }
-        newMessages.push(userMsg)
-        newMessages.push({
-          role: 'assistant',
-          content: turn.assistant,
-          timestamp: turn.timestamp,
-        })
-      })
-      
-      setMessages(newMessages)
-
-      onClose()
-    } catch (error) {
-      console.error('Failed to resume conversation:', error)
-      if (finishConversationOp(token)) alert("加载历史对话失败")
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      weekday: 'long'
-    })
-  }
-
-  const formatTime = (timestamp: string) => {
-    const date = new Date(timestamp)
-    return date.toLocaleTimeString('zh-CN', {
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
-
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  }
-
-  if (!isOpen) return null
+    if (date) back.current?.focus()
+    else if (last.current) list.current?.querySelector<HTMLElement>(`[data-date="${last.current}"]`)?.focus()
+    last.current = date
+  }, [date])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-      <div role="dialog" aria-modal="true" aria-label="对话历史" className="flex h-[80vh] w-full max-w-6xl flex-col rounded-lg border border-line bg-surface text-fg shadow-overlay">
-        {/* 头部 */}
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="flex items-center text-title">
-            <MessageSquare className="mr-2 h-5 w-5 text-fg-3" aria-hidden />
-            对话历史
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className={cx(buttonClass({ variant: 'ghost' }), 'w-8 px-0')}
-          >
-            <X className="h-5 w-5" aria-hidden />
-          </button>
-        </div>
-
-        {/* 内容区域 */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* 左侧：对话列表 */}
-          <div className="w-80 overflow-y-auto border-r border-line">
-            {conversations.length === 0 ? (
-              <div className="p-8 text-center text-body text-fg-3">
-                <MessageSquare className="mx-auto mb-3 h-10 w-10 opacity-50" aria-hidden />
-                <p>暂无历史对话</p>
-              </div>
-            ) : (
-              <div className="p-2 space-y-1">
-                {conversations.map((conv) => (
-                  <button
-                    key={conv.date}
-                    onClick={() => loadConversationDetail(conv.date)}
-                    type="button"
-                    aria-current={selectedDate === conv.date ? 'true' : undefined}
-                    className={cx(
-                      'w-full rounded-md p-3 text-left transition-colors',
-                      selectedDate === conv.date ? 'bg-accent/15 text-fg' : 'text-fg-2 hover:bg-surface-2 hover:text-fg',
-                      focusRing,
-                    )}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="mb-1 flex items-center text-body">
-                          <Calendar className="mr-1.5 h-4 w-4" aria-hidden />
-                          {formatDate(conv.date)}
-                        </div>
-                        <div className={cx('text-caption text-fg-3', numeric)}>
-                          {formatSize(conv.size)}
-                        </div>
-                      </div>
-                      <ChevronRight className="h-5 w-5 text-fg-3" aria-hidden />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 右侧：对话详情 */}
-          <div className="flex-1 overflow-y-auto">
-            {isLoading ? (
-              <div className="flex items-center justify-center h-full">
-                <div className="text-center">
-                  <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-b-2 border-accent motion-reduce:animate-none" aria-hidden></div>
-                  <p className="text-body text-fg-3">加载中...</p>
-                </div>
-              </div>
-            ) : selectedConversation ? (
-              <div className="p-6 space-y-6">
-                <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-4">
-                  <h3 className="text-title text-fg-2">
-                    {formatDate(selectedDate!)}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={handleResumeConversation}
-                    disabled={chatBusy || !!readOnlyReason}
-                    className={buttonClass({ variant: 'primary' })}
-                    title={readOnlyReason ?? busyHint(conversationOp) ?? '将此对话加载到当前面板继续交流'}
-                  >
-                    <PlayCircle className="h-4 w-4" aria-hidden />
-                    继续此对话
-                  </button>
-                </div>
-                {selectedConversation.map((turn, index) => (
-                  <div key={index} className="space-y-4">
-                    {/* 用户消息 */}
-                    <div className="flex justify-end">
-                      <div className="max-w-[70%]">
-                        <div className={cx('mb-1 flex items-center justify-end text-caption text-fg-3', numeric)}>
-                          <Clock className="mr-1 h-3 w-3" aria-hidden />
-                          {formatTime(turn.timestamp)}
-                        </div>
-                        <div className="rounded-lg bg-accent p-3 text-body text-accent-fg">
-                          <div className="whitespace-pre-wrap">{turn.user}</div>
-                          {/* 显示保存的图片缩略图 */}
-                          {turn.image_paths && turn.image_paths.length > 0 ? (
-                            <div className={`mt-2 grid gap-2 ${turn.image_paths.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                              {turn.image_paths.map((imgPath: string, imgIdx: number) => (
-                                <img 
-                                  key={imgIdx}
-                                  src={`/api/chat/conversation-images/${imgPath}`}
-                                  alt={`图片 ${imgIdx + 1}`}
-                                  className="max-w-full rounded-lg max-h-40 object-contain cursor-pointer hover:opacity-80 transition-opacity"
-                                  onClick={() => window.open(`/api/chat/conversation-images/${imgPath}`, '_blank')}
-                                />
-                              ))}
-                            </div>
-                          ) : turn.images_count && turn.images_count > 0 ? (
-                            <div className="mt-2 flex items-center text-caption">
-                              <ImageIcon className="mr-1 h-3 w-3" aria-hidden />
-                              {turn.images_count} 张图片（早期对话未保存缩略图）
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* AI 回复 */}
-                    <div className="flex justify-start">
-                      <div className="max-w-[70%]">
-                        <div className={cx('mb-1 flex items-center text-caption text-fg-3', numeric)}>
-                          <Clock className="mr-1 h-3 w-3" aria-hidden />
-                          {formatTime(turn.timestamp)}
-                        </div>
-                        <div className="rounded-lg bg-surface-2 p-3 text-body text-fg">
-                          <div className="min-w-0 max-w-none overflow-x-auto break-words">
-                            <SafeMarkdown>{turn.assistant}</SafeMarkdown>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center h-full">
-                <div className="text-center text-body text-fg-3">
-                  <MessageSquare className="mx-auto mb-4 h-12 w-12 opacity-30" aria-hidden />
-                  <p>选择一个对话查看详情</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+    <div className="flex h-full min-h-0">
+      <nav
+        ref={list}
+        aria-label="有记录的日期"
+        className={cx('w-full shrink-0 overflow-y-auto p-1 md:w-72 md:border-r md:border-line md:pr-4', date && 'max-md:hidden')}
+      >
+        <QueryState query={days} what="历史对话" isEmpty={days.data?.length === 0} empty={<EmptyState icon={MessageSquare} title="还没有历史对话" />}>
+          <ul className="flex flex-col gap-1">
+            {days.data?.map((day) => (
+              <li key={day.date}>
+                <button
+                  type="button"
+                  data-date={day.date}
+                  aria-current={day.date === date || undefined}
+                  onClick={() => setDate(day.date)}
+                  className={cx(
+                    'flex w-full items-center gap-2 rounded-md px-3 py-2 text-left transition-colors duration-[120ms]',
+                    day.date === date ? 'bg-accent/15 text-fg' : 'text-fg-2 hover:bg-surface-2 hover:text-fg',
+                    focusRing,
+                  )}
+                >
+                  <span className={cx('min-w-0 flex-1', numeric)}>
+                    <span className="block text-body">{conversationDay(day.date)}</span>
+                    <span className="block text-caption text-fg-3">{fileSize(day.size)}</span>
+                  </span>
+                  <ChevronRight size={16} aria-hidden className="shrink-0 text-fg-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </QueryState>
+      </nav>
+      <div className={cx('flex min-w-0 flex-1 flex-col md:pl-4', !date && 'max-md:hidden')}>
+        {date ? (
+          <>
+            <div className="flex shrink-0 items-center gap-2 border-b border-line pb-3">
+              <span className="-ml-2 md:hidden">
+                <IconButton ref={back} icon={ArrowLeft} label="返回日期列表" tipSide="bottom" tipAlign="start" onClick={() => setDate(null)} />
+              </span>
+              <h3 className={cx('min-w-0 flex-1 text-body font-medium text-fg', numeric)}>{conversationDay(date)}</h3>
+              <Resume date={date} onDone={onClose} />
+            </div>
+            <Day key={date} date={date} />
+          </>
+        ) : days.data?.length ? (
+          <EmptyState icon={MessageSquare} title="选择一天查看对话" className="h-full" />
+        ) : null}
       </div>
     </div>
+  )
+}
+
+/** 继续此对话: the day becomes the conversation the assistant answers in, and the chat shows its messages. */
+function Resume({ date, onDone }: { date: string; onDone: () => void }) {
+  const setMessages = useAppStore((state) => state.setMessages)
+  // A reply, a resume or a new conversation is already running (shared state, so it also holds after this dialog
+  // was closed). Resuming now would replace the message list under it.
+  const op = useAppStore((state) => state.conversationOp)
+  const begin = useAppStore((state) => state.beginConversationOp)
+  const finish = useAppStore((state) => state.finishConversationOp)
+  // Resuming loads the conversation into the model's context: not in the demo or an unknown mode.
+  const { readOnlyReason } = useAppMode()
+  const loading = op.active?.kind === 'resume'
+  const resume = async () => {
+    if (readOnlyReason) return
+    const token = begin('resume')
+    if (token === null) return
+    try {
+      const { turns } = await chatService.loadConversation(date)
+      // Superseded while waiting: the answer no longer belongs to the current conversation.
+      if (!finish(token)) return
+      setMessages(resumedMessages(turns))
+      onDone()
+    } catch (error) {
+      console.error('Failed to resume conversation:', error)
+      // A toast, not a line in the dialog: it may have been closed meanwhile.
+      if (finish(token)) toast.warn(`没能继续这天的对话：${getApiErrorMessage(error)}`)
+    }
+  }
+  return (
+    <Button
+      variant="primary"
+      icon={PlayCircle}
+      loading={loading}
+      disabledReason={readOnlyReason ?? (loading ? undefined : busyHint(op) ?? undefined)}
+      tipAlign="end"
+      title={readOnlyReason || op.active ? undefined : '把这天的对话载入助手，接着聊'}
+      onClick={() => void resume()}
+    >
+      继续此对话
+    </Button>
+  )
+}
+
+function Day({ date }: { date: string }) {
+  const query = useQuery({
+    queryKey: [...CONVERSATIONS_KEY, date], queryFn: ({ signal }) => chatService.getConversationByDate(date, signal), staleTime: 0,
+  })
+  const turns = query.data?.turns
+  return (
+    // Focusable: in the demo nothing in it is, and the keyboard must be able to scroll it.
+    <div role="region" aria-label={`${conversationDay(date)}的对话`} tabIndex={0} className={cx('min-h-0 flex-1 overflow-y-auto rounded-sm px-1 py-4', focusRing)}>
+      <QueryState query={query} what="这天的对话" isEmpty={turns?.length === 0} empty={<EmptyState icon={MessageSquare} title="这天没有对话内容" />}>
+        <ol className="flex flex-col gap-4">
+          {turns?.map((turn, index) => <Turn key={index} turn={turn} />)}
+        </ol>
+      </QueryState>
+    </div>
+  )
+}
+
+const BUBBLE = 'max-w-[85%] min-w-0 md:max-w-[70%]'
+
+function Turn({ turn }: { turn: ConversationTurn }) {
+  const time = <p className={cx('mb-1 text-caption text-fg-3', numeric)}>{conversationTime(turn.timestamp)}</p>
+  const images = turn.image_paths ?? []
+  return (
+    <li className="flex flex-col gap-4">
+      <div className={cx('self-end text-right', BUBBLE)}>
+        {time}
+        <div className="rounded-lg bg-accent p-3 text-left text-body text-accent-fg">
+          <p className="whitespace-pre-wrap break-words">{turn.user}</p>
+          {images.length > 0 ? (
+            <div className={cx('mt-2 grid gap-2', images.length > 1 && 'grid-cols-2')}>
+              {images.map((path, index) => (
+                <a key={path} href={conversationImage(path)} target="_blank" rel="noopener noreferrer" className={cx('rounded-lg', focusRing, 'focus-visible:outline-accent-fg')}>
+                  <img src={conversationImage(path)} alt={`图片 ${index + 1}`} className="max-h-40 max-w-full rounded-lg object-contain transition-opacity hover:opacity-80" />
+                </a>
+              ))}
+            </div>
+          ) : turn.images_count ? (
+            <p className="mt-2 flex items-center gap-1 text-caption">
+              <ImageIcon size={12} aria-hidden />
+              {turn.images_count} 张图片（早期对话未保存缩略图）
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className={cx('self-start', BUBBLE)}>
+        {time}
+        <div className="overflow-x-auto break-words rounded-lg bg-surface-2 p-3 text-body text-fg">
+          <SafeMarkdown>{turn.assistant}</SafeMarkdown>
+        </div>
+      </div>
+    </li>
   )
 }

@@ -91,8 +91,11 @@ function OptionRow({
       )}
     >
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className={cx('min-w-0 truncate text-body', display.disabled ? 'text-fg-3' : 'font-medium text-fg')}>{display.title}</span>
-        <span className={cx('min-w-0 shrink truncate text-table text-fg-3', numeric)}>{display.meta}</span>
+        {/* The name keeps its line: where both do not fit (a phone, a narrow field) the code goes under it. */}
+        <span title={`${display.title} ${display.meta}`} className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          <span className={cx('max-w-full truncate text-body', display.disabled ? 'text-fg-3' : 'font-medium text-fg')}>{display.title}</span>
+          <span className={cx('max-w-full truncate text-table text-fg-3', numeric)}>{display.meta}</span>
+        </span>
         {display.tags.length > 0 && (
           <span className="ml-auto flex shrink-0 gap-1">
             {display.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}

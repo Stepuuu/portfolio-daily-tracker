@@ -7,15 +7,20 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  MARKETS, POLL_IN_SESSION_MS, POLL_OUT_OF_SESSION_MS, heldMarkets, isMoving, marketOf, marketStates, phaseLabel,
+  MARKETS, POLL_IN_SESSION_MS, POLL_OUT_OF_SESSION_MS, heldMarkets, isMoving, isMorningPrice, marketOf, marketStates, phaseLabel,
   pollIntervalMs, sessionChip, sourceLabel,
 } from '../src/features/today/session.ts';
-import { quoteLine, shortTime, statusChip } from '../src/features/today/quoteStatus.ts';
-import { cashBalances, estimateItems, isZeroAmount, missingSummary, totalsView } from '../src/features/today/totals.ts';
+import { isSuspended, quoteLine, sharedQuotes, shortTime, statusChip } from '../src/features/today/quoteStatus.ts';
+import { cashBalances, estimateItems, isZeroAmount, leverageText, missingSummary, totalsView } from '../src/features/today/totals.ts';
 import {
-  accountSummaries, accountWeightsEstimated, costFigure, costText, holdingRows, instrumentKind, priceMoves, priceSnapshot,
-  weightEstimate, weightText,
+  accountSummaries, accountWeightsEstimated, cashParts, costFigure, costText, holdingRows, instrumentKind, largestWeight, priceMoves,
+  priceSnapshot, weightBar, weightEstimate, weightText, weightsEstimated,
 } from '../src/features/today/rows.ts';
+import { keepOf, lastOf } from '../src/features/today/firstScreen.ts';
+import { allocation, cashSplit, dayParts, largest, movers } from '../src/features/today/parts.ts';
+import { attentionItems } from '../src/features/today/attention.ts';
+import { curveOf, daysBetween, recordLine } from '../src/features/today/history.ts';
+import { decAdd, decDiv, decSum } from '../src/features/ledger/decimal.ts';
 import { connectionState } from '../src/features/today/connection.ts';
 import { snapshotChip } from '../src/features/today/snapshot.ts';
 import { alertLine, alertsListState, monitorState, todaysEvents } from '../src/features/today/alerts.ts';
@@ -127,6 +132,37 @@ test('phase labels', () => {
   assert.ok(isMoving(market('open')) && !isMoving(market('lunch_break')) && !isMoving(undefined));
 });
 
+test('the midday break: by its phase on the mainland, by the opening at 13:00 in Hong Kong', () => {
+  const opens = (time) => market('closed', { next_open: `${TODAY}T${time}:00+08:00` });
+  const tomorrow = market('closed', { next_open: '2026-11-18T09:30:00+08:00' });
+  const morning = quote('closed', { quote_time: `${TODAY}T11:30:00+08:00` });
+  const found = (cn, hk) => ['CN', 'HK', 'US'].filter((name) => isMorningPrice(name, morning, session(cn, hk)));
+  assert.deepEqual(found(market('lunch_break'), opens('13:00')), ['CN', 'HK']);
+  assert.deepEqual(found(market('lunch_break'), market('open')), ['CN'], '11:30 to 12:00: Hong Kong still trades');
+  assert.deepEqual(found(market('lunch_break'), tomorrow), ['CN'], 'a half day in Hong Kong ends at noon: that is a close');
+  assert.deepEqual(found(market('pre_open'), opens('09:30')), [], 'before the opening');
+  assert.deepEqual(found(market('closed'), tomorrow), [], 'after the close');
+  assert.deepEqual(found(market('lunch_break', { is_trading_day: false }), market('closed', { is_trading_day: false, next_open: `${TODAY}T13:00:00+08:00` })), []);
+  assert.equal(isMorningPrice('CN', morning, undefined), false);
+  assert.equal(phaseLabel(opens('13:00'), 'HK'), '午间休市');
+  assert.equal(phaseLabel(tomorrow, 'HK'), '已收盘');
+});
+
+test('a close is never called the morning price, however old the session on the page is', () => {
+  // /api/today answered at 12:10 and hangs since; the quotes went on.
+  const old = session(market('lunch_break'), market('closed', { next_open: `${TODAY}T13:00:00+08:00` }));
+  const at = (name, time, more = {}) => isMorningPrice(name, quote('closed', { quote_time: time, ...more }), old);
+  assert.ok(at('CN', `${TODAY}T11:30:00+08:00`) && at('HK', `${TODAY}T12:08:00+08:00`) && at('CN', `${TODAY}T12:59:59+08:00`));
+  assert.ok(!at('CN', `${TODAY}T15:00:00+08:00`) && !at('HK', `${TODAY}T16:11:00+08:00`) && !at('CN', `${TODAY}T13:00:00+08:00`));
+  assert.equal(at('CN', '2026-11-16T11:29:00+08:00'), false, 'halted in the morning before: that day has its close');
+  assert.equal(at('HK', `${TODAY}T03:30:00Z`), true, 'the time of the market, whatever the offset it is written in');
+  assert.equal(at('CN', null), false, 'without a time nothing is known');
+  assert.equal(at('CN', '???'), false);
+  for (const status of ['live', 'delayed', 'stale', 'prev_close', 'time_unknown', 'unavailable']) {
+    assert.equal(isMorningPrice('CN', quote(status, { quote_time: `${TODAY}T11:30:00+08:00` }), old), false, status);
+  }
+});
+
 test('session chip names the markets trading now, else the first relevant one', () => {
   const both = payload([account('A', [row('SHA:1'), row('HKG:00700', { currency: 'HKD' })])], { session: session(market('morning'), market('open')) });
   assert.deepEqual(sessionChip(both), { text: 'A股·港股 盘中', moving: true, uncertain: false, qualifier: null, title: null });
@@ -207,6 +243,12 @@ test('every quote status maps to its chip; unverified prices are amber', () => {
   // A close from a weekday-only calendar makes the row estimated: amber.
   assert.equal(statusChip(quote('closed', { quote_time: '2026-11-17T05:00:00+08:00' }), TODAY, true, '未核实').tone, 'warn');
   assert.equal(statusChip(quote('closed', { quote_time: '2026-11-16T05:00:00+08:00' }), TODAY).label, '收盘价 11-16 05:00');
+  // In the midday break the same status is no close yet; amber as before when it is not verified.
+  const noon = quote('closed', { quote_time: `${TODAY}T11:30:00+08:00` });
+  assert.deepEqual(statusChip(noon, TODAY, false, null, true), { label: '午间价 11:30', tone: 'neutral', title: '上午最后的价格，下午开盘后继续变动' });
+  assert.deepEqual(statusChip(noon, TODAY, true, '未核实', true), { label: '午间价 11:30', tone: 'warn', title: '未核实' });
+  assert.equal(quoteLine(noon, TODAY, false, null, true).chip.label, '午间价 11:30');
+  assert.equal(statusChip(quote('live'), TODAY, false, null, true), null, 'a price that is still live stays so');
   const stale = statusChip(quote('stale', { quote_time: `${TODAY}T10:20:00+08:00` }), TODAY);
   assert.deepEqual([stale.label, stale.tone], ['已过期 10:20', 'warn']);
   assert.deepEqual([statusChip(quote('prev_close'), TODAY).label, statusChip(quote('prev_close'), TODAY).tone], ['昨收价', 'warn']);
@@ -333,6 +375,7 @@ test('account summaries come from the backend, with the missing count when unkno
   const summaries = accountSummaries(data);
   assert.deepEqual(summaries.get('A'), {
     name: 'A', holdings: 2, closedToday: 1, totalCny: null, dayPnlCny: null, totalPnlCny: '200.00', quality: 'complete', missing: '1 项缺价',
+    marginDebtCny: null, leverage: null,
   });
   assert.equal(summaries.get('B').missing, null);
   assert.equal(summaries.get('B').totalCny, '2200.00');
@@ -364,6 +407,17 @@ test('a weight computed from an estimated total carries the estimate mark, on it
   assert.equal(accountWeightsEstimated({ ...summary, quality: 'estimated' }, 'estimated'), false, 'its own 估算 says it');
 });
 
+test('when every weight is an estimate no row says so: its account line does', () => {
+  const weighed = [row('SHA:1', { weight_pct: '50.00' }), row('SHA:2', { weight_pct: '20.00' })];
+  const data = payload([account('A', weighed)], { totals: totals({ quality: 'estimated' }) });
+  assert.equal(weightsEstimated(holdingRows(data), 'estimated'), true);
+  assert.equal(accountWeightsEstimated(accountSummaries(data).get('A'), 'estimated'), true, 'said once, on the account');
+  assert.equal(weightsEstimated(holdingRows(data), 'complete'), false);
+  const one = [weighed[0], row('SHA:2', { weight_pct: '20.00', estimated: true, estimated_reason: '行情已过期' })];
+  assert.equal(weightsEstimated(holdingRows(payload([account('A', one)])), 'complete'), false, 'the one that differs keeps its mark');
+  assert.equal(weightsEstimated(holdingRows(payload([account('A', [weighed[0]])])), 'estimated'), false, 'a single row says it itself');
+});
+
 test('a weight is the backend\'s own digits, never rounded again', () => {
   assert.equal(weightText(row('SHA:1', { weight_pct: '12.34' })), '12.34%');
   assert.equal(weightText(row('SHA:1', { weight_pct: '57.90' })), '57.90%');
@@ -382,19 +436,19 @@ test('the cost column names each currency the way the price column does, and say
   ], { closed_today: [row('SHA:9', { quantity: '0', cost_price: null })] })]));
   const byTicker = Object.fromEntries(rows.filter((item) => item.ticker).map((item) => [item.ticker, costText(item)]));
   // Every currency carries its symbol, CNY included: the column mixes currencies.
-  assert.equal(byTicker['SHA:1'], '¥100.00');
-  assert.equal(byTicker['NASDAQ:X'], '$100.00');
+  assert.equal(byTicker['SHA:1'], '¥100.000');
+  assert.equal(byTicker['NASDAQ:X'], '$100.000');
   assert.equal(byTicker['HKG:00700'], 'HK$382.400');
   assert.notEqual(byTicker['SHA:1'], byTicker['NASDAQ:X'], 'a CNY and a USD cost of 100 read differently');
   assert.equal(byTicker['SHA:2'], '不可用');
-  // The backend's digits, at least the market's.
+  // An average cost is worked out: three places, a fund four, the rest one tap away.
   assert.equal(byTicker['SHA:510300'], '¥3.4567');
-  assert.equal(byTicker['SHA:3'], '¥12.345679');
-  // An average cost that repeats ((cost + fee) ÷ quantity): ≈ rounded to 8 places, the full value kept for the title.
+  assert.equal(byTicker['SHA:3'], '¥12.346');
   const [repeating] = holdingRows(payload([account('A', [row('SHA:4', { cost_price: '61.2166666666666666666666667' })])])).filter((item) => item.ticker);
-  assert.deepEqual(costFigure(repeating), { text: '≈¥61.21666667', full: '¥61.2166666666666666666666667',
-    label: '约 ¥61.21666667，完整值 ¥61.2166666666666666666666667' });
-  assert.equal(costText(repeating), '≈¥61.21666667');
+  const shown = costFigure(repeating);
+  assert.equal(shown.text, '¥61.217');
+  assert.equal(shown.full, '¥61.2166666666666666666666667');
+  assert.ok(shown.label.includes(shown.full), 'a screen reader gets the full value');
   // Rows without a cost of their own: sold out today, cash, funds.
   assert.equal(byTicker['SHA:9'], null);
   assert.ok(rows.filter((item) => item.kind === 'cash').every((item) => costText(item) === null));
@@ -424,7 +478,7 @@ test('the Today and plans components and rules never round or recompute a backen
   // ... and the long figures on these pages go through it: Today's cost, the plan prices, distances and trades.
   const source = (...parts) => readFileSync(join(root, ...parts), 'utf8');
   const body = (text, name) => text.slice(text.indexOf(`function ${name}(`), text.indexOf('\n}\n', text.indexOf(`function ${name}(`)));
-  assert.match(body(source('features', 'today', 'rows.ts'), 'costFigure'), /return fmtLong\(cost, /);
+  assert.match(body(source('features', 'today', 'rows.ts'), 'costFigure'), /return fmtCost\(cost, /);
   const plans = source('features', 'plans', 'view.ts');
   assert.match(plans, /const figure = \(value: string, pick: ShownPick\) => pick\(fmtLong\(value, fmtQty\)\)/);
   for (const name of ['planPrice', 'tradeText', 'entryRange', 'planSummary', 'alertRuleText', 'distance']) {
@@ -514,7 +568,7 @@ test('the alert list tells loading, unavailable and genuinely none apart; a fail
   assert.equal(pending.kind, 'loading');
   assert.doesNotMatch(pending.text, /还没有触发/);
   // It failed before ever answering: 不可用, with the reason, never a claim of zero events.
-  const failed = alertsListState({ status, events: undefined, failed: true, error: '上游服务错误 (503)', updatedAt: 0, today: TODAY });
+  const failed = alertsListState({ status, events: undefined, failed: true, error: '服务器出错（503），请稍后再试', updatedAt: 0, today: TODAY });
   assert.equal(failed.kind, 'unavailable');
   assert.match(failed.text, /不可用/);
   assert.match(failed.text, /503/);
@@ -523,7 +577,7 @@ test('the alert list tells loading, unavailable and genuinely none apart; a fail
   const none = alertsListState({ status, events: [], failed: false, error: null, updatedAt: at, today: TODAY });
   assert.deepEqual([none.kind, none.stale, none.text], ['empty', false, '今天还没有触发提醒（已启用 2 条规则）。']);
   assert.equal(alertsListState({ status: { status: 'no_rules', rules_enabled: 0 }, events: [], failed: false, error: null, updatedAt: at, today: TODAY }).text,
-    '设置止损、目标价等规则后，当天触发的提醒会列在这里。');
+    '还没有启用的提醒规则。');
   // A later refresh failed: what is shown may be outdated, and says as of when.
   const outdatedEmpty = alertsListState({ status, events: [], failed: true, error: '请求超时，请稍后重试', updatedAt: at, today: TODAY });
   assert.equal(outdatedEmpty.kind, 'empty');
@@ -559,4 +613,232 @@ test('until today\'s date is known from /today, the alert list is loading, never
   assert.equal(alertsListState({ status, events: fired, failed: false, error: null, updatedAt: at, today: date }).kind, 'list');
   // A failed history with an unknown date is still 不可用.
   assert.equal(alertsListState({ status, events: undefined, failed: true, error: 'x', updatedAt: 0, today: null }).kind, 'unavailable');
+});
+
+// -- what moved, what the parts are, what needs action ----------------------------------------------
+
+/** Two accounts: one listing in both, a loss, a sold-out row, borrowed USD, a fund. */
+function borrowed() {
+  const hk = (pnl, weight) => row('HKG:00700', { identity: 'HKG:00700', name: '示例互动', currency: 'HKD', day_pnl_cny: pnl, weight_pct_exact: weight, market_value_cny: weight === null ? null : '1500.00' });
+  return payload([
+    account('A', [row('SHA:1', { name: '示例甲', day_pnl_cny: '100.10', weight_pct_exact: '40.5' }), hk('10.05', '15')],
+      { cash: { CNY: '2000.00', HKD: '500.00' }, cash_cny: '2450.00', fund_cny: '1000.00', margin_debt_cny: '0.00', leverage: '0.8' }),
+    account('B', [hk('-0.05', '15'), row('NASDAQ:X', { name: 'Sample X', currency: 'USD', day_pnl_cny: '-60.20', weight_pct_exact: '20' })],
+      { cash: { CNY: '0.00', USD: '-200.00', HKD: '100.00' }, cash_cny: '-1330.00', margin_debt_cny: '1420.00', leverage: '1.2274',
+        closed_today: [row('SHA:9', { name: '示例清仓', quantity: '0', day_pnl_cny: '-5.00' })] }),
+  ], { totals: totals({ total_cny: '10000.00', day_pnl_cny: '44.90', margin_debt_cny: '1420.00', leverage: '1.0288' }) });
+}
+
+test('today\'s result by listing: accounts merged exactly, sold-out rows kept, the largest gain first', () => {
+  const day = dayParts(borrowed());
+  assert.deepEqual(day.parts.map((part) => [part.name, part.pnl]), [
+    ['示例甲', '100.10'], ['示例互动', '10'], ['示例清仓', '-5.00'], ['Sample X', '-60.20'],
+  ]);
+  assert.deepEqual(day.parts[1].accounts, ['A', 'B']);
+  assert.equal(day.parts[2].closed, true);
+  assert.equal(decSum(day.parts.map((part) => part.pnl)), '44.9');
+  assert.equal(day.unattributed, null, 'the parts and the total agree: no row for the rest');
+});
+
+test('what the parts do not explain is a line of its own; an unknown part leaves nothing to compare', () => {
+  const data = borrowed();
+  data.totals.day_pnl_cny = '40.00';
+  const day = dayParts(data);
+  assert.equal(day.unattributed, '-4.9');
+  assert.equal(decAdd(decSum(day.parts.map((part) => part.pnl)), day.unattributed), '40', 'rows and the extra line add up to 今日盈亏');
+  data.accounts[1].positions[1].day_pnl_cny = null;
+  data.accounts[1].positions[1].quote = quote('unavailable', { reason: '停牌' });
+  data.totals.day_pnl_cny = null;
+  const missing = dayParts(data);
+  assert.equal(missing.unattributed, null);
+  assert.deepEqual([missing.parts.at(-1).name, missing.parts.at(-1).pnl, missing.parts.at(-1).reason], ['Sample X', null, '停牌'], 'unknown last, never 0');
+  // One account's part unknown: the listing's result is unknown, not the other account's part.
+  data.accounts[1].positions[0].day_pnl_cny = null;
+  assert.equal(dayParts(data).parts.find((part) => part.name === '示例互动').pnl, null);
+});
+
+test('what the first screen measured on the last visit is kept part by part, and nothing else is believed', () => {
+  const kept = new Map();
+  const store = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  assert.equal(lastOf('movers', 8, store), null, 'a first visit');
+  keepOf('movers', 7, store);
+  keepOf('curve', 0, store);
+  keepOf('totals.phone', 293, store);
+  assert.deepEqual([lastOf('movers', 8, store), lastOf('curve', 1, store), lastOf('totals.phone', 1200, store)], [7, 0, 293]);
+  assert.equal(lastOf('totals.wide', 1200, store), null, 'a phone and a wide window each have their own');
+  for (const junk of [9, -1, 2.5, '7', null, NaN]) {
+    keepOf('movers', junk, store);
+    assert.equal(lastOf('movers', 8, store), null, JSON.stringify(junk));
+  }
+  for (const text of ['x', '7', 'null', '[]', '']) {
+    kept.set([...kept.keys()][0], text);
+    assert.equal(lastOf('movers', 8, store), null, text);
+    keepOf('movers', 3, store);
+    assert.equal(lastOf('movers', 8, store), 3, `${text}: written over`);
+  }
+  const refuses = { getItem: () => { throw new Error('no storage'); }, setItem: () => { throw new Error('no storage'); } };
+  keepOf('movers', 7, refuses);
+  assert.equal(lastOf('movers', 8, refuses), null);
+  assert.equal(lastOf('movers', 8, null), null);
+});
+
+test('main movers: three each way, losses largest first, one line for the others, unknown ones named', () => {
+  const pnls = ['50', '40', '30', '20', '0', '-1', '-2', '-3', '-4', null];
+  const data = payload([account('A', pnls.map((pnl, index) => row(`SHA:60000${index}`, { name: `n${index}`, day_pnl_cny: pnl })))]);
+  const { gains, losses, rest, missing } = movers(dayParts(data).parts);
+  assert.deepEqual(gains.map((part) => part.pnl), ['50', '40', '30']);
+  assert.deepEqual(losses.map((part) => part.pnl), ['-4', '-3', '-2']);
+  assert.deepEqual(rest, { count: 3, pnl: '19' });
+  assert.deepEqual(missing.map((part) => part.name), ['n9']);
+  // A quiet day has none, and a gain is never listed among the losses.
+  const one = movers(dayParts(payload([account('A', [row('SHA:1', { day_pnl_cny: '5' }), row('SHA:2', { day_pnl_cny: '0' })])])).parts);
+  assert.deepEqual([one.gains.length, one.losses.length, one.rest.count], [1, 0, 1]);
+});
+
+test('the largest either way keep their order; an unknown one is never hidden among the rest', () => {
+  const items = ['50', '3', null, '-1', '-60'].map((size) => ({ size }));
+  const { shown, rest } = largest(items, 2);
+  assert.deepEqual(shown.map((item) => item.size), ['50', null, '-60']);
+  assert.deepEqual(rest.map((item) => item.size), ['3', '-1']);
+});
+
+test('cash and borrowed cash are never netted or mixed', () => {
+  assert.deepEqual(cashSplit(borrowed().accounts), { cash: [['CNY', '2000'], ['HKD', '600']], debt: [['USD', '200']] });
+  const parts = cashParts(borrowed().accounts[1]);
+  assert.deepEqual(parts.map((part) => [part.label, part.amount.text, part.debt]), [['现金', '¥0.00', false], ['', 'HK$100.00', false], ['融资负债', '$200.00', true]]);
+  assert.deepEqual(cashParts(borrowed().accounts[0]).map((part) => part.label), ['现金', '', '基金']);
+  const rows = holdingRows(borrowed()).filter((item) => item.kind === 'cash');
+  assert.deepEqual(rows.filter((item) => item.amount.startsWith('-')).map((item) => [item.name, item.debt]), [['融资负债 USD', true]]);
+  assert.ok(rows.filter((item) => item.name.startsWith('现金')).every((item) => !item.amount.startsWith('-') && !item.debt));
+  const summaries = accountSummaries(borrowed());
+  assert.deepEqual([summaries.get('B').marginDebtCny, summaries.get('B').leverage], ['1420.00', '1.2274']);
+  assert.equal(summaries.get('A').marginDebtCny, null, 'no loan, no 融资负债 on the account row');
+});
+
+test('the net assets by weight: listings merged, cash without the debt, the debt as the negative part', () => {
+  const shares = allocation(borrowed());
+  assert.deepEqual(shares.map((item) => [item.kind, item.name, item.pct]), [
+    ['position', '示例甲', '40.5'], ['position', '示例互动', '30'], ['cash', '现金', '25.4'], ['position', 'Sample X', '20'],
+    ['fund', '基金', '10'], ['debt', '融资负债', '-14.2'],
+  ]);
+  // Cash is what the accounts hold: 2450 + (-1330 + 1420).
+  assert.equal(shares.find((item) => item.kind === 'cash').amount, '2540');
+  // Without a total nothing has a share, and nothing is 0.
+  const data = borrowed();
+  data.totals.total_cny = null;
+  assert.equal(allocation(data).find((item) => item.kind === 'cash').pct, null);
+});
+
+test('a debt without a figure in CNY stays: worked out where no rate is needed, else 不可用 with what is owed', () => {
+  const debtOf = (data) => allocation(data).find((item) => item.kind === 'debt');
+  const cashOf = (data) => allocation(data).find((item) => item.kind === 'cash');
+  // No rate for the dollar loan: the debt line stays, and the cash beside it is not claimed to be known either.
+  const data = borrowed();
+  data.accounts[1].margin_debt_cny = null;
+  data.accounts[1].cash_cny = null;
+  assert.deepEqual([debtOf(data).amount, debtOf(data).pct, debtOf(data).owed, debtOf(data).accounts], [null, null, [['USD', '200']], ['B']]);
+  assert.equal(cashOf(data).amount, null);
+  // Also while the account's own cash has a figure: it is net of a loan nobody can size.
+  data.accounts[1].cash_cny = '-1330.00';
+  assert.equal(cashOf(data).amount, null);
+  // An older backend without the field: a loan in CNY needs no rate, and an account without one owes nothing.
+  const old = borrowed();
+  for (const account of old.accounts) delete account.margin_debt_cny;
+  old.accounts[1].cash = { CNY: '-1420.00', HKD: '100.00' };
+  assert.deepEqual([debtOf(old).amount, debtOf(old).pct, debtOf(old).owed], ['-1420', '-14.2', undefined]);
+  assert.equal(cashOf(old).amount, '2540');
+  for (const account of old.accounts) account.cash = { CNY: '5.00' };
+  assert.equal(debtOf(old), undefined, 'nothing borrowed, no debt line');
+});
+
+test('exact division rounds half away from zero; the weight bar and the leverage use it', () => {
+  assert.equal(decDiv('1', '3', 4), '0.3333');
+  assert.equal(decDiv('-1', '8', 2), '-0.13');
+  assert.equal(decDiv('1', '0', 2), null);
+  assert.equal(decDiv(null, '2', 2), null);
+  const rows = holdingRows(payload([account('A', [row('SHA:1', { weight_pct: '15.29' }), row('SHA:2', { weight_pct: '7.85' }), row('SHA:3', { weight_pct: null })])]));
+  assert.equal(largestWeight(rows), '15.29');
+  assert.equal(weightBar('15.29', '15.29'), '100%');
+  assert.equal(weightBar('7.85', '15.29'), '51.34%');
+  assert.equal(weightBar(null, '15.29'), null);
+  assert.deepEqual(leverageText('1.2274'), { text: '1.23 倍', full: '1.2274 倍', label: '1.2274 倍' });
+  assert.deepEqual(leverageText('1.2'), { text: '1.20 倍' });
+  assert.equal(leverageText(null), null);
+});
+
+test('what the rows of a market share goes to the caption; a row that differs or is not verified speaks for itself', () => {
+  const never = () => false;
+  const closed = (overrides) => quote('closed', { source: 'fake', quote_time: '2026-11-16T15:00:00+08:00', session_date: '2026-11-16', ...overrides });
+  const rows = [
+    row('SHA:1', { quote: closed() }), row('SHA:2', { quote: closed() }), row('HKG:00700', { quote: closed() }),
+    row('NASDAQ:X', { quote: quote('live', { source: 'fake' }) }), row('NASDAQ:Y', { quote: quote('delayed', { source: 'fake' }) }),
+    row('NYSE:Z', { quote: quote('live', { source: 'fake' }) }),
+    row('SHA:3', { quote: quote('stale', { source: 'fake' }), estimated: true }), row('SHA:4', { quote: closed(), estimated: true }),
+    row('SHA:5', { quote: quote('unavailable', { source: null }) }),
+  ];
+  const shared = sharedQuotes(rows, never);
+  assert.equal(shared.caption, '模拟行情 · A股、港股 收盘价 11-16 · 美股 实时');
+  assert.deepEqual(rows.filter((item) => !shared.covers(item)).map((item) => item.ticker), ['NASDAQ:Y', 'SHA:3', 'SHA:4', 'SHA:5']);
+  // Two sources: each market names its own.
+  assert.equal(sharedQuotes([row('SHA:1'), row('NYSE:Z', { quote: quote('live', { source: 'yahoo' }) })], never).caption, 'A股 东财 实时 · 美股 雅虎 实时');
+  assert.equal(sharedQuotes([row('SHA:3', { quote: quote('stale'), estimated: true })], never).caption, null);
+  // At noon the mainland price is no close; Hong Kong's is one on its half day.
+  const noon = [row('SHA:1', { quote: closed({ session_date: TODAY }) }), row('HKG:2', { quote: closed({ session_date: TODAY }) })];
+  assert.equal(sharedQuotes(noon, () => true).caption, '模拟行情 · A股、港股 午间价');
+  const half = sharedQuotes(noon, (item) => item.ticker === 'SHA:1');
+  assert.equal(half.caption, '模拟行情 · A股 午间价 · 港股 收盘价 11-17');
+  assert.ok(noon.every(half.covers));
+});
+
+test('需要处理: one line each, with the place that settles it; quote trouble is one line, not one per account', () => {
+  const data = borrowed();
+  data.totals.estimated = [{ ticker: 'HKG:00700', status: 'stale', reason: '行情过期' }, { ticker: 'HKG:700', status: 'stale', reason: '行情过期' }];
+  data.totals.unavailable = [{ ticker: 'NASDAQ:X', reason: '停牌' }, { currency: 'USD', reason: '没有汇率' }, { ticker: 'SHA:1', reason: 'x' }];
+  const items = attentionItems({
+    payload: data,
+    fired: [{ id: 7, ticker: 'SHA:1', name: '示例甲', kind: 'stop_loss', threshold: '50', value: '49', price: '49', quote_source: 'fake', quote_time: null, fired_at: `${TODAY}T10:05:00+08:00` }],
+    plans: [{ id: 3, ticker: 'SHA:1', review_on: TODAY }], notes: [{ id: 'n', ticker: 'SHA:404', review_on: TODAY }],
+    pending: [{ id: 'a b', text: '11-17 买入 示例甲 100 股' }],
+    stockHref: (ticker) => `/stock?ticker=${ticker}`,
+  });
+  assert.deepEqual(items.map((item) => [item.text, item.href]), [
+    ['示例甲 跌破止损 50，现价 49', '/stock?ticker=SHA:1'],
+    ['11-17 买入 示例甲 100 股', '/ledger?proposal=a%20b'],
+    ['示例甲 的计划到了复查日', '/plans?plan=3'],
+    ['SHA:404 的笔记到了复查日', '/notes'],
+    ['Sample X、美元汇率 等 3 项缺价格或汇率', '#holdings'],
+    ['示例互动 已过期', '/stock?ticker=HKG:00700'],
+  ]);
+  assert.deepEqual(items.filter((item) => item.warn).map((item) => item.kind), ['alert', 'quote', 'quote']);
+  assert.deepEqual(attentionItems({ payload: payload([account('A', [row('SHA:1')])]), fired: [], plans: [], notes: [], pending: [], stockHref: String }), []);
+});
+
+test('this month, this year and the drawdown come from the whole history, named by the last saved day', () => {
+  const point = (date, value) => ({ date, source_date: date, value, contributed: '100.00', pnl: '1.00' });
+  const history = {
+    points: [point('2026-11-13', '100.00'), point('2026-11-16', '102.50')],
+    months: [{ year: 2025, month: 11, pnl: '9', return: '0.9', partial: false }, { year: 2026, month: 11, pnl: '2.50', return: '0.025', partial: true }],
+    years: [{ year: 2026, pnl: '2.50', return: '-0.0351929364', partial: true }],
+    current_drawdown: { value: '-0.0758917477', reason: null, peak_date: '2025-10-30', days_since_peak: 418 },
+  };
+  const line = recordLine(history, TODAY);
+  assert.equal(line.date, '2026-11-16');
+  assert.deepEqual(line.figures.map((figure) => [figure.label, figure.value.text, figure.detail]), [
+    ['本月', '+2.50%', '+¥2.50'], ['今年', '-3.52%', '+¥2.50'], ['当前回撤', '-7.59%', '自 2025-10-30 高点，418 天'],
+  ]);
+  // The last row is of an earlier month or year: it is named, never passed off as this one.
+  assert.deepEqual(recordLine(history, '2027-01-04').figures.map((figure) => figure.label), ['11月', '2026年', '当前回撤']);
+  assert.equal(recordLine({ ...history, points: history.points.slice(0, 1) }, TODAY), null, 'one day is no history');
+  assert.equal(recordLine(undefined, TODAY), null);
+  const unknown = recordLine({ ...history, months: [{ year: 2026, month: 11, pnl: null, return: null, partial: true }] }, TODAY).figures[0];
+  assert.deepEqual([unknown.value, unknown.detail], [null, null]);
+  assert.deepEqual(curveOf(history.points).valueText, ['¥100.00', '¥102.50']);
+  assert.equal(daysBetween('2026-11-16', TODAY), 1);
+  assert.equal(daysBetween('2026-11-16', null), null);
+});
+
+test('停牌 is said only when the source says it, not when it is one possible reason', () => {
+  for (const reason of ['模拟行情：停牌，没有报价', '数据源标记停牌，本交易日没有成交，按昨收价估值', '停牌']) assert.equal(isSuspended({ reason }), true, reason);
+  for (const reason of ['本交易日尚无成交（或停牌），按昨收价估值', '行情停留在 2026-12-01，此后没有更新（可能长期停牌或数据源未更新）', null]) assert.equal(isSuspended({ reason }), false);
+  assert.equal(isSuspended(null), false);
 });

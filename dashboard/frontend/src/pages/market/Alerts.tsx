@@ -2,12 +2,12 @@
 // the demo) and when it last checked, with its honest limits; the rules with their current price,
 // distance and the state the backend reports (skipped rules in amber with the reason); today's fires
 // (every one of the day, read to the end) with 记一笔卖出; the history. New rules come from the 新建提醒
-// dialog (also opened from Today, the watchlist and the stock drawer). Rules a trade plan owns are
+// dialog (also opened from Today, the watchlist and a stock's page). Rules a trade plan owns are
 // read-only here. Data: /api/alerts/{rules,events,status}; writes refused in the demo.
 import { useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellPlus, BellRing } from 'lucide-react'
-import { Badge, Button, Dialog, EmptyState, InlineAlert, Panel, cx, numeric, toast } from '@/components/ui'
+import { BellPlus } from 'lucide-react'
+import { Badge, Button, Dialog, EmptyState, InlineAlert, Page, Panel, cx, numeric, toast } from '@/components/ui'
 import { fmtDate } from '@/lib/format'
 import { DISPLAY_ZONE } from '@/features/today/session'
 import { MONITOR_CAVEAT, dayCounts, monitorLine, staleDayNote } from '@/features/alerts/monitor'
@@ -124,22 +124,24 @@ export default function Alerts() {
     onError: (exc) => toast.warn(errorText(exc)),
   })
 
-  const newAlert = () => openNewAlert()
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-6 text-body text-fg">
+    <Page>
       <h1 className="sr-only">提醒</h1>
-      <MonitorBar today={today} onNew={newAlert} readOnly={readOnly} demo={demo} />
+      <MonitorBar today={today} onNew={() => openNewAlert()} readOnly={readOnly} demo={demo} />
 
       {rules.isError && !rules.data ? (
         <InlineAlert tone="warn" title="无法读取提醒规则" action={<Button size="sm" onClick={() => void rules.refetch()}>重试</Button>}>
           {errorText(rules.error)}
         </InlineAlert>
+      ) : !rules.isPending && items.length === 0 ? (
+        // One line; the step it asks for is the button above it.
+        <Panel title="规则"><EmptyState inline title="还没有提醒。" description="用「新建提醒」设一个止损或目标价，到价时会通知你；只通知，不会下单。" /></Panel>
       ) : (
         <Panel
           padding="none"
           title="规则"
-          description={rules.data ? <span className={numeric}>{items.length} 条 · 启用 {enabled} 条</span> : undefined}
+          description={items.length ? <span className={numeric}>{items.length} 条 · 启用 {enabled} 条</span> : undefined}
         >
           <RulesTable
             rules={items}
@@ -153,14 +155,6 @@ export default function Alerts() {
             onEdit={(rule) => openEditAlert(rule, nameFor(rule.ticker))}
             onToggle={(rule) => toggle.mutate(rule)}
             onDelete={setDeleting}
-            empty={(
-              <EmptyState
-                icon={BellRing}
-                title="还没有提醒"
-                description="设一个止损或目标价，到价时会通知你；只通知，不会下单。"
-                action={readOnly ? undefined : <Button variant="primary" icon={BellPlus} onClick={newAlert}>新建提醒</Button>}
-              />
-            )}
           />
           {planRules && <p className="border-t border-line px-4 py-2 text-table text-fg-3">来自交易计划的规则在这里只读，在计划中修改。</p>}
         </Panel>
@@ -216,6 +210,6 @@ export default function Alerts() {
           </p>
         )}
       </Dialog>
-    </div>
+    </Page>
   )
 }

@@ -1,0 +1,356 @@
+{
+ "list": {
+  "items": [
+   {
+    "report_id": "report-00000001",
+    "industry_name": "示例行业甲",
+    "symbol": "609999",
+    "company_name": "示例科技",
+    "title": "[示例行业甲] 示例科技 深度研究 2026-12-22",
+    "summary": "- 示例科技为虚构公司，仅用于测试。\n- 第二条示例摘要。",
+    "sections_json": [
+     {
+      "step_id": "industry_scan",
+      "title": "行业扫描",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "company_selection",
+      "title": "候选公司筛选",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "company_profile",
+      "title": "公司基础画像",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "financial_quality",
+      "title": "财务与经营质量",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "governance",
+      "title": "管理层与治理",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "valuation",
+      "title": "估值与市场位置",
+      "content": "## 核心结论\n\n**估值口径：**示例科技的可比公司为虚构样本。\n\n| 指标 | 本公司 | 同业中位 |\n| --- | ---: | ---: |\n| 市盈率 | 21.5 | 18.2 |\n| 市净率 | 2.1 | 1.7 |"
+     },
+     {
+      "step_id": "risk_countercase",
+      "title": "风险与反证",
+      "content": "# 风险与反证\n\n## 核心结论\n\n- 需求回落会压低示例科技的产能利用率。\n- 毛利率约30~40%，费用率10~12%。\n\n### 反证\n\n见 https://example.com/fictional-report 。"
+     },
+     {
+      "step_id": "final_report",
+      "title": "研究结论汇总",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     }
+    ],
+    "charts_json": {
+     "peer_quotes": [
+      {
+       "symbol": "609998",
+       "name": "示例同业一",
+       "price": 10.2,
+       "change_pct": -0.8,
+       "pe": null,
+       "turnover": null
+      },
+      {
+       "symbol": "309998",
+       "name": "示例同业二",
+       "price": 33.0,
+       "change_pct": 0.0,
+       "pe": 18.2,
+       "turnover": 1.1
+      }
+     ]
+    },
+    "metadata_json": {
+     "quote": {
+      "price": 21.5,
+      "change_pct": 1.9,
+      "open": 21.0,
+      "high": 21.9,
+      "low": 20.8,
+      "prev_close": 21.1,
+      "volume": 1000000,
+      "amount": null,
+      "turnover": null,
+      "pe": null,
+      "timestamp": "2026-12-22 01:31:00"
+     },
+     "news_counts": {
+      "company": 0,
+      "industry": 0
+     },
+     "evidence_urls": [
+      "https://example.com/fictional-report"
+     ],
+     "coverage": {
+      "used_items": [
+       "章节分析：示例"
+      ],
+      "missing_items": [
+       "公司/行业新闻"
+      ],
+      "evidence_url_count": 1
+     }
+    },
+    "publish_status": "published",
+    "feishu_doc_url": "https://example.feishu.cn/docx/FICTIONAL1",
+    "created_at": "2026-12-22 01:31:00"
+   },
+   {
+    "report_id": "report-00000002",
+    "industry_name": "示例行业乙",
+    "symbol": "309999",
+    "company_name": "示例医药",
+    "title": "[示例行业乙] 示例医药 深度研究 2026-11-30",
+    "summary": "- 示例医药为虚构公司，仅用于测试。\n- 第二条示例摘要。",
+    "sections_json": [
+     {
+      "step_id": "industry_scan",
+      "title": "行业扫描",
+      "content": "## 核心结论\n\n**事实**：示例医药为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "company_selection",
+      "title": "候选公司筛选",
+      "content": "## 核心结论\n\n**事实**：示例医药为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "company_profile",
+      "title": "公司基础画像",
+      "content": "## 核心结论\n\n**事实**：示例医药为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "financial_quality",
+      "title": "财务与经营质量",
+      "content": "## 核心结论\n\n**事实**：示例医药为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "governance",
+      "title": "管理层与治理",
+      "content": "## 核心结论\n\n**事实**：示例医药为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "valuation",
+      "title": "估值与市场位置",
+      "content": "## 核心结论\n\n**估值口径：**示例医药的可比公司为虚构样本。\n\n| 指标 | 本公司 | 同业中位 |\n| --- | ---: | ---: |\n| 市盈率 | 21.5 | 18.2 |\n| 市净率 | 2.1 | 1.7 |"
+     },
+     {
+      "step_id": "risk_countercase",
+      "title": "风险与反证",
+      "content": "# 风险与反证\n\n## 核心结论\n\n- 需求回落会压低示例医药的产能利用率。\n- 毛利率约30~40%，费用率10~12%。\n\n### 反证\n\n见 https://example.com/fictional-report 。"
+     },
+     {
+      "step_id": "final_report",
+      "title": "研究结论汇总",
+      "content": "## 核心结论\n\n**事实**：示例医药为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     }
+    ],
+    "charts_json": {
+     "peer_quotes": []
+    },
+    "metadata_json": {
+     "quote": {},
+     "news_counts": {
+      "company": 0,
+      "industry": 0
+     },
+     "evidence_urls": [],
+     "coverage": {
+      "used_items": [
+       "章节分析：示例"
+      ],
+      "missing_items": [
+       "公司/行业新闻",
+       "行情快照",
+       "同业横截面"
+      ],
+      "evidence_url_count": 0
+     }
+    },
+    "publish_status": "not_published",
+    "feishu_doc_url": null,
+    "created_at": "2026-11-30 01:31:00"
+   },
+   {
+    "report_id": "report-00000003",
+    "industry_name": "示例行业甲",
+    "symbol": "609999",
+    "company_name": "示例科技",
+    "title": "[示例行业甲] 示例科技 深度研究 2026-10-15",
+    "summary": "- 示例科技为虚构公司，仅用于测试。\n- 第二条示例摘要。",
+    "sections_json": [
+     {
+      "step_id": "industry_scan",
+      "title": "行业扫描",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "company_selection",
+      "title": "候选公司筛选",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "company_profile",
+      "title": "公司基础画像",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "financial_quality",
+      "title": "财务与经营质量",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "governance",
+      "title": "管理层与治理",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     },
+     {
+      "step_id": "valuation",
+      "title": "估值与市场位置",
+      "content": "## 核心结论\n\n**估值口径：**示例科技的可比公司为虚构样本。\n\n| 指标 | 本公司 | 同业中位 |\n| --- | ---: | ---: |\n| 市盈率 | 21.5 | 18.2 |\n| 市净率 | 2.1 | 1.7 |"
+     },
+     {
+      "step_id": "risk_countercase",
+      "title": "风险与反证",
+      "content": "# 风险与反证\n\n## 核心结论\n\n- 需求回落会压低示例科技的产能利用率。\n- 毛利率约30~40%，费用率10~12%。\n\n### 反证\n\n见 https://example.com/fictional-report 。"
+     },
+     {
+      "step_id": "final_report",
+      "title": "研究结论汇总",
+      "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+     }
+    ],
+    "charts_json": {
+     "peer_quotes": []
+    },
+    "metadata_json": {
+     "quote": {},
+     "news_counts": {
+      "company": 0,
+      "industry": 0
+     },
+     "evidence_urls": []
+    },
+    "publish_status": "failed",
+    "feishu_doc_url": null,
+    "created_at": "2026-10-15 01:31:00"
+   }
+  ]
+ },
+ "report": {
+  "item": {
+   "report_id": "report-00000001",
+   "industry_name": "示例行业甲",
+   "symbol": "609999",
+   "company_name": "示例科技",
+   "title": "[示例行业甲] 示例科技 深度研究 2026-12-22",
+   "summary": "- 示例科技为虚构公司，仅用于测试。\n- 第二条示例摘要。",
+   "sections_json": [
+    {
+     "step_id": "industry_scan",
+     "title": "行业扫描",
+     "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+    },
+    {
+     "step_id": "company_selection",
+     "title": "候选公司筛选",
+     "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+    },
+    {
+     "step_id": "company_profile",
+     "title": "公司基础画像",
+     "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+    },
+    {
+     "step_id": "financial_quality",
+     "title": "财务与经营质量",
+     "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+    },
+    {
+     "step_id": "governance",
+     "title": "管理层与治理",
+     "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+    },
+    {
+     "step_id": "valuation",
+     "title": "估值与市场位置",
+     "content": "## 核心结论\n\n**估值口径：**示例科技的可比公司为虚构样本。\n\n| 指标 | 本公司 | 同业中位 |\n| --- | ---: | ---: |\n| 市盈率 | 21.5 | 18.2 |\n| 市净率 | 2.1 | 1.7 |"
+    },
+    {
+     "step_id": "risk_countercase",
+     "title": "风险与反证",
+     "content": "# 风险与反证\n\n## 核心结论\n\n- 需求回落会压低示例科技的产能利用率。\n- 毛利率约30~40%，费用率10~12%。\n\n### 反证\n\n见 https://example.com/fictional-report 。"
+    },
+    {
+     "step_id": "final_report",
+     "title": "研究结论汇总",
+     "content": "## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。"
+    }
+   ],
+   "charts_json": {
+    "peer_quotes": [
+     {
+      "symbol": "609998",
+      "name": "示例同业一",
+      "price": 10.2,
+      "change_pct": -0.8,
+      "pe": null,
+      "turnover": null
+     },
+     {
+      "symbol": "309998",
+      "name": "示例同业二",
+      "price": 33.0,
+      "change_pct": 0.0,
+      "pe": 18.2,
+      "turnover": 1.1
+     }
+    ]
+   },
+   "metadata_json": {
+    "quote": {
+     "price": 21.5,
+     "change_pct": 1.9,
+     "open": 21.0,
+     "high": 21.9,
+     "low": 20.8,
+     "prev_close": 21.1,
+     "volume": 1000000,
+     "amount": null,
+     "turnover": null,
+     "pe": null,
+     "timestamp": "2026-12-22 01:31:00"
+    },
+    "news_counts": {
+     "company": 0,
+     "industry": 0
+    },
+    "evidence_urls": [
+     "https://example.com/fictional-report"
+    ],
+    "coverage": {
+     "used_items": [
+      "章节分析：示例"
+     ],
+     "missing_items": [
+      "公司/行业新闻"
+     ],
+     "evidence_url_count": 1
+    }
+   },
+   "publish_status": "published",
+   "feishu_doc_url": "https://example.feishu.cn/docx/FICTIONAL1",
+   "created_at": "2026-12-22 01:31:00",
+   "markdown": "# [示例行业甲] 示例科技 深度研究 2026-12-22\n\n> 行业：示例行业甲\n> 公司：示例科技（609999）\n\n## 快速摘要\n- 示例科技为虚构公司，仅用于测试。\n- 第二条示例摘要。\n\n## 行业扫描\n## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。\n\n## 候选公司筛选\n## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。\n\n## 公司基础画像\n## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。\n\n## 财务与经营质量\n## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。\n\n## 管理层与治理\n## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。\n\n## 估值与市场位置\n## 核心结论\n\n**估值口径：**示例科技的可比公司为虚构样本。\n\n| 指标 | 本公司 | 同业中位 |\n| --- | ---: | ---: |\n| 市盈率 | 21.5 | 18.2 |\n| 市净率 | 2.1 | 1.7 |\n\n## 风险与反证\n# 风险与反证\n\n## 核心结论\n\n- 需求回落会压低示例科技的产能利用率。\n- 毛利率约30~40%，费用率10~12%。\n\n### 反证\n\n见 https://example.com/fictional-report 。\n\n## 研究结论汇总\n## 核心结论\n\n**事实**：示例科技为测试用虚构公司。\n\n- 第一条示例观察。\n- 第二条示例观察。\n"
+  }
+ }
+}

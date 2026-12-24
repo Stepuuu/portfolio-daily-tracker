@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  KINDS, POLL_BUSY_MS, POLL_TODAY_MS, calendarMark, columnState, dateLabel, demoJump, factChips, factDetail, factMeta,
-  factValue, itemText, pollInterval, qualityNote, refTarget, timeLabel,
+  KINDS, POLL_BUSY_MS, POLL_TODAY_MS, briefDigest, calendarMark, columnState, commonMeta, dateLabel, demoJump, detailParts, factChips,
+  factDetail, factMeta, factValue, headerQuality, itemText, noticesOf, pnlRows, pollInterval, qualityNote, refTarget, sectionWeight,
+  timeLabel, withoutLevels,
 } from '../src/features/briefs/view.ts';
+import { newPlanHref } from '../src/features/plans/link.ts';
 
 const DAY = '2026-11-17';
 const GENERATED = '2026-11-17T15:45:00+08:00';
@@ -76,7 +78,7 @@ test('each state of a column says what is going on and offers the right action',
   assert.equal(columnState(item('skipped', { state_text: '已跳过', can_run: true }), false).action, 'rerun');
 });
 
-test('values: percentages, money and counts are formatted, never computed or rounded; null is 不可用', () => {
+test('values: money and counts keep every digit, a percentage shows two places with its full value; null is 不可用', () => {
   assert.deepEqual(factValue(fact({ value: '0.52', signed: true })), { text: '+0.52%', tone: 'up', missing: false });
   assert.deepEqual(factValue(fact({ value: '-2.22' })), { text: '-2.22%', tone: null, missing: false });
   assert.deepEqual(factValue(fact({ value: '-55.00', unit: 'CNY', signed: true })), { text: '-¥55.00', tone: 'down', missing: false });
@@ -95,11 +97,13 @@ test('values: percentages, money and counts are formatted, never computed or rou
   assert.equal(factValue(notAsked).text, '不可用', 'the value position never holds a sentence');
   assert.equal(factValue(fact({ value: '10.005', unit: 'HKD' })).text, 'HK$10.005', 'the backend digits, not re-rounded');
   assert.equal(factValue(fact({ value: '54.004', unit: 'HKD', signed: true })).text, '+HK$54.004');
-  assert.equal(factValue(fact({ value: '-2.226', unit: 'pct' })).text, '-2.226%');
+  assert.deepEqual(factValue(fact({ value: '-2.226', unit: 'pct' })),
+    { text: '-2.23%', full: '-2.226%', label: '-2.23%，完整值 -2.226%', tone: null, missing: false });
+  assert.equal(factValue(fact({ value: '5', unit: 'pct' })).text, '5.00%');
+  assert.equal(factValue(fact({ value: '0.004', unit: 'pct', signed: true })).text, '+0.004%', 'what is not zero never reads as zero');
   assert.equal(factValue(fact({ value: '0.00', signed: true })).tone, 'flat');
-  // Past 8 places (a ratio that repeats): ≈ rounded to 8, the full value kept for the title and screen readers.
-  assert.deepEqual(factValue(fact({ value: '33.3333333333333', unit: 'pct' })),
-    { text: '≈33.33333333%', full: '33.3333333333333%', label: '约 33.33333333%，完整值 33.3333333333333%', tone: null, missing: false });
+  assert.deepEqual(factValue(fact({ value: '57.901495', unit: 'pct' })),
+    { text: '57.90%', full: '57.901495%', label: '57.90%，完整值 57.901495%', tone: null, missing: false });
 });
 
 test('the detail line is the backend sentence; for a null value it is the reason', () => {
@@ -108,7 +112,16 @@ test('the detail line is the backend sentence; for a null value it is the reason
   assert.equal(factDetail(fact({ value: null, text: '未查询：公告与新闻数据源只支持 A 股' })), '未查询：公告与新闻数据源只支持 A 股');
   assert.equal(factDetail(fact({ value: 3, unit: 'count', text: '3 项' })), null, 'the value already says it');
   assert.equal(factDetail(fact({ value: 0, unit: 'count', text: '没有到期的复查' })), '没有到期的复查', 'the sentence moves here');
-  assert.equal(factDetail(fact({ value: 4, unit: 'count', text: '4 笔（买入 3，卖出 1）' })), '4 笔（买入 3，卖出 1）');
+  // What stands on the right of the row is not said again on the left.
+  assert.equal(factDetail(fact({ value: 4, unit: 'count', text: '4 笔（买入 3，卖出 1）' })), '买入 3，卖出 1');
+  assert.equal(factDetail(fact({ value: 2, unit: 'count', text: '2 条；其中 1 条通知未读' })), '其中 1 条通知未读');
+  assert.equal(factDetail(fact({ value: 1, unit: 'count', text: '12 笔（买入 12）' })), '12 笔（买入 12）', 'another number');
+  assert.equal(factDetail(fact({ value: '480.00', unit: 'CNY', signed: true, text: '+¥480.00（A股 11-17 收盘）' })), 'A股 11-17 收盘');
+  assert.equal(factDetail(fact({ value: '480.00', unit: 'CNY', signed: true, text: '+¥480.00' })), null);
+  assert.equal(factDetail(fact({ value: '-90.00', unit: 'CNY', signed: true, text: '-¥90.00（-0.70%），含盘中价，收盘后会变' })), '（-0.70%），含盘中价，收盘后会变');
+  assert.equal(factDetail(fact({ value: '3584.59', unit: 'CNY', signed: true, text: '+HK$3,960.00 ≈ +¥3,584.59（香港 11-17 盘中价）' })),
+    '+HK$3,960.00 ≈ +¥3,584.59（香港 11-17 盘中价）', 'the amount in its own currency stays');
+  assert.equal(factDetail(fact({ value: '0.50', signed: true, text: '6,050.12 点 +0.50%（纽约 11-16 收盘价）' })), '6,050.12 点（纽约 11-16 收盘价）');
   assert.equal(factDetail(fact({ value: 2, unit: 'count', text: '成交 4 笔：偏离计划 2 笔' })), '成交 4 笔：偏离计划 2 笔');
   const group = fact({ value: 1, unit: 'count', text: '买入价 62 高于计划入场区间 58–61。',
     items: [{ text: '买入 示例宽基 100 股 @ 62.00：买入价 62 高于计划入场区间 58–61。' }] });
@@ -154,14 +167,17 @@ test('the quiet source line: quote source and its own time; the brief time is no
 });
 
 test('references become links only to routes that exist', () => {
-  const routes = new Set(['/', '/market', '/plans', '/ledger']);
+  const routes = new Set(['/', '/market', '/stock', '/plans', '/ledger']);
   assert.deepEqual(refTarget({ plan_id: 2, ticker: 'SHA:DEMO' }, routes), { href: '/plans?plan=2', label: '查看计划 #2' });
   assert.equal(refTarget({ plan_id: 2 }, new Set(['/'])), null);
   assert.equal(refTarget({ alert_event_id: 7, alert_rule_id: 3 }, routes), null, 'no /alerts page in this build');
   assert.deepEqual(refTarget({ alert_event_id: 7 }, new Set([...routes, '/alerts'])), { href: '/alerts', label: '查看提醒' });
-  assert.deepEqual(refTarget({ ticker: 'SHA:DEMO' }, routes, 'day_pnl_cny'), { href: '/', label: '在今日页查看' });
-  assert.deepEqual(refTarget({ ticker: 'IDX:000001' }, routes, 'index_change_pct'), { href: '/market', label: '在行情页查看' });
+  assert.deepEqual(refTarget({ ticker: 'SHA:DEMO' }, routes), { href: '/stock?ticker=SHA:DEMO', label: '查看走势和持仓' });
+  assert.equal(refTarget({ ticker: 'IDX:000001' }, routes).href, '/stock?ticker=IDX:000001');
+  assert.equal(refTarget({ ticker: null, ledger_event_id: 'e1' }, routes), null, 'a null in the payload is no reference');
+  assert.equal(refTarget({ plan_id: null, alert_rule_id: null, ticker: 'SHA:DEMO' }, routes).href, '/stock?ticker=SHA:DEMO');
   assert.equal(refTarget({ journal_id: 'j1' }, routes), null);
+  assert.deepEqual(refTarget({ journal_id: 'j 1' }, new Set(['/notes'])), { href: '/notes?note=j%201', label: '查看笔记' });
   assert.equal(refTarget(null, routes), null);
 });
 
@@ -205,4 +221,186 @@ test('the quality note names what is unknown or estimated', () => {
   assert.equal(qualityNote(brief()), null);
   assert.equal(qualityNote(brief({ quality: { level: 'incomplete', estimated: 1, unavailable: 3, text: '3 项不可用；1 项为估算' } })),
     '3 项不可用；1 项为估算');
+});
+
+// -- the digest --------------------------------------------------------------------------------------------
+
+const count = (label, value, metric, more = {}) => fact({ label, value, unit: 'count', metric, text: value === null ? '不可用：示例原因' : `${value} 项`, ...more });
+const section = (id, title, facts, more = {}) => ({ id, title, facts, ...more });
+const placed = (digest) => [
+  ...digest.sections.flatMap((part) => [...(part.lead ? [part.lead] : []), ...part.facts]),
+  ...digest.unavailable.groups.flatMap((group) => group.facts),
+  ...digest.quiet.groups.flatMap((group) => group.facts),
+];
+/** Every fact of the brief stands in exactly one place, as the same object. */
+function nothingLost(value, message) {
+  const facts = value.sections.flatMap((part) => part.facts);
+  const found = placed(briefDigest(value));
+  assert.equal(found.length, facts.length, message);
+  assert.deepEqual(new Set(found), new Set(facts), message);
+}
+
+const pnlRow = (name, account, value, more = {}) => fact({
+  label: `${name}（${account}）`, value, unit: 'CNY', signed: true, metric: 'day_pnl_cny', text: `${value}（A股 11-17 收盘）`,
+  ref: { ticker: 'SHA:DEMO', account }, status: { code: 'closed', reason: null, estimated: false }, figures: { day_pnl: value }, ...more,
+});
+const PNL = [
+  fact({ label: '今日盈亏合计', value: '-80.00', unit: 'CNY', signed: true, metric: 'day_pnl_total', figures: { day_pnl_pct: '-0.70' },
+    status: { code: 'provisional', reason: '含港股盘中价', estimated: false, provisional: true }, text: '-¥80.00（-0.70%），含盘中价，收盘后会变' }),
+  pnlRow('示例一号', '示例账户', '20.00'),
+  pnlRow('示例港股', '示例账户', '-100.00', {
+    figures: { day_pnl: '-110.47' }, fx: { currency: 'HKD', rate: '0.9052', source: 'fake', as_of: GENERATED, status: 'live', reason: null, estimated: false },
+    status: { code: 'live', reason: '香港 11-17 盘中价 15:44', estimated: false, provisional: true },
+  }),
+  pnlRow('示例二号', '示例账户', null, { text: '不可用：没有行情', status: { code: 'unavailable', reason: '没有行情', estimated: false } }),
+];
+const POST = brief({
+  kind: 'postmarket', title: '盘后简报', sections: [
+    section('trades', '今日成交', [count('今日成交', 2, 'trade_count', { text: '2 笔（买入 1，卖出 1）' }), fact({ label: '买入 示例一号', value: '100.00', unit: 'CNY', metric: 'trade_amount' })]),
+    section('plan_check', '计划核对', [count('偏离计划的成交', 0, 'deviation_trade_count'), count('未核对', 2, 'unchecked_count', { items: [{ text: '买入 示例一号' }] })]),
+    section('pnl', '今日贡献', PNL),
+    section('alerts', '今日触发的提醒', [count('今日触发', 1, 'alert_count'), fact({ label: '示例一号 止损', value: '49.95', unit: 'CNY', metric: 'alert_value', level: 'warning' })]),
+    section('levels', '越过止损或目标的持仓', [count('越过止损或目标', 0, 'levels_reached_count')]),
+    section('lessons', '待确认的教训', [count('待确认教训', null, 'lesson_count')]),
+  ],
+});
+
+test('the digest puts warnings first, folds certain zeros and what is unknown apart, and loses nothing', () => {
+  const digest = briefDigest(POST);
+  assert.deepEqual(digest.sections.map((part) => [part.section.id, part.weight]),
+    [['alerts', 'warning'], ['trades', 'content'], ['plan_check', 'content'], ['pnl', 'content']]);
+  assert.equal(digest.sections[0].lead.label, '今日触发', "the section's own count stands beside its title");
+  assert.deepEqual(digest.quiet.groups.map((group) => group.label), ['偏离计划的成交', '越过止损或目标的持仓']);
+  assert.equal(digest.quiet.count, 2);
+  assert.deepEqual(digest.unavailable.groups.map((group) => group.label), ['示例二号（示例账户）', '待确认的教训']);
+  assert.equal(digest.unavailable.count, 2);
+  nothingLost(POST);
+});
+
+test('0 and 不可用 are never in the same line, whatever a section mixes', () => {
+  const zero = { value: 0, unit: 'count' };
+  const variants = [
+    zero, { value: null, unit: 'count' }, { value: 3, unit: 'count' }, { value: null, unit: 'pct', level: 'warning' }, { value: '0.00', unit: 'pct' },
+    { value: '0.00', unit: 'CNY', signed: true }, { ...zero, level: 'warning' }, { ...zero, status: { code: 'estimated', reason: 'x', estimated: true } },
+    { ...zero, status: { code: 'provisional', reason: 'x', estimated: false, provisional: true } }, { ...zero, items: [{ text: 'x' }] },
+    { value: null, unit: 'count', status: { code: 'not_queried', reason: 'x', estimated: false } }, { value: '0', unit: 'count' },
+  ];
+  // Every pair of facts, in one section and in two, in both kinds of brief.
+  for (const kind of KINDS) {
+    for (const a of variants) {
+      for (const b of variants) {
+        const [first, second] = [fact({ ...a, label: 'a', metric: 'review_due_count' }), fact({ ...b, label: 'b' })];
+        for (const sections of [[section('s', 'S', [first, second])], [section('s', 'S', [first]), section('t', 'T', [second])]]) {
+          const value = brief({ kind, sections });
+          const digest = briefDigest(value);
+          nothingLost(value, JSON.stringify([a, b]));
+          for (const group of digest.quiet.groups) for (const item of group.facts) assert.equal(Number(item.value), 0, 'only zeros here');
+          for (const group of digest.quiet.groups) for (const item of group.facts) assert.notEqual(item.value, null, 'never an unknown among the zeros');
+          for (const group of digest.unavailable.groups) for (const item of group.facts) assert.equal(item.value, null, 'only unknowns here');
+          const open = digest.sections.flatMap((part) => [part.lead, ...part.facts]).filter(Boolean);
+          for (const item of [first, second]) if (item.level === 'warning') assert.ok(open.includes(item), 'a warning is never folded');
+          // A zero that rests on an unverified price is not "nothing to handle".
+          for (const item of [first, second]) if (item.status?.estimated || item.status?.provisional) assert.ok(open.includes(item));
+        }
+      }
+    }
+  }
+});
+
+test('what a section weighs', () => {
+  assert.equal(sectionWeight(section('s', 'S', [count('a', 0, 'm'), count('b', 1, 'm', { level: 'warning' })])), 'warning');
+  assert.equal(sectionWeight(section('s', 'S', [count('a', 1, 'm', { items: [{ text: 'x', level: 'warning' }] })])), 'warning');
+  assert.equal(sectionWeight(section('s', 'S', [count('a', null, 'm', { level: 'warning' })])), 'warning', 'an unknown can be a warning');
+  assert.equal(sectionWeight(section('s', 'S', [count('a', 0, 'm'), count('b', 1, 'm')])), 'content');
+  assert.equal(sectionWeight(section('s', 'S', [count('a', 0, 'm'), count('b', null, 'm')])), 'unavailable');
+  assert.equal(sectionWeight(section('s', 'S', [count('a', 0, 'm')])), 'zero');
+  assert.equal(sectionWeight(section('s', 'S', [])), 'zero');
+  assert.deepEqual(briefDigest(brief({ sections: [section('s', '到期复查', [])] })).quiet.groups.map((group) => group.label), ['到期复查'], 'an empty section is named');
+});
+
+test('the strip of the day after: result, trades, alerts, levels; an unknown result stays in it', () => {
+  const stats = briefDigest(POST).stats;
+  assert.deepEqual(stats.map((stat) => [stat.label, factValue(stat.fact).text, stat.sub, stat.note]), [
+    ['今日盈亏', '-¥80.00', '-0.70%', null], ['成交', '2', null, '买入 1，卖出 1'], ['触发提醒', '1', null, null], ['越过止损或目标', '0', null, null],
+  ]);
+  const unknown = brief({ kind: 'postmarket', sections: [section('pnl', '今日贡献', [fact({ value: null, unit: 'CNY', metric: 'day_pnl_total', text: '不可用：账本不可读' })])] });
+  assert.equal(factValue(briefDigest(unknown).stats[0].fact).text, '不可用');
+});
+
+test('the strip before the opening: New York, the nearest stop, alerts, reviews', () => {
+  const distance = (label, value, more = {}) => fact({ label, value, metric: 'distance_pct', ...more });
+  const value = brief({ sections: [
+    section('overnight', '隔夜与上一交易日行情', [
+      fact({ label: '纳斯达克综合指数', value: '0.56', signed: true, metric: 'index_change_pct', ref: { ticker: 'IDX:IXIC' } }),
+      fact({ label: '标普500', value: '0.50', signed: true, metric: 'index_change_pct', ref: { ticker: 'IDX:SPX' } }),
+    ]),
+    section('levels', '止损与目标距离', [
+      distance('示例一号（示例账户） 止损 54.00', '10.00'), distance('示例二号（示例账户） 目标 9.00', '1.00'),
+      distance('示例三号（示例账户） 止损 1,054.00', '9.5'), distance('示例四号 止损 7', null, { text: '不可用：没有行情' }), count('未设止损或目标', 3, 'without_levels_count'),
+    ]),
+    section('reviews', '到期复查', [count('到期复查', 0, 'review_due_count')]),
+    section('alerts', '最近触发的提醒', [count('最近触发的提醒', 1, 'recent_alert_count', { level: 'warning' })]),
+    section('pending', '待确认', [count('待确认方案', 0, 'pending_count')]),
+  ] });
+  // The distance to a stop reads as on the plans and alerts pages: signed, two places.
+  assert.deepEqual(briefDigest(value).stats.map((stat) => [stat.label, factValue(stat.fact).text, stat.note]), [
+    ['标普500', '+0.50%', null], ['距止损最近', '-9.50%', '示例三号（示例账户）'], ['触发提醒', '1', null], ['到期复查', '0', null],
+  ]);
+  const shown = (label, percent) => factValue(distance(label, percent)).text;
+  assert.deepEqual([shown('示例一号 目标 66.00', '8.55'), shown('示例一号 目标 66.00', '-0.2'), shown('示例一号 止损 54.00', '-1.31'), shown('示例一号 止损 54.00', '0')],
+    ['+8.55%', '已达到目标', '已触及止损', '已触及止损']);
+  assert.equal(factValue(distance('示例一号 止损 54.00', '11.18')).tone, null, 'a distance is not a gain or a loss');
+  nothingLost(value);
+  // No quote for any index and no stop anywhere: the strip shows what is known, the unavailable line the rest.
+  const bare = brief({ sections: value.sections.map((part) => ({ ...part, facts: part.facts.filter((item) => item.metric !== 'distance_pct')
+    .map((item) => (item.metric === 'index_change_pct' ? { ...item, value: null } : item)) })) });
+  assert.deepEqual(briefDigest(bare).stats.map((stat) => stat.label), ['未设止损或目标', '触发提醒', '到期复查', '待确认方案']);
+  assert.equal(briefDigest(bare).unavailable.count, 2);
+});
+
+test('今日贡献 lists the largest result first, with its account, its own currency and its marks', () => {
+  const rows = pnlRows(briefDigest(POST).sections.find((part) => part.section.id === 'pnl').facts, DAY, new Set(['/stock']));
+  assert.deepEqual(rows.map((row) => [row.name, row.account, row.value.text, row.native, row.marks.map((mark) => mark.label), row.size]), [
+    ['示例港股', '示例账户', '-¥100.00', '-HK$110.47', ['盘中价'], -100], ['示例一号', '示例账户', '+¥20.00', null, [], 20],
+  ]);
+  assert.equal(rows[0].href, '/stock?ticker=SHA:DEMO');
+});
+
+test('a holding without a stop or target leads to its plan, by account', () => {
+  const bare = count('未设止损或目标', 3, 'without_levels_count', { items: [
+    { text: '示例一号（示例账户）（SHA:DEMO）', ref: { ticker: 'SHA:DEMO', account: '示例账户' } },
+    { text: '示例类股（NYSE:DEMO.B）', ref: { ticker: 'NYSE:DEMO.B', account: null } },
+    { text: '示例二号（示例账户）（SHA:DEMO2）', ref: { ticker: 'SHA:DEMO2', account: '示例账户' } }, { text: '没有代码' },
+  ] });
+  const groups = withoutLevels(bare);
+  assert.deepEqual(groups.map((group) => [group.account, group.items.map((item) => item.name)]), [['示例账户', ['示例一号', '示例二号']], [null, ['示例类股']]]);
+  const link = new URL(groups[0].items[0].href, 'http://app.invalid');
+  assert.deepEqual([link.pathname, link.searchParams.get('new'), link.searchParams.get('account')], ['/plans', 'SHA:DEMO', '示例账户']);
+  assert.equal(groups[1].items[0].href, '/plans?new=NYSE:DEMO.B');
+  assert.equal(new URL(newPlanHref('SHA:DEMO', 'A&B 账户'), 'http://app.invalid').searchParams.get('account'), 'A&B 账户');
+});
+
+test('an alert of several lines: the first line and whether it was read, the rest on request', () => {
+  assert.deepEqual(detailParts('11-16 10:42 示例一号约占组合 57.90%。\n行情来源：fake。\n这只是提醒。（通知未读；仍处于触发状态）'),
+    { first: '11-16 10:42 示例一号约占组合 57.90%。', note: '通知未读；仍处于触发状态', more: '行情来源：fake。\n这只是提醒。' });
+  assert.deepEqual(detailParts('一句话（没有别的）'), { first: '一句话（没有别的）', note: null, more: null });
+  assert.deepEqual(detailParts('第一行\n第二行'), { first: '第一行', note: null, more: '第二行' });
+});
+
+test('a source all rows share is said once; the quality chip leaves out what the unavailable line counts', () => {
+  const ledger = (label) => fact({ label, source: '账本（版本 7）' });
+  assert.equal(commonMeta([ledger('a'), ledger('b')], GENERATED, DAY), '账本（版本 7）');
+  assert.equal(commonMeta([ledger('a'), fact()], GENERATED, DAY), null);
+  assert.equal(commonMeta([], GENERATED, DAY), null);
+  const mixed = { ...POST, quality: { level: 'incomplete', estimated: 1, unavailable: 2, text: '2 项不可用；1 项为估算' } };
+  assert.equal(headerQuality(mixed, briefDigest(mixed)), '1 项为估算');
+  assert.equal(headerQuality({ ...mixed, quality: { ...mixed.quality, text: '3 项不可用' } }, briefDigest(mixed)), '3 项不可用', 'one more than the line counts: said');
+  assert.equal(headerQuality(POST, briefDigest(POST)), null);
+});
+
+test('a hint about dates goes behind 口径; a snapshot that did not run or failed stays in the open', () => {
+  const { shown, method } = noticesOf({ notices: [
+    { kind: 'close_snapshot', text: 'a', status: 'failed' }, { kind: 'exchange_local_dates', text: 'b' }, { kind: 'calendar', text: 'c' }, { kind: 'something_new', text: 'd' },
+  ] });
+  assert.deepEqual([shown.map((notice) => notice.text), method.map((notice) => notice.text)], [['a', 'c', 'd'], ['b']]);
 });

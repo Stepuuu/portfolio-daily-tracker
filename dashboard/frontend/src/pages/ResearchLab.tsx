@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
-  Beaker,
-  BookOpen,
   Check,
   Database,
   History,
@@ -26,7 +24,8 @@ import {
   type LabRun,
 } from "@/services/lab";
 import { getApiErrorMessage } from "@/services/api";
-import { cx } from "@/components/ui";
+import { templateName } from "@/features/lab/names";
+import { Page, PageHeader, ScrollBox, cx } from "@/components/ui";
 import LabConnections from "@/components/lab/LabConnections";
 import LabParameters from "@/components/lab/LabParameters";
 import DataImport from "@/components/lab/LabDataImport";
@@ -40,11 +39,13 @@ import {
   dateTime,
   Failure,
   Field,
-  inputClass,
+  Input,
   Loading,
   Panel,
   primaryClass,
+  Select,
   Status,
+  Textarea,
 } from "@/components/lab/LabUi";
 
 const STORAGE = "portfolio-research-draft-v1";
@@ -136,14 +137,20 @@ const stages: Record<string, string> = {
   cancelled: "已取消",
 };
 
+type View = "work" | "history" | "learn" | "connections";
+const VIEWS: { id: View; label: string }[] = [
+  { id: "work", label: "研究实验" },
+  { id: "history", label: "实验记录" },
+  { id: "learn", label: "方法与学习" },
+  { id: "connections", label: "接入与安排" },
+];
+
 export default function ResearchLab() {
   const client = useQueryClient();
   const [search, setSearch] = useSearchParams();
   const selectedId = search.get("run") || "";
   const [draft, setDraft] = useState<LabRequest>(loadDraft);
-  const [view, setView] = useState<
-    "work" | "history" | "learn" | "connections"
-  >("work");
+  const [view, setView] = useState<View>("work");
   const [showData, setShowData] = useState(false),
     [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState(""),
@@ -175,7 +182,6 @@ export default function ResearchLab() {
     enabled: !!selectedId,
     refetchInterval: (q) =>
       isActiveRun(q.state.data) || q.state.status === "error" ? 2500 : false,
-    retry: 2,
   });
   const data = datasets.data?.find((d) => d.id === draft.dataset_id);
   const template = templates.data?.find((t) => t.id === draft.template_id);
@@ -269,43 +275,16 @@ export default function ResearchLab() {
     (draft.mode === "manual" ||
       !!connections.data?.find((c) => c.id === draft.connection_id));
   return (
-    <div className="mx-auto max-w-[1560px] space-y-5 text-fg">
-      <header className="flex flex-wrap items-end justify-between gap-5 border-b border-line pb-6 pt-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-page text-fg">
-            <Beaker size={20} className="text-fg-3" aria-hidden />
-            股票研究工作台
-          </h1>
-          <p className="mt-1 max-w-2xl text-body text-fg-2">
-            把一个问题变成可检查的实验。手动探索，或让 Agent
-            完成规划、验证与复盘。
-          </p>
-        </div>
-        <Link className={buttonClass} to="/backtest">
-          经典回测工具
-          <ArrowRight size={14} />
-        </Link>
-      </header>
-      <nav aria-label="研究工作台视图" className="flex flex-wrap gap-2">
-        {(
-          [
-            { id: "work", label: "研究实验", icon: Beaker },
-            { id: "history", label: "实验记录", icon: History },
-            { id: "learn", label: "方法与学习", icon: BookOpen },
-            { id: "connections", label: "接入与安排", icon: Settings2 },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            className={cx(buttonClass, view === t.id && "border-accent/50 bg-accent/10 text-accent hover:bg-accent/15")}
-            aria-current={view === t.id ? "page" : undefined}
-            onClick={() => setView(t.id)}
-          >
-            <t.icon size={15} />
-            {t.label}
-          </button>
-        ))}
-      </nav>
+    <Page>
+      <PageHeader
+        title="股票研究工作台"
+        titleShown={false}
+        description="把一个问题变成可检查的实验：自己设定，或让模型规划、验证和复盘。"
+        tabs={VIEWS}
+        tab={view}
+        onTabChange={(id) => setView(id as View)}
+        tabsLabel="研究工作台视图"
+      />
       {error && <Failure message={error} />}
       {notice && (
         <p
@@ -346,7 +325,7 @@ export default function ResearchLab() {
                       className={`rounded-lg border p-3 text-left ${draft.mode === mode ? "border-accent/50 bg-accent/10" : "border-line bg-bg"}`}
                     >
                       <span className="block text-body font-medium">
-                        {mode === "manual" ? "手动实验" : "Agent 自动研究"}
+                        {mode === "manual" ? "手动实验" : "模型自动研究"}
                       </span>
                       <span className="mt-1 block text-caption leading-5 text-fg-3">
                         {mode === "manual"
@@ -357,8 +336,7 @@ export default function ResearchLab() {
                   ))}
                 </div>
                 <Field label="想研究的问题">
-                  <textarea
-                    className={`${inputClass} resize-y leading-6`}
+                  <Textarea
                     rows={3}
                     required
                     minLength={4}
@@ -370,8 +348,7 @@ export default function ResearchLab() {
                   />
                 </Field>
                 <Field label="研究数据">
-                  <select
-                    className={inputClass}
+                  <Select
                     required
                     value={draft.dataset_id}
                     onChange={(e) => {
@@ -392,7 +369,7 @@ export default function ResearchLab() {
                         {ds.synthetic ? " · 演示" : ""}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
                 {datasets.isError && (
                   <Failure
@@ -410,11 +387,11 @@ export default function ResearchLab() {
                       {data.start} → {data.end}
                     </p>
                     <p>
-                      {data.rows.toLocaleString()} 行 · {data.source}
-                      {data.synthetic && (
-                        <span className="ml-2 text-warn">
-                          合成演示，仅供学习
-                        </span>
+                      {data.rows.toLocaleString()} 行 ·{" "}
+                      {data.synthetic ? (
+                        <span className="text-warn">合成演示，仅供学习</span>
+                      ) : (
+                        data.source
                       )}
                     </p>
                   </div>
@@ -424,15 +401,14 @@ export default function ResearchLab() {
                     label="研究市场"
                     help="按标的代码推测，请核对；多市场数据建议分别研究。"
                   >
-                    <select
-                      className={inputClass}
+                    <Select
                       value={draft.params.market}
                       onChange={(e) => param("market", e.target.value)}
                     >
                       <option value="a_share">A 股</option>
                       <option value="hk">港股</option>
                       <option value="us">美股</option>
-                    </select>
+                    </Select>
                   </Field>
                 )}
                 <button
@@ -444,8 +420,7 @@ export default function ResearchLab() {
                   {showData ? "收起数据导入" : "添加股票行情 / CSV"}
                 </button>
                 <Field label="研究模板">
-                  <select
-                    className={inputClass}
+                  <Select
                     value={draft.template_id}
                     onChange={(e) => {
                       const t = templates.data?.find(
@@ -467,7 +442,7 @@ export default function ResearchLab() {
                         {t.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
                 {templates.isError && (
                   <Failure
@@ -483,8 +458,7 @@ export default function ResearchLab() {
                 {builtin && (
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="历史回看（交易日）">
-                      <input
-                        className={inputClass}
+                      <Input
                         type="number"
                         min={5}
                         max={120}
@@ -496,8 +470,7 @@ export default function ResearchLab() {
                       />
                     </Field>
                     <Field label="预测期（交易日）">
-                      <input
-                        className={inputClass}
+                      <Input
                         type="number"
                         min={1}
                         max={30}
@@ -520,9 +493,8 @@ export default function ResearchLab() {
                 )}
                 {draft.mode === "agent" && (
                   <div className="space-y-3 rounded-lg border border-line p-3">
-                    <Field label="Agent 模型连接">
-                      <select
-                        className={inputClass}
+                    <Field label="模型连接">
+                      <Select
                         required
                         value={draft.connection_id || ""}
                         onChange={(e) =>
@@ -538,7 +510,7 @@ export default function ResearchLab() {
                             {c.name}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </Field>
                     <button
                       type="button"
@@ -549,8 +521,7 @@ export default function ResearchLab() {
                     </button>
                     <div className="grid grid-cols-2 gap-3">
                       <Field label="最多实验次数">
-                        <input
-                          className={inputClass}
+                        <Input
                           type="number"
                           required
                           min={1}
@@ -565,8 +536,7 @@ export default function ResearchLab() {
                         />
                       </Field>
                       <Field label="总时限（秒）">
-                        <input
-                          className={inputClass}
+                        <Input
                           type="number"
                           required
                           min={30}
@@ -589,7 +559,7 @@ export default function ResearchLab() {
                 {builtin && (
                   <button
                     type="button"
-                    className="flex items-center gap-2 text-caption text-fg-3"
+                    className="flex items-center gap-2 text-caption text-fg-3 coarse:min-h-10"
                     aria-expanded={advanced}
                     onClick={() => setAdvanced(!advanced)}
                   >
@@ -637,8 +607,7 @@ export default function ResearchLab() {
                       },
                     ].map((p) => (
                       <Field key={p.key} label={p.label}>
-                        <input
-                          className={inputClass}
+                        <Input
                           type="number"
                           required
                           min={p.min}
@@ -655,15 +624,14 @@ export default function ResearchLab() {
                       </Field>
                     ))}
                     <Field label="数据复权声明">
-                      <select
-                        className={inputClass}
+                      <Select
                         value={draft.params.adjustment}
                         onChange={(e) => param("adjustment", e.target.value)}
                       >
                         <option value="qfq">前复权</option>
                         <option value="hfq">后复权</option>
                         <option value="none">不复权</option>
-                      </select>
+                      </Select>
                     </Field>
                     <p className="col-span-2 text-caption leading-6 text-fg-3">
                       1 个基点 = 0.01%。测试集至少保留
@@ -738,15 +706,43 @@ export default function ResearchLab() {
                     </div>
                   ))}
                 </div>
-                {runs.data?.[0] && (
+              </Panel>
+            )}
+            {!selectedId && !!runs.data?.length && (
+              <Panel
+                title="最近的实验"
+                action={
                   <button
                     className={buttonClass}
-                    onClick={() => selectRun(runs.data![0].id)}
+                    onClick={() => setView("history")}
                   >
                     <History size={15} />
-                    继续查看最近的实验
+                    全部记录
                   </button>
-                )}
+                }
+              >
+                <ul className="divide-y divide-line">
+                  {runs.data.slice(0, 5).map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex items-center justify-between gap-3 py-2"
+                    >
+                      <button
+                        className="min-w-0 flex-1 rounded-sm text-left hover:text-accent"
+                        onClick={() => selectRun(r.id)}
+                      >
+                        <span className="block break-words text-body">
+                          {r.request.objective}
+                        </span>
+                        <span className="block text-caption text-fg-3">
+                          {dateTime(r.created_at)} ·{" "}
+                          {templateName(r.request.template_id, templates.data)}
+                        </span>
+                      </button>
+                      <Status value={r.status} />
+                    </li>
+                  ))}
+                </ul>
               </Panel>
             )}
             {selectedId && selected.isPending && (
@@ -761,7 +757,7 @@ export default function ResearchLab() {
             {run && (
               <Panel
                 title={run.request.objective}
-                detail={`${run.request.mode === "agent" ? "Agent 自动研究" : "手动实验"} · ${dateTime(run.created_at)}`}
+                detail={`${run.request.mode === "agent" ? "模型自动研究" : "手动实验"} · ${dateTime(run.created_at)}`}
                 action={<Status value={run.status} />}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -822,31 +818,29 @@ export default function ResearchLab() {
                     <Failure message={run.error} />
                   </div>
                 )}
-                <ol
-                  aria-label="研究进度事件"
-                  aria-live="polite"
-                  className="mt-5 max-h-72 space-y-3 overflow-y-auto border-t border-line pt-4"
-                >
-                  {run.events?.map((event) => (
-                    <li
-                      key={event.seq}
-                      className="flex gap-3 text-caption leading-6"
-                    >
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-fg-3" />
-                      <span className="shrink-0 tabular-nums text-fg-3">
-                        {dateTime(event.created_at)}
-                      </span>
-                      <span className="min-w-0 break-words text-fg-2">
-                        {event.message}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                <ScrollBox label="研究进度，可上下滚动" className="mt-5 max-h-72 border-t border-line pt-4">
+                  <ol aria-label="研究进度事件" aria-live="polite" className="space-y-3">
+                    {run.events?.map((event) => (
+                      <li
+                        key={event.seq}
+                        className="flex gap-3 text-caption leading-6"
+                      >
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-fg-3" />
+                        <span className="shrink-0 tabular-nums text-fg-3">
+                          {dateTime(event.created_at)}
+                        </span>
+                        <span className="min-w-0 break-words text-fg-2">
+                          {event.message}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </ScrollBox>
               </Panel>
             )}
             {hypotheses.length > 0 && (
               <Panel
-                title="Agent 的研究假设"
+                title="模型的研究假设"
                 detail="根据当前问题形成假设，再使用实验结果检验。"
               >
                 <div className="space-y-3">
@@ -907,8 +901,8 @@ export default function ResearchLab() {
                     </h3>
                     <p className="mt-2 text-caption text-fg-3">
                       {dateTime(r.created_at)} ·{" "}
-                      {r.request.mode === "agent" ? "Agent" : "手动"} ·{" "}
-                      {r.request.template_id}
+                      {r.request.mode === "agent" ? "模型自动研究" : "手动实验"} ·{" "}
+                      {templateName(r.request.template_id, templates.data)}
                     </p>
                   </button>
                   <Status value={r.status} />
@@ -1010,6 +1004,6 @@ export default function ResearchLab() {
           <Schedules draft={draft} canRefresh={Boolean(data?.selection)} />
         </div>
       )}
-    </div>
+    </Page>
   );
 }

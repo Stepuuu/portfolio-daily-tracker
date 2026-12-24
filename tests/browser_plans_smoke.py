@@ -8,7 +8,8 @@ and the table; 按计划买入 opens the entry with the plan's id; rules and tra
 不可用; Today shows the chip and it opens the drawer, and says 计划 不可用 when the plans cannot be read; an
 edit made against an old version of the plan is refused and lists what changed, a fresh edit sends only
 the changed field with the version, and a plan due for review is listed in Today's 今日事项; a second
-active plan for the same ticker shows the backend's 409 message on the form and keeps the draft, whose row
+active plan for the same ticker shows the backend's 409 message on the form and keeps the draft (a note or a plan
+whose answer is lost is stored once and never said to have failed), whose row
 shows the market block, the name and 未填写 for its loss; ending the plan needs a reason and leaves it
 read-only; /plans?ticker= shows one listing's plans; focus returns to the opener after Esc; 390 px has no
 sideways scrolling, even with a long unbroken thesis in the drawer; demo mode lists the plans and disables
@@ -16,6 +17,7 @@ every write with its reason. No page errors.
 Set TRACKER_SCREENSHOT_DIR to keep screenshots.
 """
 from contextlib import ExitStack
+from datetime import date, timedelta
 from decimal import Decimal
 import json
 import os
@@ -26,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import quote
 import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
@@ -170,6 +173,41 @@ with ExitStack() as stack:
         expect(page.get_by_text("还没有交易计划")).to_be_visible(timeout=60000)
         expect(page.get_by_role("navigation", name="计划与复盘").get_by_role("link", name="计划")).to_have_attribute("aria-current", "page")
         shot(page, "plans-empty.png")
+        # It lists what is held, the heaviest first, each with 写计划: the form then has the ticker, the account and the
+        # quantity, and nothing is saved by opening it.
+        created = []
+        page.on("request", lambda request: created.append(request.url)
+                if request.method != "GET" and "/api/plans" in request.url else None)
+        unplanned = page.get_by_role("table", name="没有计划的持仓")
+        expect(unplanned.locator("tbody tr").first).to_contain_text("DEMO")
+        weights = [Decimal(cell.split("%")[0].replace("估算", "").strip())
+                   for cell in unplanned.locator("tbody tr td:nth-child(2)").all_inner_texts()]
+        assert weights == sorted(weights, reverse=True) and len(weights) >= 2, weights
+        new = page.get_by_role("dialog", name="新建交易计划")
+
+        def prefilled():
+            expect(new).to_be_visible()
+            expect(new.get_by_label("标的")).to_have_value("SHA:DEMO")
+            expect(new.get_by_label("账户")).to_have_value("长期账户")
+            expect(new.get_by_role("radio", name="计划股数")).to_be_checked()
+            expect(new.get_by_role("textbox", name="计划股数")).to_have_value("1000")
+            for field in ("为什么买", "什么情况说明我错了", "止损", "目标", "入场下限", "入场上限"):
+                expect(new.get_by_label(field)).to_have_value("")
+            page.keyboard.press("Escape")
+            page.keyboard.press("Escape")
+            expect(new).to_be_hidden()
+
+        unplanned.locator("tbody tr").filter(has=page.locator("a[href='/stock?ticker=SHA:DEMO']")).get_by_role(
+            "button", name=re.compile("写计划$")).click()
+        prefilled()
+        # The same through the address other pages link to; it is then plain again, so a reload opens no form.
+        page.goto(url + "/plans?new=SHA:DEMO&account=" + quote("长期账户"))
+        prefilled()
+        expect(page).to_have_url(f"{url}/plans")
+        page.goto(url + "/plans?new=not-a-ticker")
+        expect(page.get_by_text("链接里的代码不正确，没有打开计划表单。")).to_be_visible(timeout=30000)
+        expect(new).to_have_count(0)
+        assert created == [] and page.request.get(url + "/api/plans?status=all").json()["items"] == [], created
         results["empty"] = "passed"
 
         # -- a draft with a planned quantity, saved and enabled; the alert rules are listed -----------
@@ -266,12 +304,18 @@ with ExitStack() as stack:
         assert stop_cell.evaluate("node => getComputedStyle(node).textAlign") == "right"
         assert "tabular-nums" in stop_cell.evaluate("node => getComputedStyle(node).fontVariantNumeric")
         shot(page, "plans-table.png")
-        row.focus()
+        # The name is a button that opens the plan (the row itself is no tab stop); the code leads to the stock.
+        opener = row.get_by_role("button", name="示例宽基")
+        opener.focus()
         page.keyboard.press("Enter")
         expect(drawer).to_be_visible()
         page.keyboard.press("Escape")
         expect(drawer).to_be_hidden()
-        assert row.evaluate("node => node === document.activeElement"), "focus returns to the row that opened the drawer"
+        assert opener.evaluate("node => node === document.activeElement"), "focus returns to the name that opened the drawer"
+        expect(row.get_by_role("link", name="SHA:DEMO")).to_have_attribute("href", "/stock?ticker=SHA:DEMO")
+        # The planned holding has left the list of those without a plan; the others stay.
+        expect(page.get_by_role("table", name="没有计划的持仓").locator("a[href='/stock?ticker=SHA:DEMO']")).to_have_count(0)
+        expect(page.get_by_role("table", name="没有计划的持仓").locator("tbody tr").first).to_be_visible()
         # Rules or linked trades the backend could not read are 不可用 with its reason, never "none".
         def unreadable(route):
             if route.request.method != "GET":
@@ -386,6 +430,13 @@ with ExitStack() as stack:
         page.get_by_role("button", name="新建计划").first.click()
         dialog = page.get_by_role("dialog", name="新建交易计划")
         fill_plan(page, dialog, "再买一笔")
+        # Escape does not throw a filled plan away: it asks, and going on keeps every field.
+        page.keyboard.press("Escape")
+        expect(dialog.get_by_text("放弃已填内容？")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(dialog.get_by_text("放弃已填内容？")).to_have_count(0)
+        expect(dialog.get_by_label("为什么买")).to_have_value("再买一笔")
+        expect(dialog.get_by_label("目标")).to_have_value("66")
         dialog.get_by_role("button", name="保存并启用").click()
         alert = dialog.get_by_role("alert")
         expect(alert).to_contain_text("已保存为草稿，但没有启用")
@@ -438,7 +489,125 @@ with ExitStack() as stack:
         expect(page).to_have_url(re.compile(r".*/plans$"))
         results["listing"] = "passed"
 
+        # -- notes: the form is the page while there is none; then the list comes first ------------------------------
+        page.goto(url + "/notes")
+        review_on = page.get_by_label("计划复查日期")
+        today = page.request.get(url + "/api/ledger/calendar").json()["today"]
+        expect(review_on).to_have_value((date.fromisoformat(today) + timedelta(days=30)).isoformat(), timeout=30000)
+        page.get_by_label("标的").fill("SHA:DEMO")
+        page.keyboard.press("Escape")
+        page.get_by_label("投资逻辑 / 本次复盘结论").fill("示例判断：第一条。")
+        page.get_by_label("什么情况说明判断失效？").fill("示例条件：放量跌破 54。")
+        page.get_by_role("button", name="保存笔记").click()
+        notes = page.get_by_role("region", name="研究笔记")
+        expect(notes).to_contain_text("示例判断：第一条。")
+        expect(page.get_by_label("投资逻辑 / 本次复盘结论")).to_have_count(0)
+        expect(notes.get_by_role("link", name="示例宽基")).to_have_attribute("href", "/stock?ticker=SHA:DEMO")
+        for index in range(2, 15):
+            answer = page.request.post(url + "/api/ledger/journal", data={
+                "ticker": "SHA:DEMO", "thesis": f"示例判断：第 {index} 条。\n" * 4, "invalidation": "示例条件", "review_on": "2027-01-04"})
+            assert answer.ok, answer.text()
+        page.reload()
+        expect(notes.get_by_role("listitem")).to_have_count(14)
+        # What was typed stays when the form is closed; nothing is saved by that.
+        page.get_by_role("button", name="写笔记").click()
+        form = page.get_by_role("dialog", name="写给未来的自己")
+        form.get_by_label("什么情况说明判断失效？").fill("还没写完")
+        shot(page, "notes-form.png")
+        form.get_by_role("button", name="取消", exact=True).click()
+        expect(form).to_be_hidden()
+        page.get_by_role("button", name="写笔记").click()
+        expect(form.get_by_label("什么情况说明判断失效？")).to_have_value("还没写完")
+        page.keyboard.press("Escape")
+        entries = page.request.get(url + "/api/ledger/journal").json()["entries"]
+        assert len(entries) == 14, len(entries)
+        # /notes?note= brings that note to the top of the page; an unknown one says so.
+        first = next(entry for entry in entries if entry["thesis"].startswith("示例判断：第一条"))
+        middle = entries[7]
+        for wanted in (middle, first):
+            page.goto(url + f"/notes?note={wanted['id']}")
+            note = page.locator(f"[data-note='{wanted['id']}']")
+            expect(note).to_be_focused(timeout=30000)
+            expect(note).to_be_in_viewport()
+        page.goto(url + f"/notes?note={middle['id']}")
+        expect(page).to_have_url(f"{url}/notes")
+        top = page.evaluate("id => document.querySelector(`[data-note='${id}']`).getBoundingClientRect().top - document.getElementById('main').getBoundingClientRect().top", middle["id"])
+        assert 0 <= top <= 40, top
+        shot(page, "notes-list.png")
+        page.goto(url + "/notes?note=missing")
+        expect(page.get_by_text("没有找到这条笔记", exact=False)).to_be_visible(timeout=30000)
+        results["notes"] = "passed"
+
+        # -- a save whose answer is lost is looked up, never said to have failed and never stored twice --------------
+        def lose_answer(route):
+            """The request reaches the backend; its answer never reaches the page."""
+            if route.request.method == "POST":
+                route.fetch()
+                route.abort()
+            else:
+                route.continue_()
+
+        def lose_request(route):
+            """Nothing reaches the backend and nothing comes back."""
+            route.abort() if route.request.method == "POST" else route.continue_()
+
+        def stored_notes(thesis):
+            return [entry for entry in page.request.get(url + "/api/ledger/journal").json()["entries"] if entry["thesis"] == thesis]
+
+        def write_note(thesis):
+            page.get_by_role("button", name="写笔记").click()
+            form.get_by_label("标的").fill("SHA:DEMO")
+            form.get_by_label("投资逻辑 / 本次复盘结论").fill(thesis)
+            form.get_by_label("什么情况说明判断失效？").fill("示例条件：放量跌破 54。")
+            form.get_by_role("button", name="保存笔记").click()
+
+        lost = ["ERR_FAILED", "Network Error", "网络"]
+        expected.extend(lost)
+        journal = re.compile(r".*/api/ledger/journal$")
+        page.goto(url + "/notes")
+        page.route(journal, lose_answer)
+        write_note("示例判断：回答丢失。")
+        expect(form).to_be_hidden(timeout=15000)
+        expect(page.get_by_text("笔记已保存")).to_be_visible()
+        expect(page.get_by_text("没有保存")).to_have_count(0)
+        assert len(stored_notes("示例判断：回答丢失。")) == 1, stored_notes("示例判断：回答丢失。")
+        page.unroute(journal, lose_answer)
+        # The request itself was lost: the outcome is unknown, and the second press stores the note once.
+        page.route(journal, lose_request)
+        write_note("示例判断：请求丢失。")
+        expect(form.get_by_text("正在核对是否已经存入", exact=False)).to_be_visible()
+        expect(form.get_by_text("结果未知")).to_be_visible(timeout=20000)
+        expect(form.get_by_text("没有保存")).to_have_count(0)
+        shot(page, "notes-unknown.png")
+        page.unroute(journal, lose_request)
+        assert stored_notes("示例判断：请求丢失。") == []
+        form.get_by_role("button", name="保存笔记").click()
+        expect(form).to_be_hidden(timeout=15000)
+        assert len(stored_notes("示例判断：请求丢失。")) == 1
+        # Both for a plan; the draft that was stored without an answer is the one 保存并启用 goes on with.
+        page.goto(url + "/plans")
+        page.get_by_role("button", name="新建计划").first.click()
+        dialog = page.get_by_role("dialog", name="新建交易计划")
+        fill_plan(page, dialog, "回答丢失的计划")
+        dialog.get_by_label("标的").fill("NASDAQ:DEMO")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_visible()
+        plans = re.compile(r".*/api/plans$")
+        page.route(plans, lose_answer)
+        dialog.get_by_role("button", name="保存草稿").click()
+        drawer = page.get_by_role("dialog", name="NASDAQ:DEMO", exact=False)
+        expect(drawer).to_be_visible(timeout=20000)
+        expect(page.get_by_text("计划已保存为草稿")).to_be_visible()
+        page.unroute(plans, lose_answer)
+        same = [item for item in page.request.get(url + "/api/plans?status=all").json()["items"] if item["thesis"] == "回答丢失的计划"]
+        assert [item["status"] for item in same] == ["draft"], same
+        assert page.request.post(url + f"/api/plans/{same[0]['id']}/cancel", data={}).ok   # the later checks want the listing without a plan
+        page.keyboard.press("Escape")
+        del expected[-len(lost):]
+        results["lost_answers"] = "passed"
+
         # -- a laptop and a phone: no sideways scrolling ----------------------------------------------------
+        page.goto(url + "/plans")
         page.get_by_role("radio", name="全部").click()
         page.set_viewport_size({"width": 1100, "height": 800})
         page.wait_for_timeout(300)
@@ -489,12 +658,17 @@ with ExitStack() as stack:
         expect(page.get_by_text("数据为虚构，只读")).to_be_visible(timeout=30000)
         page.get_by_role("radio", name="全部").click()
         table = page.get_by_role("table", name="交易计划")
-        expect(table.locator("tbody tr")).to_have_count(2)
+        expect(table.locator("tbody tr")).to_have_count(3)   # the two above and the cancelled one of the lost answer
         new = page.get_by_role("button", name="新建计划").first
         expect(new).to_have_attribute("aria-disabled", "true")
         assert page.locator(f"[id='{new.get_attribute('aria-describedby')}']").text_content() == "演示模式只读"
         new.click(force=True)
         expect(page.get_by_role("dialog", name="新建交易计划")).to_have_count(0)
+        # The address that starts a plan says why it does not here, and opens no form.
+        page.goto(url + "/plans?new=NASDAQ:DEMO")
+        expect(page.get_by_text("演示模式只读：不能新建计划。")).to_be_visible(timeout=30000)
+        expect(page.get_by_role("dialog", name="新建交易计划")).to_have_count(0)
+        expect(page.get_by_role("table", name="没有计划的持仓").get_by_role("button", name=re.compile("写计划$")).first).to_have_attribute("aria-disabled", "true")
         page.get_by_role("radio", name="草稿").click()
         table.locator("tbody tr").first.click()
         drawer = page.get_by_role("dialog", name="SHA:DEMO", exact=False)

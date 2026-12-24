@@ -1,10 +1,11 @@
-// 快速回测's form: 标的 → 方法 (one sentence each, its numbers editable) → 区间 → the assumptions in one
-// line with 修改 → 开始回测. 高级设置 holds 本金, 佣金 (commission only; taxes are added by date), 滑点, 每手,
-// 复权 and the index to compare with; empty fields keep the market's defaults from GET /defaults.
+// 快速回测's form: 标的 → 方法 (a row each; the chosen one opens with its sentence and its numbers) → 区间 → the
+// assumptions behind 默认假设 and 修改 → 开始回测, always on screen. 高级设置 holds 本金, 佣金 (commission only; taxes
+// are added by date), 滑点, 每手, 复权, 预热 and the index to compare with; empty fields keep the market's defaults
+// from GET /defaults.
 import { useId, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Play } from 'lucide-react'
 import {
-  Button, Checkbox, DateInput, Field, InlineAlert, Input, MoneyInput, NumberInput, SegmentedControl, Select, cx, focusRing,
+  Button, Checkbox, DateInput, Field, InlineAlert, Input, MethodNote, MoneyInput, NumberInput, SegmentedControl, Select, cx, focusRing,
 } from '@/components/ui'
 import { TickerInput } from '@/components/inputs/TickerInput'
 import { fmtMoney } from '@/lib/format'
@@ -12,7 +13,8 @@ import {
   PERIODS, changedSettings, feeDefaultsLine, fractionToPercentText, isDateParam, methodParams, paramHint, paramUnit, periodRange,
   type FieldErrors, type FormState, type Method, type PeriodPreset,
 } from '@/features/backtest/model'
-import type { Preset, StrategyInfo } from '@/features/backtest/types'
+import type { Preset, PresetParam, StrategyInfo } from '@/features/backtest/types'
+import { FormShell } from './FormShell'
 import { useDefaults } from './hooks'
 
 export interface QuickFormProps {
@@ -32,25 +34,38 @@ export interface QuickFormProps {
   today: string
   running: boolean
   onRun: () => void
+  /** 一个方法 / 几种方法一起比, on top of the form. */
+  mode: ReactNode
+  /** The names of the holdings, for the folded form's line. */
+  names: Map<string, string>
+  folded: boolean
+  onFold: (folded: boolean) => void
 }
 
-function MethodCard({ name, summary, checked, onSelect, group }: {
-  name: string; summary: string; checked: boolean; onSelect: () => void; group: string
+/** One method: a row, and under the chosen one its sentence and its numbers. */
+function MethodRow({ name, summary, checked, onSelect, group, children }: {
+  name: string; summary: string; checked: boolean; onSelect: () => void; group: string; children?: ReactNode
 }) {
+  const about = useId()
   return (
-    <label
-      className={cx(
-        'flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 transition-colors duration-[120ms]',
-        'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
-        checked ? 'border-accent ring-1 ring-inset ring-accent' : 'border-line hover:border-line-input',
+    <div className={cx('min-w-0 first:rounded-t-md last:rounded-b-md', checked && 'bg-surface-2')}>
+      <label
+        className={cx(
+          'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-3 coarse:min-h-11',
+          'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-accent',
+          !checked && 'hover:bg-surface-2',
+        )}
+      >
+        <input type="radio" name={group} checked={checked} onChange={onSelect} aria-describedby={checked ? about : undefined} className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))]" />
+        <span className={cx('min-w-0 truncate text-body', checked ? 'font-medium text-fg' : 'text-fg-2')}>{name}</span>
+      </label>
+      {checked && (
+        <div className="flex min-w-0 flex-col gap-3 px-3 pb-3">
+          <p id={about} className="text-table text-fg-2">{summary}</p>
+          {children}
+        </div>
       )}
-    >
-      <input type="radio" name={group} checked={checked} onChange={onSelect} className="mt-1 h-4 w-4 shrink-0 accent-[rgb(var(--accent))]" />
-      <span className="min-w-0">
-        <span className="block text-body font-medium text-fg">{name}</span>
-        <span className="block text-table text-fg-2">{summary}</span>
-      </span>
-    </label>
+    </div>
   )
 }
 
@@ -62,7 +77,7 @@ function Disclosure({ open, onToggle, children, controls }: { open: boolean; onT
       aria-expanded={open}
       aria-controls={controls}
       onClick={onToggle}
-      className={cx('inline-flex items-center gap-1 rounded-sm text-body font-medium text-fg-2 hover:text-fg', focusRing)}
+      className={cx('inline-flex items-center gap-1 rounded-sm text-body font-medium text-fg-2 hover:text-fg coarse:min-h-11', focusRing)}
     >
       <Icon size={16} aria-hidden />
       {children}
@@ -70,8 +85,10 @@ function Disclosure({ open, onToggle, children, controls }: { open: boolean; onT
   )
 }
 
+const ADVANCED: (keyof FieldErrors)[] = ['capital', 'commissionBuy', 'commissionSell', 'minCommission', 'slippage', 'lotSize', 'adjust', 'benchmark', 'warmup']
+
 export function QuickForm({
-  form, onChange, presets, presetsProblem, strategies, errors, notes, conversions, lab, today, running, onRun,
+  form, onChange, presets, presetsProblem, strategies, errors, notes, conversions, lab, today, running, onRun, mode, names, folded, onFold,
 }: QuickFormProps) {
   const group = useId()
   const advancedId = useId()
@@ -86,23 +103,69 @@ export function QuickForm({
   const range = periodRange(form.period, today, form)
   const currency = defaults.data?.currency ?? null
   const changed = changedSettings(form, currency, defaults.data)
-  const advancedErrors = ['capital', 'commissionBuy', 'commissionSell', 'minCommission', 'slippage', 'lotSize', 'adjust', 'benchmark']
-    .some((key) => errors[key as keyof FieldErrors])
-  const showAdvanced = advanced || advancedErrors
+  const showAdvanced = advanced || ADVANCED.some((key) => errors[key])
+  const methodName = preset?.name ?? strategy?.name ?? ''
 
   const tickerHint = defaults.loading ? '正在识别…' : defaults.data ? defaults.data.line_zh : lab ? '代码，如 SHA:600519、600519、0700.HK、AAPL' : '代码或名称；点开列表可选持仓'
   const tickerError = errors.ticker ?? defaults.error ?? undefined
 
+  const paramField = (param: PresetParam) => {
+    const key = `param:${param.key}` as const
+    const hint = [conversions[param.key], paramHint(param)].filter(Boolean).join('；')
+    const standard = param.default !== null && param.default !== undefined ? String(param.default) : ''
+    const value = form.params[param.key] ?? ''
+    if (isDateParam(param)) {
+      return (
+        <Field key={param.key} label={param.label} hint={hint} error={errors[key]}>
+          <DateInput value={value} max={today} onChange={(event) => setParam(param.key, event.target.value)} />
+        </Field>
+      )
+    }
+    if (form.method?.kind === 'strategy' && typeof param.default !== 'number') {
+      return (
+        <Field key={param.key} label={param.label} hint={param.default !== null ? `默认 ${String(param.default)}` : undefined} error={errors[key]}>
+          <Input value={value} placeholder={param.default !== null ? String(param.default) : ''} onChange={(event) => setParam(param.key, event.target.value)} />
+        </Field>
+      )
+    }
+    return (
+      <Field key={param.key} label={param.label} hint={hint} error={errors[key]}>
+        <NumberInput
+          // Untouched, the field holds the number the run will use, not a grey hint of it.
+          value={form.params[param.key] ?? standard}
+          onValueChange={(text) => setParam(param.key, text)}
+          placeholder={standard}
+          suffix={paramUnit(param)}
+          step={param.step ?? undefined}
+          min={param.min ?? undefined}
+          allowNegative={form.method?.kind === 'strategy'}
+        />
+      </Field>
+    )
+  }
+  const fields = params.length > 0 && (
+    <div className="flex min-w-0 flex-col gap-3" role="group" aria-label={`${methodName}的参数`}>{params.map(paramField)}</div>
+  )
+
   return (
-    <form
-      noValidate
-      aria-label="快速回测"
-      className="flex min-w-0 flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onRun()
-      }}
+    <FormShell
+      label="快速回测"
+      onSubmit={onRun}
+      folded={folded}
+      onFold={onFold}
+      summary={[
+        names.get(form.ticker) ?? (form.ticker || '还没有选标的'), methodName || '还没有选方法',
+        form.period === 'custom' ? `${range.start} 至 ${range.end}` : PERIODS.find((item) => item.value === form.period)?.label,
+      ].join(' · ')}
+      footer={(
+        <>
+          {errors.form && <InlineAlert tone="warn" title="没有开始回测">{errors.form}</InlineAlert>}
+          {changed.length > 0 && <p className="line-clamp-2 text-table text-fg-2" title={changed.join('，')}>已修改：{changed.join('，')}</p>}
+          <Button type="submit" variant="primary" icon={Play} loading={running} className="w-full">开始回测</Button>
+        </>
+      )}
     >
+      {mode}
       {notes.length > 0 && <p className="text-table text-fg-2">{notes.join(' · ')}</p>}
 
       <Field label="标的" required hint={tickerHint} error={tickerError}>
@@ -113,67 +176,32 @@ export function QuickForm({
         )}
       </Field>
 
-      <fieldset className="flex min-w-0 flex-col gap-2">
+      <fieldset className="flex min-w-0 flex-col">
         <legend className="mb-1 text-table font-medium text-fg-2">方法</legend>
         {presetsProblem && <InlineAlert tone="warn">{presetsProblem}</InlineAlert>}
-        {presets.map((item) => (
-          <MethodCard
-            key={item.id}
-            group={group}
-            name={item.name}
-            summary={item.summary}
-            checked={form.method?.kind === 'preset' && form.method.id === item.id}
-            onSelect={() => choose({ kind: 'preset', id: item.id })}
-          />
-        ))}
-        {form.method?.kind === 'strategy' && (
-          <MethodCard
-            group={group}
-            name={`策略文件：${strategy?.name ?? form.method.id}`}
-            summary={strategy?.description?.split('\n')[0] || 'Python 策略，参数按它自己的名字填写'}
-            checked
-            onSelect={() => undefined}
-          />
-        )}
-        {errors.method && <p className="text-table text-warn">{errors.method}</p>}
-      </fieldset>
-
-      {params.length > 0 && (
-        <div className="flex min-w-0 flex-col gap-3 border-l-2 border-line pl-3" role="group" aria-label={`${preset?.name ?? strategy?.name ?? ''}的参数`}>
-          {params.map((param) => {
-            const key = `param:${param.key}` as const
-            const hint = [conversions[param.key], paramHint(param)].filter(Boolean).join('；')
-            const value = form.params[param.key] ?? ''
-            if (isDateParam(param)) {
-              return (
-                <Field key={param.key} label={param.label} hint={hint} error={errors[key]}>
-                  <DateInput value={value} max={today} onChange={(event) => setParam(param.key, event.target.value)} />
-                </Field>
-              )
-            }
-            if (form.method?.kind === 'strategy' && typeof param.default !== 'number') {
-              return (
-                <Field key={param.key} label={param.label} hint={param.default !== null ? `默认 ${String(param.default)}` : undefined} error={errors[key]}>
-                  <Input value={value} placeholder={param.default !== null ? String(param.default) : ''} onChange={(event) => setParam(param.key, event.target.value)} />
-                </Field>
-              )
-            }
+        <div className="divide-y divide-line rounded-md border border-line empty:hidden">
+          {presets.map((item) => {
+            const checked = form.method?.kind === 'preset' && form.method.id === item.id
             return (
-              <Field key={param.key} label={param.label} hint={hint} error={errors[key]}>
-                <NumberInput
-                  value={value}
-                  onValueChange={(text) => setParam(param.key, text)}
-                  placeholder={param.default !== null && param.default !== undefined ? String(param.default) : ''}
-                  suffix={paramUnit(param)}
-                  step={param.step ?? undefined}
-                  min={param.min ?? undefined}
-                  allowNegative={form.method?.kind === 'strategy'}
-                />
-              </Field>
+              <MethodRow key={item.id} group={group} name={item.name} summary={item.summary} checked={checked} onSelect={() => choose({ kind: 'preset', id: item.id })}>
+                {checked && fields}
+              </MethodRow>
             )
           })}
+          {form.method?.kind === 'strategy' && (
+            <MethodRow
+              group={group}
+              name={`策略文件：${strategy?.name ?? form.method.id}`}
+              summary={strategy?.description?.split('\n')[0] || 'Python 策略，参数按它自己的名字填写'}
+              checked
+              onSelect={() => undefined}
+            >
+              {fields}
+            </MethodRow>
+          )}
         </div>
-      )}
+        {errors.method && <p className="mt-1 text-table text-warn">{errors.method}</p>}
+      </fieldset>
 
       <Field label="区间" hint={form.period === 'custom' ? '结束日期留空表示到最新一根完整 K 线' : `${range.start} 至 ${range.end}（结束于最新一根完整 K 线）`}>
         <SegmentedControl<PeriodPreset>
@@ -195,15 +223,16 @@ export function QuickForm({
         </div>
       )}
 
-      <div className="flex min-w-0 flex-col gap-2">
-        <p className="text-table text-fg-2">
-          {defaults.data ? `默认假设：${defaults.data.assumptions_zh}` : '默认假设：按标的所在市场的费率、每手股数和指数；滑点 0.05%，次日开盘成交，前复权。'}
-        </p>
-        {changed.length > 0 && <p className="text-table text-fg">已修改：{changed.join('，')}</p>}
-        <Disclosure open={showAdvanced} onToggle={() => setAdvanced(!showAdvanced)} controls={advancedId}>
-          {showAdvanced ? '收起高级设置' : '修改（高级设置）'}
-        </Disclosure>
-        <div id={advancedId} hidden={!showAdvanced} className={cx('min-w-0 flex-col gap-3 border-l-2 border-line pl-3', showAdvanced ? 'flex' : 'hidden')}>
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <Disclosure open={showAdvanced} onToggle={() => setAdvanced(!showAdvanced)} controls={advancedId}>
+            {showAdvanced ? '收起高级设置' : '修改（高级设置）'}
+          </Disclosure>
+          <MethodNote label="默认假设" align="end">
+            <p>{defaults.data ? defaults.data.assumptions_zh : '按标的所在市场的费率、每手股数和指数；滑点 0.05%，次日开盘成交，前复权。'}</p>
+          </MethodNote>
+        </div>
+        <div id={advancedId} hidden={!showAdvanced} className={cx('min-w-0 flex-col gap-3', showAdvanced ? 'flex' : 'hidden')}>
           <Field label="本金" hint={defaults.data ? `留空为 ${fmtMoney(defaults.data.capital, defaults.data.currency, { exact: true, digits: 0 })}` : '留空为 100,000（该市场货币）'} error={errors.capital}>
             <MoneyInput currency={currency ?? 'CNY'} value={form.capital} onValueChange={(capital) => set({ capital })} placeholder="100000" />
           </Field>
@@ -228,6 +257,9 @@ export function QuickForm({
           </Field>
           <Field label="每手股数" hint={defaults.data ? `留空按市场规则：${defaults.data.lot.note || `最少 ${defaults.data.lot.minimum} 股${defaults.data.lot.assumed ? '（假设，请核对）' : ''}`}` : '留空按市场规则'} error={errors.lotSize}>
             <NumberInput value={form.lotSize} onValueChange={(lotSize) => set({ lotSize })} suffix="股" placeholder="按市场" />
+          </Field>
+          <Field label="预热" hint="开始日期之前多读几根 K 线，只用来算指标，不计入收益；留空按方法自动" error={errors.warmup}>
+            <NumberInput value={form.warmup} onValueChange={(warmup) => set({ warmup })} suffix="根" placeholder="自动" />
           </Field>
           <Field label="复权" hint={form.adjust === 'none' ? '不复权：现金分红不计，送转会显示成下跌；有疑似除权跳空时会拒绝运行' : '前复权：分红、送转视为再投入'} error={errors.adjust}>
             <Select
@@ -259,8 +291,6 @@ export function QuickForm({
         </div>
       </div>
 
-      {errors.form && <InlineAlert tone="warn" title="没有开始回测">{errors.form}</InlineAlert>}
-      <Button type="submit" variant="primary" icon={Play} loading={running} className="w-full">开始回测</Button>
-    </form>
+    </FormShell>
   )
 }

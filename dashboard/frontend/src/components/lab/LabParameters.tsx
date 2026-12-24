@@ -5,7 +5,7 @@ import {
   type LabParams,
   type ParameterSchema,
 } from "@/services/lab";
-import { Field, inputClass } from "./LabUi";
+import { Field, Input, Select, Textarea } from "./LabUi";
 
 function JsonParameter({
   name,
@@ -27,8 +27,8 @@ function JsonParameter({
       label={schema.title || name}
       help={schema.description || "使用 JSON 编辑这个参数。"}
     >
-      <textarea
-        className={`${inputClass} tabular-nums`}
+      <Textarea
+        className="tabular-nums"
         rows={4}
         required={schema.required !== false}
         value={raw}
@@ -76,8 +76,7 @@ export default function LabParameters({
         if (definition.enum)
           return (
             <Field key={name} label={label} help={definition.description}>
-              <select
-                className={inputClass}
+              <Select
                 required={definition.required !== false}
                 value={value === undefined ? "" : JSON.stringify(value)}
                 onChange={(e) =>
@@ -95,14 +94,13 @@ export default function LabParameters({
                     {String(option)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
           );
         if (definition.type === "boolean")
           return (
             <Field key={name} label={label} help={definition.description}>
-              <select
-                className={inputClass}
+              <Select
                 value={value === undefined ? "" : String(value)}
                 required={definition.required !== false}
                 onChange={(e) =>
@@ -117,14 +115,13 @@ export default function LabParameters({
                 <option value="">选择参数值</option>
                 <option value="true">是</option>
                 <option value="false">否</option>
-              </select>
+              </Select>
             </Field>
           );
         if (definition.type === "integer" || definition.type === "number")
           return (
             <Field key={name} label={label} help={definition.description}>
-              <input
-                className={inputClass}
+              <Input
                 type="number"
                 required={definition.required !== false}
                 min={definition.minimum}
@@ -143,8 +140,7 @@ export default function LabParameters({
         if (definition.type === "string")
           return (
             <Field key={name} label={label} help={definition.description}>
-              <input
-                className={inputClass}
+              <Input
                 required={definition.required !== false}
                 minLength={definition.minLength}
                 maxLength={definition.maxLength}

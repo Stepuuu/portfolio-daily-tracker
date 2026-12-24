@@ -2,7 +2,7 @@
 // broker's own balances in the file. Each line is 一致, 不一致 with both figures and the difference, or 未核对
 // with the reason. A mismatch is amber and must be acknowledged before a batch can be proposed.
 import { Check } from 'lucide-react'
-import { Badge, Checkbox, InlineAlert, cx, numeric } from '@/components/ui'
+import { Badge, Checkbox, InlineAlert, ScrollBox, cx, numeric } from '@/components/ui'
 import { reconLines, reconNeedsAck, reconTally, type ReconLine } from '@/features/import/reconcile'
 import type { Reconciliation } from '@/features/import/types'
 
@@ -58,7 +58,7 @@ export function ReconciliationPanel({ recon, acknowledged, onAcknowledge, disabl
           </li>
         ))}
       </ul>
-      <div className="min-w-0 overflow-x-auto max-sm:hidden">
+      <ScrollBox label="对账，可左右滚动" className="min-w-0 max-sm:hidden">
         <table className="w-full min-w-[30rem] border-separate border-spacing-0 text-table">
           <caption className="sr-only">对账</caption>
           <thead>
@@ -85,7 +85,7 @@ export function ReconciliationPanel({ recon, acknowledged, onAcknowledge, disabl
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {mismatch && recon.causes.length > 0 && (
         <div className="flex flex-col gap-1 text-table">
           <p className="text-fg-2">可能的原因</p>
