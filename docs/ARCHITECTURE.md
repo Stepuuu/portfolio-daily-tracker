@@ -13,6 +13,7 @@ everything else is derived from it or stands beside it.
 | `dashboard/core/{alerts,routines,importers,agent_tools}/` | alert monitor; close snapshot and briefs; broker files; the assistant's tools |
 | `dashboard/core/{plans,proposals,watchlist,notify,desk_store}.py` | the desk: what you plan and watch, stored in `desk.sqlite3` |
 | `dashboard/core/{portfolio_days,performance,trade_review}.py` | reads the daily records; returns and sources; trade review |
+| `dashboard/core/{texts,texts_en}.py`, `backend/language.py` | what the backend says, its English, and the language of an answer |
 | `dashboard/core/lab_*.py`, `research_agent.py` | research lab: datasets, jobs, agent, MCP bridge |
 | `dashboard/backtesting/` | data, broker rules and fees, presets, run service, parameter search |
 | `dashboard/{agents,providers}/` | the assistant's loop; model, news and older quote providers |
@@ -24,6 +25,7 @@ everything else is derived from it or stands beside it.
 
 Frontend layers: `pages/` (one per route) → `components/` (by area; `ui/` is the shared kit) →
 `features/` (pure TypeScript: rules and wording, tested in Node) → `services/` (HTTP) and `lib/` (formatting).
+`i18n/en/` has the English of every text; the Chinese text in the code is its key.
 
 ## How data flows
 
@@ -45,6 +47,8 @@ Frontend layers: `pages/` (one per route) → `components/` (by area; `ui/` is t
 - Only a confirmed proposal changes the ledger. The assistant and extensions propose.
 - Money and quantities are decimal strings, never floats.
 - An unknown figure is `null` with a reason, shown as 不可用. It is never 0.
+- Stored text is Chinese in both languages. Only an answer to a page that asks for English (`X-Tracker-Language: en`) is
+  translated, as the last step.
 - A read never writes: no file created, no schema changed (`tests/test_reads_never_write.py`).
 - Demo mode refuses writes in `backend/main.py`; tests use fictional data and no network.
 - Text from providers or from your notes reaches the model only as fenced, untrusted data.
@@ -52,6 +56,7 @@ Frontend layers: `pages/` (one per route) → `components/` (by area; `ui/` is t
 ## Common changes
 
 - **A page:** a file in `pages/`, one line in `routes.tsx`, a service, rules in `features/`, a Node test.
+- **A text:** `t()` or `msg()` with the Chinese, and its English in the dictionary ([CONTRIBUTING.md](../CONTRIBUTING.md)).
 - **An endpoint:** a router in `backend/api/`, one line in `backend/features.py`, a test beside `tests/test_*_api.py`.
 - **An assistant tool:** a file in `core/agent_tools/`; tools read or propose, never write
   ([AGENT_TOOLS.md](../dashboard/docs/AGENT_TOOLS.md), in Chinese).

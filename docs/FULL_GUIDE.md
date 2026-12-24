@@ -2,7 +2,7 @@
 
 English · [中文](FULL_GUIDE_CN.md)
 
-The interface is in Chinese only. This guide gives the Chinese label of a page or button with its English meaning in parentheses. On the pages, red means up and green means down.
+The interface is in English and Chinese. It follows the language of your browser; the button **EN** or **中文** in the header changes it (on a phone or in a narrow window: 更多 (More), or 设置 › 关于与帮助 (settings › about and help)). This guide gives the Chinese label of a page or button with its English meaning in parentheses, because [some pages](LIMITATIONS.md#english-interface) are in Chinese only so far. The English interface may word a label a little differently. On the pages, red means up and green means down, in both languages.
 
 This guide goes through the six sections of the web app: 今日 (Today), 行情 (market), 账本 (ledger), 计划与复盘 (plans and review), 研究 (research) and 设置 (settings). It explains how to do each step and what the messages on the pages mean. For an overview of the features see the [README](../README.md), for environment variables see [Configuration](CONFIGURATION.md), for what the app cannot do or does imperfectly see [Known limitations](LIMITATIONS.md), and for how the code is organized see [Architecture](ARCHITECTURE.md). All example data is fictional.
 
@@ -70,7 +70,7 @@ Two things are different under Docker. The backend image contains only `dashboar
 
 ### Demo mode and research mode
 
-Both demos, `make tour` and `make demo`, are read-only. The top of the page shows 演示模式 · 数据为虚构，只读 (demo mode · fictional data, read-only), and every button that writes something is disabled and says why.
+Both demos, `make tour` and `make demo`, are read-only. `make tour-en` and `make demo-en` are the same with English names and notes, in directories of their own (`.demo/tour-en-<date>`, `.demo/portfolio-en`). The top of the page shows 演示模式 · 数据为虚构，只读 (demo mode · fictional data, read-only), and every button that writes something is disabled and says why.
 
 - `make tour`: the portfolio in the pictures of the README. It has two accounts, three markets and more than a year of history, and is good for looking at 收益与回撤 (returns and drawdown), 交易复盘 (trade review) and the page of each stock. The data is generated anew each day, in `.demo/tour-<date>`; you can simply delete the old ones.
 - `make demo`: a smaller portfolio that also has trade plans, alerts and a ledger proposal waiting for confirmation. It is generated in `.demo/portfolio` on the first run. A demo directory left by an older version is generated again, but only if everything in it was written by the demo generator. If it holds any other record, account, desk data (alerts, plans, watchlist and the like) or file, nothing is changed and the command stops with a message (exit code 2). A demo directory made by an unreleased development version is refused in the same way; delete `.demo/portfolio` and run the command again.
@@ -493,7 +493,7 @@ Address `/settings/<section>`. The sections of 设置 (settings) are:
 | 自动化与通知 (automation and notifications) | The alert monitor, the daily routines (their status, their next run, and the button **立即运行** (run now)) and the notification channels. The switches and times are read from environment variables when the backend starts; they are not saved on this page |
 | 交易偏好 (trading preferences) | Your trading profile, emotional triggers and trading lessons, and the changes proposed by the assistant that wait for your confirmation. You can also clear the assistant's memory here (清空助手记忆). Deleting a lesson deletes only the one shown on the page: if another browser tab has already changed the list, the deletion is refused and the list is read again. Lessons have no page of their own; they are here |
 | 备份与导出 (backup and export) | Download backups of the ledger and of the desk data, and export the entries |
-| 关于与帮助 (about and help) | The version, the running mode, the appearance (跟随系统 follow the system / 浅色 light / 深色 dark; it follows the system by default and is saved only in this browser), 重新运行设置向导 (run the setup wizard again), the keyboard shortcuts and links to the documentation |
+| 关于与帮助 (about and help) | The version, the running mode, the language (跟随浏览器 the browser's language / 中文 / English; saved only in this browser), the appearance (跟随系统 follow the system / 浅色 light / 深色 dark; it follows the system by default and is saved only in this browser), 重新运行设置向导 (run the setup wizard again), the keyboard shortcuts and links to the documentation |
 
 Keyboard shortcuts: `N` records an entry, `Ctrl K` / `⌘K` or `/` searches for a code or a name, `?` lists the shortcuts, `Esc` closes a dialog, a side panel or the assistant.
 

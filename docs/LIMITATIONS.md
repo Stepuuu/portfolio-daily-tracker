@@ -24,7 +24,20 @@ upgrade from 3.2 are in the [4.0.0 notes](../CHANGELOG.md#known-limitations-已�
 - 北交所 (Beijing exchange) and B shares.
 - 港股通 (Southbound Connect) trades in 记一笔. Import them, or use the Feishu card.
 - Broker orders, minute data, shorting, margin and options in the backtest.
-- An English interface.
+- English on every page: see [below](#english-interface).
+
+## English interface
+
+The interface follows the language of the browser. It can be changed with the button in the header (on a phone under
+More) and in 设置 › 关于与帮助 (settings › about and help).
+
+- **In English:** the frame of the app, Today, the market pages with every stock's own page, alerts, plans, the ledger
+  without its import, the setup wizard, and what the backend says on them.
+- **In Chinese only so far:** returns and drawdown, the import, the daily brief, notes, all research pages, the
+  settings except accounts and fees, and the assistant. Such a page says so at the top.
+- **What is stored stays as it was written:** notes, names, briefs, the snapshot's reasons for an estimate, and what
+  goes to Feishu. Notifications stored before this version stay in Chinese.
+- Red means up and green means down in both languages. Sizes are 万 and 亿 in Chinese, K, M and B in English.
 
 ## What the label of a price means
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **An English interface.** The frame of the app, Today, the market pages and every stock's page, alerts, plans, the
+  ledger and the setup wizard are in English, with what the backend says on them. The first visit follows the language
+  of the browser; a browser that has opened the app before stays in Chinese. The button in the header and
+  设置 › 关于与帮助 change it. The other pages are still in Chinese and say so
+  ([list](docs/LIMITATIONS.md#english-interface)). Your data, stored texts and Feishu messages do not change, and the
+  Chinese pages read as before.
+- `make tour-en` and `make demo-en`: the two demos with English names and notes.
+
 ## 4.1.0 — 2026-12-24
 
 If a fresh install of 4.0.0 shows no price history for A shares or Hong Kong stocks, this release fixes it. It also

@@ -5,7 +5,7 @@
 ### 你的买卖，是帮了忙，还是添了乱？
 
 A 股、港股、美股记在一本账里，放在你自己的电脑上，自己复盘。<br>
-一个人用，不登录券商，不下单。
+一个人用，不登录券商，不下单。界面有中文和英文。
 
 [![Checks](https://github.com/Stepuuu/portfolio-daily-tracker/actions/workflows/checks.yml/badge.svg)](https://github.com/Stepuuu/portfolio-daily-tracker/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)

@@ -66,9 +66,16 @@ The last command finds common private files and tokens. It cannot judge pictures
 **Changelog.** A change that users notice gets one or two sentences in the unreleased section at the top of
 [CHANGELOG.md](CHANGELOG.md), under Added, Changed, Fixed or Security.
 
-**Two languages.** Text on the pages is Chinese. These documents exist in English and Chinese, so change both:
+**Text on the pages** is written in Chinese in the code and has its English in a dictionary. On a page, wrap it in `t('…')`
+(`tx` for a sentence with elements in it, `tc('where', '…')` for a word that needs another English word there) and add
+the English in `dashboard/frontend/src/i18n/en/`. In the backend use `msg('… {name} …', name=…)` and add the English in
+`dashboard/core/texts_en.py`. Write whole sentences with named values; do not put sentences together from pieces. The
+tests name every text without its English. If you know only one of the languages, write both as well as you can and say
+so in the pull request.
+
+**Documents in two languages.** These exist in English and Chinese, so change both:
 README, the [full guide](docs/FULL_GUIDE.md), CONFIGURATION, LIMITATIONS and RESEARCH. A step on a page is described in
-the guide. If you know only one of the languages, say so in the pull request.
+the guide.
 
 ## Versions
 

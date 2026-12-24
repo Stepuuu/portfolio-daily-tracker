@@ -75,7 +75,7 @@ response is never the only record of a change. Status is that of 4.1.0; the
 - **Research to decisions.** Thesis versions, sources, catalysts and the next
   review date on the stock page; reports that cite source
   URLs and retrieval dates; rolling and walk-forward evaluation in the research lab.
-- **Reach.** An English interface, a red/green preference, a shareable report with
+- **Reach.** The remaining pages in English, a red/green preference, a shareable report with
   privacy controls.
 - **Deployment.** Authenticated multi-user or remote deployment needs a separate
   design; until then the app is a single-user local service (see

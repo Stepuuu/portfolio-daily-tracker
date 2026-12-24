@@ -5,7 +5,7 @@
 ### Did your trading help, or would sitting still have done better?
 
 A self-hosted record and review of your own trades in mainland Chinese (A-share), Hong Kong and US stocks.<br>
-One person, one computer, no broker login, no orders. **The interface is in Chinese**; this page and the [full guide](docs/FULL_GUIDE.md) explain its labels in English.
+One person, one computer, no broker login, no orders. **The interface is in English and Chinese**; [some pages](docs/LIMITATIONS.md#english-interface) are in Chinese only so far, and the [full guide](docs/FULL_GUIDE.md) explains their labels.
 
 [![Checks](https://github.com/Stepuuu/portfolio-daily-tracker/actions/workflows/checks.yml/badge.svg)](https://github.com/Stepuuu/portfolio-daily-tracker/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -19,7 +19,7 @@ English · [中文](README_CN.md) · [Full guide](docs/FULL_GUIDE.md) · [Change
   <img src="docs/images/hero.webp" alt="The Today page in front, returns against an index behind it, and the same app on a phone, all on invented data">
 </picture>
 
-*Everything in the pictures is invented. Red means up and green means down, as is usual in China.*
+*Everything in the pictures is invented. They show the Chinese interface. Red means up and green means down, as is usual in China; the English interface keeps these colours.*
 
 Several accounts, three markets, three currencies: did you make money this year? Type your trades or import them from a file. From public quotes the app works out what every account is worth in yuan (CNY), and then helps you look back at your own decisions.
 
@@ -43,16 +43,16 @@ Then:
 
 ```bash
 make setup     # about a minute, depending on your connection
-make tour      # ready in about ten seconds
+make tour-en   # ready in about ten seconds; make tour has Chinese names
 ```
 
-Open http://localhost:3000. Three places to click first:
+Open http://localhost:3000. The page is in the language of your browser; the button in the header (**中文** or **EN**) changes it, on a phone it is under More (更多). Three places to click first:
 
-1. **收益与回撤** (returns and drawdown), in the menu on the left;
-2. **交易复盘** (trade review), further down in the same menu;
-3. any stock in the list of holdings on the first page.
+1. any stock in the list of holdings on the first page;
+2. **Returns & drawdown** (收益与回撤), in the menu on the left;
+3. **Trade review** (交易复盘), further down in the same menu. This page and the one before are still in Chinese.
 
-In a narrow window the menu shows only icons: 1 is a tab behind the house, 2 a tab behind the flask.
+In a narrow window the menu shows only icons: 2 is a tab behind the house, 3 a tab behind the flask.
 
 You are looking at the invented investor of most pictures on this page, brought up to yesterday, so the figures change from day to day. No sign-up, no API key. The tour is read-only and never touches your own data. Stop it with `Ctrl C`.
 
@@ -167,7 +167,7 @@ Leave the backend running, and a mainland trading day looks like this (Beijing t
 - **Under Docker the closing values are not saved by themselves**, and returns need them. [Alerts and routines](docs/ALERTS_AND_ROUTINES.md#running-it) has the command to run on the host, which needs Python there.
 - If the backend is slow to start, allow it longer: `BACKEND_START_TIMEOUT=120 make start`.
 - The backend listens on 127.0.0.1:8000 and the web app on 127.0.0.1:3000. Ports, quote sources, proxies and the rest: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
-- `make demo` is a smaller tour, also read-only, that has trade plans, alerts and a proposal waiting for confirmation. `make lab` starts only the research pages.
+- `make demo-en` is a smaller tour, also read-only, that has trade plans, alerts and a proposal waiting for confirmation (`make demo` with Chinese names). `make lab` starts only the research pages.
 
 ## The assistant proposes, you decide
 
