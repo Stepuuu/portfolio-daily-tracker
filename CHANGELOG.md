@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 4.2.0 — 2026-12-25
+
+The whole interface is now in English as well as Chinese. Nothing changes for those who read it in Chinese.
 
 ### Added
 
@@ -10,6 +12,17 @@
   Chinese pages, your data, the daily report and Feishu messages do not change.
   [What still appears in Chinese](docs/LIMITATIONS.md#english-interface).
 - `make tour-en` and `make demo-en`: the two demos with English names and notes.
+- The English guides name pages and buttons as the English interface does.
+
+### Fixed
+
+- A plan saved and activated in one step could show as 草稿 (draft) for up to half a minute when the machine was slow.
+
+### Upgrading from 4.1
+
+Update the code, run `make setup` and start again; with Docker run `docker compose up -d --build`. No file is converted.
+New briefs and backtests keep an extra field that lets them appear in either language. Going back to 4.1.0 works: it
+reads them and leaves that field aside.
 
 ## 4.1.0 — 2026-12-24
 

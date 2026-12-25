@@ -33,7 +33,7 @@ phone under More) and Settings › About & help change it. What still appears in
 
 - **What was written down in Chinese:** your notes and names, names of stocks as the quote source gives them, news and
   announcements, conversations, and the words of a broker's file you import.
-- **What the app stored before this version:** notifications, daily briefs, and a few texts of old backtests. New ones
+- **What the app stored before version 4.2:** notifications, daily briefs, and a few texts of old backtests. New ones
   appear in the language of the page that shows them.
 - **What is made for reading elsewhere:** the daily report, everything sent to Feishu, and the files exported from a
   backtest or the research lab. The comment a model adds to a brief is in Chinese too, because no page asks for it.

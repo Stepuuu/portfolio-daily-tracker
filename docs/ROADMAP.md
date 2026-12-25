@@ -2,10 +2,15 @@
 
 The direction is a private workspace connecting **records → evidence → decisions →
 review**, where the confirmed ledger is the one record of the portfolio and an AI
-response is never the only record of a change. Status is that of 4.1.0; the
+response is never the only record of a change. Status is that of 4.2.0; the
 [changelog](../CHANGELOG.md) lists the details.
 
 ## Done
+
+**In 4.2.0**
+
+- **The interface in English**, on every page, with what the backend says and the assistant's
+  answers. Chinese stays as it was.
 
 **In 4.1.0**
 
