@@ -17,7 +17,8 @@ The whole interface is now in English as well as Chinese. Nothing changes for th
 ### Fixed
 
 - A plan saved and activated in one step could show as 草稿 (draft) for up to half a minute when the machine was slow.
-- In 设置 › 偏好 (settings › preferences), a lesson you began to write while the one before was being saved was erased.
+- In 设置 › 交易偏好 (settings › trading preferences), a lesson you began to write while the one before was being saved
+  was erased.
 
 ### Upgrading from 4.1
 
