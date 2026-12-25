@@ -5,7 +5,8 @@ import { identityKey } from '../../lib/instrument.ts'
 import { decAdd, decCmp, decMul, decNeg, decSub } from './decimal.ts'
 import { fmtLong, fmtQty, longLine, type Shown } from '../../lib/format.ts'
 import type { LedgerAccount, LedgerEvent, LedgerPosition } from './types.ts'
-import { t } from '../../lib/i18n.ts'
+import { shownSource } from '../today/session.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 /** The change an event made to its account's cash, in that cash's currency (signed). */
 export interface EventCash {
@@ -104,14 +105,31 @@ export function noteMarks(note: string | undefined): string[] {
   return found ? [...found[1].matchAll(new RegExp(MARK, 'g'))].map((match) => match[0].slice(1, -1)) : []
 }
 
+/** What a mark rests on, as entry.ts stores it, in the words of the mark's sentence. */
+const MARK_BASIS = new Map([
+  ['按账户费率估算', tc('mark', '按账户费率估算')], // zh-ok: stored
+  ['按默认费率估算', tc('mark', '按默认费率估算')], // zh-ok: stored
+  ['按费率估算', tc('mark', '按费率估算')], // zh-ok: stored
+  ['现价', tc('mark', '现价')], // zh-ok: stored
+  ['收盘价', tc('mark', '收盘价')], // zh-ok: stored
+  ['昨收', tc('mark', '昨收')], // zh-ok: stored
+])
+const markBasis = (stored: string) => MARK_BASIS.get(stored) ?? stored
+
+/** "东财+腾讯 2026-11-16 15:00": the source and the time of a figure taken from a quote. */
+function markOrigin(stored: string): string {
+  const time = / \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.exec(stored)?.[0] ?? ''
+  return shownSource(stored.slice(0, stored.length - time.length)) + time
+}
+
 /** A mark in the shown language; one that reads otherwise than entry.ts and correction.ts write them stays as it is. */
 export function markText(mark: string): string {
   const fee = /^费用为估算：(.*)$/.exec(mark) // zh-ok: stored
-  if (fee) return t('费用为估算：{basis}', { basis: t(fee[1]) })
+  if (fee) return t('费用为估算：{basis}', { basis: markBasis(fee[1]) })
   const price = /^价格取自(现价|收盘价|昨收)：(.*?)(，估算)?$/.exec(mark) // zh-ok: stored
-  if (price) return t('价格取自{basis}：{origin}{estimated}', { basis: t(price[1]), origin: t(price[2]), estimated: price[3] ? t('，估算') : '' })
+  if (price) return t('价格取自{basis}：{origin}{estimated}', { basis: markBasis(price[1]), origin: markOrigin(price[2]), estimated: price[3] ? t('，估算') : '' })
   const rate = /^汇率取自参考汇率：(.*)$/.exec(mark) // zh-ok: stored
-  if (rate) return t('汇率取自参考汇率：{origin}', { origin: t(rate[1]) })
+  if (rate) return t('汇率取自参考汇率：{origin}', { origin: markOrigin(rate[1]) })
   const corrected = /^更正自 (\S+) (\S+) · 记录 (\S+)$/.exec(mark) // zh-ok: stored
   if (corrected) return t('更正自 {date} {kind} · 记录 {id}', { date: corrected[1], kind: t(corrected[2]), id: corrected[3] })
   return mark

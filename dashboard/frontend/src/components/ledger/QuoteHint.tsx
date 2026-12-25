@@ -7,7 +7,7 @@
 import { Badge, Button, cx, numeric } from '@/components/ui'
 import { fmtPrice } from '@/lib/format'
 import { quoteLine } from '@/features/today/quoteStatus'
-import { sourceLabel } from '@/features/today/session'
+import { storedSource } from '@/features/today/session'
 import type { QuoteObject } from '@/features/today/types'
 import { instrumentKind } from '@/features/today/rows'
 import { useMidday } from '@/components/market/hooks'
@@ -51,7 +51,7 @@ export function QuoteHint({ ticker, currency, quote, loading = false, failed = f
   const close = quote.prev_close && CLOSE_OK.has(status) ? quote.prev_close : null
   const closeEstimated = Boolean(close) && (quote.estimated || !CLOSE_VERIFIED.has(status))
   const fill = (basis: PriceFill['basis'], value: string, estimated: boolean): PriceFill => ({
-    ticker, basis, value, source: sourceLabel(quote.quote.source) || null, time: quote.quote.quote_time, estimated,
+    ticker, basis, value, source: storedSource(quote.quote.source) || null, time: quote.quote.quote_time, estimated,
   })
   return (
     <div className={cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-2', className)}>

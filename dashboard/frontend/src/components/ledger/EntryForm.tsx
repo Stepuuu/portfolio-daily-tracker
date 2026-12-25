@@ -28,6 +28,7 @@ import {
   browserStorage, dateLabel, defaultAccount, defaultCurrency, defaultDate, defaultKind, marketOfTicker, type LedgerCalendar,
 } from '@/lib/entryDefaults'
 import { shortTime } from '@/features/today/quoteStatus'
+import { shownSource } from '@/features/today/session'
 import { CORRECTABLE, correctionEvents, sameEntry } from '@/features/ledger/correction'
 import { decMul, decPositive, isDecimal } from '@/features/ledger/decimal'
 import {
@@ -371,7 +372,7 @@ export function EntryForm({ id, draft, original, onPreview, onBusyChange, onClos
   const priceHint = fill ? (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
       <span className={numeric}>
-        {tx('按{PRICE_BASIS}填入{sourcePart}{timePart}', { PRICE_BASIS: PRICE_BASIS[fill.basis], sourcePart: fill.source ? ` · ${fill.source}` : '', timePart: fill.time ? ` ${shortTime(fill.time, today)}` : '' })}
+        {tx('按{PRICE_BASIS}填入{sourcePart}{timePart}', { PRICE_BASIS: PRICE_BASIS[fill.basis], sourcePart: fill.source ? ` · ${shownSource(fill.source)}` : '', timePart: fill.time ? ` ${shortTime(fill.time, today)}` : '' })}
       </span>
       {fill.estimated && <Badge tone="warn" title={t('行情未经核实，请按成交回报核对')}>{t('估算')}</Badge>}
     </span>

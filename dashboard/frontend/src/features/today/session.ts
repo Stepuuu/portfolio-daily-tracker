@@ -2,7 +2,7 @@
 // `.ts` imports only) so node tests can load it.
 import { fmtDate, fmtTime } from '../../lib/format.ts'
 import type { Market, MarketSession, TodayPayload, TodaySession } from './types.ts'
-import { t, tc } from '../../lib/i18n.ts'
+import { t, tc, zh } from '../../lib/i18n.ts'
 
 /** Times on the page are Beijing time, as the backend sends them. */
 export const DISPLAY_ZONE = 'Asia/Shanghai'
@@ -189,10 +189,20 @@ export function sessionChip(payload: Pick<TodayPayload, 'accounts' | 'session'> 
   return chip(`${states[0].label} ${states[0].phase}`, false, [states[0]])
 }
 
-const SOURCE_LABEL: Record<string, string> = { eastmoney: t('东财'), tencent: t('腾讯'), yahoo: t('雅虎'), fake: t('模拟行情'), none: t('无行情源') }
+const SOURCE_STORED: Record<string, string> = { eastmoney: zh('东财'), tencent: zh('腾讯'), yahoo: zh('雅虎'), fake: zh('模拟行情'), none: zh('无行情源') }
 
-/** "东财", "东财+腾讯+雅虎", "模拟行情": a quote source name as the page shows it. */
-export function sourceLabel(source: string | null | undefined): string {
+/** "东财", "东财+腾讯+雅虎", "模拟行情": a quote source name as the ledger keeps it in a note, whatever the language. */
+export function storedSource(source: string | null | undefined): string {
   if (!source) return ''
-  return source.split('+').map((part) => SOURCE_LABEL[part.trim()] ?? part.trim()).join('+')
+  return source.split('+').map((part) => SOURCE_STORED[part.trim()] ?? part.trim()).join('+')
+}
+
+/** A name of `storedSource` in the shown language. */
+export function shownSource(stored: string): string {
+  return stored.split('+').map((name) => t(name)).join('+')
+}
+
+/** A quote source name as the page shows it. */
+export function sourceLabel(source: string | null | undefined): string {
+  return shownSource(storedSource(source))
 }

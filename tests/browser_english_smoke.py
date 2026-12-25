@@ -46,14 +46,25 @@ def entry(look):
         form.get_by_role("button", name="Preview", exact=True).click()
         look.look("entry-" + re.sub(r"\W+", "-", name.lower()))
     form.get_by_role("radio", name="Buy", exact=True).click()
-    label(form, "Stock").fill("SHA:DEMO")
+    review = page.get_by_role("dialog", name="Review and book")
+    # An estimated fee, then a price taken from the quote: the review says where each comes from.
+    label(form, "Stock").fill("SHA:603999")
     label(form, "Stock").press("Tab")
     label(form, "Quantity").fill("100")
-    label(form, "Price").fill("12")          # both windows book from the same cash
+    label(form, "Price").fill("12")
+    expect(form.get_by_text(re.compile("^Estimated from"))).to_be_visible()
+    form.get_by_role("button", name="Preview", exact=True).click()
+    expect(review.get_by_text(re.compile("^Fee estimated: from the"))).to_be_visible()
+    look.look("entry-fee-review")
+    review.get_by_role("button", name="Back to the form", exact=True).click()
+    label(form, "Stock").fill("SHA:DEMO")
+    label(form, "Stock").press("Tab")
+    label(form, "Quantity").fill("10")       # both windows book from the same cash
+    form.get_by_role("button", name="Use the current price", exact=True).click()
     label(form, "Fee").fill("5")
     look.look("entry-filled")
     form.get_by_role("button", name="Preview", exact=True).click()
-    review = page.get_by_role("dialog", name="Review and book")
+    expect(review.get_by_text(re.compile("^Price from the current quote: Simulated quotes "))).to_be_visible()
     expect(review.get_by_role("button", name="Confirm and book", exact=True)).to_be_enabled()
     look.look("entry-review")
     if look.phone:
@@ -61,6 +72,8 @@ def entry(look):
     review.get_by_role("button", name="Confirm and book", exact=True).click()
     expect(page.get_by_role("region", name="Notifications").get_by_text(re.compile(r"^1 entry booked"))).to_be_visible()
     look.look("entry-booked")
+    booked = page.request.get(f"{look.url}/api/ledger/events").json()["events"]
+    assert any("〔价格取自现价：模拟行情 " in (event.get("note") or "") for event in booked), "stored in Chinese"
     row = page.get_by_role("row").filter(has_text="2026-11-17").first
     row.hover()
     row.get_by_role("button", name=re.compile("^Reverse")).first.click()

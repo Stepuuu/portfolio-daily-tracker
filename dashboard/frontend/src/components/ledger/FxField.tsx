@@ -6,7 +6,7 @@
 import { Badge, Button, Field, NumberInput, numeric } from '@/components/ui'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { shortTime, statusChip } from '@/features/today/quoteStatus'
-import { DISPLAY_ZONE, sourceLabel } from '@/features/today/session'
+import { DISPLAY_ZONE, shownSource, sourceLabel, storedSource } from '@/features/today/session'
 import type { FxEntry } from '@/features/today/types'
 import type { RateFill } from '@/features/ledger/entry'
 import { t } from '@/lib/i18n'
@@ -18,10 +18,10 @@ export function usableRate(fx: FxEntry | undefined): string | null {
   return fx.status === 'live' || fx.status === 'delayed' || fx.status === 'closed' ? fx.rate : null
 }
 
-/** The fill a taken reference rate records (source in words, its time). */
+/** The fill a taken reference rate records (source as it is stored, its time). */
 export function rateFill(fx: FxEntry): RateFill | null {
   const rate = usableRate(fx)
-  return rate ? { value: rate, source: sourceLabel(fx.source) || null, time: fx.quote_time } : null
+  return rate ? { value: rate, source: storedSource(fx.source) || null, time: fx.quote_time } : null
 }
 
 /** "参考汇率 7.0500 · 模拟行情 10:32" with a chip when the rate is not fresh. */
@@ -70,7 +70,7 @@ export function FxField({ currency, value, onChange, onUse, fill, fx, today, dat
   const hint = taken ? (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className={numeric}>
-        {tx('已按参考汇率填入{sourcePart}{timePart}', { sourcePart: taken.source ? ` · ${taken.source}` : '', timePart: taken.time ? ` ${day ?? ''} ${shortTime(taken.time, null)}` : '' })}
+        {tx('已按参考汇率填入{sourcePart}{timePart}', { sourcePart: taken.source ? ` · ${shownSource(taken.source)}` : '', timePart: taken.time ? ` ${day ?? ''} ${shortTime(taken.time, null)}` : '' })}
       </span>
       {otherDay
         ? <Badge tone="warn" title={t('这是 {day} 的参考汇率，不是 {date} 的汇率；请按银行实际汇率核对', { day, date })}>{tx('{dayPart}的汇率', { dayPart: day === today ? t('今天') : day })}</Badge>

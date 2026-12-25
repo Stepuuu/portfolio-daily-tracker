@@ -11,7 +11,7 @@ import { decAdd, decCmp, decMul, decNeg, decPositive, decSign, decSub, isDecimal
 import { FEE_MARK, PRICE_MARK, RATE_MARK, noteMarks } from './events.ts'
 import type { EntryKind } from './kinds.ts'
 import type { LedgerEvent } from './types.ts'
-import { t, zh } from '../../lib/i18n.ts'
+import { t, tc, zh } from '../../lib/i18n.ts'
 
 export type Currency = 'CNY' | 'HKD' | 'USD'
 export const CURRENCIES: Currency[] = ['CNY', 'HKD', 'USD']
@@ -147,7 +147,7 @@ export interface PriceFill {
   ticker: string
   basis: 'price' | 'close' | 'prev_close'
   value: string
-  /** The quote source, already in words ("模拟行情"). */
+  /** The quote source in the words that are stored ("模拟行情"); `shownSource` shows it. */
   source: string | null
   /** The quote's time (ISO). */
   time: string | null
@@ -399,7 +399,7 @@ function origin(source: string | null, time: string | null): string {
 }
 
 /** What a filled price is called, in the field's hint and in the mark. */
-export const PRICE_BASIS: Record<PriceFill['basis'], string> = { price: t('现价'), close: t('收盘价'), prev_close: t('昨收') }
+export const PRICE_BASIS: Record<PriceFill['basis'], string> = { price: tc('mark', '现价'), close: tc('mark', '收盘价'), prev_close: tc('mark', '昨收') }
 /** The same in the mark, which is stored: always Chinese (`markText` in events.ts shows it). */
 const STORED_BASIS: Record<PriceFill['basis'], string> = { price: zh('现价'), close: zh('收盘价'), prev_close: zh('昨收') }
 
