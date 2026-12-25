@@ -140,7 +140,7 @@ function AddItem({ label, placeholder, existing, add }: {
     setBusy(true)
     try {
       await add(text.trim())
-      setText('')
+      setText((now) => (now === text ? '' : now))     // the next item may be half written by now
     } catch (error) {
       setProblem(getApiErrorMessage(error))
     } finally {

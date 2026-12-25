@@ -261,10 +261,27 @@ with ExitStack() as stack:
         # list, deletes 乙. 丙 has moved into 乙's old place: the second tab is refused and told to refresh,
         # and nothing but 甲 is gone.
         triple = ("虚构甲：止损不挪。", "虚构乙：不满仓。", "虚构丙：不追涨停。")
-        for text in triple:
-            lessons.get_by_label("新的交易教训").fill(text)
+        # The next lesson is written while the page still refreshes after the one before (its proposals are held here):
+        # what is being written stays.
+        field, waiting = lessons.get_by_label("新的交易教训"), []
+        proposals_read = re.compile(r".*/api/proposals(\?.*)?$")
+        page.route(proposals_read, waiting.append)
+        field.fill(triple[0])
+        lessons.get_by_role("button", name="添加").click()
+        expect(lessons.get_by_role("list", name="交易教训").get_by_text(triple[0], exact=True)).to_be_visible()
+        assert waiting, "the proposals were not read again after a lesson was added"
+        field.fill(triple[1])
+        for route in waiting:      # before the route goes away, which would answer them itself
+            route.continue_()
+        page.unroute(proposals_read)
+        expect(lessons.get_by_role("button", name="添加")).to_be_enabled()
+        page.wait_for_timeout(300)
+        expect(field).to_have_value(triple[1])
+        for text in triple[1:]:
+            field.fill(text)
             lessons.get_by_role("button", name="添加").click()
             expect(lessons.get_by_role("list", name="交易教训").get_by_text(text, exact=True)).to_be_visible()
+            expect(field).to_have_value("")
         other = browser.new_page(color_scheme=SCHEME, viewport={"width": 1440, "height": 900}, locale="zh-CN", timezone_id="Asia/Shanghai")
         other.on("pageerror", lambda error: errors.append(str(error)))
         other.goto(f"{url}/settings/preferences")
