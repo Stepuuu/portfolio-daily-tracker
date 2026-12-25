@@ -259,9 +259,33 @@ with ExitStack() as stack:
         dialog.get_by_label("止损").press("Enter")
         page.wait_for_timeout(800)
         assert len(creates) == 1, f"one save sent {len(creates)} creates"
+        # The page asks for the new plan's detail while the plan is still a draft; here that answer comes after the
+        # activation, as on a slow machine. It is old by then, and the drawer below must not show it.
+        early, starts = [], []
+
+        def answer_late(route):
+            if route.request.method == "GET" and not early:
+                early.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        detail, starting = re.compile(r".*/api/plans/[0-9]+$"), re.compile(r".*/api/plans/[0-9]+/activate$")
+        page.route(detail, answer_late)
+        page.route(starting, starts.append)
         # Let the held create go before its route is removed: newer Playwright answers a request still held
         # when its route goes away, and continuing it afterwards is an error.
         held[0].continue_()
+        for _ in range(400):
+            if early and starts:
+                break
+            page.wait_for_timeout(50)
+        assert early and starts, "no detail was asked for before the activation"
+        with page.expect_response(starting):
+            starts[0].continue_()
+        page.wait_for_timeout(300)
+        early[0][0].fulfill(response=early[0][1])
+        page.unroute(detail, answer_late)
+        page.unroute(starting)
         page.unroute(creating, hold)
         page.remove_listener("request", count)
         done = page.get_by_role("dialog", name="计划已启用")

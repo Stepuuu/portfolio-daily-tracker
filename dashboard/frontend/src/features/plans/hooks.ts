@@ -63,10 +63,16 @@ export function useOpenDetails(items: PlanItem[] | undefined): OpenDetails {
   }, [stamp])
 }
 
-/** Refresh every plan query after a write. */
+/**
+ * Refresh every plan query after a write. A request sent before the write is given up first: a first read still on its
+ * way would be taken for the refresh, and what it says is from before the write.
+ */
 export function useRefreshPlans() {
   const client = useQueryClient()
-  return () => client.invalidateQueries({ queryKey: PLANS_KEY })
+  return async () => {
+    await client.cancelQueries({ queryKey: PLANS_KEY })
+    await client.invalidateQueries({ queryKey: PLANS_KEY })
+  }
 }
 
 /** The cached Today payload (never fetches): account names, held tickers' names and prices. */
