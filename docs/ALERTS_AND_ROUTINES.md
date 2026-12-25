@@ -11,7 +11,7 @@ nothing is made up afterwards except today's routines. Step by step: the
 An alert only notifies. Nothing in this project places, prepares or sends an
 order, and an alert is not a stop order at your broker.
 
-![Alerts: rules with their threshold, distance to firing and state, and the monitor line](images/alerts.png)
+![Alerts: rules with their threshold, distance to firing and state, and the monitor line](images/en/alerts.png)
 
 ## Alert rules
 

@@ -116,7 +116,7 @@ What it assumes: orders fill at the next bar's open with 0.05% slippage. A-share
 price limit, and the taxes and fees of each date apply. A position still open at the end is listed apart as
 **Still held at the end** and valued at the last close.
 
-![Completed trades and the position still held at the end, on synthetic data](images/backtest-held.png)
+![Completed trades and the position still held at the end, on synthetic data](images/en/backtest-held.png)
 
 - It describes one past path. The parameters were seen on the same history, so it is not a forecast.
 - Every A-share ETF is treated as T+1. Gold, bond, money-market and cross-border ETFs can really be sold the same day.

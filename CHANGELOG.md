@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The English interface named the fee rates behind an estimated fee, and the source of a price taken from a quote, in
+  Chinese. A price or rate taken on an English page also stored the English name of its source in the note of the entry;
+  notes are now stored in Chinese on every page and shown in the language of the page.
+
+### Changed
+
+- The pictures of the English README and guides show the English interface.
+
 ## 4.2.0 — 2026-12-25
 
 The whole interface is now in English as well as Chinese. Nothing changes for those who read it in Chinese.

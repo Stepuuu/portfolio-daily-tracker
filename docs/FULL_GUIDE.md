@@ -111,9 +111,9 @@ After you have migrated one account, the other old files and accounts that are n
 
 ## Today
 
-![The Today page: fictional accounts valued at scripted quotes, with total assets over time, day profit, the largest movers, unrealized profit and weights](images/today.png)
+![The Today page: fictional accounts valued at scripted quotes, with total assets over time, day profit, the largest movers, unrealized profit and weights](images/en/today.png)
 
-<img src="images/today-mobile.png" alt="The Today page and the bottom bar on a phone" width="280">
+<img src="images/en/today-mobile.png" alt="The Today page and the bottom bar on a phone" width="280">
 
 The address is `/`. The line at the top shows the state of the markets (for example **A-shares Not open** or **US Closed**), the source of the quotes and the state of **Today's snapshot** (the record saved after the close).
 
@@ -155,7 +155,7 @@ At the top of the page are cards for the main indices; click one to see its dail
 
 Click a security on any page, such as **Today**, **Market**, **Entries**, **Alerts** or **Trade review**, or choose it in the search, and its own page opens: `/stock?ticker=EXCHANGE:CODE` (for example `/stock?ticker=HKG:00700`; different spellings of the same security open the same page).
 
-![A stock's page, on fictional data: candles with your own buys and sells](images/stock.png)
+![A stock's page, on fictional data: candles with your own buys and sells](images/en/stock.png)
 
 From top to bottom:
 
@@ -172,7 +172,7 @@ Prices, changes and closes on the stock page, in the watchlist, on the index car
 
 The address is `/alerts` (**Market › Alerts**). An alert only notifies; it never places an order.
 
-![The alerts page: each rule's condition, price and distance, and state, with the monitor status line](images/alerts.png)
+![The alerts page: each rule's condition, price and distance, and state, with the monitor status line](images/en/alerts.png)
 
 ### Create an alert
 
@@ -238,7 +238,7 @@ The accounting rules are in [LEDGER.md](LEDGER.md) and [ACCOUNTING.md](ACCOUNTIN
 
 The address is `/ledger/import` (**Ledger › Import**). The full description of the rules and fields is in [IMPORT.md](IMPORT.md).
 
-![Import preview of a synthetic broker file: the number of rows per status, the status of each row and the reconciliation](images/import-preview.png)
+![Import preview of a synthetic broker file: the number of rows per status, the status of each row and the reconciliation](images/en/import-preview.png)
 
 ### What it can read
 
@@ -320,7 +320,7 @@ Address `/review` (**Plans & review › Daily brief**). Two briefs are made auto
 - **Pre-market brief** (08:45): the overnight US, Hong Kong and A-share indices; how far each holding and watchlist item is from its stop and target; plans and notes whose review date has come; announcements and news about your A-share holdings since the previous close (original text from third-party websites, for reference only); alerts that fired recently; proposals waiting for confirmation.
 - **Post-market brief** (15:45): the day's trades and how they compare with your plans; the day profit of each holding (every row says which day's close or intraday price it uses); alerts that fired that day; holdings beyond a stop or target; lessons (about your trading, proposed by the assistant) waiting for confirmation.
 
-![The pre-market and post-market briefs of a fictional trading day](images/brief.png)
+![The pre-market and post-market briefs of a fictional trading day](images/en/brief.png)
 
 Every number is computed by the program from the ledger and from quotes that carry a status label, and shows its source and time. A number that cannot be obtained reads **Unavailable** with the reason; when the data source of a whole section is unavailable, the section reads **Source unavailable**.
 
@@ -395,7 +395,7 @@ cd engine && python3 scripts/portfolio_daily_update.py --action auto-pipeline
 
 Address `/tracker` (**Today › Returns & drawdown**; formerly called Portfolio trend). It reads the records and holdings snapshots saved after each day's close; it is not a live valuation.
 
-![Returns and drawdown (fictional data): the return compared with an index, the drawdown, and where the profit and loss came from](images/performance.png)
+![Returns and drawdown (fictional data): the return compared with an index, the drawdown, and where the profit and loss came from](images/en/performance.png)
 
 - Choose the period, the account and the index to compare with (**CSI 300**, **Hang Seng**, **S&P 500**, or **None** for no comparison). All choices are kept in the page address.
 - One sentence at the top says whether you made or lost money in this period and which stocks it mainly came from. Below it are **Profit** (in money), **Return (time-weighted)**, **Excess over …** (the index), **Current drawdown** and **Max. drawdown in period**. The time-weighted return leaves out the effect of deposits and withdrawals, so it differs from the total profit in % on the Today page, which is relative to contributed capital (the money you paid in less what you took out).
@@ -413,7 +413,7 @@ Each figure is defined in [ACCOUNTING.md](ACCOUNTING.md).
 
 Address `/trades` (**Research › Trade review**). It answers the question "did my buying and selling help?"
 
-![Trade review (fictional data): your own trades compared with never touching the shares](images/trades.png)
+![Trade review (fictional data): your own trades compared with never touching the shares](images/en/trades.png)
 
 - **All stocks**: the actual result is compared with not touching a single share from the starting point on. The difference is the effect of your trading, split into a part from sales and a part from purchases, and then listed by stock. A new purchase is compared with not buying and keeping the cash. Dividends due on the shares held at the starting point are listed separately; dividends received on shares bought later, and dividends missed on shares sold, count toward the effect of that trade.
 - **One stock** (**My trades reviewed** on the stock's page): looks only at sales and compares them with never having sold. The part you bought back later is counted at the price you paid for it; the part you did not buy back is counted at the latest close. The two places answer different questions, so their numbers will not be the same; **How it is calculated** explains this.
@@ -431,7 +431,7 @@ Address `/notes`: research notes that record why you invested, what would make t
 
 Address `/backtest` (**Research › Backtest**). It tests a simple rule on one stock with past prices, and says how reliable the result is.
 
-![The result of a backtest (synthetic data): the conclusion, the comparison with holding all the time, net value and drawdown, and notes on how far to trust it](images/backtest-result.png)
+![The result of a backtest (synthetic data): the conclusion, the comparison with holding all the time, net value and drawdown, and notes on how far to trust it](images/en/backtest-result.png)
 
 1. **Quick backtest**: choose the **Stock** (type a code or name, or open the list to pick a holding). You can also press **Backtest** in a holding's row on Today or **Holdings & cost**, to backtest that holding; press **Backtest** on a stock's page; or press **Backtest this plan** in a trade plan.
 2. Choose a method:

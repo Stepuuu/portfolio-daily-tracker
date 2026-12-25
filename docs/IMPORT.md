@@ -7,7 +7,7 @@ below are those of `dashboard/core/importers/`; the request and response shapes 
 [full guide](FULL_GUIDE.md#import-a-broker-file), 中文见
 [完整使用指南](FULL_GUIDE_CN.md#导入券商文件)。
 
-![Import preview of a synthetic broker file: counts per status, rows with their status, and the reconciliation](images/import-preview.png)
+![Import preview of a synthetic broker file: counts per status, rows with their status, and the reconciliation](images/en/import-preview.png)
 
 ## What it reads
 

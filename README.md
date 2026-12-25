@@ -15,11 +15,11 @@ English · [中文](README_CN.md) · [Full guide](docs/FULL_GUIDE.md) · [Change
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img src="docs/images/hero.webp" alt="The Today page in front, returns against an index behind it, and the same app on a phone, all on invented data">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.webp">
+  <img src="docs/images/en/hero.webp" alt="The Today page in front, returns against an index behind it, and the same app on a phone, all on invented data">
 </picture>
 
-*Everything in the pictures is invented. They show the Chinese interface. Red means up and green means down, as is usual in China; the English interface keeps these colours.*
+*Everything in the pictures is invented. Red means up and green means down, as is usual in China.*
 
 Several accounts, three markets, three currencies: did you make money this year? Type your trades or import them from a file. From public quotes the app works out what every account is worth in yuan (CNY), and then helps you look back at your own decisions.
 
@@ -58,7 +58,7 @@ You are looking at the invented investor of most pictures on this page, brought 
 
 Rather watch first? This takes 26 seconds:
 
-![A tour in six scenes with English captions: Today, returns against an index, a stock with the owner's trades on its candles, trade review, a comparison of trading rules, and the app on a phone](docs/images/tour.gif)
+![A tour in six scenes with English captions: Today, returns against an index, a stock with the owner's trades on its candles, trade review, a comparison of trading rules, and the app on a phone](docs/images/en/tour.gif)
 
 ## The questions it answers
 
@@ -66,31 +66,31 @@ Rather watch first? This takes 26 seconds:
 
 **Trade review** sets your result beside the one you would have had by leaving the shares alone. In this picture the trades made the loss on stocks ¥214,186 smaller (estimates included), and each bar shows what one stock contributed. What cannot be compared fairly is left out, and the page says why.
 
-![Trade review: the effect of the owner's buying and selling, in total and for each stock](docs/images/trades.png)
+![Trade review: the effect of the owner's buying and selling, in total and for each stock](docs/images/en/trades.png)
 
 ### Did I make money this year, and did I beat the index?
 
 **Returns & drawdown**: the portfolio in this picture lost ¥151,193 this year and is still 7.72 percentage points ahead of its index, the CSI 300 of large mainland stocks. The return leaves out the effect of money you paid in or took out. The page also shows the deepest fall, each month, and the holdings that caused the result. It works from the closing values the app saves each day, so returns begin when you begin to use it.
 
-![Returns and drawdown: the portfolio against an index, the drawdown, and the profit or loss of each holding](docs/images/performance.png)
+![Returns and drawdown: the portfolio against an index, the drawdown, and the profit or loss of each holding](docs/images/en/performance.png)
 
 ### Where did I buy and sell this one?
 
 Every stock has a page of its own. The candles carry your buys (▲), your sales (▼) and your average cost. Below them are your position, plans, alerts, backtests and notes. A new note never overwrites an old one, so you can still read what you thought at the time.
 
-![A stock's page: candles with the owner's own trades and average cost](docs/images/stock.png)
+![A stock's page: candles with the owner's own trades and average cost](docs/images/en/stock.png)
 
 ### What needs a look today?
 
 On mainland trading days a brief is ready at 08:45 Beijing time (UTC+8): how far each holding is from its stop and target, and which plans are due for review. A second one at 15:45 checks the day's trades against your plans. The investor in this picture gets two warnings. The plan was to buy at 58–61 and to hold 1,200 shares; the trade was at 62 and brought the holding to 1,300.
 
-<img src="docs/images/brief-check.png" width="520" alt="Part of the brief after the close: one buy above the planned entry range, and more shares than planned">
+<img src="docs/images/en/brief-check.png" width="520" alt="Part of the brief after the close: one buy above the planned entry range, and more shares than planned">
 
 ### What if I had followed a rule instead?
 
 Try three simple rules (moving average, rebound after a fall, breakout) on up to six stocks and compare each with simply holding, the first column of this picture. Here 7 of 18 combinations did better than holding, and the page itself says that a result from fewer than five trades is probably luck. A-shares follow the exchange's rules: lot sizes, daily price limits, no selling before the next trading day. Fees and trading taxes are included, tax on dividends is not. It describes the past and is not a forecast.
 
-<img src="docs/images/compare.png" width="560" alt="Three rules on six invented stocks, in percentage points ahead of or behind holding each stock; 7 of 18 are ahead">
+<img src="docs/images/en/compare.png" width="560" alt="Three rules on six invented stocks, in percentage points ahead of or behind holding each stock; 7 of 18 are ahead">
 
 <details>
 <summary><b>Everything in the app, page by page</b></summary>
@@ -100,16 +100,16 @@ Try three simple rules (moving average, rebound after a fall, breakout) on up to
 | Today | total assets, the day's profit, cash per currency, margin debt, weights, the largest movers, and what needs your attention |
 | Returns & drawdown | against the CSI 300, Hang Seng or S&P 500; monthly returns; results by holding, account or market |
 | Market | index cards, a watchlist of up to 200 securities, search by code or name with `Ctrl K` |
-| Alerts | a stop, a target, a daily move or a position weight, checked while the backend runs ([picture](docs/images/alerts.png)) |
+| Alerts | a stop, a target, a daily move or a position weight, checked while the backend runs ([picture](docs/images/en/alerts.png)) |
 | Ledger | record an entry, all entries, holdings and cost, import |
 | Plans & review | the daily brief, trade plans, notes with a review date |
-| Backtest | one rule on one stock in detail ([picture](docs/images/backtest-result.png)), several rules side by side, or a parameter search checked on data the search did not see |
+| Backtest | one rule on one stock in detail ([picture](docs/images/en/backtest-result.png)), several rules side by side, or a parameter search checked on data the search did not see |
 | Trade review | your trades against leaving the shares alone |
 | Research lab | repeatable experiments on daily bars, by hand or with an agent: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | Company reports | only when an [extension](docs/EXTENSIONS.md#optional-pages) provides them |
 | Settings | accounts and fee rates, chat model, quotes, alerts and routines, backup and export, light or dark theme |
 
-The pages follow the light or dark theme of your system and [fit a phone](docs/images/today-mobile.png).
+The pages follow the light or dark theme of your system and [fit a phone](docs/images/en/today-mobile.png).
 
 </details>
 
@@ -117,7 +117,7 @@ The pages follow the light or dark theme of your system and [fit a phone](docs/i
 
 **Type one.** Press `N` for **Record an entry**. You then see what will change: **Confirm and book** books it, **Back to the form** does not. If the trade leaves your own plan, you get a warning. The app does not stop you, because the ledger records what really happened. The fee is estimated from your rates; for Hong Kong and US stocks enter those once in the settings.
 
-<img src="docs/images/entry-review.png" width="420" alt="Checking an entry before it is booked: cash, shares and cost before and after, and a warning from the trade plan">
+<img src="docs/images/en/entry-review.png" width="420" alt="Checking an entry before it is booked: cash, shares and cost before and after, and a warning from the trade plan">
 
 **Or import a file,** as CSV, TXT, XLS or XLSX. Rows it cannot read with certainty wait for you, a file imported twice adds nothing, and balances in the file are compared with your ledger.
 
@@ -127,7 +127,7 @@ The pages follow the light or dark theme of your system and [fit a phone](docs/i
 <details>
 <summary>See the preview of an invented broker file</summary>
 
-![Import preview: the state of every row, and the comparison with the balances in the file](docs/images/import-preview.png)
+![Import preview: the state of every row, and the comparison with the balances in the file](docs/images/en/import-preview.png)
 
 </details>
 
