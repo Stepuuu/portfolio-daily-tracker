@@ -71,7 +71,7 @@ def test_cash_is_set(text, group, expected):
 
 @pytest.mark.parametrize("text,group,expected", [
     ("基金变为16万", "进攻", 160000),
-    ("稳健基金155900", "稳健", 155900),
+    ("稳健基金123400", "稳健", 123400),
     ("基金变为8万", "进攻", 80000),
 ])
 def test_fund_is_set(text, group, expected):
@@ -80,8 +80,8 @@ def test_fund_is_set(text, group, expected):
 
 
 @pytest.mark.parametrize("text,group,expected", [
-    ("成本调整为58.5万", "进攻", 585000),
-    ("进攻成本585000", "进攻", 585000),
+    ("成本调整为52.5万", "进攻", 525000),
+    ("进攻成本525000", "进攻", 525000),
     ("进攻成本调整为620000", "进攻", 620000),
     ("成本增加4万", "进攻", 540000),
     ("稳健账户成本减少2万", "稳健", 780000),
@@ -139,14 +139,14 @@ def test_new_position_with_explicit_fields():
 
 
 @pytest.mark.parametrize("text,cost", [
-    ("买了500股万润新能 代码是SHA:688275", 0.0),
-    ("买了500股万润新能 代码是SHA:688275 成本110.2", 110.2),
-    ("买了500股万润新能 代码是SHA:688275 成本:110.2", 110.2),
+    ("买了500股海光信息 代码是SHA:688041", 0.0),
+    ("买了500股海光信息 代码是SHA:688041 成本88.6", 88.6),
+    ("买了500股海光信息 代码是SHA:688041 成本:88.6", 88.6),
 ])
 def test_buying_an_unheld_stock_with_a_ticker_adds_it_with_a_clean_name(text, cost):
     data, _ = apply(text)
-    assert position(data, "万润新能") == {
-        "name": "万润新能", "ticker": "SHA:688275", "quantity": 500, "cost_price": cost}
+    assert position(data, "海光信息") == {
+        "name": "海光信息", "ticker": "SHA:688041", "quantity": 500, "cost_price": cost}
 
 
 def test_buying_an_unheld_stock_into_a_named_account():
@@ -165,7 +165,7 @@ def test_several_clauses_are_all_applied():
     assert data["groups"]["进攻"]["cash"] == -50000
 
 
-@pytest.mark.parametrize("text,group,expected", [("进攻现金-44.273", "进攻", -442730), ("稳健现金15.635", "稳健", 156350)])
+@pytest.mark.parametrize("text,group,expected", [("进攻现金-12.345", "进攻", -123450), ("稳健现金23.456", "稳健", 234560)])
 def test_documented_wan_shorthand_for_cny_amounts_is_kept(text, group, expected):
     data, _ = apply(text)
     assert data["groups"][group]["cash"] == expected
@@ -253,7 +253,7 @@ def test_a_stock_held_in_two_accounts_needs_the_account():
 
 
 @pytest.mark.parametrize("text", [
-    "买了500股SHA:688275",          # no name, ticker not held
+    "买了500股SHA:688041",          # no name, ticker not held
     "卖了500股贵州茅台",            # not held
     "茅台减500",
     "卖了0股苹果",
@@ -326,27 +326,27 @@ def infer(text, **kwargs):
 
 
 def test_cost_is_inferred_from_the_cash_spent_on_one_cny_position():
-    data = infer("买了500股万润新能 代码是SHA:688275，进攻现金变为1万")
-    assert position(data, "万润新能")["cost_price"] == 80.0
+    data = infer("买了500股海光信息 代码是SHA:688041，进攻现金变为1万")
+    assert position(data, "海光信息")["cost_price"] == 80.0
 
 
 @pytest.mark.parametrize("text", [
     "买了100股特斯拉 代码是NASDAQ:TSLA，进攻现金变为1万",                                  # not a CNY security
-    "买了500股万润新能 代码是SHA:688275，进攻现金变为9万",                                  # cash went up
-    "买了500股万润新能 代码是SHA:688275，买了100股比亚迪 代码是SHE:002594，进攻现金变为1万",  # two purchases
+    "买了500股海光信息 代码是SHA:688041，进攻现金变为9万",                                  # cash went up
+    "买了500股海光信息 代码是SHA:688041，买了100股比亚迪 代码是SHE:002594，进攻现金变为1万",  # two purchases
 ])
 def test_cost_is_not_inferred_when_the_cash_change_cannot_be_attributed(text):
     data = infer(text)
-    new = [p for p in data["groups"]["进攻"]["positions"] if p["name"] in {"特斯拉", "万润新能", "比亚迪"}]
+    new = [p for p in data["groups"]["进攻"]["positions"] if p["name"] in {"特斯拉", "海光信息", "比亚迪"}]
     assert new and all(p["cost_price"] == 0 for p in new)
 
 
 def test_cost_inference_uses_the_final_cash_balance():
-    data = infer("买了500股万润新能 代码是SHA:688275，进攻现金减少1万，进攻现金减少1万")
+    data = infer("买了500股海光信息 代码是SHA:688041，进攻现金减少1万，进攻现金减少1万")
     assert data["groups"]["进攻"]["cash"] == 30000
-    assert position(data, "万润新能")["cost_price"] == 40.0
-    data = infer("买了500股万润新能 代码是SHA:688275，进攻现金减少1万，进攻现金增加2万")
-    assert position(data, "万润新能")["cost_price"] == 0
+    assert position(data, "海光信息")["cost_price"] == 40.0
+    data = infer("买了500股海光信息 代码是SHA:688041，进攻现金减少1万，进攻现金增加2万")
+    assert position(data, "海光信息")["cost_price"] == 0
 
 
 # ── Found in review of the rewrite ──
@@ -363,7 +363,7 @@ def test_a_ticker_can_stand_in_for_the_name_in_any_clause():
 
 @pytest.mark.parametrize("text", [
     "3500股",                          # no name at all
-    "买了123股 代码是SHA:688275",       # no name: must not become a stock called "1"
+    "买了123股 代码是SHA:688041",       # no name: must not become a stock called "1"
     "300加500",
     "苹果数量0.0000004",               # more precision than a holding can carry
     "卖了0.0000001股苹果",
@@ -493,7 +493,7 @@ def test_a_ticker_identifies_the_holding_when_the_name_is_not_recognised():
     assert position(data, "沪深300ETF联接", "进攻") is None
 
 
-@pytest.mark.parametrize("text", ["清仓 苹果 代码是SHA:603259", "买了100股苹果 代码是SHA:688275", "苹果 5股 SHA:603259"])
+@pytest.mark.parametrize("text", ["清仓 苹果 代码是SHA:603259", "买了100股苹果 代码是SHA:688041", "苹果 5股 SHA:603259"])
 def test_a_name_and_a_ticker_that_disagree_are_rejected(text):
     assert_rejected(text)
 

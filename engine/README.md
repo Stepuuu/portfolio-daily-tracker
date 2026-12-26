@@ -160,31 +160,33 @@ to name a different interpreter).
 
 ## Snapshot Output Example
 
+The numbers are invented.
+
 ```json
 {
-  "date": "2025-03-06",
+  "date": "2025-01-15",
   "groups": {
     "Growth": {
-      "total_value": 588904.96,
-      "positions_value": 917114.96,
-      "cash": -484110,
-      "profit": 3904.96,
-      "return_pct": 0.67
+      "total_value": 312480.5,
+      "positions_value": 292480.5,
+      "cash": 20000,
+      "profit": 12480.5,
+      "return_pct": 4.16
     }
   },
   "summary": {
-    "total_value": 1356859.32,
-    "total_cost": 1385000.0,
-    "total_profit": -28140.68,
-    "daily_change": 22040.37,
-    "daily_change_pct": 1.65,
-    "max_drawdown_pct": -10.59,
-    "month_return_pct": -6.52,
-    "sharpe_ratio": 1.11,
-    "volatility_annual": 57.33,
-    "win_rate": 53.5,
-    "profit_loss_ratio": 1.15,
-    "trading_days": 114
+    "total_value": 523960.75,
+    "total_cost": 500000.0,
+    "total_profit": 23960.75,
+    "daily_change": 2610.4,
+    "daily_change_pct": 0.5,
+    "max_drawdown_pct": -6.2,
+    "month_return_pct": 1.85,
+    "sharpe_ratio": 1.24,
+    "volatility_annual": 14.8,
+    "win_rate": 54.0,
+    "profit_loss_ratio": 1.1,
+    "trading_days": 120
   }
 }
 ```

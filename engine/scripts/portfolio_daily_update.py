@@ -126,15 +126,15 @@ def parse_and_apply_changes(holdings, text):
     Supported clauses (separate several with , ; 、 or new lines):
     - "持仓未变化" / "不变" / "no change" → no changes
     - "现金变为5000" / "进攻现金-50万" → set cash; "现金增加2万" / "稳健现金减少5000" → change cash
-    - "基金变为16万" / "进攻基金155900" → set fund; "基金减少1万" → change fund
+    - "基金变为16万" / "进攻基金123400" → set fund; "基金减少1万" → change fund
     - "卖了500股药明康德" / "药明康德减500" / "卖出药明康德500股" → reduce shares
     - "买了1000股xxx" / "xxx加1000" → add shares; "成本:25" or "均价25" in the clause
       updates the average cost
-    - "买了500股xxx 代码是SHA:688275" → new position when xxx is not held
+    - "买了500股xxx 代码是SHA:688041" → new position when xxx is not held
     - "新增 xxx ticker:SHE:002050 数量:1000 成本:50 组:进攻" → add new position
     - "xxx 800股" / "xxx数量800" → set quantity
     - "删除 xxx" / "清仓 xxx" / "xxx清了" → remove position
-    - "成本调整为58.5万" / "进攻成本585000" / "成本增加4万" → account cost_basis
+    - "成本调整为52.5万" / "进攻成本525000" / "成本增加4万" → account cost_basis
 
     A stock is matched by its exact name or ticker, or by the only held name that
     contains the text. An account is matched the same way; when none is named the
@@ -165,7 +165,7 @@ _SELL = r'(?:卖出了?|卖掉了?|卖了|卖|减持了?|减仓了?|减少了?|�
 _BUY = r'(?:买入了?|买进了?|买了|买|加仓了?|增持了?|加了|加)(?!了)'
 # A whole number: never part of a longer run of digits, at most six decimals.
 _QTY = r'(?<![\d.])\d+(?:\.\d{1,6})?(?![\d.])'
-# SHA:688275, NASDAQ:AAPL, NYSE:BRK-B. The word "ticker" before a colon is a label, not an exchange.
+# SHA:688041, NASDAQ:AAPL, NYSE:BRK-B. The word "ticker" before a colon is a label, not an exchange.
 _TICKER = r'(?<![A-Za-z0-9])(?!(?i:ticker)[：:])[A-Za-z]{2,10}:[A-Za-z0-9]+(?:[.\-][A-Za-z0-9]+)*'
 _SET_OP = r'(?:变为|变成|改为|改成|调整为|调整到|设为|为|是|到|→|=|:|：)'
 _CUR = r'(?:人民币元?|美元|美金|港币|港元|(?<![A-Za-z])(?:CNY|RMB|USD|HKD)(?![A-Za-z]))'
@@ -252,7 +252,7 @@ def _parse_amount(text, shorthand=False):
 
     "5万" → 50000, "3万5" → 35000, "5千" → 5000, "1.2亿" → 120000000.
     With ``shorthand`` (CNY account amounts), a bare decimal or negative number
-    below 1000 is read as 万: "-44.273" → -442730, "15.635" → 156350.
+    below 1000 is read as 万: "-12.345" → -123450, "23.456" → 234560.
     Returns None when the text is not a single well-formed amount.
     """
     match = re.fullmatch(r'([-+]?)(\d+(?:\.\d+)?)(?:(万)(\d)?|(千)|(亿))?', text.strip())
@@ -276,7 +276,7 @@ def _parse_amount(text, shorthand=False):
 
 
 def _extract_ticker(text):
-    """Extract ticker like SHA:688275 or NASDAQ:AAPL from free-form text."""
+    """Extract ticker like SHA:688041 or NASDAQ:AAPL from free-form text."""
     patterns = [
         rf'(?:ticker|代码(?:是|为)?)[：:\s]*({_TICKER})',
         rf'({_TICKER})',
