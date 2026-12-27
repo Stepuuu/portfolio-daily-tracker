@@ -32,7 +32,7 @@ export function CapitalPick({ capital, currency, several, onChange, error }: { c
       {(close) => (
         <div className="flex flex-col gap-3">
           <Field label={several ? t('每只股票的本金') : t('本金')} error={error} hint={several ? t('空着：每只各取够用的整数，按自己市场的货币') : t('空着：自动取一个够用的整数')}>
-            <MoneyInput currency={currency} value={capital} placeholder={tc('capital', '自动')} step={10000} onValueChange={onChange} onKeyDown={onEnter(close)} autoFocus onFocus={(event) => event.target.select()} />
+            <MoneyInput wan currency={currency} value={capital} placeholder={tc('capital', '自动')} step={10000} onValueChange={onChange} onKeyDown={(event) => { if (event.currentTarget.dataset.refused === undefined) onEnter(close)(event) }} autoFocus onFocus={(event) => event.target.select()} />
           </Field>
           <div className="flex justify-end gap-2">
             {capital !== '' && <Button size="sm" variant="ghost" onClick={() => { onChange(''); close() }}>{t('改回自动')}</Button>}

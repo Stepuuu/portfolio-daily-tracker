@@ -116,6 +116,9 @@ export const hiddenRoutes: PageRoute[] = [
   { path: '/backtest/search', label: t('找参数'), element: lazy(() => import('./pages/research/BacktestSearch')), under: { default: '/backtest' }, ownTabs: true },
   { path: '/backtest/runs', label: t('回测记录'), element: lazy(() => import('./pages/research/BacktestRuns')), under: { default: '/backtest' }, ownTabs: true },
   { path: '/backtest/runs/:id', label: t('回测结果'), element: lazy(() => import('./pages/research/BacktestResult')), under: { default: '/backtest' }, ownTabs: true },
+  // 几只股票, under 测策略, and one result (features/backtest/portfolio/contract.ts).
+  { path: '/backtest/portfolio', label: t('几只股票'), element: lazy(() => import('./pages/research/BacktestPortfolio')), under: { default: '/backtest' }, ownTabs: true },
+  { path: '/backtest/portfolio/:id', label: t('几只股票的结果'), element: lazy(() => import('./pages/research/BacktestPortfolioResult')), under: { default: '/backtest' }, ownTabs: true },
   { path: '/backtest/compare', label: t('回测对比'), element: lazy(() => import('./pages/research/BacktestCompare')), under: { default: '/backtest' }, ownTabs: true },
   { path: '/setup', label: t('设置向导'), element: lazy(() => import('./pages/setup/Setup')), under: { default: '/settings' } },
   // A section of 设置 (features/settings/sections.ts); the navigation's entry is `/settings`.

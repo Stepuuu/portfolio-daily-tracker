@@ -16,7 +16,7 @@ import type { Jump } from './jump'
 import { CELL, Gain, HEAD, Part, ROW, Table, Th } from './parts'
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-const linesOf = (other: string): { value: MonthLine; label: string }[] => [{ value: 'strategy', label: t('策略') }, { value: 'hold', label: other }, { value: 'ahead', label: tc('month', '相差') }]
+const linesOf = (own: string, other: string): { value: MonthLine; label: string }[] => [{ value: 'strategy', label: own }, { value: 'hold', label: other }, { value: 'ahead', label: tc('month', '相差') }]
 /** Years shown first on a phone, where a year takes two rows. */
 const FIRST_YEARS = 3
 
@@ -27,15 +27,22 @@ const cellId = (year: number, month: number) => `${year}-${month}`
 
 type Year = RunResult3['yearly'][number]
 
-export function YearTable({ result, jump }: { result: RunResult3; jump: Jump }) {
+export interface YearTableProps {
+  result: Pick<RunResult3, 'yearly' | 'core'> & { series: Pick<RunResult3['series'], 'dates' | 'window' | 'capital' | 'equity' | 'hold'>; trades: { length: number } }
+  jump: Jump
+  /** For several stocks: what the row `hold` of the core is called there, and what the last column counts. */
+  words?: { own: string; other: string; trades: { head: string; says: string } }
+}
+
+export function YearTable({ result, jump, words }: YearTableProps) {
   const space = useSpace()
   const phone = space === 'phone'
   const [line, setLine] = useState<MonthLine>(result.trades.length ? 'strategy' : 'hold')
   const [all, setAll] = useState(false)
   const { series, yearly, core } = result
-  const other = comparedName(core)
-  const lines = useMemo(() => linesOf(other), [other])
-  const months = useMemo(() => monthsOf({ ...series, hold: comparedValues({ core, series }) }, line), [core, series, line])
+  const [own, other] = [words?.own ?? t('策略'), words?.other ?? comparedName(core)]
+  const lines = useMemo(() => linesOf(own, other), [own, other])
+  const months = useMemo(() => monthsOf({ ...series, hold: comparedValues({ core, series: series as RunResult3['series'] }) }, line), [core, series, line])
   const years = useMemo(() => [...yearly].sort((a, b) => b.year - a.year), [yearly])
   const table = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<string | null>(null)
@@ -92,11 +99,11 @@ export function YearTable({ result, jump }: { result: RunResult3; jump: Jump }) 
   ) : <td colSpan={6} />)
   const yearHeads = (
     <>
-      <th scope="col" className="pl-5 text-right font-normal max-sm:pl-2.5">{t('策略')}</th><Th wrap={phone} says={core.stock && comparedWith(core) === core.stock ? core.hold?.note ?? core.stock.label : undefined}>{other}</Th>
+      <th scope="col" className="pl-5 text-right font-normal max-sm:pl-2.5">{own}</th><Th wrap={phone} says={core.stock && comparedWith(core) === core.stock ? core.hold?.note ?? core.stock.label : undefined}>{other}</Th>
       {withIndex && space !== 'phone' && <Th says={core.index!.label}>{tc('chart', '指数')}</Th>}
       <Th says={t('策略比{label}多多少，单位是百分点。', { label: other })}>{tc('month', '相差')}</Th>
       <Th says={t('这一年里从最高点到之后最低点，最多跌掉多少。')}>{space === 'phone' ? tc('records', '最大回撤') : t('最大回撤')}</Th>
-      {space !== 'phone' && <Th says={t('这一年里卖出的笔数。')}>{tc('core', '笔数')}</Th>}
+      {space !== 'phone' && <Th says={words?.trades.says ?? t('这一年里卖出的笔数。')}>{words?.trades.head ?? tc('core', '笔数')}</Th>}
     </>
   )
   const yearName = (row: { year: number; partial?: boolean }) => (

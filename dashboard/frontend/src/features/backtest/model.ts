@@ -19,6 +19,9 @@
 //   run=<id>                open that run (in progress, finished or saved); a ticker next to it fills the
 //                           form, so a run that is no longer kept can be made again
 //   start=, end=            a custom period (instead of period=); warmup=<bars> bars before it
+//   cost_model=size|fixed|none, cost_times=, slippage_pct=
+//                           买卖的代价, as in the body of POST /runs. The links of the app say size; one that names no model, or a
+//                           slippage, is an older one and gets the fixed rate it had
 //   p.<param key>=<value>   as <param key>=, for a parameter named like a key above (均线趋势's `period`)
 // From version 3 on the section has five places, each with an address of its own (`newAddress` says where an old one leads):
 //   /backtest (测策略)  /backtest/write  /backtest/data?ticker=  /backtest/search  /backtest/runs
@@ -35,7 +38,7 @@
 import { fmtPct } from '../../lib/format.ts'
 import { decAdd, decMul } from '../ledger/decimal.ts'
 import { percentChange } from '../market/decimal.ts'
-import type { Param } from './contract.ts'
+import type { CostModel, Param } from './contract.ts'
 import type { ApiRefusal, RunBody } from './types.ts'
 import { t } from '../../lib/i18n.ts'
 
@@ -298,6 +301,10 @@ export interface EntryLink {
   start: string | null
   end: string | null
   warmup: string | null
+  costModel: CostModel | null
+  costTimes: string | null
+  /** Percent units, as the form has it. */
+  slippage: string | null
   params: Record<string, string>
   entryPrice: string | null
   stopPrice: string | null
@@ -306,7 +313,7 @@ export interface EntryLink {
 }
 
 const RESERVED = new Set(['ticker', 'preset', 'strategy', 'entry', 'from', 'capital', 'period', 'plan', 'run', 'tab', 'sweep',
-  'entry_price', 'stop_price', 'target_price', 'start', 'end', 'warmup', 'methods', 'tickers', 'train', 'metric', 'view', 'mode', 'ids'])
+  'entry_price', 'stop_price', 'target_price', 'start', 'end', 'warmup', 'methods', 'tickers', 'train', 'metric', 'view', 'mode', 'ids', 'cost_model', 'cost_times', 'slippage_pct'])
 /** A parameter whose own name is one of the keys above is written `p.<key>`. */
 const PARAM_PREFIX = 'p.'
 const clean = (value: string | null) => (value === null || value.trim() === '' ? null : value.trim())
@@ -339,6 +346,8 @@ export function parseLink(search: string | URLSearchParams): EntryLink {
   })
   const start = clean(query.get('start'))
   const end = clean(query.get('end'))
+  const plain = (key: string) => { const text = clean(query.get(key)); return text !== null && /^\d+(\.\d+)?$/.test(text) ? text : null }
+  const slippage = plain('slippage_pct')
   return {
     ticker: linkCode(query.get('ticker')),
     preset: clean(query.get('preset')),
@@ -350,6 +359,9 @@ export function parseLink(search: string | URLSearchParams): EntryLink {
     start: start && validDay(start) ? start : null,
     end: end && validDay(end) ? end : null,
     warmup: clean(query.get('warmup')),
+    costModel: (['size', 'fixed', 'none'] as const).find((model) => model === query.get('cost_model')) ?? null,
+    costTimes: plain('cost_times'),
+    slippage: slippage && fractionToPercentText(Number(slippage)), // exact-ok: typed text to the fraction the service takes
     params,
     entryPrice: clean(query.get('entry_price')),
     stopPrice: clean(query.get('stop_price')),
@@ -456,16 +468,19 @@ export function backtestHref(keys: Record<string, string | number | null | undef
   return text ? `/backtest?${text}` : '/backtest'
 }
 
+/** A run begun in the app takes the costs a new form has, and its link says so. */
+const COSTS = { cost_model: 'size' }
+
 /** From a holding: 均线趋势 on the stock, with the position's cost as 本金 when it is known and positive. */
 export function holdingLink(ticker: string, cost?: string | null): string {
   // exact-ok: only the sign of the cost is read; the text is passed on as it is
   const capital = cost && /^\d+(?:\.\d+)?$/.test(cost.trim()) && Number(cost) > 0 ? cost.trim() : null
-  return backtestHref({ ticker, preset: 'ma_trend', from: 'holding', capital })
+  return backtestHref({ ticker, preset: 'ma_trend', from: 'holding', capital, ...COSTS })
 }
 
 /** From the stock's page or the watchlist. */
 export function watchLink(ticker: string): string {
-  return backtestHref({ ticker, preset: 'ma_trend', from: 'watch' })
+  return backtestHref({ ticker, preset: 'ma_trend', from: 'watch', ...COSTS })
 }
 
 interface PlanLinkInput {
@@ -489,7 +504,7 @@ export function planLink(plan: PlanLinkInput): string {
   const entry = low && high ? decMul(decAdd(low, high), '0.5') : low ?? high
   return backtestHref({
     ticker: plan.ticker, preset: 'stop_target', entry: plan.entry_day, from: 'plan', plan: plan.id,
-    entry_price: entry, stop_price: plan.stop_price, target_price: plan.target_price,
+    entry_price: entry, stop_price: plan.stop_price, target_price: plan.target_price, ...COSTS,
   })
 }
 

@@ -24,7 +24,7 @@ from backtesting.engine import ENGINE_VERSION
 from backtesting.index_line import INDEX_NAMES, IndexLine
 from backtesting.provenance import jsonable
 from backtesting.reruns import DATA_HASH_VERSION, combined_sha256, rerun_caveats, rerun_summary, resolved_settings, settings_caveats
-from backtesting.run_costs import assumptions_line
+from backtesting.run_costs import assumptions_line, model_of
 from backtesting.run_plan import Plan
 from backtesting.run_settings import settings_of
 from backtesting.run_task import now_text
@@ -146,7 +146,7 @@ def facts_of(plan: Plan, found: Simulation, core: Mapping[str, Any], statistics:
                        "min": plan.broker.get("min_commission"), "default_rate": float(default_rate),
                        "default_min": float(default_min), "defaulted": plan.commission_defaulted,
                        "sell_rate_includes": plan.broker.get("sell_rate_includes") or []},
-        "slippage_pct": plan.broker.get("slippage_pct"),
+        "slippage_pct": plan.broker.get("slippage_pct"), **model_of(plan.broker),
         # How many days stand in the code of the method: from six on it is never called ahead (DECISIONS 45).
         "typed_days": plan.method.typed_days,
     }
@@ -225,7 +225,7 @@ def build_result(plan: Plan, found: Simulation, index: Optional[IndexLine], chec
         "fills": fill_rows(result, marks),
         "unfilled": [{**entry, "reason_zh": UNFILLED_REASON_ZH.get(entry.get("reason"), entry.get("reason"))} for entry in result.unfilled],
         "warmup": {**(result.warmup_info.get(plan.label) or {}), "auto": plan.warmup_auto},
-        "assumptions": {**result.to_dict()["assumptions"], "slippage_pct": plan.broker.get("slippage_pct"),
+        "assumptions": {**result.to_dict()["assumptions"], "slippage_pct": plan.broker.get("slippage_pct"), **model_of(plan.broker),
                         "line_zh": assumptions_line(plan, first or plan.start, last or plan.end)},
         "rerun": {**rerun_summary(plan.original, manifest, metrics), "same_strategy": plan.same_strategy} if plan.original else None,
         "manifest": manifest, "source": plan.method.source, "file_id": plan.method.file_id, "source_sha256": plan.method.sha256,
@@ -298,6 +298,7 @@ def fill_rows(result, marks: Optional[Dict[str, Dict[str, Any]]] = None) -> List
         "reason": trade.reason, "reason_zh": summary.EXIT_REASON_ZH.get(trade.reason, trade.reason)
         if trade.direction == "sell" else None,
         **end_mark_fields(trade.reason, trade.symbol, marks),
+        **({"spread_cost": round(trade.spread_cost, 2), "impact_cost": round(trade.impact_cost, 2)} if trade.spread_cost is not None else {}),
     } for trade in result.trades]
 
 

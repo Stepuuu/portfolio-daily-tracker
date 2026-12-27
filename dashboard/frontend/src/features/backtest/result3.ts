@@ -2,9 +2,10 @@
 // the order asked for, what changed since the run before, the settings by group, source code in coloured pieces, and which lines a
 // method draws before it has run. No figure of the result is made here: totals, rates and statistics are the service's.
 // Pure TypeScript (no `@/` imports, no JSX) so node tests can load it.
+import { fmtMoney, fmtNumber, fmtPct } from '../../lib/format.ts'
 import { t, tc } from '../../lib/i18n.ts'
 import { decSub } from '../ledger/decimal.ts'
-import type { CoreRow, IndicatorId, LibraryItem, LogLine, RuleNode, RuleSpec, RunResult3, Series, Setting, SpanKey, Trade } from './contract.ts'
+import type { CoreRow, CostModel, IndicatorId, LibraryItem, LogLine, RuleNode, RuleSpec, RunResult3, Series, Setting, SpanKey, Trade } from './contract.ts'
 import type { Unfilled } from './types.ts'
 import { inKind } from './bars3.ts'
 import { EMPTY_FORM3, defaultMethod3, methodOf, oneName, paramText, prefill3, withNumber, type Form3, type Period3, type Prefill3 } from './form3.ts'
@@ -147,7 +148,7 @@ export const less = (a: number | null | undefined, b: number | null | undefined)
 // -------------------------------------------------------------------------------------------------
 // Trades
 
-export type TradeKey = 'no' | 'buy_date' | 'sell_date' | 'days' | 'return' | 'pnl' | 'mae' | 'mfe' | 'dividends' | 'fees' | 'exit_reason_zh'
+export type TradeKey = 'no' | 'buy_date' | 'sell_date' | 'days' | 'return' | 'pnl' | 'mae' | 'mfe' | 'dividends' | 'fees' | 'slippage' | 'exit_reason_zh'
 export interface Order { key: TradeKey; down: boolean }
 
 /** Sorted by one column; a trade without a value there comes last either way, equal ones by their number. */
@@ -179,6 +180,50 @@ export const unfilledRows = (unfilled: Unfilled[]): Unfilled[] =>
   [...unfilled].sort((a, b) => (b.date ?? b.signal_date ?? '').localeCompare(a.date ?? a.signal_date ?? ''))
 
 // -------------------------------------------------------------------------------------------------
+// 买卖的代价
+
+/** What the trades of a run cost beside the fees, and how many times of it. */
+export const costModelOf = ({ settings, manifest }: Pick<RunResult3, 'settings' | 'manifest'>): { model: CostModel; times: number } => {
+  const said = <T,>(key: string): T | null => manifest?.spec?.[key] ?? settings.find((item) => item.key === key)?.value ?? null
+  return { model: said<CostModel>('cost_model') ?? 'fixed', times: said<number>('cost_times') ?? 1 }
+}
+
+const AMOUNT: Record<string, (amount: string) => string> = {
+  CNY: (amount) => t('{amount} 元', { amount }), HKD: (amount) => t('{amount} 港元', { amount }), USD: (amount) => t('{amount} 美元', { amount }),
+}
+
+/** 点差 50.00 元 + 冲击 63.20 元 = 113.20 元（0.11%）: the two estimates of one fill, or of all of a trade, and their share of the money that changed hands. */
+export function costSentence(spread: number, impact: number, traded: number, currency: string): string {
+  const money = (value: number) => AMOUNT[currency]?.(fmtNumber(value, { digits: 2, exact: true })) ?? fmtMoney(value, currency, { digits: 2, exact: true })
+  const sum = Math.round(100 * (spread + impact)) / 100 // exact-ok: a sum of two amounts that are whole cents
+  const share = traded > 0 ? fmtPct(sum / traded, { ratio: true, digits: 2 }) : '—' // exact-ok: a share read at a glance
+  return t('点差 {spread} + 冲击 {impact} = {sum}（{share}）', { spread: money(spread), impact: money(impact), sum: money(sum), share })
+}
+
+/** The same for a trade of the table; null where nothing of the kind was booked. What is only valued at the end pays neither. */
+export function tradeCost(trade: Trade, currency: string): string | null {
+  const { spread_cost: spread, impact_cost: impact, open, buy_price, buy_quantity, sell_price, sell_quantity } = trade
+  if (spread === undefined || impact === undefined) return null
+  return costSentence(spread, impact, buy_price * buy_quantity + (open ? 0 : sell_price * sell_quantity), currency)
+}
+
+/**
+ * The settings with 买卖的代价 in one line, whatever the run was made with: a run from before the models, or a script's, has only its slippage and
+ * reads 固定比例，每边 0.05%. `paid`: what that slippage came to. What a new form sends by itself is nobody's choice, though the request names it.
+ */
+export function costInOneLine(run: Pick<RunResult3, 'settings' | 'manifest'>, paid: string | null = null): Setting[] {
+  const { settings } = run
+  const [model, slip] = ['cost_model', 'slippage_pct'].map((key) => settings.find((item) => item.key === key))
+  if (model && model.value !== 'fixed') {
+    const usual = model.value === EMPTY_FORM3.costModel && String(costModelOf(run).times) === EMPTY_FORM3.costTimes
+    return settings.filter((item) => item !== slip).map((item) => (item === model ? { ...item, default: item.default || usual } : item))
+  }
+  if (!slip) return settings
+  const line: Setting = { ...slip, key: 'cost_model', value: 'fixed', label: t('买卖的代价'), text: t('固定比例，{rate}', { rate: paid || slip.text }) }
+  return settings.filter((item) => item !== model).map((item) => (item === slip ? line : item))
+}
+
+// -------------------------------------------------------------------------------------------------
 // Settings
 
 export const GROUPS3: { id: Setting['group']; title: string }[] = [
@@ -200,12 +245,12 @@ export function changesSince(now: RunResult3, before: RunResult3): Change[] {
   const same = method(now) === method(before)
   if (!same) out.push({ label: t('方法'), from: method(before), to: method(now) })
   else if (now.source_sha256 !== before.source_sha256) out.push({ label: tc('view', '代码'), from: t('旧版本'), to: t('新版本') })
-  const old = new Map(before.settings.map((item) => [item.key, item]))
-  for (const { key, label, text, group, default: usual } of now.settings) {
+  const old = new Map(costInOneLine(before).map((item) => [item.key, item]))
+  for (const { key, label, text, group, default: usual } of costInOneLine(now)) {
     if (!same && group === 'strategy') continue
     const was = old.get(key)
-    // What nobody chose either time follows from the rest: it is not what was changed.
-    if (was && was.text !== text && !(was.default && usual)) out.push({ label, from: was.text, to: text })
+    // What nobody chose either time follows from the rest: it is not what was changed. Only the costs of a new run are others than they once were.
+    if (was && was.text !== text && (key === 'cost_model' || !(was.default && usual))) out.push({ label, from: was.text, to: text })
   }
   return out
 }

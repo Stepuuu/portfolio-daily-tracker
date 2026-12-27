@@ -3,7 +3,7 @@ providers of prices are replaced.
 
 ``InventedLoader`` stands where ``DataLoader`` asks a provider. Its bars are the demo's deterministic walk (backtesting.demo.synthetic_bars) on
 the sessions of the exchange, brought to about the price the stock is known for, so that one lot of 贵州茅台 costs more than the usual capital;
-each stock pays one dividend a year, and a second source agrees with everything. ``SHA:600999`` and ``IDX:HSI`` have no bars, and
+each stock pays one dividend a year, and a second source agrees with everything. Exchange rates newer than the shipped ones stand still. ``SHA:600999`` and ``IDX:HSI`` have no bars, and
 ``US:MSFT`` takes ``BACKTEST_FIXTURE_SLOW_SECONDS`` to arrive, so that a run on its way can be watched and left. The reading is the one
 made by rules (no model), written after ``BACKTEST_FIXTURE_REFLECT_SECONDS``. External services are not started, as in ``browser_app``.
 """
@@ -23,6 +23,7 @@ from backtesting.data.sessions import expected_sessions
 from backtesting.data.store import DataStore
 from backtesting.data.symbols import PROVIDER_TENCENT, resolve
 from backtesting.demo import EPOCH, synthetic_bars
+from backtesting.portfolio import rates
 from backtesting.reflection import BacktestReflector
 
 NO_BARS = {"SHA:600999", "IDX:HSI"}
@@ -91,6 +92,12 @@ class InventedLoader(providers.DataLoader):
         return None
 
 
+def still_rates(after):
+    """The answer of the bank for the days after ``after``: every working day until now, without a change."""
+    days = pd.bdate_range(pd.Timestamp(after) + pd.Timedelta(days=1), pd.Timestamp.now().normalize()).strftime("%Y-%m-%d").tolist()
+    return {"dates": days, "USD": [7.0] * len(days), "HKD": [0.9] * len(days)}
+
+
 class SlowReflector:
     """The rule-based reading, after a pause."""
 
@@ -106,4 +113,5 @@ async def fixture_lifespan(app):
 
 app.router.lifespan_context = fixture_lifespan
 providers.DataLoader = InventedLoader
+rates.load.__kwdefaults__["fetch"] = still_rates
 backtest.SERVICE.reflector_factory = lambda use_llm: SlowReflector()

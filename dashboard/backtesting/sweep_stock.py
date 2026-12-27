@@ -114,10 +114,11 @@ def in_one_go(picks: List[Dict[str, int]]) -> List[Dict[str, int]]:
 
 
 def rolling(picks: List[Dict[str, int]], runs: List[Mapping[str, Any]], days: List[str], combos: List[Dict[str, Any]],
-            texts: List[str]) -> Optional[Dict[str, Any]]:
+            texts: List[str], model: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """WalkForward of the pages contract. ``picks``: of half_years; ``runs``: kept_of the run of each stretch of in_one_go, which began with
     cash. At the end of a stretch everything is sold: the next setting begins with cash again. The value at the end of a run has the fees and the
     tax of that sale in it; the slippage is taken off here (sweep_runs.leaving). After the last one nothing is sold, as in every other result.
+    ``model``: the cost model, for the text.
 
     ``dates`` has the day before the first pick and every session after it, ``net`` and ``same_exposure`` one value for each of them. None when a stretch
     cannot be compared, or has no value for one of its days."""
@@ -135,7 +136,9 @@ def rolling(picks: List[Dict[str, int]], runs: List[Mapping[str, Any]], days: Li
         return None
     return {"dates": dates, "net": net, "same_exposure": beside, "total_return": round(net[-1] - 1, 6), "same_exposure_return": round(beside[-1] - 1, 6),
             "picks": [{"from": days[pick["first"]], "to": days[pick["last"]], "params": combos[pick["index"]], "text": texts[pick["index"]]} for pick in picks],
-            "text": msg("换一组数的那天，先按收盘价把手里的全部卖出，再用新的一组从现金开始；没有换就一直用下去。卖出和再买入的费用、税和滑点都已经扣掉。")}
+            "text": {"size": msg("换一组数的那天，先按收盘价把手里的全部卖出，再用新的一组从现金开始；没有换就一直用下去。卖出和再买入的费用、税、点差和冲击都已经扣掉。"),
+                     "none": msg("换一组数的那天，先按收盘价把手里的全部卖出，再用新的一组从现金开始；没有换就一直用下去。卖出和再买入的费用和税都已经扣掉。")}.get(
+                model, msg("换一组数的那天，先按收盘价把手里的全部卖出，再用新的一组从现金开始；没有换就一直用下去。卖出和再买入的费用、税和滑点都已经扣掉。"))}
 
 
 def tried_before(tries: int, stocks: int) -> str:
@@ -552,4 +555,4 @@ class Stock:
         runs = self._runs([(numbers[pick["index"]], self.days[pick["first"]], self.days[pick["last"]]) for pick in stretches]) if picks else {}
         if not runs or len(runs) < len(stretches):
             return None
-        return rolling(picks, [runs[place] for place in range(len(stretches))], self.days, combos, texts)
+        return rolling(picks, [runs[place] for place in range(len(stretches))], self.days, combos, texts, self.item.broker.get("cost_model"))

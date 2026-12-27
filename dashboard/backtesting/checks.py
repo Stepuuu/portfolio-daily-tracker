@@ -8,7 +8,9 @@ Afterwards, in this order and one step at a time, so that the page sees how far 
                   what the code works out for all days at once is worked out again with every day as the last one known; prices adjusted to today
                   are all multiplied                                                                     own Python only
     level         the last of these, prices adjusted to today multiplied, for a rule that a person put together: it can name a price
-    slippage      the run at 0, 2 and 3 times its slippage, and the slippage at which it only equals holding
+    slippage      the run at 0, 2 and 3 times its slippage, and the slippage at which it only equals holding; where orders pay by their size, the run
+                  at 0, half and twice that cost
+    capital       by their size only: from which capital on it only equals holding (_capital)
     random        its trades on random days
 
 A method of the application is not run twice: the automatic tests of the program do that for each of them. A check that was stopped, or
@@ -28,6 +30,7 @@ from backtesting.analyzer.caveats import interest_caveats, money_fund_caveats, m
 from backtesting.analyzer.lookahead import choose_cuts, cut_plan, level_changes, level_unknown
 from backtesting.analyzer.sweep_stats import active_returns
 from backtesting.broker import market_rules
+from backtesting.broker.trade_costs import largest
 from backtesting.data.actions import COMPANY
 from backtesting.engine import RunCancelled
 from backtesting.history.attempts import Tried, tried
@@ -38,6 +41,10 @@ from core.texts import msg
 logger = logging.getLogger(__name__)
 
 OTHER_SLIPPAGE = (0, 2, 3)                       # times the run's own
+#: Of the cost by size, times the estimate (不计, 一半, 照估计, 两倍); the run itself is one of them and is not made again.
+COST_TIMES = (0.0, 0.5, 1.0, 2.0)
+#: No order larger than this part of a usual day is judged: it does not fill in a day.
+MOST_OF_A_DAY = 0.10
 #: Steps of the look-ahead test besides its dates: every day as the last one, and the level of the prices.
 AT_ONCE = 2
 #: Up to this share of the orders of a run may come from rounding when the level of the prices changes.
@@ -104,7 +111,9 @@ class Checks:
     columns: List[str] = field(default_factory=list)               # dates on which an own column changed, and no order
     every: Optional[int] = None                                    # how many days were the last one known; None: not told yet
     level: Optional[Mapping[str, Any]] = None                      # the row "level" of the process
-    reruns: List[Tuple[float, float]] = field(default_factory=list)                    # (slippage, total return)
+    reruns: List[Tuple[float, float]] = field(default_factory=list)                    # (slippage, or times the cost by size; total return)
+    paid: Dict[float, Tuple[float, float]] = field(default_factory=dict)               # by size: times -> what its spread and its push came to
+    capital_text: Optional[str] = None                                                 # by size: from which capital on it only equals holding
     robust: Optional[Dict[str, Any]] = None
     done: int = 0
     state: str = "waiting"                       # waiting, running, done, stopped
@@ -117,10 +126,16 @@ class Checks:
         self.own = method.code is not None
         if self.own:
             self.days = dict(Counter(day for day, _, _ in cut_plan(choose_cuts(record, self.found.market.sessions), self.plan.start)))
-        slip = float(self.plan.broker.get("slippage_pct") or 0)
+        slip, self.by_size = float(self.plan.broker.get("slippage_pct") or 0), self.plan.broker.get("cost_model") == "size"
         self.slippage = [slip * times for times in OTHER_SLIPPAGE] if slip else list(SLIPPAGE_STEPS)
+        if self.by_size:
+            slip = float(self.plan.broker["cost_times"])
+            self.slippage = [times for times in COST_TIMES if times != slip]
+            self.paid[slip] = _paid(self.found)
+        elif self.plan.broker.get("cost_model") == "none":
+            self.slippage = []
         self.reruns.append((slip, self.found.total))
-        self.steps = ["slippage"] * (len(self.slippage) if self.found.bought else 0) + ["random"]
+        self.steps = (["slippage"] * len(self.slippage) + ["capital"] * (self.by_size and not method.single) if self.found.bought else []) + ["random"]
         if self._names_prices:
             self.steps.insert(0, "level")
 
@@ -245,6 +260,11 @@ class Checks:
         """Costs of the pages contract with the runs at other slippage, once all of them are there."""
         costs, own = dict(self.found.costs), float(self.plan.broker.get("slippage_pct") or 0)
         known = dict(self.reruns)
+        if self.plan.broker.get("cost_model"):                       # by size, or none at all
+            if self.later and self.found.bought and self.by_size and len(known) > len(self.slippage):
+                costs["by_slippage"] = [{"times": times, "total_return": round(total, 6)} for times, total in sorted(known.items())]
+                costs["break_even_text"] = self.capital_text
+            return costs
         if self.later and self.found.bought and len(known) > len(self.slippage):
             if own:
                 costs["by_slippage"] = [{"times": times, "total_return": round(known[own * times], 6)} for times in range(4) if own * times in known]
@@ -295,6 +315,52 @@ def _break_even_text(level: Optional[float], free: Optional[float], hold: float,
     return msg("没有滑点时也没有跑赢{price}，所以没有打平的那一点。", price=price) if price else msg("没有滑点时也没有跑赢一直持有，所以没有打平的那一点。")
 
 
+def _paid(found: Simulation) -> Tuple[float, float]:
+    """What the spread and the own push of all orders came to."""
+    paid = trade_rows.spread_and_impact(found.record["fills"])
+    return paid.get("spread_cost", 0.0), paid.get("impact_cost", 0.0)
+
+
+def _capital(checks: Checks, rerun: Callable[..., Optional[Simulation]]) -> Optional[str]:
+    """From about which capital on the method only equals holding, a sentence; None when there is nothing to compare with, when the size does not
+    matter, or when what it is ahead is less than the spread alone.
+
+    ``largest`` estimates it from the run without these costs and the one with them. That amount, at most the one whose largest order is a tenth of a
+    usual day, is run once; from that run the estimate is made again, much nearer to it than from far below or above."""
+    found, plan, goal, known = checks.found, checks.plan, checks.found.compared, dict(checks.reruns)
+    times = float(plan.broker["cost_times"]) or 1.0
+    if goal is None or 0.0 not in known or times not in known or min(goal, *known.values()) <= -1:
+        return None
+    price = None if found.held["usable"] else found.price_label
+    if known[0.0] <= goal:
+        return msg("不算点差和冲击，它也没有跑赢{price}。", price=price) if price else msg("不算点差和冲击，它也没有跑赢一直持有。")
+    amount = largest(plan.capital, known[0.0], known[times], goal, *checks.paid[times])
+    if amount is None or not amount.is_finite():
+        return None
+    share = trade_rows.largest_share(found.record, found.market)
+    most = plan.capital * MOST_OF_A_DAY / share if share else math.inf
+    if known[times] > goal:
+        most = max(most, plan.capital)
+    asked = _round(min(float(amount), most))
+    tried = rerun({"cost_times": times}, asked)
+    if tried is None:
+        return None
+    if not tried.bought or tried.total <= -1:                 # it does not pay for one lot
+        return None
+    again = largest(asked, known[0.0], tried.total, goal, *_paid(tried))
+    amount = amount if again is None or not again.is_finite() else again
+    if float(amount) >= most and tried.total > goal:
+        return msg("本金到 {amount} 还没有被吃光。", amount=summary.money(_round(most), found.currency))
+    said = summary.money(_round(min(float(amount), most)), found.currency)
+    return msg("按这段时间估算，本金到 {amount} 左右，比{price}多赚的部分就被成本吃光了。只能看个大概。", amount=said, price=price) if price else \
+        msg("按这段时间估算，本金到 {amount} 左右，比一直持有多赚的部分就被成本吃光了。只能看个大概。", amount=said)
+
+
+def _round(amount: float) -> float:
+    """Two digits: 1,312,345 is 1,300,000. It is an estimate."""
+    return float(f"{amount:.2g}")
+
+
 def typed_lot(plan, market) -> Optional[trust.Lot]:
     """The shares of a lot that the person typed and what the exchange takes; None when nothing was typed."""
     typed, symbol = plan.broker.get("lot_size"), plan.symbol
@@ -320,9 +386,9 @@ def rule_at_other_levels(checks: Checks, should_stop: Callable[[], bool]) -> Opt
         return None
 
 
-def slippage_steps(checks: Checks, rerun: Callable[[float], Optional[float]], should_stop: Callable[[], bool], tell: Callable[[], None]) -> bool:
-    """The level of the prices (for a rule), the runs at other slippage and the random days; ``rerun(slippage)`` gives the total return. False when it was
-    stopped."""
+def slippage_steps(checks: Checks, rerun: Callable[..., Optional[Simulation]], should_stop: Callable[[], bool], tell: Callable[[], None]) -> bool:
+    """The level of the prices (for a rule), the runs at other slippage and the random days; ``rerun(changes of the account, capital=None)`` makes the run
+    once more. False when it was stopped."""
     slippage = iter(checks.slippage)
     for step in checks.steps:
         if should_stop():
@@ -334,11 +400,18 @@ def slippage_steps(checks: Checks, rerun: Callable[[float], Optional[float]], sh
             checks.levelled(row)
         elif step == "random":
             checks.work_out_robust()
+        elif step == "capital":
+            checks.capital_text = _capital(checks, rerun)
+            if should_stop():
+                return False
+            checks.done += 1
         else:
             slip = next(slippage)
-            total = rerun(slip)
-            if total is None and should_stop():
+            again = rerun({"cost_times" if checks.by_size else "slippage_pct": slip})
+            if again is None and should_stop():
                 return False
-            checks.slipped(slip, total)
+            if again is not None and checks.by_size:
+                checks.paid[slip] = _paid(again)
+            checks.slipped(slip, None if again is None else again.total)
         tell()
     return True

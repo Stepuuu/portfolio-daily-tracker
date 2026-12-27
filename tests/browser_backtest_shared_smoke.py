@@ -4,7 +4,7 @@
   screen at 1440, 1100 and 390 px; the linked chart by mouse, by keyboard, by touch and as a table, a stretch measured.
 * The pages in the app, with the routes of schema 3 answered in the browser (browser_backtest3_service): one row of
   tabs, a change of a parameter run with Enter, the result before kept on screen until the new one is there, the
-  checks that arrive later, the same chart from one run to the next, a remedy accepted, a run that is gone asked for once.
+  checks that arrive later, the same chart from one run to the next, a remedy accepted, another cost model chosen, a run that is gone asked for once.
 Set TRACKER_SCREENSHOT_DIR to keep screenshots.
 """
 from contextlib import ExitStack
@@ -25,7 +25,7 @@ from runner_date import create_demo_argv
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDTHS = {1440: 900, 1100: 800, 390: 844}
-PARTS = ["page", "ten", "checking", "previous", "rsi", "short", "none", "legacy", "changed", "bar", "trust", "core", "data", "running",
+PARTS = ["page", "ten", "checking", "previous", "rsi", "short", "none", "legacy", "changed", "bar", "trust", "core", "costs", "data", "running",
          "failed", "problem", "states"]
 DAY = re.compile(r"\d{4}-\d{2}-\d{2} 周[一二三四五]")
 # Wider than it shows: the window, or an area that scrolls the page.
@@ -222,7 +222,7 @@ def a_change_and_a_run(page, url, service, shot):
     expect(page.get_by_role("status", name="回测进度")).to_be_visible()
     expect(page.locator("[data-before]")).to_have_attribute("aria-busy", "true")
     page.wait_for_url("**/backtest/runs/new1")
-    assert service.bodies == [{"ticker": "SHA:600519", "preset": "sma_cross", "params": {"fast": 20}, "period": "3y", "capital": 500000, "replaces": "first"}], service.bodies
+    assert service.bodies == [{"ticker": "SHA:600519", "preset": "sma_cross", "params": {"fast": 20}, "period": "3y", "capital": 500000, "cost_model": "fixed", "replaces": "first"}], service.bodies
     expect(page.locator("[data-verdict=running]")).to_be_visible()
     expect(page.locator("[data-check=lookahead]")).to_have_attribute("data-status", "running")
     expect(page.locator("[data-before]")).to_have_count(0)
@@ -261,6 +261,42 @@ def a_remedy_and_a_failure(page, url, service, shot):
     assert len(service.bodies) == before + 1
     shot("failed")
     service.failure = None
+
+
+def the_cost_of_trading(page, url, service, shot):
+    """A run from before the models keeps its fixed rate; another one is chosen with the keyboard and run, and the setting fits a phone."""
+    page.goto(url + "/backtest/runs/first?view=data")
+    expect(page.locator("[data-view=data]")).to_contain_text("固定比例，每边 0.05%", timeout=60000)
+    page.locator("[data-chip=settings]").click()
+    dialog = page.get_by_role("dialog", name="回测设定")
+    model, slippage = dialog.get_by_label("买卖的代价"), dialog.get_by_label("滑点", exact=True)
+    expect(model).to_have_value("fixed")
+    expect(slippage).to_have_attribute("placeholder", "0.05")
+    model.select_option("none")
+    expect(slippage).to_have_count(0)
+    model.select_option("size")
+    much = dialog.get_by_role("radiogroup", name="估多少")
+    much.get_by_role("radio", name="照估计").focus()
+    page.keyboard.press("ArrowRight")
+    expect(much.get_by_role("radio", name="两倍")).to_be_checked()
+    shot("cost-setting")
+    dialog.get_by_role("button", name="运行", exact=True).click()
+    page.wait_for_url("**/backtest/runs/new*")
+    asked = service.bodies[-1]
+    assert (asked["cost_model"], asked["cost_times"], "slippage_pct" in asked) == ("size", 2, False), asked
+    expect(page.locator("[data-verdict=running]")).to_have_count(0, timeout=15000)
+    expect(page.locator("[data-chip=settings]")).not_to_contain_text("已改")
+    # On a phone every setting is in one sheet; it shows what the run was made with.
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="改", exact=True).click()
+    dialog.get_by_text("其他设定（改过 1 项）").click()
+    expect(dialog.get_by_label("买卖的代价")).to_have_value("size")
+    expect(much.get_by_role("radio", name="两倍")).to_be_checked()
+    much.scroll_into_view_if_needed()
+    assert page.evaluate(SIDEWAYS) == 0 and dialog.evaluate("node => node.scrollWidth <= node.clientWidth")
+    shot("cost-setting-phone")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 1440, "height": 900})
 
 
 def every_place(page, url, service, shot):
@@ -324,6 +360,7 @@ with ExitStack() as stack:
         service.install(page)
         a_change_and_a_run(page, url, service, shot)
         a_remedy_and_a_failure(page, url, service, shot)
+        the_cost_of_trading(page, url, service, shot)
         every_place(page, url, service, shot)
         browser.close()
     assert not errors, errors

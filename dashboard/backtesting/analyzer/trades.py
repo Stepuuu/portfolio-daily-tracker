@@ -6,6 +6,8 @@ shares in between. Its money is exact, so that ``capital + sum of pnl + interest
     cost = purchases + their fees + rights paid
     pnl  = sales - their fees + dividends and paid-out fractions - tax on dividends - cost
 
+With the cost model "size" what a fill paid for the spread and for its own push (``beside``) stands with its fees; fixed slippage is in the prices.
+
 A dividend belongs to the trade that held the shares on the ex-date, also when it is paid later. A position left at the end is a
 trade with ``open``: valued at the last price, less the fees and the tax of a sale."""
 from __future__ import annotations
@@ -16,6 +18,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from backtesting import summary
 from backtesting.broker import market_rules
+from backtesting.broker.trade_costs import UsualDays
 from backtesting.contracts import MarketData, RunRecord, round_money
 from core.texts import msg
 
@@ -106,9 +109,10 @@ def _row(trip: _Trip, number: int, place: Mapping[str, int], market: MarketData,
     ended = last is None or last["phase"] == "end"
     value = lambda rows: sum(fill["quantity"] * fill["price"] for fill in rows)                    # noqa: E731
     fees = lambda rows: sum(sum(fill["fees"].values()) for fill in rows)                          # noqa: E731
+    paid = lambda rows: fees(rows) + sum(beside(fill) for fill in rows)                            # noqa: E731
     bought, sold = sum(fill["quantity"] for fill in trip.buys), sum(fill["quantity"] for fill in trip.sells)
-    cost = value(trip.buys) + fees(trip.buys) + trip.rights
-    pnl = value(trip.sells) - fees(trip.sells) + trip.dividends - trip.tax - cost
+    cost = value(trip.buys) + paid(trip.buys) + trip.rights
+    pnl = value(trip.sells) - paid(trip.sells) + trip.dividends - trip.tax - cost
     if trip.gone:
         end, price, ended, reason = trip.gone[0], trip.gone[1], False, "signal"
     else:
@@ -120,13 +124,57 @@ def _row(trip: _Trip, number: int, place: Mapping[str, int], market: MarketData,
         "buy_quantity": bought, "sell_date": None if ended else end, "sell_price": round(price, 4), "sell_quantity": sold, "open": ended,
         "days": place.get(end, 0) - place.get(trip.first["date"], 0), "cost": round(cost, 2), "pnl": round(pnl, 2),
         "return": round(pnl / cost, 6) if cost else 0.0, "dividends": round(trip.dividends, 2), "dividend_tax": round(trip.tax, 2),
-        "fees": round(fees(fills), 2), "slippage": round(sum(slippage_of(fill) for fill in fills), 2), "mae": worst, "mfe": best,
+        "fees": round(fees(fills), 2), "slippage": round(sum(slippage_of(fill) for fill in fills), 2), **spread_and_impact(fills), "mae": worst, "mfe": best,
         "ambiguous": any(fill["ambiguous"] for fill in fills), "exit_reason": reason, "exit_reason_zh": EXIT_REASONS.get(reason, reason),
         "fills": sum(fill["phase"] != "end" for fill in fills)}
 
 
+def beside(fill: Mapping[str, Any]) -> float:
+    """What a fill paid beside its price and its fees: the two amounts of the cost model "size"."""
+    return fill.get("spread_cost", 0.0) + fill.get("impact_cost", 0.0)
+
+
 def slippage_of(fill: Mapping[str, Any]) -> float:
+    if "spread_cost" in fill:
+        return beside(fill)
     return 0.0 if fill["phase"] == "end" else abs(fill["price"] - fill["basis"]) * fill["quantity"]
+
+
+def spread_and_impact(fills: Sequence[Mapping[str, Any]]) -> Dict[str, float]:
+    """The sums of the two amounts; nothing when the fills have none."""
+    return {name: round(sum(fill[name] for fill in fills), 2) for name in ("spread_cost", "impact_cost")} if fills and "spread_cost" in fills[0] else {}
+
+
+def largest_share(record: RunRecord, market: Markets) -> Optional[float]:
+    """The largest order of the run as a part of what is usually traded in a day (trade_costs.UsualDays), all fills of a stock on one side of a day
+    being one order. None when that is not known for any."""
+    markets, orders, usual = _by_symbol(record, market), {}, {}
+    for fill in record["fills"]:
+        if fill["phase"] != "end":
+            key = fill["symbol"], fill["side"], fill["date"]
+            orders[key] = orders.get(key, 0.0) + fill["quantity"] * fill["price"]
+    shares = []
+    for (symbol, _, day), money in orders.items():
+        known = usual.setdefault(symbol, UsualDays(markets[symbol])).on(day)
+        if known is not None:
+            shares.append(money / float(known.turnover))
+    return max(shares, default=None)
+
+
+#: An order of more than this part of a usual day may get prices far from any estimate.
+LARGE = 0.01
+
+
+def cost_notes(record: RunRecord, market: Markets) -> List[str]:
+    """What the estimate of the cost model "size" leaves open about this run, whole sentences."""
+    share, out = largest_share(record, market), []
+    if share is not None and share > LARGE:
+        out.append(msg("最大的一笔占平时一天成交额的 {share}。超过 1% 的单子，真实成交可能差得多，最好分几天买卖。",
+                       share=f"{share * 100:.0f}%" if share >= 0.1 else f"{max(share * 100, 1.1):.1f}%"))
+    stops = {order["id"] for order in record["orders"] if order["type"] in ("stop", "trailing")}
+    if any(fill["order_id"] in stops and fill["phase"] != "end" for fill in record["fills"]):
+        out.append(msg("止损单平均在止损价附近成交，但十次里大约有一次差 0.9% 以上（只量过三天，证据不多）。"))
+    return out
 
 
 def _extremes(trip: _Trip, market: MarketData, mode: str) -> Tuple[Optional[float], Optional[float]]:
@@ -242,6 +290,7 @@ def _bins(returns: Sequence[float]) -> List[Dict[str, Any]]:
 def cost_parts(amounts: Mapping[str, float], levies: Sequence[str]) -> List[Dict[str, Any]]:
     """What the total is made of, largest first, without what is 0. ``levies``: the names of what is in ``other_fees``."""
     labels = {"commission": msg("佣金"), "stamp_duty": FEE_NAMES["stamp_duty"], "slippage": msg("滑点"), "dividend_tax": msg("股息税"),
+              "spread": msg("点差"), "impact": msg("冲击"),
               "other_fees": msg("、").join(FEE_NAMES.get(name, name) for name in levies) or msg("其他费用")}
     return [{"key": key, "label": labels[key], "amount": amount} for key, amount in sorted(amounts.items(), key=lambda item: -item[1]) if amount]
 
@@ -265,7 +314,7 @@ def slippage_paid(record: RunRecord) -> Tuple[Optional[float], Optional[str]]:
     if not value:
         return None, None
     paid = sum(slippage_of(fill) for fill in traded) / value
-    if not rate:
+    if not rate or (record["config"].get("cost_model") or "fixed") != "fixed":
         return _six(paid), None
     figures = dict(rate=_percent_text(rate), paid=_percent_text(paid))
     said = msg("每边 {rate}，至少一个最小报价单位；这次实际平均 {paid}", **figures) if record["price_mode"] == "real" else \
@@ -280,28 +329,32 @@ def _percent_text(rate: float) -> str:
 
 
 def costs(record: RunRecord, by_slippage: Optional[Sequence[Mapping[str, Any]]] = None, break_even: Optional[float] = None, *,
-          currency: str = "") -> Dict[str, Any]:
+          currency: str = "", market: Optional[Markets] = None) -> Dict[str, Any]:
     """What the run paid (Costs of the pages contract), the end valuation included. ``by_slippage`` and ``break_even`` come from the later
-    reruns: None until then. The total is the sum of the parts as they are shown, in cents."""
+    reruns: None until then. The total is the sum of the parts as they are shown, in cents. ``market``: for the notes of the cost model "size"."""
     parts: Dict[str, float] = {}
     for fill in record["fills"]:
         for name, amount in fill["fees"].items():
             parts[name] = parts.get(name, 0.0) + amount
     commission, stamp = parts.pop("commission", 0.0), parts.pop("stamp_duty", 0.0)
     tax = sum(fill["dividend_tax"] for fill in record["fills"]) + sum(withheld(record, event) for event in record["events"])
-    slippage = sum(slippage_of(fill) for fill in record["fills"])
+    split = spread_and_impact(record["fills"])
+    slippage = sum(split.values()) if split else sum(slippage_of(fill) for fill in record["fills"])
     amounts = {"commission": round(commission, 2), "stamp_duty": round(stamp, 2), "other_fees": round(sum(parts.values()), 2),
                "dividend_tax": round(tax, 2), "slippage": round(slippage, 2)}
     total = round(sum(amounts.values()), 2)
     gross = record["final_value"] - record["capital"] + total
-    named = cost_parts(amounts, [name for name, amount in parts.items() if amount])
+    shown = {**{key: amount for key, amount in amounts.items() if key != "slippage"}, "spread": split["spread_cost"], "impact": split["impact_cost"]} \
+        if split else amounts
+    named = cost_parts(shown, [name for name, amount in parts.items() if amount])
     paid, said = slippage_paid(record)
+    notes = {"notes": cost_notes(record, market) or None} if market is not None and record["config"].get("cost_model") == "size" else {}
     return {
         **amounts, "total": total, "parts": named, "text": cost_text(named, total, currency), "slippage_paid": paid, "slippage_text": said,
         "dividends": round(sum(event["dividend"] + event["fraction_cash"] for event in record["events"]), 2),
         "interest": round(sum(amount for _, amount in record["interest"]), 2),
         "share_of_gross": _six(total / gross) if gross > 0 else None,
-        "by_slippage": None if by_slippage is None else [dict(row) for row in by_slippage], "break_even_slippage": _six(break_even)}
+        "by_slippage": None if by_slippage is None else [dict(row) for row in by_slippage], "break_even_slippage": _six(break_even), **notes}
 
 
 def _six(value: Optional[float]) -> Optional[float]:

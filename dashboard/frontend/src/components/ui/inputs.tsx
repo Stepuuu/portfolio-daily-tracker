@@ -80,6 +80,8 @@ export interface NumberInputProps
   step?: number | string
   min?: number
   allowNegative?: boolean
+  /** "10万" is read as 100000. */
+  wan?: boolean
   /** Show "-step" / "+step" buttons after the field, e.g. lots of 100 for A-shares. */
   stepButtons?: boolean
 }
@@ -91,11 +93,22 @@ export interface NumberInputProps
  * reason shows as the Field's error (or under the field outside a Field) until the next accepted change.
  */
 export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onValueChange, step, min, allowNegative = false, stepButtons = false, className, onKeyDown, ...props },
+  { value, onValueChange, step, min, allowNegative = false, wan = false, stepButtons = false, className, onKeyDown, ...props },
   ref,
 ) {
   const report = useFieldReport()
   const [refusal, setRefusal] = useState<string | null>(null)
+  // What an input method is still composing ("wan" on its way to 万) is only shown. zh-ok: what may be typed
+  const [composing, setComposing] = useState<string | null>(null)
+  const read = (text: string) => {
+    const result = parseNumberInput(text, { allowNegative, wan })
+    if (result.ok) {
+      setRefusal(null)
+      onValueChange(result.value)
+    } else {
+      setRefusal(result.error)
+    }
+  }
   // A new value (typed, stepped or set by the page) ends the refusal of an earlier attempt.
   useEffect(() => setRefusal(null), [value])
   useEffect(() => {
@@ -112,15 +125,15 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
       inputMode="decimal"
       autoComplete="off"
       spellCheck={false}
-      value={value}
+      value={composing ?? value}
       onChange={(event) => {
-        const result = parseNumberInput(event.target.value, { allowNegative })
-        if (result.ok) {
-          setRefusal(null)
-          onValueChange(result.value)
-        } else {
-          setRefusal(result.error)
-        }
+        if (wan && (event.nativeEvent as InputEvent).isComposing) setComposing(event.target.value)
+        else read(event.target.value)
+      }}
+      onCompositionEnd={(event) => {
+        if (composing === null) return
+        setComposing(null)
+        read(event.currentTarget.value)
       }}
       onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
         onKeyDown?.(event)
@@ -133,6 +146,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
       className={cx(numeric, !stepButtons && className)}
       {...props}
       aria-invalid={refusal ? true : props['aria-invalid']}
+      data-refused={refusal ? '' : undefined}
     />
   )
   // Inside a Field the Field shows the refusal; on its own the field says it underneath.

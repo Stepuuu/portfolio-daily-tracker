@@ -44,6 +44,7 @@ from backtesting.contracts import StrategyError
 from backtesting.data.repository import BarsUnavailableError
 from backtesting.engine import ENGINE_VERSION, MarketDataUnavailableError, RunCancelled
 from backtesting.history import sweeps as kept_sweeps
+from backtesting.run_costs import loaded_before, model_of
 from backtesting.run_plan import account_key, setting_key
 from backtesting.run_settings import PERIOD_TEXT
 from backtesting.service import BacktestService, Plan, RunSpec, RunTask, TaskRegistry, UserError, new_run_id, validation_error
@@ -83,6 +84,8 @@ class SweepSpec(BaseModel):
     capital: Optional[float] = Field(None, gt=0, le=1e12, allow_inf_nan=False)
     slippage_pct: Optional[float] = Field(None, ge=0, lt=0.05, allow_inf_nan=False)
     # Checked by RunSpec, whose fields they are.
+    cost_model: Any = None
+    cost_times: Any = None
     adjust: Optional[str] = None
     dividend_tax: Any = None
     reinvest_dividends: Optional[bool] = None
@@ -99,8 +102,8 @@ class SweepSpec(BaseModel):
         return not self.grid
 
 
-_ACCOUNT = ("capital", "slippage_pct", "adjust", "dividend_tax", "reinvest_dividends", "rights", "cash_rate", "commission_rate", "commission_buy",
-            "commission_sell", "min_commission", "lot_size")
+_ACCOUNT = ("capital", "slippage_pct", "cost_model", "cost_times", "adjust", "dividend_tax", "reinvest_dividends", "rights", "cash_rate",
+            "commission_rate", "commission_buy", "commission_sell", "min_commission", "lot_size")
 
 
 @dataclass
@@ -215,7 +218,7 @@ def plan_sweep(service: BacktestService, spec: SweepSpec) -> SweepPlan:
             raise validation_error(exc) from None
         except UserError as exc:
             raise UserError(msg("{ticker}：{message}", ticker=text, message=exc.message), exc.status, exc.errors) from None
-        plans.setdefault(plan.symbol.ticker, dataclasses.replace(plan, warmup=warmup))
+        plans.setdefault(plan.symbol.ticker, dataclasses.replace(plan, warmup=loaded_before(warmup, plan.broker)))
     return SweepPlan(new_run_id(), spec, name, list(base.form), combos, skipped, methods, given_params, list(plans.values()))
 
 
@@ -404,7 +407,7 @@ class SweepService:
             "grid": {key: [_number(value) for value in values] for key, values in spec.grid.items()},
             "params": spec.params, "start_date": spec.start_date, "end_date": spec.end_date,
             "metric_label": METRICS[spec.metric], "train_ratio": spec.train_ratio, "period": spec.period, "adjust": plan.plans[0].adjust,
-            "capital": spec.capital, "combos": len(plan.combos), "skipped": plan.skipped, "demo": plan.plans[0].demo, "tickers": results,
+            "capital": spec.capital, **model_of(plan.plans[0].broker), "combos": len(plan.combos), "skipped": plan.skipped, "demo": plan.plans[0].demo, "tickers": results,
             "summary": _summary(results) if spec.one_setting else None, "caveats": [*_remarks(results), *_caveats(plan, results)],
         }
 
@@ -447,14 +450,17 @@ def _summary(results: List[Dict[str, Any]]) -> str:
 
 
 def _caveats(plan: SweepPlan, results: List[Dict[str, Any]]) -> List[str]:
+    model = plan.plans[0].broker.get("cost_model")
     if plan.spec.one_setting:
         notes = [msg("总有几只股票碰巧好看：看整体，不要只看最好的那一只。"),
-                 msg("“同样仓位”是每天都拿着这只股票，拿的比例和这个方法平均的仓位一样，不买不卖，也不算费用。"), msg("结果已扣除佣金、税费和滑点。")]
+                 msg("“同样仓位”是每天都拿着这只股票，拿的比例和这个方法平均的仓位一样，不买不卖，也不算费用。"),
+                 {"size": msg("结果已扣除佣金、税费、点差和冲击。"), "none": msg("结果已扣除佣金和税费。")}.get(model, msg("结果已扣除佣金、税费和滑点。"))]
         if any(row.get("best_run") for row in results):
             notes.append(msg("有没有用到后来的行情，只在第一只有成交的股票上检查过。"))
     else:
         notes = [msg("样本外只检验一次才有意义：看过结果再回头改参数，样本外也就变成了训练数据。"),
-                 msg("结果已扣除佣金、税费和滑点；两段各自从全额本金、空仓开始。")]
+                 {"size": msg("结果已扣除佣金、税费、点差和冲击；两段各自从全额本金、空仓开始。"),
+                  "none": msg("结果已扣除佣金和税费；两段各自从全额本金、空仓开始。")}.get(model, msg("结果已扣除佣金、税费和滑点；两段各自从全额本金、空仓开始。"))]
         if len(plan.combos) > 1:
             notes.insert(0, msg("每只股票试了 {count} 组参数，试得越多，训练期第一名越可能只是运气，请以样本外为准。", count=len(plan.combos)))
 

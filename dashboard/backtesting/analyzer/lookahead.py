@@ -267,7 +267,8 @@ def short_of_money(record: RunRecord) -> bool:
 
 
 #: The account of the runs at other levels: whole shares, no fees and no limit by the volume, all of which know a level of their own.
-PLAIN = {"min_commission": 0.0, "commission_buy": 0.0, "commission_sell": 0.0, "slippage_pct": 0.0, "lot_size": 1, "volume_cap": 1e6, "round_sales": True}
+PLAIN = {"min_commission": 0.0, "commission_buy": 0.0, "commission_sell": 0.0, "slippage_pct": 0.0, "cost_model": "none", "lot_size": 1, "volume_cap": 1e6,
+         "round_sales": True}
 
 
 #: So many times as high a cent hardly counts any more.

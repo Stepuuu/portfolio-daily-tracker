@@ -226,10 +226,10 @@ const FORM = { ...EMPTY_SEARCH, tickers: ['SHA:600519'], method: { kind: 'preset
 
 test('the request holds what was typed, or says what is wrong', () => {
   const check = checkSearch(FORM, LIBRARY);
-  assert.deepEqual(check.body, { tickers: ['SHA:600519'], preset: 'sma_cross', grid: { fast: [5, 10, 15, 20], slow: [30, 60] }, period: '5y', train_ratio: 0.7, metric: 'sharpe_ratio' });
+  assert.deepEqual(check.body, { tickers: ['SHA:600519'], preset: 'sma_cross', grid: { fast: [5, 10, 15, 20], slow: [30, 60] }, period: '5y', train_ratio: 0.7, metric: 'sharpe_ratio', cost_model: 'size' });
   assert.deepEqual([check.combos, check.runs, check.spread], [8, 17, false]);
   const own = checkSearch({ ...FORM, method: { kind: 'strategy', id: 'custom:s_1.py' }, values: { mode: 'a,b', strict: 'true,false', drop: '5' }, capital: '500000', period: 'custom', start: '2020-01-01' }, LIBRARY);
-  assert.deepEqual(own.body, { tickers: ['SHA:600519'], strategy: 'custom:s_1.py', grid: { mode: ['a', 'b'], strict: [true, false], drop: [5] }, period: 'custom', start_date: '2020-01-01', train_ratio: 0.7, metric: 'sharpe_ratio', capital: 500000 });
+  assert.deepEqual(own.body, { tickers: ['SHA:600519'], strategy: 'custom:s_1.py', grid: { mode: ['a', 'b'], strict: [true, false], drop: [5] }, period: 'custom', start_date: '2020-01-01', train_ratio: 0.7, metric: 'sharpe_ratio', cost_model: 'size', capital: 500000 });
   const wrong = (changes) => Object.keys(checkSearch({ ...FORM, ...changes }, LIBRARY).errors);
   assert.deepEqual(wrong({ tickers: [] }), ['tickers']);
   assert.deepEqual(wrong({ values: { fast: '10' } }), ['count'], 'one setting is no search');
@@ -349,6 +349,8 @@ test('a setting opens as the run it was: its numbers, the same bars before it, t
   const [stock] = RESULT.tickers;
   assert.deepEqual(runOf(RESULT, stock, LONELY[0]), { ticker: 'SHA:600519', preset: 'sma_cross', period: '5y', params: { stop: 8, fast: 10, slow: 60 }, capital: 200000, warmup: 90, sweep_id: RESULT.sweep_id });
   assert.ok(!('capital' in runOf({ ...RESULT, capital: null }, stock, LONELY[0])), 'a capital the service chose is left to it again');
+  const sized = runOf({ ...RESULT, cost_model: 'size', cost_times: 2 }, stock, LONELY[0]);
+  assert.deepEqual([sized.cost_model, sized.cost_times], ['size', 2], 'the costs of the search; one from before there was a choice names none');
   assert.deepEqual(runOf(RESULT, stock, LONELY[0], 'test').start_date, '2025-06-23');
   assert.equal(runOf({ ...RESULT, preset: null, strategy: 'custom:a.py' }, stock, LONELY[0]).strategy, 'custom:a.py');
   assert.equal(settingText(RESULT, LONELY[0]), '快线 10 · 慢线 60');
@@ -387,6 +389,7 @@ test('a comparison: one run for every stock and method, on the same days, none o
   assert.equal(jobs.length, 4);
   assert.deepEqual(new Set(jobs.map(({ body }) => `${body.period}|${body.warmup}|${body.save}`)).size, 1);
   assert.deepEqual([jobs[0].body.preset, jobs[1].body.strategy, jobs[0].body.save], ['sma_cross', 'custom:s_1.py', false]);
+  assert.ok(jobs.every(({ body }) => body.cost_model === 'size'), 'the costs that one stock is tested with too');
   assert.ok(checkMethods({ ...METHODS, methods: ['gone'] }, LIBRARY).errors.method);
   assert.ok(checkMethods({ ...METHODS, tickers: [] }, LIBRARY).errors.tickers);
   assert.deepEqual(firstMethods(LIBRARY), ['sma_cross'], 'neither holding nor a method for one day');

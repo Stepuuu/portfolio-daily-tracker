@@ -446,6 +446,7 @@ Address `/notes`: research notes that record why you invested, what would make t
 ## Backtest
 
 Address `/backtest` (**Research › Backtest**). It takes the past daily prices of one stock, works out how a way of buying and selling would have done, and says what was checked about the result and what was not.
+[Several stocks in one account](#several-stocks-in-one-account) can be tested too.
 It describes one stretch of the past. It is not a forecast and not investment advice.
 
 ![The result of a backtest (synthetic data): five lines to compare, the conclusion, the checks, candles and net value](images/en/backtest-result.png)
@@ -454,13 +455,13 @@ There are five places, named at the top of the page:
 
 | Place | Address | What it is for |
 |---|---|---|
-| **Test** | `/backtest` | choose a stock, a method, a period and the capital, run, read the result |
+| **Test** | `/backtest` | choose a stock, a method, a period and the capital, run, read the result. At the top you can change to **Several stocks** (`/backtest/portfolio`) |
 | **Write** | `/backtest/write` | put a rule together from conditions, or write Python |
 | **Data** | `/backtest/data` | candles, dividends, indicators, and what came out of checking the prices |
 | **Search** | `/backtest/search` | try many settings of one method, or several methods side by side |
 | **Records** | `/backtest/runs` | earlier backtests; choose 2 to 5 to compare them |
 
-In this chapter: [run one](#run-one) · [read the result](#read-the-result) · [how it comes about](#how-a-result-comes-about) · [with a pocket calculator](#check-one-with-a-pocket-calculator) · [the eight checks](#the-eight-checks) · [the data](#look-at-the-data) · [a strategy from conditions](#write-a-strategy-from-conditions) · [in code](#write-a-strategy-in-code) · [searches](#search-for-settings-and-why-most-finds-are-luck) · [records](#records) · [sources](#where-the-data-comes-from) · [what is left out](#what-is-left-out)
+In this chapter: [run one](#run-one) · [read the result](#read-the-result) · [how it comes about](#how-a-result-comes-about) · [with a pocket calculator](#check-one-with-a-pocket-calculator) · [the eight checks](#the-eight-checks) · [the data](#look-at-the-data) · [a strategy from conditions](#write-a-strategy-from-conditions) · [in code](#write-a-strategy-in-code) · [searches](#search-for-settings-and-why-most-finds-are-luck) · [several stocks](#several-stocks-in-one-account) · [records](#records) · [sources](#where-the-data-comes-from) · [what is left out](#what-is-left-out)
 
 ### Run one
 
@@ -474,13 +475,13 @@ In this chapter: [run one](#run-one) · [read the result](#read-the-result) · [
 
    There are also three examples in code, and the strategies you wrote yourself.
 3. Choose the period (the last 1, 3, 5 or 10 years, or your own dates) and the capital, then press **Run**. Capital left empty is ¥100,000, or, when that does not pay for one lot, a round amount that does; the settings say so. The first run of a stock downloads its prices, which takes about 5 to 20 seconds.
-4. Fees, slippage, dividend tax, rights issues, interest on idle cash, the kind of price and the comparison index are under **Setup**. What you leave empty takes its default. **Assumptions and data** on the result lists every setting that was used.
+4. Fees, the cost of trading, dividend tax, rights issues, interest on idle cash, the kind of price and the comparison index are under **Setup**. What you leave empty takes its default. **Assumptions and data** on the result lists every setting that was used.
 
 ### Read the result
 
 The table at the top has five lines. A line that does not exist, such as an index that could not be read, is left out:
 
-- **This strategy**: the return after commission, taxes, fees and slippage.
+- **This strategy**: the return after commission, taxes, fees and the cost of trading.
 - **Always holding**: the same money and the same fees, all of it in the stock from the first open that can be bought at, held to the end.
 - **Price with dividends**: what the stock itself did. Dividends are put back in on the same day; capital, whole lots and fees are left out. It is therefore often higher than **Always holding**, whose dividends stay in the account as cash unless you choose otherwise. When the dividends could not be fetched and you chose to go on without them, the line is called **Price without dividends**, and the conclusion says that they are missing.
 - **X% invested every day**: X is the average part this strategy had invested. A strategy that is out of the market half the time should rise less and fall less. Only this line shows whether the timing helped. It is a computed line, without fees.
@@ -495,7 +496,7 @@ Beside the table (above it in a narrow window) are the conclusion and the eight 
 **Test on unseen days** takes the method and the stock to **Search**.
 **Generate an AI reading** at the end of **Overview** lets the model you have set up put the figures into a few sentences. It is made only when you press it, and sends the stock code, the name of the strategy and the figures of this run to that model. What it writes is an opinion, not a check. Without a model, fixed sentences are used.
 
-The tabs: **Overview** (months and years, the deepest drawdowns), **Trades** (every trade, and the orders that did not fill; when the run reaches the last stored day and its close asks for a purchase or a sale, one line at the top says so, which is not advice), **Costs** (where the money went, and what worse fills would do), **Luck or not** (against random days, without the best trades, the range of the Sharpe ratio), **Assumptions and data** (every setting, what else is good to know, the dividends and prices that were used, and what the program checked about itself), **Code** and **Log**. **Export** gives tables (trades, fills, dividends and splits, daily net value and the settings, for Excel) or everything as JSON.
+The tabs: **Overview** (months and years, the deepest drawdowns), **Trades** (every trade, and the orders that did not fill; when the run reaches the last stored day and its close asks for a purchase or a sale, one line at the top says so, which is not advice), **Costs** (where the money went, and what higher costs would do), **Luck or not** (against random days, without the best trades, the range of the Sharpe ratio), **Assumptions and data** (every setting, what else is good to know, the dividends and prices that were used, and what the program checked about itself), **Code** and **Log**. **Export** gives tables (trades, fills, dividends and splits, daily net value and the settings, for Excel) or everything as JSON.
 
 What is still held on the last day is valued at that day's close, less the fees and tax of selling it. It counts in the return and not in the win rate.
 
@@ -512,7 +513,16 @@ What is still held on the last day is valued at that day's close, less the fees 
    A stop of a mainland stock that is reached on the day of the purchase cannot sell that day (T+1). From the next trading day on it waits until the price reaches it again, or the open is already below it; it does not sell at the next open by itself.
 5. The close: the net value of the day is worked out at the closing price. A dividend counts in it from the ex-date on, and can be spent from the trading day after it was paid. In Hong Kong and the US that is often weeks after the ex-date.
 
-**The price of a fill** is the open plus or minus slippage, 0.05% each way unless you change it, then rounded against you to the smallest price step. For a cheap stock that rounding is often much more than 0.05%; **Costs** says what it really was on average. The price never lies outside the day's high and low or the price limits. A target and a limit order fill at the price you wrote, without slippage, or at the open when that is better.
+**The price of a fill and the cost of trading.** Orders fill at the open. To really buy at that price you usually pay a little more. That little is estimated from the size of the order and booked on its own:
+
+- **Spread**: half of the one price step that lies between the buying and the selling price, and at least 0.01% of the amount;
+- **Impact**: how far the order itself pushes the price. It is the usual daily move of the stock × the square root of (the amount ÷ the usual turnover of a day). "Usual" are the 20 trading days before the fill; the day itself is not used.
+
+An example: a stock that moves 2% on a usual day and trades 1 billion yuan. For an order of 100,000 yuan the impact is 2% × 0.01 = 0.02%, or 20 yuan. The smaller the stock and the larger the order, the more is paid. When the usual figures are not known, the impact is 0.10%.
+The estimate is on the high side; for a single order above 3 million yuan it may be too low instead. A target and a limit order fill at the price you wrote and pay neither, or at the open when that is better.
+
+Under **Setup** you can choose **A fixed rate**, which is how it was done before: the fill is the open plus or minus slippage, 0.05% each way unless you change it, rounded against you to the smallest price step. Results saved earlier keep their fixed rate and do not change. You can also leave these costs out, or take half or twice the estimate.
+A fill never lies outside the day's high and low or the price limits.
 
 **Quantity.** Purchases are in whole lots: 100 shares in Shanghai and Shenzhen; at least 200 on the STAR Market and then any number; in Hong Kong the lot the exchange publishes for the stock; 1 share in the US. The number of shares is worked out at the close on which the method decided: fewer are bought when the open is dearer and the money does not reach, none are added when it is cheaper. An order takes at most 10% of the day's volume, and at most 3% when it fills exactly at a price limit. **Always holding**, and a purchase with a buy date and no stop or target, goes on buying on the days after until it has the shares that the first day's price would have paid for. Other purchases are not completed later.
 
@@ -533,8 +543,8 @@ What is still held on the last day is valued at that day's close, less the fees 
 
 ### Check one with a pocket calculator
 
-China Merchants Bank (600036), **Stop and target (a holding)**, buy date 2025-06-03, everything else as proposed, capital ¥100,000, from 2025-06-03 to 2025-09-30.
-Open `/backtest?ticker=600036&preset=stop_target&entry=2025-06-03&start=2025-06-03&end=2025-09-30&capital=100000` and press **Run**.
+China Merchants Bank (600036), **Stop and target (a holding)**, buy date 2025-06-03, **A fixed rate** as the cost of trading (easy to do by hand), everything else as proposed, capital ¥100,000, from 2025-06-03 to 2025-09-30.
+Open `/backtest?ticker=600036&preset=stop_target&entry=2025-06-03&start=2025-06-03&end=2025-09-30&capital=100000&cost_model=fixed` and press **Run**.
 
 | Step | How | Result |
 |---|---|---:|
@@ -797,6 +807,36 @@ Click a setting to open its full backtest. The last 50 searches are kept and can
 
 **Methods**: several methods with their usual numbers on 1 to 6 stocks, with the same days and capital, beside always holding. They are not kept in the records.
 
+### Several stocks in one account
+
+Address `/backtest/portfolio`, or **Several stocks** at the top of **Test**. It takes 2 to 50 stocks, and mainland, Hong Kong and US stocks can be mixed. On the first visit the list is filled with your holdings, so one press of **Start the backtest** runs it.
+
+**How the money is shared out**, one of four:
+
+- **The same for each**;
+- **Fixed shares**: you set how much each one gets; what is left over stays cash;
+- **The strongest few**: at every rebalance only the few that rose most lately, the same for each. A stock that fell over the last 60 sessions is left out, and its place stays cash;
+- **Each one above its average**: a stock is held while its close is above its own 200-day average, each with at most 1/number of stocks.
+
+**When it rebalances**: after the close of the last session of every week, month or quarter, only once at the start, or when one stock is some percentage points off (for the first two ways). It decides after the close and trades at the next open, first sales, then purchases. A change of less than a tenth of the target is left alone, to save the fees.
+
+Capital left empty becomes a round amount of 100,000 or more that pays for two lots of every stock and with which **Bought and left alone** can spend nearly all of its money too. When you type one, the page says before the run which stocks it does not buy a lot of at their dearest, with a button to take them off the list and one for the automatic capital.
+
+**There is one account.** With more than one currency it is kept in yuan; every exchange is made at the reference rate of the day less 0.2%, which you can change. Commission and dividend tax are set for each market. A purchase without enough money waits for that day's sales; a stock that cannot be sold because of a halt or its lower limit is tried again every day; so is a sale that brings less than its fees while there is no cash to pay the rest.
+
+**Reading the result.** Besides the figures that one stock has:
+
+- **Bought and left alone**: the same list and shares, bought at the start and never touched. Only when the method does better did the rebalancing help;
+- **The same exposure every day**: as much in stocks as the method had on average, spread over the whole list. A method that chooses among the stocks has to beat this too;
+- **What to hold now**: takes your holdings of today and works out what to buy and sell if the method rebalanced now. What has to be traded stands first; of a stock whose trading is halted it only says so. A method that buys once never tells you to trade, only what it would hold if it began today. When the run could buy a stock of which your money does not pay a lot, it says so and offers a test with your amount. Your shares are used for this one answer, are not stored, and no order is placed (with one exception: **Fixed shares** filled in from your holdings are kept with the backtest as percentages, without the number of shares);
+- **Each rebalance** and **Not filled**: what was decided, on which day it was done, what could not be bought and why;
+- the sentences under the conclusion: the stocks were picked today, and that advantage is not the method's; whether the profit came from one or two stocks; how often a random choice on the same days did better.
+
+A second program works out the whole account and every trade again; where the two differ, the conclusion is **Do not use**. Tries are counted by list and period: the more you try, the harder it gets to be called **Ahead in this period**.
+Luck still gets through: of 100 useless methods, each tried 12 times on one list, about 3 are still called ahead, and 5 to 8 in a market that rose strongly.
+
+The last 50 runs are kept, also after a restart. With the prices of 50 stocks stored, a test over 6 years takes about 8 to 10 seconds.
+
 ### Records
 
 Runs of the ready-made methods, the examples and your saved strategies are kept in **Records**. Code and rules that you have not saved are kept only when you ask for it. Of the same method, numbers, stock, period and settings only the newest run is kept, unless the older one has a star or a note; the address of a replaced run leads to the newer one.
@@ -820,6 +860,8 @@ Prices stored by earlier versions are kept under another name and not used any m
 
 Backtests ask nothing of Yahoo: its terms do not allow programs. Only Yahoo has the S&P 500 with dividends, so the one without them is used, and the line of the index lacks them.
 
+**Exchange rates** come from the reference rates that the European Central Bank publishes on working days: yuan for a euro, divided by dollars (Hong Kong dollars) for a euro. The program brings those since 2005 and asks for newer ones when they are needed, once a day at most. They are reference rates, not the ones your bank gives you.
+
 **US spin-offs** are in no price source, so they come from a table put together by hand from the companies' own notices (Form 8937, press releases, SEC filings): `dashboard/backtesting/data/us_spin_offs.json`, 171 companies, as of 2026-12-26. The new shares count as cash at the price in the notice, or, when the notice states none, at the price of their first day of trading; the data check says which. This is as if you had sold them on that day: what they did later does not count. The change of the day itself is worked out from the prices of both companies at the same time, not by taking the value off the close of the day before. **The table is not complete.** A spin-off that is not in it looks like a fall in the price, and the return comes out too low; the data check names the days that open more than 10 % lower, except those on which the whole market fell.
 
 A few stocks have old prices that the source has converted (DuPont before 2019-06-03, for example), so they are not the ones traded then. When a split does not show in the price, the data check calls the data wrong and says from which day on it can be used.
@@ -839,9 +881,11 @@ These sources publish no description and can change at any time. When dividends 
 ### What is left out
 
 - Daily prices only. They do not show whether the high or the low came first; when it matters, the worse case for you is taken. There are no minute prices and no order book.
-- One stock at a time. No rotation, and no test of how stocks were picked. To test only stocks that exist and are famous today is optimistic in itself: nobody tries the ones that were delisted.
+- The list is one you picked today. To test only stocks that exist and are famous today is optimistic in itself: nobody tries the ones that were delisted. Stocks cannot be picked from a whole market by conditions.
+- A strategy of your own can be tested on one stock only. For several there are four ready-made ways.
 - No short selling, margin, options or trading after hours.
-- Slippage is a fixed guess. When your order is large enough to move the price, reality is worse.
+- Spread and impact are estimated from daily prices, without an order book. When your order is very large, or the day very quiet, reality is worse.
+- Several stocks: no quota for exchanging money, which moves between markets on the same day; rights issues are not taken up; idle cash earns nothing.
 - Mainland: the exchange handling fee and the regulator's fee are taken as part of the commission. There is no list of when a stock was ST; so before 2026-07-06 a day of a main-board stock with a single price at exactly the 5% limit is taken for an ST stock locked at its limit: nothing fills, and the result says so. All other days have the 10% limit. There are no special rules for the first day of a delisting period or of a resumed listing.
 - Hong Kong: no settlement fee, platform fee or odd-lot market. US: no FINRA fee.
 - New shares of a rights issue can be sold from the ex-date on, although they are listed some days later.

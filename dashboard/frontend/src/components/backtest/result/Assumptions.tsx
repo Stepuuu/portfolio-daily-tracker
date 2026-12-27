@@ -9,7 +9,7 @@ import type { RunResult3, Setting, Trust } from '@/features/backtest/contract'
 import type { Coverage } from '@/features/backtest/types'
 import { codeOf } from '@/features/backtest/bars3'
 import { coverageProblems } from '@/features/backtest/result'
-import { providerText, settingGroups } from '@/features/backtest/result3'
+import { costInOneLine, providerText, settingGroups } from '@/features/backtest/result3'
 import { STATUS_WORD } from '@/features/backtest/words3'
 import { SELFCHECK_KEY, fetchSelfCheck } from '@/services/backtest'
 import { t, tc } from '@/lib/i18n'
@@ -23,7 +23,7 @@ import { CELL, Missing, Pair, Part, ROW, Table, Th } from './parts'
 export function Assumptions({ result, jump }: { result: RunResult3; jump: Jump }) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Settings settings={asUsed(result)} slippage={result.costs.slippage_text ?? null} />
+      <Settings settings={costInOneLine({ ...result, settings: asUsed(result) }, result.costs.slippage_text)} />
       <Caveats caveats={result.caveats} />
       <Pair wide>
         <Checks trust={result.trust} jump={jump} />
@@ -82,8 +82,8 @@ function Caveats({ caveats }: { caveats: RunResult3['caveats'] }) {
   )
 }
 
-/** `slippage`: what the slippage came to in this run; on a cheap stock the least step of the price is more than the rate that was set. */
-function Settings({ settings, slippage }: { settings: Setting[]; slippage: string | null }) {
+/** What a run was made with, by group; what nobody chose is marked. */
+export function Settings({ settings }: { settings: Setting[] }) {
   const own = settings.filter((item) => !item.default).length
   return (
     <Part title={t('这次用的设定')} note={t('自己选的 {own} 项，其余 {rest} 项是默认', { own, rest: settings.length - own })}>
@@ -95,7 +95,7 @@ function Settings({ settings, slippage }: { settings: Setting[]; slippage: strin
               {items.map((item) => (
                 <div key={item.key} className="flex min-h-7 items-baseline justify-between gap-4 border-t border-line py-1">
                   <dt className="shrink-0 text-fg-2">{item.label}</dt>
-                  <dd className={cx('min-w-0 text-right', item.default ? 'text-fg-2' : 'font-medium text-fg')}>{item.key === 'slippage_pct' && slippage ? slippage : item.text}{item.default && <span className="ml-1.5 text-caption text-fg-3">{t('默认')}</span>}</dd>
+                  <dd className={cx('min-w-0 text-right', item.default ? 'text-fg-2' : 'font-medium text-fg')}>{item.text}{item.default && <span className="ml-1.5 text-caption text-fg-3">{t('默认')}</span>}</dd>
                 </div>
               ))}
             </dl>

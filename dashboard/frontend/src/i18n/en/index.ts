@@ -19,12 +19,14 @@ import backtestRun from './backtestRun'
 import backtestWrite from './backtestWrite'
 import backtestData from './backtestData'
 import backtestRecords from './backtestRecords'
+import backtestCosts from './backtestCosts'
+import backtestPortfolio from './backtestPortfolio'
 import lab from './lab'
 import reports from './reports'
 import assistant from './assistant'
 
 export default {
   ...common, ...shell, ...today, ...market, ...alerts, ...plans, ...trades, ...ruleCheck, ...myRule, ...ledger, ...setup, ...performance, ...imports,
-  ...review, ...settings, ...backtest, ...backtestRun, ...backtestWrite, ...backtestData, ...backtestRecords,
+  ...review, ...settings, ...backtest, ...backtestRun, ...backtestWrite, ...backtestData, ...backtestRecords, ...backtestCosts, ...backtestPortfolio,
   ...lab, ...reports, ...assistant,
 } as Record<string, string>

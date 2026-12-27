@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { examples } from '../src/pages/dev/backtest3Examples.ts';
 import { makeRun, stillChecking } from '../src/pages/dev/backtest3Run.ts';
-import { comparePath, newAddress, parseLink, runPath } from '../src/features/backtest/model.ts';
+import { comparePath, holdingLink, newAddress, parseLink, runPath, watchLink } from '../src/features/backtest/model.ts';
 import {
   EMPTY_FORM3, amountText, buildBody3, capitalText, changedChips, changedSettings3, checkParam, currencyFor, defaultMethod3, formFromRequest, formFromRun, methodOf, paramHint3, paramShown, paramText,
   periodText, plainLabel, prefill3, usualText, withFix, withStock,
@@ -80,20 +80,42 @@ test('the words of the new addresses are never read as parameters of a method', 
 // -- the request
 
 test('only what was chosen is sent', () => {
-  assert.deepEqual(body(), { ticker: 'SHA:600519', preset: 'cross', period: '3y' });
+  assert.deepEqual(body(), { ticker: 'SHA:600519', preset: 'cross', period: '3y', cost_model: 'size' }, 'and with it how the costs are worked out, always');
   assert.deepEqual(body({
-    params: { fast: '20', slow: '' }, period: '10y', capital: '500000', slippage: '0.1', commissionBuy: '0.025', minCommission: '5', adjust: 'qfq', dividendTax: 'rate', dividendRate: '10',
+    params: { fast: '20', slow: '' }, period: '10y', capital: '500000', costModel: 'fixed', slippage: '0.1', commissionBuy: '0.025', minCommission: '5', adjust: 'qfq', dividendTax: 'rate', dividendRate: '10',
     reinvest: true, rights: 'skip', cashRate: 'rate', cashYearly: '1.5', warmup: '60', benchmark: 'none',
   }), {
     ticker: 'SHA:600519', preset: 'cross', params: { fast: 20 }, period: '10y', capital: 500000, slippage_pct: 0.001, commission_buy: 0.00025, min_commission: 5, adjust: 'qfq',
-    dividend_tax: 0.1, reinvest_dividends: true, rights: 'skip', cash_rate: 0.015, warmup: 60, benchmark: 'none',
+    dividend_tax: 0.1, reinvest_dividends: true, rights: 'skip', cash_rate: 0.015, warmup: 60, benchmark: 'none', cost_model: 'fixed',
   });
   assert.deepEqual(body({ method: { kind: 'strategy', id: 'custom:s_2' }, period: 'custom', start: '2023-01-03', end: '2024-01-03' }),
-    { ticker: 'SHA:600519', strategy: 'custom:s_2', period: 'custom', start_date: '2023-01-03', end_date: '2024-01-03' });
+    { ticker: 'SHA:600519', strategy: 'custom:s_2', period: 'custom', start_date: '2023-01-03', end_date: '2024-01-03', cost_model: 'size' });
   assert.deepEqual(body({ adjust: 'none', dividendTax: 'none', cashRate: 'market' }),
-    { ticker: 'SHA:600519', preset: 'cross', period: '3y', adjust: 'none', allow_unadjusted: true, dividend_tax: 'none', cash_rate: 'market' });
+    { ticker: 'SHA:600519', preset: 'cross', period: '3y', adjust: 'none', allow_unadjusted: true, dividend_tax: 'none', cash_rate: 'market', cost_model: 'size' });
   assert.deepEqual(body({ method: { kind: 'preset', id: 'stop_target' }, params: { entry_date: '2025-02-03', stop_pct: '7.5', trailing: 'true', price: 'open' } }).params,
     { entry_date: '2025-02-03', stop_pct: 7.5, trailing: true, price: 'open' });
+});
+
+test('买卖的代价: a new form asks for the costs that know the order, and what names no model keeps the fixed rate it had', () => {
+  assert.deepEqual([body({ costTimes: '0.5' }).cost_times, body({ costTimes: '2' }).cost_times], [0.5, 2]);
+  assert.ok(!('slippage_pct' in body({ slippage: '0.1' })), 'typed for the fixed rate, and refused with the other: not sent');
+  assert.deepEqual(body({ costModel: 'none', slippage: 'x', costTimes: '2' }), { ticker: 'SHA:600519', preset: 'cross', period: '3y', cost_model: 'none' });
+  assert.ok(errors({ costModel: 'fixed', slippage: 'x' }).slippage);
+  assert.deepEqual([{ costTimes: '2' }, { costTimes: '3' }, { costModel: 'none' }, { costModel: 'fixed', slippage: '0.1' }].map((more) => changedSettings3(form({ slippage: '9', ...more }))),
+    [['买卖的代价 两倍'], ['买卖的代价 3 倍'], ['买卖的代价 不计'], ['买卖的代价 固定比例', '滑点 0.1%']]);
+  // A request of before, or of a script.
+  const old = formFromRequest({ ticker: 'SHA:600519', preset: 'cross', period: '3y', slippage_pct: 0.001 });
+  assert.deepEqual([old.costModel, old.slippage, formFromRequest({ ticker: 'X' }).costModel], ['fixed', '0.1', 'fixed']);
+  // A record: its numbers come again from its own bar, and the page does not call that the usual.
+  const result = (spec) => ({ facts: { ticker: 'SHA:600519', name: null }, manifest: { spec }, settings: [], price_mode: 'real', file_id: null });
+  assert.deepEqual([undefined, {}, { cost_model: 'fixed' }, { cost_model: 'none' }, { cost_model: 'size', cost_times: 0.5, slippage_pct: 0.0005 }].map((spec) => formFromRun(result(spec)))
+    .map(({ costModel, costTimes, slippage }) => [costModel, costTimes, slippage]), [['fixed', '1', ''], ['fixed', '1', ''], ['fixed', '1', ''], ['none', '1', ''], ['size', '0.5', '']]);
+  // A link of the app says which; an older one, or one with a slippage, cannot have meant the new costs.
+  const linked = (text) => { const { form: made } = prefill3(parseLink(`ticker=SHE:000001&preset=cross&${text}`), LIBRARY); return [made.costModel, made.costTimes, made.slippage]; };
+  assert.deepEqual(['cost_model=size', 'cost_model=size&cost_times=2', 'cost_model=none', '', 'cost_model=other', 'slippage_pct=0.001', 'cost_model=size&slippage_pct=0.001'].map(linked),
+    [['size', '1', ''], ['size', '2', ''], ['none', '1', ''], ['fixed', '1', ''], ['fixed', '1', ''], ['fixed', '1', '0.1'], ['fixed', '1', '0.1']]);
+  for (const href of [holdingLink('SHE:000001'), watchLink('SHE:000001')]) assert.equal(prefill3(parseLink(href.split('?')[1]), LIBRARY).form.costModel, 'size');
+  assert.deepEqual([withFix(form(), { cost_model: 'none' }).costModel, withFix(form(), { cost_times: 2 }).costTimes, withFix(form(), { cost_model: 'x' })], ['none', '2', null]);
 });
 
 test('a method that is missing or broken is an error and never another method', () => {
@@ -127,7 +149,7 @@ test('chips say the value that will be used', () => {
   assert.deepEqual(['亏损多少止损（0 表示不用）', 'Stop at a loss of (0: none)', '快线'].map(plainLabel), ['亏损多少止损', 'Stop at a loss of', '快线']);
 
   assert.deepEqual(changedSettings3(form()), []);
-  assert.deepEqual(changedSettings3(form({ slippage: '0.1', reinvest: true })), ['滑点 0.1%', '分红再买入']);
+  assert.deepEqual(changedSettings3(form({ costModel: 'fixed', slippage: '0.1', reinvest: true })), ['买卖的代价 固定比例', '滑点 0.1%', '分红再买入']);
 });
 
 test('the capital is the service’s to choose until one is typed: the chip says 自动 with its number, and the request leaves it out', () => {
@@ -152,13 +174,13 @@ test('the currency follows the code, a short one too, and an amount typed in ano
 
 test('a run that failed fills the bar with what it was asked with, and its remedy runs that stock', () => {
   for (const more of [{}, { capital: '100000', params: { fast: '20' }, period: 'custom', start: '2023-01-03', end: '2024-01-03' },
-    { commissionBuy: '0.025', minCommission: '5', slippage: '0.1', lotSize: '200', warmup: '60', adjust: 'qfq', dividendTax: 'rate', dividendRate: '10', reinvest: true, rights: 'skip', cashRate: 'rate', cashYearly: '1.5', benchmark: 'none' },
-    { dividendTax: 'none', cashRate: 'market', benchmark: 'custom', benchmarkCode: 'IDX:HSI', adjust: 'none' }]) {
+    { commissionBuy: '0.025', minCommission: '5', costModel: 'fixed', slippage: '0.1', lotSize: '200', warmup: '60', adjust: 'qfq', dividendTax: 'rate', dividendRate: '10', reinvest: true, rights: 'skip', cashRate: 'rate', cashYearly: '1.5', benchmark: 'none' },
+    { dividendTax: 'none', cashRate: 'market', benchmark: 'custom', benchmarkCode: 'IDX:HSI', adjust: 'none', costTimes: '2' }, { costModel: 'none' }]) {
     const asked = body(more);
     assert.deepEqual(body({ ...formFromRequest(asked) }), asked, 'there and back');
   }
   const failed = formFromRequest({ ticker: 'SHA:600519', preset: 'cross', period: '3y', capital: 100000 });
-  assert.deepEqual(buildBody3(withFix(failed, { capital: 500000 }), LIBRARY).body, { ticker: 'SHA:600519', preset: 'cross', period: '3y', capital: 500000 });
+  assert.deepEqual(buildBody3(withFix(failed, { capital: 500000 }), LIBRARY).body, { ticker: 'SHA:600519', preset: 'cross', period: '3y', capital: 500000, cost_model: 'fixed' });
   assert.deepEqual(formFromRequest({ ticker: 'SHA:600519', code: 'x', file_id: 'custom:s_2' }, 'r1').method, { kind: 'strategy', id: 'draft:r1' }, 'the text that was sent, which the file may not say any more');
   assert.equal(formFromRequest({ ticker: 'SHA:600519' }, 'r1').method, null, 'nothing was sent: no method is run in its place');
 });
@@ -194,7 +216,7 @@ test('a finished run gives back the form it was made with, defaults left to the 
   const again = formFromRun(result(spec, [setting('capital', 300000, false), setting('slippage_pct', 0.001, false), setting('slow', 30, true), setting('fast', 20, false), setting('adjust', 'real', true)]));
   assert.deepEqual(buildBody3(again, LIBRARY), {
     ok: true,
-    body: { ticker: 'SHA:600519', preset: 'cross', params: { fast: 20 }, period: '5y', capital: 300000, slippage_pct: 0.001, dividend_tax: 0.1, reinvest_dividends: true, rights: 'skip', cash_rate: 'market' },
+    body: { ticker: 'SHA:600519', preset: 'cross', params: { fast: 20 }, period: '5y', capital: 300000, slippage_pct: 0.001, dividend_tax: 0.1, reinvest_dividends: true, rights: 'skip', cash_rate: 'market', cost_model: 'fixed' },
   });
   assert.equal(formFromRun(result(spec, [setting('capital', 300000, true)])).capital, '', 'a default stays the service\'s to choose');
   assert.equal(formFromRun(result({ ...spec, period: { preset: 'custom', start: '2023-01-03', end: '2024-01-03' } }, [])).start, '2023-01-03');
@@ -223,7 +245,7 @@ test('a link that says in other words what was run marks nothing as changed', ()
   assert.deepEqual([...changedChips(form({ ticker: '600036', capital: '100000' }), ran, LIBRARY, took)], [], 'a bare code, and the capital the run takes by itself');
   assert.deepEqual([...changedChips(form({ ticker: '600036', capital: '200000' }), ran, LIBRARY, took)], ['capital']);
   assert.deepEqual([...changedChips(form({ ticker: '600519' }), ran, LIBRARY, took)], ['ticker'], 'another code is another stock');
-  assert.deepEqual([...changedChips(form({ ticker: 'SHA:600036', slippage: '0.1' }), ran, LIBRARY, took)], ['settings']);
+  assert.deepEqual([...changedChips(form({ ticker: 'SHA:600036', costModel: 'fixed', slippage: '0.1' }), ran, LIBRARY, took)], ['settings']);
   assert.deepEqual([...changedChips(form({ ticker: 'SHA:600036', capital: '100000' }), ran, LIBRARY, [setting('capital', 100000, false)])], ['capital'], 'only what the run chose by itself');
 });
 
@@ -231,7 +253,7 @@ test('a remedy of the service changes the form, or is not offered', () => {
   const [note] = examples['POST /runs/preflight'].notes;
   assert.equal(withFix(form(), note.fix.set).capital, '500000');
   assert.deepEqual(withFix(form({ params: { slow: '40' } }), { params: { fast: 5 }, slippage_pct: 0.001, adjust: 'qfq', start_date: '2023-01-03' }),
-    form({ params: { slow: '40', fast: '5' }, slippage: '0.1', adjust: 'qfq', period: 'custom', start: '2023-01-03' }));
+    form({ params: { slow: '40', fast: '5' }, costModel: 'fixed', slippage: '0.1', adjust: 'qfq', period: 'custom', start: '2023-01-03' }));
   assert.equal(withFix(form(), { fill: 'next_open' }), null);
 });
 

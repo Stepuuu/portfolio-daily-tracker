@@ -15,6 +15,7 @@ from backtesting import summary
 from backtesting.broker import market_rules
 from backtesting.broker.fees import default_schedule
 from backtesting.contracts import mode_name
+from backtesting.run_costs import model_of, model_text
 from core.texts import msg
 
 PERIOD_TEXT = {"1y": msg("近 1 年"), "3y": msg("近 3 年"), "5y": msg("近 5 年"), "10y": msg("近 10 年"), "custom": msg("自选日期")}
@@ -139,7 +140,8 @@ def settings_of(plan, last: Optional[str] = None) -> List[Dict[str, Any]]:
     least = used("min_commission", minimum)
     out.append(_setting("min_commission", msg("每笔最低佣金"), least, msg("{value} {unit}", value=number_text(least), unit=unit), least == minimum, "cost"))
     slip = float(broker.get("slippage_pct") or 0)
-    out.append(_setting("slippage_pct", msg("滑点"), slip, msg("每边 {rate}", rate=percent(slip)), "slippage_pct" not in chosen, "cost"))
+    out.append(_setting("cost_model", msg("买卖的代价"), broker["cost_model"], model_text(broker), "cost_model" not in chosen, "cost") if model_of(broker) else
+               _setting("slippage_pct", msg("滑点"), slip, msg("每边 {rate}", rate=percent(slip)), "slippage_pct" not in chosen, "cost"))
     mode = mode_name(plan.adjust)
     out.append(_setting("adjust", msg("价格"), mode, REMEMBERS if mode == "qfq" and plan.remembers and "adjust" not in chosen else PRICE_TEXT[mode],
                         "adjust" not in chosen, "price"))

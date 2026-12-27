@@ -27,6 +27,10 @@ STAGE_TEXTS = {STAGE_DETAILS["cache"]: msg("正在读行情"), STAGE_DETAILS["do
                STAGE_DETAILS["demo"]: msg("正在生成演示行情"), None: msg("正在准备行情")}
 
 
+#: The kind of a run with several stocks (portfolio/service.py). It has routes of its own: nobody else is given its task.
+PORTFOLIO = "portfolio"
+
+
 class RunTask:
     """One run in the registry.
 
@@ -44,7 +48,7 @@ class RunTask:
     def __init__(self, run_id: str, kind: str = "run", request: Optional[Dict[str, Any]] = None):
         self.lock = threading.RLock()
         self.id = run_id
-        self.kind = kind                       # run / legacy / rerun / saved (loaded from history)
+        self.kind = kind                       # run / legacy / rerun / saved (loaded from history) / portfolio
         self.request = request                 # the body it was asked with, only the fields that were sent; None: a saved run
         self.subject: Optional[str] = None     # the stock a search is at
         self.status = "queued"                 # queued / running / completed / failed / cancelled
@@ -212,18 +216,23 @@ class TaskRegistry:
     def __contains__(self, run_id) -> bool:
         return run_id in self._tasks
 
-    def get(self, run_id: str) -> Optional[RunTask]:
+    def get(self, run_id: str, *, portfolio: bool = False) -> Optional[RunTask]:
+        """The task of a run; one with several stocks only for who asks for those, and the other way round."""
         with self._lock:
-            return self._tasks.get(run_id)
+            return self._get(run_id, portfolio)
+
+    def _get(self, run_id: str, portfolio: bool) -> Optional[RunTask]:
+        task = self._tasks.get(run_id)
+        return task if task is not None and (task.kind == PORTFOLIO) is portfolio else None
 
     def values(self) -> List[RunTask]:
         with self._lock:
             return list(self._tasks.values())
 
-    def remove(self, run_id: str) -> bool:
+    def remove(self, run_id: str, *, portfolio: bool = False) -> bool:
         """Drop a finished task; whether there was one."""
         with self._lock:
-            return self._tasks.pop(run_id, None) is not None
+            return self._get(run_id, portfolio) is not None and self._tasks.pop(run_id, None) is not None
 
     def clear(self) -> None:
         with self._lock:

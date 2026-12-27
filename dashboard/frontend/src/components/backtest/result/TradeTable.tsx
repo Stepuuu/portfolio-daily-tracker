@@ -1,6 +1,6 @@
 // Every trade: when, at which traded prices, for how long, what it brought, how far it went either way, and why it ended. Sorted by any
-// column; a click shows the trade on the chart. Narrow places lose columns, a phone has two lines for each trade.
-import { useState, type ReactNode } from 'react'
+// column; a click shows the trade on the chart, and under its row what 点差 and 冲击 came to. Narrow places lose columns, a phone has two lines for each trade, and that one.
+import { Fragment, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { Button, SegmentedControl, Select, cx, focusRing, numeric } from '@/components/ui'
 import { focusRingInset } from '@/components/ui/cx'
@@ -9,7 +9,7 @@ import { pnlTextClass } from '@/lib/pnlColor'
 import { decAdd } from '@/features/ledger/decimal'
 import type { RunResult3, Trade } from '@/features/backtest/contract'
 import { decimalText } from '@/features/backtest/result'
-import { nextOrder, type Order, type TradeKey } from '@/features/backtest/result3'
+import { nextOrder, tradeCost, type Order, type TradeKey } from '@/features/backtest/result3'
 import { language, t, tc } from '@/lib/i18n'
 import { changeText, digitsOf, priceText } from '../shared/chartWords'
 import { useSpace, type Space } from '../shared/space'
@@ -32,6 +32,7 @@ function columnsOf({ currency, trades, facts }: RunResult3): Column[] {
   const shares = ({ buy_quantity, sell_quantity }: Trade) => (buy_quantity === sell_quantity ? fmtQty(buy_quantity) : `${fmtQty(buy_quantity)} → ${fmtQty(sell_quantity)}`)
   const quiet = (text: string) => <span className="text-fg-2">{text}</span>
   const paid = trades.some(({ dividends }) => dividends > 0)
+  const sized = trades.some(({ spread_cost }) => spread_cost !== undefined)
   return [
     { key: 'buy_date', sort: 'buy_date', head: t('买入日'), cell: (trade) => trade.buy_date, from: 'slim', left: true },
     { key: 'buy_price', head: t('买入价'), cell: (trade) => quiet(priceText(trade.buy_price, digits)), from: 'slim' },
@@ -45,6 +46,7 @@ function columnsOf({ currency, trades, facts }: RunResult3): Column[] {
     { key: 'mfe', sort: 'mfe', head: t('最好'), cell: (trade) => quiet(changeText(trade.mfe)), from: 'mid' },
     ...(paid ? [{ key: 'dividends' as const, sort: 'dividends' as const, head: t('分红'), cell: (trade: Trade) => quiet(trade.dividends ? cents(trade.dividends) : '—'), from: 'wide' as const }] : []),
     { key: 'fees', sort: 'fees', head: tc('core', '费用'), cell: (trade) => quiet(cents(trade.fees)), from: 'wide' },
+    ...(sized ? [{ key: 'slippage' as const, sort: 'slippage' as const, head: t('点差和冲击'), cell: (trade: Trade) => <span title={tradeCost(trade, currency) ?? undefined} className="text-fg-2">{cents(trade.slippage)}</span>, from: 'wide' as const }] : []),
     {
       key: 'exit_reason_zh', sort: 'exit_reason_zh', head: t('为什么卖'), from: 'slim',
       cell: (trade) => <span className={trade.open ? 'text-fg-3' : 'text-fg-2'} title={trade.ambiguous ? t('当天的最高和最低谁先到，日线看不出来，按不利的算。') : undefined}>{trade.exit_reason_zh}{trade.ambiguous && ' *'}</span>,
@@ -108,7 +110,7 @@ export function TradeTable({ result, rows, order, onOrder, filter, onFilter, cho
   )
   return (
     <Part title={t('每一笔')} note={t('点一笔，在图上看它')} actions={controls}>
-      {space === 'phone' ? <Cards trades={shown} digits={digitsOf(result.currency, result.facts.kind)} selected={selected} onPick={pick} /> : (
+      {space === 'phone' ? <Cards trades={shown} currency={result.currency} digits={digitsOf(result.currency, result.facts.kind)} selected={selected} onPick={pick} /> : (
         <ScrollBox label={t('每一笔交易')}>
           <table className={cx('w-full whitespace-nowrap text-table', numeric)}>
             <caption className="sr-only">{t('每一笔交易')}</caption>
@@ -123,11 +125,15 @@ export function TradeTable({ result, rows, order, onOrder, filter, onFilter, cho
             <tbody>
               {shown.map((trade) => {
                 const marked = trade.no === selected
+                const cost = marked && tradeCost(trade, result.currency)
                 return (
-                  <tr key={trade.no} aria-selected={marked} data-trade={trade.no} onClick={() => pick(trade)} className={cx(ROW, 'cursor-pointer hover:bg-surface-2', marked && 'bg-accent/10 hover:bg-accent/15')}>
-                    <td className="pl-2 text-left"><button type="button" aria-label={t('在图上标出第 {no} 笔', { no: trade.no })} className={cx('rounded-sm text-fg-3', focusRing)}>{trade.no}</button></td>
-                    {columns.map(({ key, cell, left }) => <td key={key} className={cx(left ? 'pl-4 text-left' : CELL, 'text-fg last:pr-2')}>{cell(trade)}</td>)}
-                  </tr>
+                  <Fragment key={trade.no}>
+                    <tr aria-selected={marked} data-trade={trade.no} onClick={() => pick(trade)} className={cx(ROW, 'cursor-pointer hover:bg-surface-2', marked && 'bg-accent/10 hover:bg-accent/15')}>
+                      <td className="pl-2 text-left"><button type="button" aria-label={t('在图上标出第 {no} 笔', { no: trade.no })} className={cx('rounded-sm text-fg-3', focusRing)}>{trade.no}</button></td>
+                      {columns.map(({ key, cell, left }) => <td key={key} className={cx(left ? 'pl-4 text-left' : CELL, 'text-fg last:pr-2')}>{cell(trade)}</td>)}
+                    </tr>
+                    {cost && <tr data-trade-cost="" className="bg-accent/10"><td /><td colSpan={columns.length} className="pb-1.5 pl-4 text-left text-caption text-fg-2">{cost}</td></tr>}
+                  </Fragment>
                 )
               })}
             </tbody>
@@ -153,11 +159,12 @@ function SortHead({ head, sort, order, onOrder, left }: { head: string; sort: Tr
   )
 }
 
-function Cards({ trades, digits, selected, onPick }: { trades: Trade[]; digits: number; selected: number | null; onPick: (trade: Trade) => void }) {
+function Cards({ trades, currency, digits, selected, onPick }: { trades: Trade[]; currency: string; digits: number; selected: number | null; onPick: (trade: Trade) => void }) {
   return (
     <ul aria-label={t('每一笔交易')} className="border-t border-line">
       {trades.map((trade) => {
         const money = cents(trade.pnl, true)
+        const cost = tradeCost(trade, currency)
         return (
           <li key={trade.no} className="border-b border-line">
             <button type="button" aria-pressed={trade.no === selected} data-trade={trade.no} onClick={() => onPick(trade)} className={cx('grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2 text-left text-table', numeric, trade.no === selected && 'bg-accent/10', focusRingInset)}>
@@ -165,6 +172,7 @@ function Cards({ trades, digits, selected, onPick }: { trades: Trade[]; digits: 
               <Gain value={trade.return} className="text-right font-medium" />
               <span className="text-caption text-fg-3">{priceText(trade.buy_price, digits)} → {priceText(trade.sell_price, digits)} · {t('{count} 天', { count: trade.days })} · {trade.exit_reason_zh}</span>
               <span className={cx('text-right text-caption', pnlTextClass(toneOf(money)))}>{money}</span>
+              {cost && <span className="col-span-2 text-caption text-fg-3">{cost}</span>}
             </button>
           </li>
         )

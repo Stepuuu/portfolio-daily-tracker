@@ -67,7 +67,7 @@ response is never the only record of a change. Status is that of 4.2.0; the
 | Screenshot to draft | Turn a broker screenshot into an editable row table that you correct before any preview is made; costs are never inferred from profit or current price, and the flow is off without a vision model |
 | Assistant dock | Redesign the chat dock: inline proposal cards and a "make a draft entry" path into **Record an entry** |
 | Returns & drawdown | Work out the history from daily valuations of the ledger instead of the saved snapshots |
-| Backtest round 3 | Several stocks in one account, setup statistics as studies, and assistant tools |
+| Backtest round 3 | Your own code for several stocks, setup statistics as studies, and assistant tools |
 | Cleanup | Remove `POST /api/settings/cash` and the `/api/portfolio` holdings endpoints |
 
 ## Later

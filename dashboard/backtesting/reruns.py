@@ -1,7 +1,6 @@
 """What a rerun compares: the settings a run resolved to, its data and its engine, and the sentences about what is no longer the same."""
 from __future__ import annotations
 
-import dataclasses
 import functools
 import hashlib
 import json
@@ -63,7 +62,7 @@ def resolved_settings(plan, series: Optional[str] = None) -> Dict[str, Any]:
         "benchmark_ticker": plan.benchmark,
         "benchmark_series": series,
         "facts": plan.facts.to_dict() if plan.facts is not None else None,
-        "broker_config": dataclasses.asdict(make_broker_config(broker)),
+        "broker_config": {**make_broker_config(broker).settings(), "fee_schedule": None},
         "fee_schedule_version": schedule.version,
         "fee_schedule_sha256": fee_schedule_sha256(),
         "cash_rates_version": cash_rates.cash_table().get("version"),

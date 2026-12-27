@@ -8,8 +8,10 @@ export interface Holding {
   ticker: string
   name: string
   currency: string
-  /** Market value in CNY over all accounts, for the order only; null when no account has it. */
+  /** Market value in CNY over all accounts, for the order and for today's parts of a list; null when no account has it. */
   value: string | null
+  /** Shares over all accounts. They leave the page only in the question what to hold now (features/backtest/portfolio), and nothing keeps them. */
+  quantity: string
 }
 
 /** Every stock held, once, the largest first; one without a value comes last. */
@@ -19,8 +21,9 @@ export function holdingsOf(payload: Pick<TodayPayload, 'accounts'> | null | unde
     if (!row.ticker || !decPositive(row.quantity)) continue
     const known = found.get(row.ticker)
     if (!known) {
-      found.set(row.ticker, { ticker: row.ticker, name: row.name || row.ticker, currency: row.currency, value: row.market_value_cny })
+      found.set(row.ticker, { ticker: row.ticker, name: row.name || row.ticker, currency: row.currency, value: row.market_value_cny, quantity: row.quantity! })
     } else {
+      known.quantity = decAdd(known.quantity, row.quantity) ?? known.quantity
       known.value = known.value === null ? row.market_value_cny : row.market_value_cny === null ? known.value : decAdd(known.value, row.market_value_cny)
     }
   }

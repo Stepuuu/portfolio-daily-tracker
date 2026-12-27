@@ -191,7 +191,7 @@ export function CapitalChip({ control }: ChipProps) {
 
 const PLAIN_SETTINGS: Partial<Form3> = {
   commissionBuy: '', commissionSell: '', minCommission: '', slippage: '', lotSize: '', warmup: '', dividendTax: '', dividendRate: '', reinvest: false, rights: 'subscribe',
-  cashRate: '', cashYearly: '', adjust: '', benchmark: EMPTY_FORM3.benchmark, benchmarkCode: '',
+  cashRate: '', cashYearly: '', adjust: '', benchmark: EMPTY_FORM3.benchmark, benchmarkCode: '', costModel: EMPTY_FORM3.costModel, costTimes: EMPTY_FORM3.costTimes,
 }
 
 /** Everything else, with the number of settings that are not the usual ones. */

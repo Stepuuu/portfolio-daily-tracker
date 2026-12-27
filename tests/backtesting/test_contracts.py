@@ -664,6 +664,21 @@ def test_a_new_record_has_every_key_and_refuses_others():
         new_record(**needed, dates=[], bar_dates=[], equity=[], caveats=[])
 
 
+def test_the_two_costs_of_a_fill_may_be_absent_but_only_together():
+    made = record()
+    for fill in made["fills"]:
+        assert not {"spread_cost", "impact_cost"} & set(fill)
+    made["fills"][0].update(spread_cost=2.5, impact_cost=0.0)
+    validate_record(made)
+    for path, wrong in (("spread_cost", {"impact_cost": 1.0}), ("impact_cost", {"spread_cost": 1.0}), ("spread_cost", {"spread_cost": -0.01, "impact_cost": 0.0}),
+                        ("impact_cost", {"spread_cost": 0.0, "impact_cost": None}), ("cost", {"cost": 1.0})):
+        made = record()
+        made["fills"][1].update(wrong)
+        with pytest.raises(RecordError) as caught:
+            validate_record(made)
+        assert caught.value.path == f"fills[1].{path}"
+
+
 @pytest.mark.parametrize("name", list(RunRecord.__annotations__))
 def test_every_missing_field_is_named(name):
     wrong = record()

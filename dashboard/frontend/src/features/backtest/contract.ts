@@ -14,6 +14,9 @@ export type Day = string; export type Time = string
 export type Ratio = number; export type Money = number; export type Price = number; export type Shares = number
 /** running: still being checked. skipped: not checked, `text` says why. unknown: tried, could not tell. */
 export type Status = 'ok' | 'warn' | 'bad' | 'unknown' | 'skipped' | 'running'
+/** What a trade costs beside its fees. fixed: `slippage_pct`, inside the fill price. size: half the spread and the push of the order's own size, worked
+ *  out from the days before; booked beside the price, which stays one that was traded. none: neither. Runs that name no model: fixed. */
+export type CostModel = 'fixed' | 'size' | 'none'
 /** real: traded prices with dividends and splits booked in the account. none: traded prices, events ignored ('' inside the engine). */
 export type PriceMode = 'real' | 'qfq' | 'hfq' | 'none'
 
@@ -117,6 +120,10 @@ export interface RunBody3 extends Omit<RunBody, 'adjust' | 'period'> {
   /** Interest on idle cash. Left out: 0. 'market': the dated table of the currency. */
   cash_rate?: 'market' | Ratio
   fill?: 'next_open'
+  /** Left out: 'fixed'. With 'size' a `slippage_pct` is refused, with 'none' it does not count. */
+  cost_model?: CostModel
+  /** 'size' only: all of it so many times; left out: 1. */
+  cost_times?: number
   /** The run this one replaces on the page: its unfinished checks stop. */
   replaces?: string
   /** The search the setting comes from: the check `out_of_sample` then says what came out of its part that nothing was chosen on. */
@@ -212,6 +219,7 @@ export type ExitReason = 'signal' | 'stop' | 'target' | 'trailing' | 'max_hold' 
  * A round trip from flat to flat. Quantities differ when shares were split or given in between.
  * cost = purchases + purchase fees + rights paid. pnl = sales - sale fees + dividends (paid-out fractions with them) - dividend_tax - cost.
  * return = pnl / cost. capital + sum(pnl) + costs.interest = final_value, within 0.02: the page prints this sum.
+ * With the cost model 'size' spread_cost and impact_cost are taken off like fees (`cost` has those of the purchases, `pnl` all), but `fees` is without them.
  */
 export interface Trade {
   no: number; signal_date: Day | null
@@ -226,8 +234,10 @@ export interface Trade {
   cost: Money; pnl: Money; return: Ratio
   /** Cash from events, before tax: dividends and paid-out fractions. fees: every fee of both sides; open: with those a sale at the last close would pay. */
   dividends: Money; dividend_tax: Money; fees: Money
-  /** Already inside the two prices; never subtract it again. */
+  /** Already inside the two prices; never subtract it again. Cost model 'size': spread_cost + impact_cost, and the prices are those of the market. */
   slippage: Money
+  /** Cost model 'size' only: 点差 and 冲击 of all fills of the trip. */
+  spread_cost?: Money; impact_cost?: Money
   /** Worst and best price while held against the buy price, restated over events. */
   mae: Ratio | null; mfe: Ratio | null
   /** The daily bar cannot tell which came first. */
@@ -241,18 +251,22 @@ export interface Costs {
   dividends: Money; interest: Money
   /** total / profit before costs; null when there was none. */
   share_of_gross: Ratio | null
-  /** Filled by the later checks; null until then. */
-  by_slippage: { times: 0 | 1 | 2 | 3; total_return: Ratio }[] | null
-  /** Slippage per side at which it only equals holding; null: behind already at 0. */
+  /** The run made again with other costs, this run itself among them, ascending. fixed: 0, 1, 2 and 3 times its rate, the run itself is 1. size: 0, 0.5, 1
+   *  and 2 times the estimate; the run itself is the one equal to its `cost_times`. Filled by the later checks; null until then. */
+  by_slippage: { times: number; total_return: Ratio }[] | null
+  /** Slippage per side at which it only equals holding; null: behind already at 0, or another cost model than 'fixed'. */
   break_even_slippage: Ratio | null
-  /** The same in words, also why there is no such slippage; null or left out: nothing to compare with, or not worked out yet. */
+  /** The same in words, also why there is no such slippage; null or left out: nothing to compare with, or not worked out yet. Cost model 'size': from
+   *  which capital on it only equals holding. */
   break_even_text?: string | null
   /** What `total` is made of, largest first, only parts that are not 0; they add up to it to the cent. */
-  parts?: { key: 'commission' | 'stamp_duty' | 'other_fees' | 'slippage' | 'dividend_tax'; label: string; amount: Money }[] | null
+  parts?: { key: 'commission' | 'stamp_duty' | 'other_fees' | 'slippage' | 'spread' | 'impact' | 'dividend_tax'; label: string; amount: Money }[] | null
   /** The same as one sentence, for the tooltip of the total. */
   text?: string | null
   /** What the slippage came to: a share of the money really traded, and the sentence that says it beside the setting. */
   slippage_paid?: Ratio | null; slippage_text?: string | null
+  /** Cost model 'size': the sentences under the table, when there is something to say (an order above 1 % of a usual day, what stops really get). */
+  notes?: string[] | null
 }
 export interface Robust {
   random_entry: { draws: number; percentile: Ratio; median_return: Ratio } | null
@@ -437,7 +451,7 @@ export interface CsvLook {
 // ---- searches -----------------------------------------------------------------------------------------------------------------
 /** POST /sweeps: exactly one of preset, strategy, code, rule. `grid`: keys of the strategy's `params`; at most 60 combinations, 6 stocks.
  *  An empty grid: one setting (`params`) on up to 30 stocks, each over the whole period (SweepStock.whole instead of rows). */
-export interface SweepBody3 extends Pick<RunBody3, 'code' | 'rule' | 'file_id' | 'adjust' | 'dividend_tax' | 'reinvest_dividends'> {
+export interface SweepBody3 extends Pick<RunBody3, 'code' | 'rule' | 'file_id' | 'adjust' | 'dividend_tax' | 'reinvest_dividends' | 'cost_model' | 'cost_times'> {
   tickers: string[]; preset?: string; strategy?: string; params?: Record<string, unknown>; grid: Record<string, (number | string | boolean)[]>
   period: '1y' | '3y' | '5y' | '10y' | 'custom'; start_date?: Day; end_date?: Day
   train_ratio: number; metric: 'sharpe_ratio' | 'total_return' | 'calmar_ratio'; capital?: number; slippage_pct?: Ratio

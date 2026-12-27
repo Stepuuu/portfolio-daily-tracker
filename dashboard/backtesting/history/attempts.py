@@ -7,6 +7,8 @@ how many there were to choose from. The demo counts in memory only.
     note_attempts([(ticker, start, end, strategy, params, ratio, days), ...])     after a run or a search; never fails
     tried(ticker, start, end, strategy, params) -> Tried                          what was tried on that stretch, and how far the results lie apart
     attempts(ticker, start, end) -> int                                           only how many
+    list_attempt(tickers, start, end, method, params, ratio, days)                the row of a run with several stocks, for note_attempts
+    tried_lists(tickers, start, end) -> Tried                                     what was tried on lists that are mostly the same stocks
 
 ``strategy`` is whatever tells strategies apart (an id, a rule, the sha256 of a source), ``params`` its parameters: JSON values, of
 which only the sha256 is kept. ``ratio``: the daily Sharpe ratio of what the run earned beyond the same exposure, ``days``: from how
@@ -19,7 +21,10 @@ What is one try, and what is another:
 - The same setting over another stretch (less than 95 % in common) is another try: who moves the beginning until it looks good
   has tried as often as he moved it.
 - Two texts that did the same on every day are one try, whatever they are called: a preset and its copy as own code, or a text in which
-  only a remark was changed. They are known by their equal ratio over the same days."""
+  only a remark was changed. They are known by their equal ratio over the same days.
+- Of several stocks in one account the list belongs to the setting: the same one on another list is another try. All settings count that were tried on
+  any list that has at least half of the stocks of the smaller of the two in common with this one: adding a stock does not start the count again. What
+  is counted for one stock does not know these rows, and they do not know those."""
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +34,7 @@ import sqlite3
 import statistics
 import threading
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +56,11 @@ FEW = 5
 _MOST_KEPT = 5000
 _kept: Dict[Tuple[str, ...], Tuple[Optional[float], Optional[int]]] = {}
 _lock = threading.Lock()
+
+#: A row of several stocks has this and the sorted tickers in place of the ticker.
+LIST = "LIST:"
+#: Two lists with at least this part of the smaller one in common are tried on together.
+ALIKE = 0.5
 
 Attempt = Sequence[Any]                          # (ticker, start, end, strategy, params) or with (…, ratio, days)
 _Row = Tuple[str, str, str, str, Optional[float], Optional[int]]          # start, end, strategy, params, ratio, days
@@ -154,31 +164,57 @@ def tried(ticker: str, start: str, end: str, strategy: Any = None, params: Any =
     return Tried(max(len(ones), 1), len({other for other, begin, until in others if _counts(begin, until, first, last)}), _spread(ones), len(there))
 
 
+def list_attempt(tickers: Sequence[str], start: str, end: str, method: Any, params: Any, ratio: Optional[float] = None, days: Optional[int] = None) -> Attempt:
+    """A run with several stocks as a row for note_attempts. ``params``: every setting of it; the list is added to them."""
+    stocks = sorted(tickers)
+    return LIST + ",".join(stocks), start, end, method, {"stocks": stocks, "params": params}, ratio, days
+
+
+def tried_lists(tickers: Sequence[str], start: str, end: str) -> Tried:
+    """What was tried on [start, end] of this list and of those that are mostly the same stocks. Reads only; at least the one try that is asked about."""
+    first, last, own, rows = str(start)[:10], str(end)[:10], set(tickers), []
+    for name, *row in _read_lists():
+        other = set(name[len(LIST):].split(","))
+        if len(own & other) >= ALIKE * min(len(own), len(other)):
+            rows.append(tuple(row))
+    ones, there = (_different([row for row in rows if _counts(row[0], row[1], first, last) is here]) for here in (True, False))
+    return Tried(max(len(ones), 1), 0, _spread(ones), len(there))
+
+
 def _read(ticker: str, setting: Optional[Tuple[str, str]]) -> Tuple[List[_Row], List[Tuple[str, str, str]]]:
     """(rows of the stock, (ticker, start, end) of the setting on other stocks)."""
+    here = [row[1:] for row in _select("ticker = ?", (ticker,), lambda row: row[0] == ticker)]
+    others = [] if setting is None else _select("strategy_sha256 = ? AND params_sha256 = ? AND ticker <> ?", (*setting, ticker),
+                                                lambda row: row[0] != ticker and row[3:5] == setting)
+    return here, [row[:3] for row in others]
+
+
+def _read_lists() -> List[Tuple[Any, ...]]:
+    """(LIST:tickers, start, end, strategy, params, ratio, days) of every run with several stocks."""
+    return _select("ticker LIKE ?", (LIST + "%",), lambda row: row[0].startswith(LIST))
+
+
+def _select(where: str, values: Tuple[Any, ...], fits: Callable[[Tuple[Any, ...]], bool]) -> List[Tuple[Any, ...]]:
+    """Whole rows without the time they were written: from the history file by ``where``, in the demo from memory by ``fits``."""
     from backtesting.history import BacktestHistoryStore
     from backtesting.storage import demo_mode, for_reading
     if demo_mode():
         with _lock:
-            kept = [(*key, *result) for key, result in _kept.items()]
-        return [row[1:] for row in kept if row[0] == ticker], [row[:3] for row in kept if row[0] != ticker and row[3:5] == setting]
+            return [row for row in ((*key, *result) for key, result in _kept.items()) if fits(row)]
     with for_reading():
         store = BacktestHistoryStore()
     if store.absent:
-        return [], []
+        return []
     try:
         with sqlite3.connect(store.db_path) as conn:
             there = {row[1] for row in conn.execute("PRAGMA table_info(run_attempts)")}
             if not there:                        # a file of an earlier version has no such table
-                return [], []
+                return []
             result = ", ".join(name if name in there else f"NULL AS {name}" for name, _ in ADDED)
-            here = conn.execute(f"SELECT start, end, strategy_sha256, params_sha256, {result} FROM run_attempts "
-                                "WHERE ticker = ?", (ticker,)).fetchall()
-            return here, [] if setting is None else conn.execute(
-                "SELECT ticker, start, end FROM run_attempts WHERE strategy_sha256 = ? AND params_sha256 = ? AND ticker <> ?", (*setting, ticker)).fetchall()
+            return conn.execute(f"SELECT ticker, start, end, strategy_sha256, params_sha256, {result} FROM run_attempts WHERE {where}", values).fetchall()
     except sqlite3.Error:
         logger.warning("[Backtest] the attempts could not be read", exc_info=True)
-        return [], []
+        return []
 
 
 def _different(rows: List[_Row]) -> List[_Row]:

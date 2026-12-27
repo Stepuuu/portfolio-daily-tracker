@@ -397,3 +397,11 @@ test('stepping a number field is exact and never goes below the minimum', () => 
   assert.equal(stepNumberInput('2', '1', -1, 0.05), '1');
   assert.equal(stepNumberInput('', 100, -1, 0.01), '0.01');
 });
+
+test('an amount may be said in 万, where the field allows it', () => {
+  for (const [raw, value] of [['10万', '100000'], ['10 w', '100000'], ['1.5万', '15000'], ['0.05万', '500'], ['1,000W', '10000000'], ['0.00005万', '0.5'], ['12', '12'], ['', '']]) {
+    assert.deepEqual(parseNumberInput(raw, { wan: true }), { ok: true, value }, raw);
+  }
+  for (const raw of ['万', '十万', '1万2']) assert.equal(parseNumberInput(raw, { wan: true }).ok, false, raw);
+  assert.equal(parseNumberInput('10万').ok, false, 'not where a price is entered');
+});

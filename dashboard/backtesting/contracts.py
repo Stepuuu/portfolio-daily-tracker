@@ -772,9 +772,7 @@ class OrderRow(TypedDict):
     changes: List[OrderChange]                   # what it became: an event rescaled it, or the strategy moved it
 
 
-class FillRow(TypedDict):
-    """A fill. The end valuation is one too: phase "end", reason "end_mark", no order, at the last mark, with the fees and the
-    dividend tax of a sale, without slippage."""
+class _Fill(TypedDict):
     no: int                                      # 1, 2, 3 ... in the order they were booked
     order_id: Optional[str]                      # None only for the end valuation
     date: Day
@@ -789,6 +787,16 @@ class FillRow(TypedDict):
     reason: FillReason
     ambiguous: bool                              # a purchase inside the bar whose target only the high reached: the bar does not
     #                                              tell whether that was after the purchase
+
+
+class FillRow(_Fill, total=False):
+    """A fill. The end valuation is one too: phase "end", reason "end_mark", no order, at the last mark, with the fees and the
+    dividend tax of a sale, without slippage and without the two costs.
+
+    The last two fields are there in runs with the cost model ``size`` only, on every fill, 0 where the order pays none: half the spread
+    and the push of the order's own size (broker/trade_costs.py), in cents, beside the fees and not among them; price = basis then."""
+    spread_cost: float
+    impact_cost: float
 
 
 class EventRow(TypedDict):
@@ -899,7 +907,7 @@ class RunRecord(TypedDict):
     capital: float
     warmup_rows: int                             # leading days of bar_dates before the first of ``dates``
     base_date: Optional[Day]                     # T0; None: first_decision="first_bar"
-    config: Dict[str, Any]                       # every field of BrokerConfig
+    config: Dict[str, Any]                       # BrokerConfig.settings()
     facts: Dict[str, Any]                        # InstrumentFacts.to_dict()
     parameters: Dict[str, Any]
     strategy: StrategyRow
@@ -1008,6 +1016,11 @@ def _out_of_place(record: Mapping[str, Any]):
         for name in ("quantity", "basis", "price"):
             if fill[name] <= 0:
                 yield f"{at}.{name}", "must be above 0"
+        for name, other in (("spread_cost", "impact_cost"), ("impact_cost", "spread_cost")):
+            if name not in fill and other in fill:
+                yield f"{at}.{name}", f"is missing beside {other}"
+            if fill.get(name, 0) < 0:
+                yield f"{at}.{name}", "is below 0"
     for name in ("fills", "events"):
         yield from _not_ascending([row["date"] for row in record[name]], name, field_name=".date")
     for number, event in enumerate(record["events"]):
@@ -1065,6 +1078,8 @@ def _wrong(value: Any, kind: Any, path: str) -> Optional[Tuple[str, str]]:
         parts, fields_ = _fields_of(kind), f"{path}." if path else ""
         for name, part in parts.items():
             if name not in value:
+                if name in kind.__optional_keys__:
+                    continue
                 return fields_ + name, "is missing"
             wrong = _wrong(value[name], part, fields_ + name)
             if wrong:

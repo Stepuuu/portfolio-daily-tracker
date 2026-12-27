@@ -115,11 +115,13 @@ figure is unavailable too, never 0.
 How it is worked out and what each check looks at is in the [guide](FULL_GUIDE.md#backtest), with [what is left out](FULL_GUIDE.md#what-is-left-out). The main points:
 
 - It describes one stretch of the past. "No problem found" means that somebody looked and found nothing. It is neither a guarantee nor a forecast.
-- Daily prices only, one stock at a time. They do not show whether a day rose or fell first; when a stop and a target are both reached on one day, the stop counts.
-- A fill is the open plus or minus a fixed slippage, rounded to a price step, so the slippage of a cheap stock is larger than the setting says. Whether your order would move the price is not modelled.
+- Daily prices only. They do not show whether a day rose or fell first; when a stop and a target are both reached on one day, the stop counts.
+- Spread and impact are estimated from the size of the order and from daily prices, without an order book. Mostly the estimate is too high; for a single order above 3 million yuan it may be too low. With **A fixed rate**, whether your order moves the price is not modelled.
 - The prices come from public endpoints and may be wrong. Only closes and dividends are compared with a second source. What could not be compared, or only in part, is said so and not passed over.
 
-- Testing the past with today's names is optimistic in itself: few people try the stocks that were delisted.
+- Testing the past with today's names is optimistic in itself: few people try the stocks that were delisted. With several stocks the page says so whenever anything was bought, but it cannot take this advantage out for you.
+- Several stocks in one account: four ready-made ways, not your own code. Money is exchanged at a reference rate less a fixed part, without quotas, and moves between markets on the same day. Rights issues are not taken up, and idle cash earns nothing. A stock that is halted or delisted is valued at its last price; it may really be worth much less.
+- "Ahead" can still be luck. Of 100 useless methods, each tried 12 times on one list, about 3 are still called ahead, and 5 to 8 in a market that rose strongly.
 - There is no list of when a stock was ST. It can only be guessed from a day with a single price at exactly 5%. The special rules for the first day of a delisting period or of a resumed listing are missing.
 - New shares of a rights issue can be sold from the ex-date on, although they are listed some days later.
 - A Hong Kong stock whose lot is not known is taken with lots of 100. Dividend tax for Hong Kong and the US has to be entered; otherwise none is taken.

@@ -56,6 +56,16 @@ test('the figures stand in rows of the same columns, the strategy first', () => 
   assert.match(phone, /全部数字/);
 });
 
+test('a page about several stocks hides a figure and says what the rows mean there', () => {
+  const more = { core: run.core, currency: 'CNY', hide: ['closed_trades'], says: { hold: '每只股票各买一份，之后不动。', total_return: '最后一天按收盘价算。' } };
+  const wide = words(draw(h(CoreTable, more)));
+  assert.match(wide, /夏普 仓位 成本 这个策略/);
+  assert.doesNotMatch(wide, /胜率/);
+  const phone = words(draw(h(CoreTable, more), 'phone'));
+  assert.doesNotMatch(phone, /笔数|胜率/);
+  assert.match(phone, /夏普 .* 成本 ¥[\d,]+ 一直持有 ¥[\d,]+/, 'another figure in its place');
+});
+
 test('a figure that does not exist is a dash with its reason', () => {
   const none = words(draw(h(CoreTable, { core: withoutTrades(run).core, currency: 'CNY' })));
   assert.doesNotMatch(none.split('一直持有')[0], /0\.00%/, 'no trades is not a return of 0');

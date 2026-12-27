@@ -2,7 +2,7 @@
 
     speaks_against(...) -> None: ahead; else the first of these words that is true
 
-    "trades"    fewer than FEW_TRADES finished trades
+    "trades"    fewer than ``few`` finished trades
     "unknown"   there is nothing to compare with
     "same"      not more than the same exposure held every day
     "loss"      it lost money
@@ -27,10 +27,11 @@ MANY_DAYS = 6
 
 
 def speaks_against(*, trades: Optional[int], total: Optional[float], hold: Optional[float], same: Optional[float],
-                   around: Optional[Tuple[float, float]], chance: Optional[float], typed: int = 0) -> Optional[str]:
+                   around: Optional[Tuple[float, float]], chance: Optional[float], typed: int = 0, few: int = FEW_TRADES) -> Optional[str]:
     """``trades``: finished ones; ``total``, ``hold``, ``same``: returns of the method, of holding and of the same exposure over the same days;
-    ``around``: the range of the yearly Sharpe ratio (robust.sharpe_range); ``chance``: robust.chance_of; ``typed``: dates in the code."""
-    if (trades or 0) < FEW_TRADES:
+    ``around``: the range of the yearly Sharpe ratio (robust.sharpe_range); ``chance``: robust.chance_of; ``typed``: dates in the code;
+    ``few``: fewer say nothing. For several stocks in one account decisions that traded are counted, and fewer are enough (portfolio/trust.py)."""
+    if (trades or 0) < few:
         return "trades"
     if total is None or hold is None or same is None:
         return "unknown"

@@ -51,6 +51,8 @@ LEVEL = Decimal("0.0001")            # an exit's level may have been rounded to 
 EXITS = ("stop", "trailing", "target")
 STOPS = ("stop", "trailing")
 AT_MARKET = ("market", "hold", "reinvest")               # filled at the open, whatever it is
+MICRO = Decimal("0.000001")          # the rates of the cost by size have six decimals
+SLACK = MICRO                        # and its amounts may differ by this part of the order, and a cent
 #: Reasons that mean the same to a reader; the run may give either.
 _ALIKE = ({"volume_cap", "limit_queue", "below_min_lot"}, {"insufficient_cash", "below_min_lot", "lot_unaffordable"},
           {"lot_rounding", "below_min_lot", "odd_lot"}, {"no_position", "position_closed", "odd_lot"})
@@ -172,6 +174,9 @@ class _Stock:
         self.raw = {day: Bar(*(ZERO if value != value else number(value) for value in row)) for day, row in zip(self.days, rows)}
         self.place = {day: at for at, day in enumerate(self.days)}
         self._limits: Dict[str, Tuple[Optional[DayLimits], bool]] = {}
+        self._usual: Dict[str, Optional[Tuple[Decimal, Decimal]]] = {}
+        amounts = market.raw["amount"].tolist() if "amount" in market.raw else [0] * len(self.days)
+        self.turnover = {day: number(amount) if amount > 0 else self.raw[day].close * self.raw[day].volume for day, amount in zip(self.days, amounts)}
         self._restate()
 
     def _restate(self) -> None:
@@ -200,6 +205,20 @@ class _Stock:
 
     def tick(self, day: str, price: Decimal) -> Decimal:
         return tick_of(self.item, day, price)
+
+    def usual(self, day: str) -> Optional[Tuple[Decimal, Decimal]]:
+        """(typical move, middle turnover) of the 20 traded days before ``day``; None with fewer than five, or when they are a month old."""
+        if day not in self._usual:
+            end = next((at for at in range(self.place.get(day, len(self.days)) - 1, -1, -1) if self.days[at] < day), -1) + 1
+            days = [one for one in self.days[max(end - 20, 1):end] if self.turnover[one] > 0]
+            if len(days) < 5 or (date.fromisoformat(day) - date.fromisoformat(days[-1])).days > 30:
+                self._usual[day] = None
+            else:
+                moves = [self.raw[one].close / self.reference[one] - ONE for one in days]
+                ranked = sorted(self.turnover[one] for one in days)
+                middle = (ranked[(len(days) - 1) // 2] + ranked[len(days) // 2]) / 2
+                self._usual[day] = half_up((sum(move * move for move in moves) / len(days)).sqrt(), MICRO), middle
+        return self._usual[day]
 
     def bar(self, day: str) -> Optional[Bar]:
         """The day's bar in the prices of the run; None on a halt."""
@@ -271,13 +290,14 @@ class TaxLot:
 
 
 class Holding:
-    __slots__ = ("shares", "mark", "lots", "today", "used", "flat", "closed", "entry", "carry")
+    __slots__ = ("shares", "mark", "lots", "today", "used", "sides", "flat", "closed", "entry", "carry")
 
     def __init__(self) -> None:
         self.shares, self.mark = 0, ZERO
         self.lots: List[TaxLot] = []
         self.today = 0                                     # bought in this session
         self.used = ZERO                                   # of the day's volume
+        self.sides = {"buy": 0, "sell": 0}                 # the shares of it that were bought and sold
         self.flat = True                                   # nothing was held at the open, once the sales there had filled
         self.closed = False                                # the last share was sold in this session
         self.entry: Optional[str] = None                   # day of the purchase that opened the position
@@ -419,7 +439,7 @@ class _Referee:
         for day in record["dates"]:
             self.day = day
             for holding in self.held.values():
-                holding.today, holding.used = 0, ZERO
+                holding.today, holding.used, holding.sides = 0, ZERO, {"buy": 0, "sell": 0}
             self._interest(before, day, credited.get(day, ZERO))
             self._events(before, day)
             self._match(before, day, [fill for fill in fills.get(day, []) if fill["phase"] != "end"])
@@ -444,7 +464,7 @@ class _Referee:
             config = self.given
         if self.asked_capital is not None and self.asked_capital != record["capital"]:
             self.problem("config", None, self.asked_capital, record["capital"], field="capital")
-        self.config = config
+        self.config, self.model = config, config.get("cost_model") or "fixed"
         symbols = {row["symbol"] for name in ("orders", "fills", "events") for row in record[name]} | {record["symbol"]}
         missing = sorted(symbols - set(self.markets))
         if missing:
@@ -818,7 +838,8 @@ class _Referee:
     def _wrong_quantity(self, fill, work, stock, day, bar, given, say) -> None:
         quantity = fill["quantity"]
         cap = self._room(work, stock, day, bar, number(fill["price"]), fill["phase"])[0]
-        cost = quantity * number(fill["price"]) + stock.fees.total("buy", quantity, number(fill["price"]), day) if work.side == "buy" else ZERO
+        price = number(fill["price"])
+        cost = quantity * price + self._charge(stock, "buy", quantity, price, day, work) if work.side == "buy" else ZERO
         if quantity > cap:
             say("volume", int(cap), quantity)
         elif cost > self.cash + CENT:
@@ -912,7 +933,9 @@ class _Referee:
 
     def _prices(self, work: Work, stock: _Stock, day: str, bar: Bar, bases: Tuple[Decimal, ...]) -> Tuple[Decimal, ...]:
         """Fill prices: market orders and stops with slippage, then on the tick against the trader, also when the slippage is 0 and the
-        open lies between two ticks; every price inside the day and its limits."""
+        open lies between two ticks; every price inside the day and its limits. Without fixed slippage: the open or the level itself."""
+        if self.model != "fixed":
+            return bases
         slips = work.type in (*AT_MARKET, *STOPS)
         slip = number(self.config.get("slippage_pct") or 0) if slips else ZERO
         buy, limits, out = work.side == "buy", stock.limits(day), []
@@ -981,9 +1004,9 @@ class _Referee:
         budget = min(holding.carry, self.cash) if work.type == "reinvest" else self.cash
         wanted = work.left
         if wanted is None and work.type == "hold":         # its first purchase: how many shares does its money pay at this price?
-            wanted = self._affordable(stock, price, self._own_part(work), day)
+            wanted = self._affordable(stock, price, self._own_part(work), day, work)
         elif wanted is None or work.type == "reinvest":
-            wanted = self._affordable(stock, price, budget, day)
+            wanted = self._affordable(stock, price, budget, day, work)
         quantity = stock.lots.buy(wanted)
         if quantity < wanted:
             why.add("lot_rounding")
@@ -991,8 +1014,8 @@ class _Referee:
             why.add(name)
         if room < quantity:
             quantity, why = stock.lots.buy(room), {name}
-        if quantity and quantity * price + stock.fees.total("buy", quantity, price, day) > budget + Decimal("1e-6"):
-            quantity, why = min(quantity, self._affordable(stock, price, budget, day)), {"insufficient_cash"}
+        if quantity and quantity * price + self._charge(stock, "buy", quantity, price, day, work) > budget + Decimal("1e-6"):
+            quantity, why = min(quantity, self._affordable(stock, price, budget, day, work)), {"insufficient_cash"}
         if not quantity:
             why.add("below_min_lot")
         return Attempt(phase, quantity, bases, prices, frozenset(why))
@@ -1011,13 +1034,36 @@ class _Referee:
             work.end("filled")
         elif price is not None:
             steps = (ZERO,) if self.mode == "real" else (ZERO, SAME, -SAME)
-            broke = [not self._affordable(stock, price * (ONE + step), self.cash, day) for step in steps]
+            broke = [not self._affordable(stock, price * (ONE + step), self.cash, day, work) for step in steps]
             if all(broke) or any(broke) and max(self.filled_on.get(work.id, [day])) <= day:      # on the edge of a lot: the record knows
                 work.end("insufficient_cash")
 
-    def _affordable(self, stock: _Stock, price: Decimal, money: Decimal, day: str) -> int:
-        """The largest purchase whose price and fees ``money`` can pay."""
-        fits = lambda shares: shares * price + stock.fees.total("buy", shares, price, day) <= money + Decimal("1e-6")      # noqa: E731
+    def _cost(self, stock: _Stock, side: str, shares: int, price: Decimal, day: str, work: Optional[Work]) -> Tuple[Decimal, Decimal]:
+        """(half the spread, the price pushed away) that an order of the model "size" pays for whatever price there is. ``work``: the order that is
+        matched on ``day``, after what filled before it on its side and inside the day's limits; None: a purchase as it is planned at a close."""
+        if self.model != "size" or work is not None and work.type not in (*AT_MARKET, *STOPS) or not shares:
+            return ZERO, ZERO
+        scale = stock.scale.get(day) or stock.scale[max(one for one in stock.days if one <= day)]
+        traded, usual = price if scale == ONE else half_up(price / scale, Decimal("1e-8")), stock.usual(day)
+        before, times = self.held[stock.symbol].sides[side] if work is not None else 0, number(self.config.get("cost_times", 1))
+        rates = [max(stock.tick(day, traded) / traded / 2, Decimal("0.0001")), Decimal("0.001")]
+        if usual is not None:                              # what all of the day's shares pay less what those before have paid
+            push = lambda count: count * (count * price / usual[1]).sqrt()                                          # noqa: E731
+            rates[1] = usual[0] * (push(before + shares) - push(before)) / shares
+        half, moved = (half_up(rate * times, MICRO) for rate in rates)
+        limits, whole = stock.limits(day) if work is not None else None, half + moved
+        if limits:
+            whole = min(whole, max(down((limits.up - traded if side == "buy" else traded - limits.down) / traded, MICRO), ZERO))
+        paid, first = half_up(shares * price * whole), half_up(shares * price * min(half, whole))
+        return first, paid - first
+
+    def _charge(self, stock: _Stock, side: str, shares: int, price: Decimal, day: str, work: Optional[Work]) -> Decimal:
+        """Everything an order pays besides its price."""
+        return stock.fees.total(side, shares, price, day) + sum(self._cost(stock, side, shares, price, day, work))
+
+    def _affordable(self, stock: _Stock, price: Decimal, money: Decimal, day: str, work: Optional[Work] = None) -> int:
+        """The largest purchase whose price, fees and cost ``money`` can pay."""
+        fits = lambda shares: shares * price + self._charge(stock, "buy", shares, price, day, work) <= money + Decimal("1e-6")      # noqa: E731
         most = stock.lots.buy(money / price) if money > 0 else 0
         if not most or fits(most):
             return most
@@ -1128,8 +1174,9 @@ class _Referee:
 
     def _book(self, fill, work: Work, stock: _Stock, day: str, say) -> None:
         holding, quantity, price = self.held[stock.symbol], fill["quantity"], number(fill["price"])
-        fees = self._fees(fill, stock, day, say)
+        fees = self._fees(fill, stock, day, say, work)
         holding.used += quantity
+        holding.sides[fill["side"]] += quantity
 
         if fill["side"] == "buy":
             if not holding.shares:
@@ -1140,7 +1187,9 @@ class _Referee:
                             other.entry_phase, other.entry_price = "inside", price
                             self.tried.discard(other.id)
             if work.type == "hold" and work.left is None:
-                work.left = self._affordable(stock, price, self._own_part(work), day)
+                holding.sides["buy"] -= quantity           # as it was when this order came
+                work.left = self._affordable(stock, price, self._own_part(work), day, work)
+                holding.sides["buy"] += quantity
             self.cash -= quantity * price + fees
             holding.shares += quantity
             holding.today += quantity
@@ -1168,9 +1217,9 @@ class _Referee:
         if self.cash < -MONEY and fill["side"] == "buy":     # a sale can cost more than it brings, one share at a least commission: that is owed
             say("overspent", ZERO, self.cash)
 
-    def _fees(self, fill, stock: _Stock, day: str, say) -> Decimal:
+    def _fees(self, fill, stock: _Stock, day: str, say, work: Optional[Work] = None) -> Decimal:
         """The costs of the fill. An adjusted price, and the mark of a halt after an ex-date, have sixteen digits: an amount on the edge of a
-        cent is right on either side there. The step is wider than what the rounding itself forgives (SAME)."""
+        cent is right on either side there. The step is wider than what the rounding itself forgives (SAME). ``work``: None at the end valuation."""
         price, noise = number(fill["price"]), ZERO if self.mode == "real" and fill["phase"] != "end" else 2 * SAME
         ways = [stock.fees.of(fill["side"], fill["quantity"], price * (ONE + step), day) for step in (ZERO, noise, -noise)]
         total = ZERO
@@ -1180,6 +1229,17 @@ class _Referee:
             if not fits:
                 say("fees", ways[0].get(name, ZERO), got, field=name)
             total += fits[0] if fits else ways[0].get(name, ZERO)
+        return total + self._beside(fill, stock, day, say, work)
+
+    def _beside(self, fill, stock: _Stock, day: str, say, work: Optional[Work]) -> Decimal:
+        """The cost by size of the fill, against the two amounts of the record. An amount within the allowed difference is taken as it stands."""
+        own = self._cost(stock, fill["side"], fill["quantity"], number(fill["price"]), day, work) if work is not None else (ZERO, ZERO)
+        allowed, total = fill["quantity"] * number(fill["price"]) * SLACK + CENT, ZERO
+        for name, mine in zip(("spread_cost", "impact_cost"), own):
+            got = fill.get(name)
+            if got is None and self.model == "size" or got is not None and (self.model != "size" or abs(number(got) - mine) > allowed):
+                say("fees", mine, got, field=name)
+            total += number(got) if got is not None and abs(number(got) - mine) <= allowed else mine
         return total
 
     def _withheld(self, stock: _Stock, action: CorporateAction) -> Decimal:

@@ -193,6 +193,9 @@ export interface Fill {
   price: number
   commission?: number | null
   fees?: Record<string, number> | null
+  /** Cost model 'size' only: 点差 and 冲击, beside `price` and not among `fees`. */
+  spread_cost?: number | null
+  impact_cost?: number | null
   pnl?: number | null
   reason?: string | null
   reason_zh?: string | null
