@@ -576,6 +576,59 @@ def _check_news(item, ctx):
     assert item['value'] == ctx.news[(kind, item['ref']['ticker'])], item
 
 
+def _new_notices(ctx, important: bool, too_old: bool = False) -> Dict[str, int]:
+    """listing -> how many announcements were first seen since the last pre-market brief of an earlier day (without one, since the
+    mainland's previous close) and published in the last 14 days; ``too_old``: before these, and after that brief."""
+    from datetime import date, timedelta
+    found: Dict[str, int] = {}
+    with _desk(ctx) as db:
+        row = db.execute("SELECT generated_at FROM briefs WHERE kind='premarket' AND trading_date < ? ORDER BY trading_date DESC",
+                         (ctx.trading_date,)).fetchone() if _table(db, 'briefs') else None
+        since = datetime.fromisoformat(row[0]) if row else SessionClock().session_end('CN', date.fromisoformat(_previous_trading_day(ctx)))
+        for key, level, seen, published in db.execute('SELECT key, level, seen_at, published_at FROM facts_events'):
+            published, oldest = datetime.fromisoformat(published), ctx.now - timedelta(days=14)
+            if (level == 1) is important and since < datetime.fromisoformat(seen) <= ctx.now \
+                    and (since - timedelta(days=1) <= published < oldest if too_old else published >= oldest):
+                found[key] = found.get(key, 0) + 1
+    return found
+
+
+def _check_company_notices(item, ctx):
+    assert item['source'] == 'eastmoney' and item['value'] == _new_notices(ctx, True)[_listing(item['ref']['ticker'])], item
+    assert len(item['items']) == min(item['value'], 30), item
+
+
+def _check_other_notices(item, ctx):
+    """Of companies that are named, or of those that are not: together they are all there are."""
+    counted = {part['metric']: part for part in facts(ctx.brief, 'company_events') if part['metric'] in ('other_notice_count', 'quiet_company_count')}
+    listed = [row for part in counted.values() for row in part.get('items') or [] if 'title' in row]
+    assert item['source'] == 'eastmoney' and len(listed) == sum(_new_notices(ctx, False).values()), item
+    if item['metric'] == 'quiet_company_count':
+        named = {row['ref']['ticker'] for part in facts(ctx.brief, 'company_events') if part['metric'] not in ('quiet_company_count', 'earlier_notice_count')
+                 for row in [part, *(part.get('items') or [])] if row.get('ref')}
+        assert item['value'] == len([ticker for ticker in _held(ctx) if ticker not in named]), item
+
+
+def _check_earlier_notices(item, ctx):
+    assert item['value'] == sum(sum(_new_notices(ctx, important, too_old=True).values()) for important in (True, False)), item
+    assert len([row for row in item['items'] if 'title' in row]) == min(item['value'], 30) and item['fold'], item
+
+
+def _check_results_unknown(item, ctx):
+    """Of New York no day is known; Hong Kong is named beside it only where nobody has results due."""
+    markets = [ticker.split(':')[0] for ticker in _held(ctx)]
+    assert item['value'] == sum(market in ('NASDAQ', 'NYSE', 'AMEX') or market == 'HKG' and '港股' in item['text'] for market in markets), item
+    assert not [part for part in facts(ctx.brief, 'company_events') if part['metric'] == 'results_soon_count' and part['value']], item
+
+
+def _check_results_soon(item, ctx):
+    from datetime import date, timedelta
+    until = (date.fromisoformat(ctx.trading_date) + timedelta(days=14)).isoformat()
+    with _desk(ctx) as db:
+        keys = {row[0] for row in db.execute('SELECT key FROM facts_days WHERE day BETWEEN ? AND ?', (ctx.trading_date, until))}
+    assert item['value'] == len(keys) == len([row for row in item['items'] if row.get('ref')]), item
+
+
 def _check_zero(item, ctx):
     assert item['source'] == '账本', item
     assert item['value'] == 0, item
@@ -592,7 +645,9 @@ CHECKS = {
     'followed_count': _check_followed, 'unchecked_count': _check_unchecked, 'day_pnl_cny': _check_day_pnl,
     'day_pnl_total': _check_day_total, 'levels_reached_count': _check_levels_reached,
     'announcement_count': _check_news, 'news_count': _check_news, 'subject_count': _check_zero,
-    'news_subject_count': _check_zero,
+    'news_subject_count': _check_zero, 'company_notice_count': _check_company_notices, 'other_notice_count': _check_other_notices,
+    'quiet_company_count': _check_other_notices, 'results_soon_count': _check_results_soon,
+    'earlier_notice_count': _check_earlier_notices, 'results_unknown_count': _check_results_unknown,
 }
 
 

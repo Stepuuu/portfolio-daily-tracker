@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  describeLedgerEvent, describeLedgerProposal, groupProposals, payloadFields, pendingCount, proposalGroup, sourceLabel,
+  GROUP_LABEL, describeLedgerEvent, describeLedgerProposal, groupProposals, payloadFields, pendingCount, proposalGroup, sourceLabel,
   splitLedgerPending,
 } from '../src/features/pending/proposals.ts';
 
@@ -58,6 +58,13 @@ test('generic proposals are grouped 提醒, 计划, 教训, 自选, 其他', () 
   assert.equal(proposalGroup('something'), 'other');
   const groups = groupProposals([generic('1', 'lesson'), generic('2', 'alert_rule'), generic('3', 'x'), generic('4', 'alert_rule')]);
   assert.deepEqual(groups.map(([group, items]) => [group, items.map((item) => item.id)]), [['alert', ['2', '4']], ['lesson', ['1']], ['other', ['3']]]);
+});
+
+test('a rule of his own comes first, and the blocks it is made of are nowhere', () => {
+  const rule = { ...generic('5', 'my_rule'), payload: { name: '亏 8% 就走', rule: { version: 3, exit: { stop_loss_pct: '8' } } } };
+  assert.equal(GROUP_LABEL[proposalGroup('my_rule')], '我的规则');
+  assert.deepEqual(groupProposals([generic('1', 'alert_rule'), rule]).map(([group]) => group), ['my_rule', 'alert']);
+  assert.deepEqual(payloadFields(rule.payload), [['名称', '亏 8% 就走']]);
 });
 
 test('source labels and payload fields', () => {

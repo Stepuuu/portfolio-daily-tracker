@@ -22,11 +22,13 @@ import { getApiErrorMessage } from '@/services/api'
 import { BRIEFS_KEY, briefsKey, fetchBriefs, runBrief } from '@/services/briefs'
 import { PAGE_PATHS } from '@/components/shell/pagePaths'
 import { useAppMode } from '@/components/shell/useAppMode'
+import { TodayBlock } from '@/components/myRule/TodayBlock'
 import type { Chip } from '@/features/today/quoteStatus'
+import { sourceHref } from '@/features/briefs/link'
 import type { Brief, BriefDay, BriefItem, BriefKind, Commentary, Fact, FactItem } from '@/features/briefs/types'
 import {
   KINDS, KIND_TITLE, briefDigest, calendarMark, columnState, commonMeta, dateLabel, demoJump, detailParts, factChips, factDetail,
-  factMeta, factValue, headerQuality, isWarning, itemText, noticesOf, pnlRows, pollInterval, refTarget, timeLabel, withoutLevels,
+  factMeta, factValue, headerQuality, isWarning, itemText, newestText, noticesOf, pnlRows, pollInterval, refTarget, timeLabel, withoutLevels,
   type BriefDigest, type DigestSection, type FoldedGroup, type Target,
 } from '@/features/briefs/view'
 
@@ -112,7 +114,31 @@ function Detail({ text, muted }: { text: string; muted: boolean }) {
   )
 }
 
+/** An announcement: when it was published, the program's word for its kind, its title as the source has it, and the source's page. */
+function NoticeRow({ item }: { item: FactItem }) {
+  const title = item.title?.untrusted_text
+  const href = sourceHref(item.url)
+  return (
+    <li className="text-table text-fg-2 [overflow-wrap:anywhere] coarse:py-1.5">
+      {item.text && <span className={cx('mr-2', numeric, title && 'text-caption text-fg-3')}>{item.text}</span>}
+      {item.label && <span className="mr-2 inline-block text-caption">{item.label}</span>}
+      {title && (
+        <span lang={language() === 'en' && /[\u3400-\u9fff]/.test(title) ? 'zh-CN' : undefined} title={t('第三方网站的原文，仅供查阅')} className="mr-2 text-fg">
+          {title}
+        </span>
+      )}
+      {href && (
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={title ? t('原文：{title}', { title }) : undefined}
+           className={cx('whitespace-nowrap text-caption', linkClass, touchArea)}>
+          {t('原文')}
+        </a>
+      )}
+    </li>
+  )
+}
+
 function SubRow({ item }: { item: FactItem }) {
+  if (item.label || item.url) return <NoticeRow item={item} />
   const shown = itemText(item)
   const target = refTarget(item.ref, ROUTES)
   const flagged = item.level === 'warning'
@@ -130,6 +156,17 @@ function SubRow({ item }: { item: FactItem }) {
       )}
     </li>
   )
+}
+
+/** The sub-rows of a fact, or 看标题 when they can wait. */
+function SubRows({ fact }: { fact: Fact }) {
+  if (!fact.items?.length) return null
+  const rows = (
+    <ul className="mt-1 flex flex-col gap-0.5 border-l border-line pl-3">
+      {fact.items.map((item, index) => <SubRow key={index} item={item} />)}
+    </ul>
+  )
+  return fact.fold ? <Fold summary={t('看标题')}>{rows}</Fold> : rows
 }
 
 /** One fact: its name and value, and under them what the backend says about it and where it is from. */
@@ -154,11 +191,28 @@ function FactRow({ fact, moment, common = null, note }: { fact: Fact; moment: Mo
           <Meta chips={chips} meta={meta === common ? null : meta} />
         </div>
       )}
-      {fact.items && fact.items.length > 0 && (
-        <ul className="mt-1 flex flex-col gap-0.5 border-l border-line pl-3">
-          {fact.items.map((item, index) => <SubRow key={index} item={item} />)}
-        </ul>
+      <SubRows fact={fact} />
+    </li>
+  )
+}
+
+const COMPANY_EVENTS = 'company_events'
+
+/** A fact of 财报日与公司大事 reads as its name and its sentence, both the backend's: "示例电子 2 件", "其余 6 只（…）没有公告。". */
+function EventFact({ fact }: { fact: Fact }) {
+  const label = <Label text={fact.label} target={refTarget(fact.ref, ROUTES)} />
+  const gap = fact.metric === 'quiet_company_count' && language() !== 'en' ? '' : ' ' // "9 只持仓都没有公告" is one sentence
+  return (
+    <li data-fact className="py-1.5">
+      {fact.items?.length && !fact.fold ? (
+        <div className="flex items-baseline justify-between gap-3 text-table">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+          <span className={cx('shrink-0 text-fg-2', numeric)}>{fact.text}</span>
+        </div>
+      ) : (
+        <p className={cx('text-table text-fg-2 [overflow-wrap:anywhere]', numeric)}>{label}{gap}{fact.text}</p>
       )}
+      <SubRows fact={fact} />
     </li>
   )
 }
@@ -280,13 +334,19 @@ function SectionBlock({ part, moment }: { part: DigestSection; moment: Moment })
       </div>
       {pnl ? <PnlFacts facts={facts} moment={moment} /> : facts.length > 0 && (
         <ul className="divide-y divide-line">
-          {facts.map((fact, index) => (fact.metric === 'without_levels_count'
-            ? <BareFact key={index} fact={fact} moment={moment} common={common} />
-            : <FactRow key={index} fact={fact} moment={moment} common={common} />))}
+          {facts.map((fact, index) => (section.id === COMPANY_EVENTS ? <EventFact key={index} fact={fact} />
+            : fact.metric === 'without_levels_count' ? <BareFact key={index} fact={fact} moment={moment} common={common} />
+              : <FactRow key={index} fact={fact} moment={moment} common={common} />))}
         </ul>
       )}
     </section>
   )
+}
+
+/** What a folded line calls a group. The names of companies alone would not say what of them is not known. */
+function foldedName({ section, label, facts }: FoldedGroup): string {
+  if (section.id !== COMPANY_EVENTS || label === section.title) return label
+  return t('{section}（{names}）', { section: section.title, names: [...new Set(facts.map((fact) => fact.label))].join(t('、')) })
 }
 
 /** The facts behind a folded line, by section. */
@@ -382,7 +442,7 @@ function BriefBody({ brief, digest }: { brief: Brief; digest: BriefDigest }) {
           {unavailable.count > 0 && (
             <Fold tone="warn" summary={tx('{count}：{names}', {
               count: <span className="font-medium">{t('{count} 项不可用', { count: unavailable.count })}</span>,
-              names: unavailable.groups.map((group) => group.label).join(t('、')),
+              names: unavailable.groups.map(foldedName).join(t('、')),
             })}>
               <FoldedFacts groups={unavailable.groups} moment={moment} />
             </Fold>
@@ -418,6 +478,9 @@ function BriefColumn({ item, demo, readOnlyReason, busy, onRun }: {
   const state = columnState(item, demo)
   const brief = item.brief
   const digest = useMemo(() => brief && briefDigest(brief), [brief])
+  // The notice of the evening leads to the page of the next brief: what it is about stands here before that brief is made.
+  const soFar = !brief && item.so_far ? item.so_far : null
+  const soFarDigest = useMemo(() => soFar && briefDigest(soFar), [soFar])
   const quality = brief && digest ? headerQuality(brief, digest) : null
   const method = brief ? noticesOf(brief).method : []
   const working = state.tone === 'busy' || busy
@@ -457,6 +520,12 @@ function BriefColumn({ item, demo, readOnlyReason, busy, onRun }: {
       )}
       {quiet && <Panel as="div"><EmptyState icon={FileText} title={state.status} description={state.reason ?? undefined} /></Panel>}
       {brief && digest && <BriefBody brief={brief} digest={digest} />}
+      {soFar && soFarDigest && (
+        <>
+          <p className="text-table text-fg-2">{t('到现在为止看到的公告和业绩日：')}</p>
+          <BriefBody brief={soFar} digest={soFarDigest} />
+        </>
+      )}
     </section>
   )
 }
@@ -540,8 +609,7 @@ export default function BriefPage() {
   // One column: the newest brief comes first, so that in the evening the day's result is not under the morning's.
   const stacked = useMediaQuery('(max-width: 1023px)')
   const kinds = stacked && day?.items.postmarket.brief ? [...KINDS].reverse() : KINDS
-  const empty = day ? KINDS.every((kind) => !day.items[kind].brief) : false
-  const showLatest = day && empty && day.latest_date && day.latest_date !== day.date && !demo
+  const newest = day && !demo ? newestText(day) : null
 
   return (
     <Page className="gap-4 text-body text-fg">
@@ -567,11 +635,11 @@ export default function BriefPage() {
         </InlineAlert>
       )}
 
-      {showLatest && (
-        <InlineAlert tone="info" action={<Button size="sm" variant="secondary" onClick={() => go(day.latest_date as string)}>{t('查看')}</Button>}>
-          {t('{date} 没有简报，最近一期是 {latest}。', { date: day.date, latest: day.latest_date })}
-        </InlineAlert>
+      {newest && (
+        <InlineAlert tone="info" action={<Button size="sm" variant="secondary" onClick={() => go(day?.latest_date as string)}>{t('查看')}</Button>}>{newest}</InlineAlert>
       )}
+
+      {day && day.date >= (day.latest_date ?? day.date) && <TodayBlock expected={day.rule_block} />}
 
       {day ? (
         <div className={cx('grid items-start gap-6 lg:grid-cols-2', loading && 'opacity-60')} aria-busy={loading || undefined}>

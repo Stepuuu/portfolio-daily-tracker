@@ -10,6 +10,8 @@ asked for), moved so that the series passes through every price the demo already
 * the price of each daily snapshot is the close of the session that snapshot booked (``snapshot_session``; the later
   snapshot decides where two booked one session, and a price marked as an estimate is left out);
 * every trade's price lies inside its day's low and high; on a day without a snapshot price the close is near it;
+* an open that is made up is one the exchange takes (Hong Kong's price steps depend on the price): a rule that trades at the open pays
+  what the chart shows;
 * the scripted quote (``fake_quotes.json``) is the last bar, on the session the quote belongs to, with the quote's own
   open, high, low and volume where it has them; its ``prev_close`` is the close of the session before. With a clock
   that runs on, that last session moves with it. A quote scripted as unavailable (a suspension) ends the series on the
@@ -216,6 +218,15 @@ def _places(prices) -> int:
     return min(max([2, *(-price.normalize().as_tuple().exponent for price in prices)]), 4)
 
 
+def _on_a_step(identity: str, market: str, days: pd.DatetimeIndex, prices: np.ndarray, places: int) -> np.ndarray:
+    """Made-up prices as the exchange takes them: ``places`` decimals, in Hong Kong the step of each price on its day."""
+    if market != 'HK':
+        return np.round(prices, places)
+    from backtesting.broker.market_rules import tick_size      # imported here: pulls in the backtest package
+    from backtesting.contracts import nearest_tick
+    return np.array([nearest_tick(price, tick_size(identity, day, price, market='hk')) for day, price in zip(days, np.round(prices, 4).tolist())])
+
+
 def _through(identity: str, market: str, last: date, closes: Dict[date, Decimal], trades, splits: Dict[date, Decimal],
              day: tuple) -> pd.DataFrame:
     base = _shape(identity, market, last)
@@ -252,11 +263,12 @@ def _through(identity: str, market: str, last: date, closes: Dict[date, Decimal]
     for position, price in fixed.items():
         close[position] = float(price)
     before = np.concatenate([[adjusted[0]], adjusted[:-1]]) * factor
-    opened = np.round(before * gap, places)
+    opened = _on_a_step(identity, market, base.index, before * gap, places)
     if day[0] is not None:
         opened[-1] = float(day[0])
-    high = np.round(np.maximum(opened, close) * up, places)
-    low = np.round(np.minimum(opened, close) * down, places)
+    top, bottom = np.maximum(opened, close), np.minimum(opened, close)       # a step can have more decimals than ``places``
+    high = np.maximum(np.round(top * up, places), top)
+    low = np.minimum(np.round(bottom * down, places), bottom)
     if day[1] is not None:
         high[-1] = float(day[1])
     if day[2] is not None:

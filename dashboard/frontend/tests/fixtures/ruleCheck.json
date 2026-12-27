@@ -1,0 +1,752 @@
+{
+ "rule": {
+  "id": "custom:s_1a2b3c4d",
+  "kind": "own",
+  "name": "跌破就走",
+  "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+  "saved_at": "2026-03-15",
+  "judges_entry": true,
+  "entry_reason": null
+ },
+ "range": "all",
+ "from": null,
+ "to": "2026-03-25",
+ "to_oldest": "2026-03-25",
+ "account": null,
+ "accounts": [
+  "长期账户",
+  "研究账户"
+ ],
+ "within": 3,
+ "counts": {
+  "purchases": 8,
+  "judged": 6,
+  "before_rule": 5,
+  "estimated": 0,
+  "holding": 2,
+  "older": 0,
+  "not_bought": 1
+ },
+ "first": {
+  "kind": "sale",
+  "id": "SHA:609999|a1|1",
+  "day": "2026-03-05"
+ },
+ "total": {
+  "departed_cny": "-549.76",
+  "difference_cny": "-976.04",
+  "reason": null,
+  "by_currency": [
+   {
+    "currency": "CNY",
+    "departed": "-549.76",
+    "difference": "-976.04"
+   }
+  ],
+  "parts": {
+   "bought": {
+    "count": 2,
+    "difference_cny": "-661.44"
+   },
+   "missed": {
+    "count": 2,
+    "difference_cny": "458.46"
+   },
+   "late": {
+    "count": 1,
+    "difference_cny": "-349.73"
+   },
+   "early": {
+    "count": 1,
+    "difference_cny": "2.95"
+   },
+   "on_time": {
+    "count": 2,
+    "difference_cny": "-426.28"
+   },
+   "brief": {
+    "count": 0,
+    "difference_cny": "0.00"
+   },
+   "due": {
+    "count": 0,
+    "difference_cny": "0.00"
+   }
+  }
+ },
+ "purchases": {
+  "asked": 4,
+  "late": 1,
+  "not_asked": 1,
+  "back": 1,
+  "unknown": 0
+ },
+ "rows": [
+  {
+   "id": "SHA:609999|a1|1",
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "长期账户",
+   "currency": "CNY",
+   "status": "early",
+   "counted": true,
+   "day": "2026-03-05",
+   "sessions": null,
+   "buy": {
+    "event_id": "a1",
+    "day": "2026-03-03",
+    "quantity": "1000",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "500",
+    "actual": "500"
+   },
+   "rule": {
+    "decided": null,
+    "day": null,
+    "reason": null,
+    "because": [],
+    "seen": [],
+    "close": null,
+    "level": null,
+    "own": null,
+    "price": "9.8",
+    "gross": "4900.00",
+    "fee": "0.00",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "4900.00"
+   },
+   "actual": {
+    "event_id": "s1",
+    "day": "2026-03-05",
+    "price": "9.75",
+    "gross": "4875.00",
+    "fee": "11.70",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "4863.30"
+   },
+   "again": {
+    "by": "own",
+    "event_id": "a2",
+    "day": "2026-03-05",
+    "price": "9.8",
+    "fee": "5.05"
+   },
+   "splits": [],
+   "difference": "-36.70",
+   "difference_cny": "-36.70",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHA:609999|a1|2",
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "长期账户",
+   "currency": "CNY",
+   "status": "early",
+   "counted": true,
+   "day": "2026-03-05",
+   "sessions": -2,
+   "buy": {
+    "event_id": "a1",
+    "day": "2026-03-03",
+    "quantity": "1000",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "100",
+    "actual": "100"
+   },
+   "rule": {
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.4",
+    "level": null,
+    "own": null,
+    "price": "9.35",
+    "gross": "935.00",
+    "fee": "0.98",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "934.02"
+   },
+   "actual": {
+    "event_id": "s1",
+    "day": "2026-03-05",
+    "price": "9.75",
+    "gross": "975.00",
+    "fee": "1.33",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "973.67"
+   },
+   "again": null,
+   "splits": [],
+   "difference": "39.65",
+   "difference_cny": "39.65",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHA:609998|c1|1",
+   "ticker": "SHA:609998",
+   "name": "示例食品",
+   "account": "研究账户",
+   "currency": "CNY",
+   "status": "on_time",
+   "counted": true,
+   "day": "2026-03-09",
+   "sessions": 1,
+   "buy": {
+    "event_id": "c1",
+    "day": "2026-03-03",
+    "quantity": "1000",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "1000",
+    "actual": "1000"
+   },
+   "rule": {
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.4",
+    "level": null,
+    "own": null,
+    "price": "9.35",
+    "gross": "9350.00",
+    "fee": "9.77",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "9340.23"
+   },
+   "actual": {
+    "event_id": "s4",
+    "day": "2026-03-10",
+    "price": "9.1",
+    "gross": "9100.00",
+    "fee": "9.64",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "9090.36"
+   },
+   "again": null,
+   "splits": [],
+   "difference": "-249.87",
+   "difference_cny": "-249.87",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHA:609999|a1|3",
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "长期账户",
+   "currency": "CNY",
+   "status": "on_time",
+   "counted": true,
+   "day": "2026-03-09",
+   "sessions": 1,
+   "buy": {
+    "event_id": "a1",
+    "day": "2026-03-03",
+    "quantity": "1000",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "700",
+    "actual": "700"
+   },
+   "rule": {
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.4",
+    "level": null,
+    "own": null,
+    "price": "9.35",
+    "gross": "6545.00",
+    "fee": "6.84",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "6538.16"
+   },
+   "actual": {
+    "event_id": "s2",
+    "day": "2026-03-10",
+    "price": "9.1",
+    "gross": "6370.00",
+    "fee": "8.25",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "6361.75"
+   },
+   "again": null,
+   "splits": [],
+   "difference": "-176.41",
+   "difference_cny": "-176.41",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHA:609999|a1|4",
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "长期账户",
+   "currency": "CNY",
+   "status": "missed",
+   "counted": true,
+   "day": "2026-03-09",
+   "sessions": 12,
+   "buy": {
+    "event_id": "a1",
+    "day": "2026-03-03",
+    "quantity": "1000",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "200",
+    "actual": "200"
+   },
+   "rule": {
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.4",
+    "level": null,
+    "own": null,
+    "price": "9.35",
+    "gross": "1870.00",
+    "fee": "1.95",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "1868.05"
+   },
+   "actual": {
+    "event_id": null,
+    "day": null,
+    "price": "9.1",
+    "gross": "1820.00",
+    "fee": "5.93",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "1814.07"
+   },
+   "again": null,
+   "splits": [],
+   "difference": "-53.98",
+   "difference_cny": "-53.98",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHE:309999|b1|1",
+   "ticker": "SHE:309999",
+   "name": "示例电子",
+   "account": "研究账户",
+   "currency": "CNY",
+   "status": "late",
+   "counted": true,
+   "day": "2026-03-09",
+   "sessions": 3,
+   "buy": {
+    "event_id": "b1",
+    "day": "2026-03-03",
+    "quantity": "1000",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "1000",
+    "actual": "1000"
+   },
+   "rule": {
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.4",
+    "level": null,
+    "own": null,
+    "price": "9.35",
+    "gross": "9350.00",
+    "fee": "9.77",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "9340.23"
+   },
+   "actual": {
+    "event_id": "s3",
+    "day": "2026-03-12",
+    "price": "9",
+    "gross": "9000.00",
+    "fee": "9.50",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "8990.50"
+   },
+   "again": null,
+   "splits": [],
+   "difference": "-349.73",
+   "difference_cny": "-349.73",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHE:309999|b3|1",
+   "ticker": "SHE:309999",
+   "name": "示例电子",
+   "account": "长期账户",
+   "currency": "CNY",
+   "status": "missed",
+   "counted": true,
+   "day": "2026-03-09",
+   "sessions": 7,
+   "buy": {
+    "event_id": "b3",
+    "day": "2026-03-03",
+    "quantity": "500",
+    "price": "10.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "500",
+    "actual": "500"
+   },
+   "rule": {
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.4",
+    "level": null,
+    "own": null,
+    "price": "9.35",
+    "gross": "4675.00",
+    "fee": "12.44",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "4662.56"
+   },
+   "actual": {
+    "event_id": null,
+    "day": null,
+    "price": "10.35",
+    "gross": "5175.00",
+    "fee": "0.00",
+    "dividends": "0.00",
+    "tax": "0.00",
+    "net": "5175.00"
+   },
+   "again": {
+    "by": "rule",
+    "event_id": null,
+    "day": "2026-03-18",
+    "price": "10.35",
+    "fee": "5.05"
+   },
+   "splits": [],
+   "difference": "512.44",
+   "difference_cny": "512.44",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHA:609999|a3|1",
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "研究账户",
+   "currency": "CNY",
+   "status": "missed",
+   "counted": false,
+   "day": "2026-03-16",
+   "sessions": 7,
+   "buy": {
+    "event_id": "a3",
+    "day": "2026-03-13",
+    "quantity": "300",
+    "price": "9.1",
+    "taken": null
+   },
+   "shares": {
+    "rule": "300",
+    "actual": "300"
+   },
+   "rule": {
+    "decided": "2026-03-13",
+    "day": "2026-03-16",
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "close": "9.1",
+    "level": null,
+    "own": null,
+    "price": "9.1",
+    "gross": null,
+    "fee": null,
+    "dividends": null,
+    "tax": null,
+    "net": null
+   },
+   "actual": {
+    "event_id": null,
+    "day": null,
+    "price": null,
+    "gross": null,
+    "fee": null,
+    "dividends": null,
+    "tax": null,
+    "net": null
+   },
+   "again": null,
+   "splits": [],
+   "difference": null,
+   "difference_cny": null,
+   "reason": "算在买入里",
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  }
+ ],
+ "bought": [
+  {
+   "id": "SHA:609999|a3",
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "研究账户",
+   "currency": "CNY",
+   "event_id": "a3",
+   "day": "2026-03-13",
+   "quantity": "300",
+   "price": "9.1",
+   "why": "no_signal",
+   "last_signal": "2026-03-04",
+   "sessions": 7,
+   "shares": "300",
+   "fee": "5.03",
+   "cost": "2735.03",
+   "rule": null,
+   "parts": [
+    {
+     "kind": "held",
+     "event_id": null,
+     "day": "2026-03-25",
+     "shares": "300",
+     "price": "9.1",
+     "gross": "2730.00",
+     "fee": "6.40",
+     "dividends": "0.00",
+     "tax": "0.00",
+     "net": "2723.60"
+    }
+   ],
+   "splits": [],
+   "result": "-11.43",
+   "result_cny": "-11.43",
+   "reason": null,
+   "ended": null,
+   "before_rule": true,
+   "estimated": false
+  },
+  {
+   "id": "SHE:309999|b2",
+   "ticker": "SHE:309999",
+   "name": "示例电子",
+   "account": "研究账户",
+   "currency": "CNY",
+   "event_id": "b2",
+   "day": "2026-03-24",
+   "quantity": "1000",
+   "price": "11",
+   "why": "late",
+   "last_signal": null,
+   "sessions": 4,
+   "shares": "1000",
+   "fee": "5.11",
+   "cost": "11005.11",
+   "rule": {
+    "signal": "2026-03-17",
+    "because": [
+     "收盘价大于 10.1"
+    ],
+    "day": "2026-03-18",
+    "price": "10.35",
+    "quantity": "1000",
+    "fee": "5.10",
+    "dividends": "0.00",
+    "cost": "10355.10"
+   },
+   "parts": [],
+   "splits": [],
+   "result": "-650.01",
+   "result_cny": "-650.01",
+   "reason": null,
+   "ended": null,
+   "before_rule": false,
+   "estimated": false
+  }
+ ],
+ "not_bought": [
+  {
+   "id": "SHA:609998|研究账户|2026-03-17",
+   "ticker": "SHA:609998",
+   "name": "示例食品",
+   "account": "研究账户",
+   "currency": "CNY",
+   "signal": "2026-03-17",
+   "because": [
+    "收盘价大于 10.1"
+   ],
+   "day": "2026-03-18",
+   "price": "10.35",
+   "sold": null,
+   "sold_price": null,
+   "last_close": "11.3",
+   "change_pct": "9.18"
+  }
+ ],
+ "stocks": [
+  {
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "currency": "CNY",
+   "last_day": "2026-03-25",
+   "last_close": "9.1",
+   "departed": "-62.46",
+   "departed_cny": "-62.46",
+   "difference": "-238.87",
+   "difference_cny": "-238.87",
+   "skipped": false,
+   "reason": null,
+   "doubt": null
+  },
+  {
+   "ticker": "SHE:309999",
+   "name": "示例电子",
+   "currency": "CNY",
+   "last_day": "2026-03-25",
+   "last_close": "11.3",
+   "departed": "-487.30",
+   "departed_cny": "-487.30",
+   "difference": "-487.30",
+   "difference_cny": "-487.30",
+   "skipped": false,
+   "reason": null,
+   "doubt": null
+  },
+  {
+   "ticker": "SHA:609998",
+   "name": "示例食品",
+   "currency": "CNY",
+   "last_day": "2026-03-25",
+   "last_close": "11.3",
+   "departed": "0.00",
+   "departed_cny": "0.00",
+   "difference": "-249.87",
+   "difference_cny": "-249.87",
+   "skipped": false,
+   "reason": null,
+   "doubt": null
+  },
+  {
+   "ticker": "HKG:09999",
+   "name": "示例地产",
+   "currency": "HKD",
+   "last_day": "2026-03-25",
+   "last_close": "3.12",
+   "departed": null,
+   "departed_cny": null,
+   "difference": null,
+   "difference_cny": null,
+   "skipped": false,
+   "reason": "账本在 2026-03-04 记了 1 股变 2 股，行情里没有这次拆分",
+   "doubt": null
+  }
+ ],
+ "not_judged": [
+  {
+   "ticker": "HKG:09999",
+   "name": "示例地产",
+   "account": "长期账户",
+   "day": null,
+   "quantity": null,
+   "reason": "账本在 2026-03-04 记了 1 股变 2 股，行情里没有这次拆分"
+  },
+  {
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "研究账户",
+   "day": null,
+   "quantity": "300",
+   "reason": "账本开始时就有的，不知道哪天买的；2026-03-06 收盘（账本开始那天）卖出条件已经成立，说不出规则是哪天要求卖的"
+  }
+ ],
+ "later": [
+  {
+   "ticker": "SHA:609999",
+   "name": "示例银行",
+   "account": "长期账户",
+   "day": "2026-03-26",
+   "side": "sell",
+   "quantity": "100"
+  }
+ ],
+ "funds": false,
+ "quotes": {
+  "behind": [],
+  "update": null
+ },
+ "proof": {
+  "checked": 5,
+  "withheld": 0
+ }
+}

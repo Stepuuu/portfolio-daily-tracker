@@ -7,6 +7,7 @@ import time
 import pytest
 
 from core import desk_store, notify
+from core.texts import english, msg
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +44,42 @@ def test_same_dedupe_key_is_stored_once():
 def test_notifications_without_a_key_are_never_merged():
     assert publish("Same text") != publish("Same text")
     assert len(notify.list()) == 2
+
+
+def test_what_is_kept_beside_a_notification_is_for_find_alone():
+    pushed = []
+    notify.register_deliverer(pushed.append)
+    first = publish("First", dedupe_key="a", kept={"names": ["Example"]})
+    second = publish("Second", dedupe_key="b", data={"href": "/review"}, kept={"names": []}, new=("info", "News", "only the news"), level="warning", body="the news and the rest")
+    plain = publish("Third")
+    assert [item["data"] for item in notify.list()] == [None, {"href": "/review"}, None] and "_kept" not in str(notify.inbox())
+    assert [(item["seq"], item["kept"]) for item in notify.find(["b", "a", "none"], [plain])] == [(first, {"names": ["Example"]}), (second, {"names": []}), (plain, {})]
+    assert notify.find() == [] and notify.find(["none"]) == []
+    # A channel gets what is new; the inbox has the whole.
+    assert notify.flush(5) and [(item["level"], item["title"], item["body"]) for item in pushed] == [
+        ("info", "First", "Example body"), ("info", "News", "only the news"), ("info", "Third", "Example body")]
+    assert "_kept" not in str(pushed) and [item["body"] for item in notify.find(["b"])] == ["the news and the rest"]
+    with pytest.raises(ValueError):
+        publish(kept={"at": datetime.now()})
+    with pytest.raises(ValueError):
+        publish(new=("loud", "News", "x"))
+    with pytest.raises(ValueError):
+        publish(new=("info", " ", "x"))
+
+
+def test_an_unread_notification_can_be_given_other_words():
+    pushed = []
+    notify.register_deliverer(pushed.append)
+    seq = publish("Both", dedupe_key="a", data={"href": "/review"}, kept={"a": 1, "b": 2}, level="warning", body=msg("{count} 只", count=2))
+    before = notify.list()[0]
+    assert notify.reword(seq, "info", "One", msg("{count} 只", count=1), kept={"a": 1})
+    [item] = notify.list()
+    assert item == {**before, "level": "info", "title": "One", "body": "1 只"}, "its moment, its address and its place stay"
+    assert english(item["body"]) == english(msg("{count} 只", count=1)) and notify.find(["a"])[0]["kept"] == {"a": 1}
+    assert notify.flush(5) and len(pushed) == 1, "no channel hears of it"
+    notify.mark_read(seq)
+    assert not notify.reword(seq, "info", "Two", "x") and not notify.reword(seq + 1, "info", "Two", "x")
+    assert notify.list()[0]["title"] == "One", "what he has read stays as he read it"
 
 
 def test_seq_grows_and_list_is_newest_first():

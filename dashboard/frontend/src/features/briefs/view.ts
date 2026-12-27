@@ -21,6 +21,10 @@ import type { Brief, BriefDay, BriefItem, BriefKind, BriefSection, Fact, FactIte
 export const KINDS: BriefKind[] = ['premarket', 'postmarket']
 export const KIND_TITLE: Record<BriefKind, string> = { premarket: t('盘前简报'), postmarket: t('盘后简报') }
 
+/** Whether the run waits for something (the announcements that are still being read) and is not at work. The brief it
+ * already made, if there is one, stands; its `reason` says that it will be made once more. */
+const isWaiting = (item: BriefItem): boolean => item.state === 'pending' && item.run?.error_category === 'waiting'
+
 /** While a brief is being generated the page asks every 2 s; on today's page, or while a retry is scheduled,
  * once a minute. */
 export const POLL_BUSY_MS = 2_000
@@ -66,12 +70,20 @@ export function demoJump(day: BriefDay | undefined, explicitDate: string | null)
 export function pollInterval(day: BriefDay | undefined): number | false {
   if (!day) return false
   const items = KINDS.map((kind) => day.items[kind])
-  if (items.some((item) => item.state === 'running' || item.state === 'pending')) return POLL_BUSY_MS
+  if (items.some((item) => item.state === 'running' || (item.state === 'pending' && !isWaiting(item)))) return POLL_BUSY_MS
   if (items.some((item) => Boolean(item.run?.next_attempt_at) && item.run?.status !== 'ok')) return POLL_TODAY_MS
   if (day.date === day.current_trading_date && items.some((item) => item.state === 'scheduled' || item.state === 'due')) {
     return POLL_TODAY_MS
   }
   return false
+}
+
+/** Above the briefs of a day that has none: which is the newest. The brief of a day that is to come (the page an evening's notification
+ * leads to) is not missing: what was seen for it so far stands below. */
+export function newestText(day: BriefDay): string | null {
+  if (!day.latest_date || day.latest_date === day.date || KINDS.some((kind) => day.items[kind].brief)) return null
+  const dates = { date: day.date, latest: day.latest_date }
+  return day.items.premarket.so_far ? t('{date} 的简报还没有生成，最近一期是 {latest}。', dates) : t('{date} 没有简报，最近一期是 {latest}。', dates)
 }
 
 /** The mark of a day whose mainland calendar is only the weekday fallback (it may be a holiday), else null. */
@@ -114,6 +126,7 @@ export function columnState(item: BriefItem, demo: boolean): ColumnState {
     case 'running':
       return { ...base, status: t('生成中'), tone: 'busy', reason: null }
     case 'pending':
+      if (isWaiting(item)) return { ...base, status: generated ? t('{time} 生成', { time: generated }) : t('等待生成'), tone: 'neutral' }
       return { ...base, status: t('等待生成'), tone: 'busy', reason: null }
     case 'failed':
       return { ...base, status: t('失败'), tone: 'warn', ...offer('rerun') }
@@ -430,7 +443,7 @@ function postmarketStats(facts: Fact[]): DigestStat[] {
   })
   add('trade_count', tc('count', '成交'), (fact) => ({ note: decSign(String(fact.value)) === 1 ? factDetail(fact) : null }))
   add('alert_count', t('触发提醒'))
-  add('levels_reached_count', t('越过止损或目标'))
+  add('levels_reached_count', t('越过止损或目标'), () => ({ note: t('计划和提醒里的') }))
   return stats
 }
 

@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import {
   KINDS, POLL_BUSY_MS, POLL_TODAY_MS, briefDigest, calendarMark, columnState, commonMeta, dateLabel, demoJump, detailParts, factChips,
-  factDetail, factMeta, factValue, headerQuality, itemText, noticesOf, pnlRows, pollInterval, qualityNote, refTarget, sectionWeight,
+  factDetail, factMeta, factValue, headerQuality, itemText, newestText, noticesOf, pnlRows, pollInterval, qualityNote, refTarget, sectionWeight,
   timeLabel, withoutLevels,
 } from '../src/features/briefs/view.ts';
 import { newPlanHref } from '../src/features/plans/link.ts';
@@ -57,12 +57,27 @@ test('dates and times read in Beijing time', () => {
   assert.deepEqual(KINDS, ['premarket', 'postmarket']);
 });
 
+test('a day without a brief names the newest one; of a day whose brief is to come it does not say that there is none', () => {
+  const at = (soFar, overrides = {}) => newestText(day(item('scheduled', { so_far: soFar }), item('scheduled'), { latest_date: '2026-11-16', ...overrides }));
+  assert.equal(at(null), '2026-11-17 没有简报，最近一期是 2026-11-16。');
+  assert.equal(at(brief()), '2026-11-17 的简报还没有生成，最近一期是 2026-11-16。');
+  assert.equal(at(brief(), { latest_date: null }), null);
+  assert.equal(at(brief(), { latest_date: DAY }), null);
+  assert.equal(newestText(day(item('ok', { brief: brief() }), item('scheduled'), { latest_date: '2026-11-18' })), null);
+});
+
 test('each state of a column says what is going on and offers the right action', () => {
   const generated = columnState(item('ok', { brief: brief() }), false);
   assert.deepEqual(generated, { status: '08:45 生成', tone: 'neutral', reason: null, showBrief: true, action: null, actionBlocked: null });
   assert.equal(columnState(item('scheduled'), false).status, '尚未生成 · 08:45 自动生成');
   assert.equal(columnState(item('running'), false).tone, 'busy');
   assert.equal(columnState(item('pending'), false).status, '等待生成');
+  // Waiting for the announcements is not being made: what is there stands, with what is still to come.
+  const run = { status: 'pending', error_category: 'waiting', next_attempt_at: `${DAY}T09:00:00+08:00` };
+  const again = columnState(item('pending', { run, brief: brief(), reason: '有公告还没有读到，读到后会再生成一次' }), false);
+  assert.deepEqual([again.status, again.tone, again.reason, again.showBrief], ['08:45 生成', 'neutral', '有公告还没有读到，读到后会再生成一次', true]);
+  const first = columnState(item('pending', { run, reason: '公告还在读取，读完就生成' }), false);
+  assert.deepEqual([first.status, first.tone, first.reason], ['等待生成', 'neutral', '公告还在读取，读完就生成']);
   const failed = columnState(item('failed', { reason: '行情全部不可用', can_run: true, brief: brief() }), false);
   assert.deepEqual([failed.status, failed.tone, failed.reason, failed.action, failed.actionBlocked, failed.showBrief],
     ['失败', 'warn', '行情全部不可用', 'rerun', null, true]);
@@ -200,6 +215,8 @@ test('ask again every 2 s while generating, once a minute while today is still t
   const retrying = item('failed', { kind: 'postmarket', run: { status: 'failed', next_attempt_at: `${DAY}T16:00:00+08:00` } });
   assert.equal(pollInterval(day(item('ok'), retrying)), POLL_TODAY_MS);
   assert.equal(pollInterval(day(item('ok'), retrying, { date: '2026-11-16', current_trading_date: DAY })), POLL_TODAY_MS);
+  const waiting = item('pending', { run: { status: 'pending', error_category: 'waiting', next_attempt_at: `${DAY}T09:00:00+08:00` } });
+  assert.equal(pollInterval(day(waiting, item('scheduled'))), POLL_TODAY_MS, 'nothing happens before the next minute');
   const final = item('failed', { kind: 'postmarket', run: { status: 'failed', next_attempt_at: null } });
   assert.equal(pollInterval(day(item('ok'), final)), false);
 });
@@ -323,7 +340,7 @@ test('what a section weighs', () => {
 test('the strip of the day after: result, trades, alerts, levels; an unknown result stays in it', () => {
   const stats = briefDigest(POST).stats;
   assert.deepEqual(stats.map((stat) => [stat.label, factValue(stat.fact).text, stat.sub, stat.note]), [
-    ['今日盈亏', '-¥80.00', '-0.70%', null], ['成交', '2', null, '买入 1，卖出 1'], ['触发提醒', '1', null, null], ['越过止损或目标', '0', null, null],
+    ['今日盈亏', '-¥80.00', '-0.70%', null], ['成交', '2', null, '买入 1，卖出 1'], ['触发提醒', '1', null, null], ['越过止损或目标', '0', null, '计划和提醒里的'],
   ]);
   const unknown = brief({ kind: 'postmarket', sections: [section('pnl', '今日贡献', [fact({ value: null, unit: 'CNY', metric: 'day_pnl_total', text: '不可用：账本不可读' })])] });
   assert.equal(factValue(briefDigest(unknown).stats[0].fact).text, '不可用');

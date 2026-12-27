@@ -5,8 +5,11 @@
                          to come (``outstanding``), and whether the background
                          scheduler is running; ``settings`` holds the briefs'
                          switches and times (``core.routines.briefs.settings``)
-                         and the close snapshot's (``close_snapshot``: its
-                         switch, fixed time and environment variable).
+                          and, with a switch, a fixed time and its environment
+                          variable, those of the close snapshot
+                          (``close_snapshot``), of the standing rule's evening
+                          run (``my_rule``) and of the two looks at the
+                          announcements (``facts_morning``, ``facts_evening``).
 ``GET /runs``            run rows, newest trading day first (``kind``, ``limit``).
 ``POST /{kind}/run``     run today's ``kind`` now, also after the last automatic
                          retry. Accepted (202) when the scheduler runs; 409 with
@@ -60,8 +63,10 @@ def _snapshot_settings() -> dict:
 @router.get("/status")
 def status():
     def report():
-        from core.routines import briefs
-        return {**scheduler.status_report(), "settings": {**briefs.settings(), "close_snapshot": _snapshot_settings()}}
+        from core.my_rule import evening
+        from core.routines import briefs, facts
+        return {**scheduler.status_report(),
+                "settings": {**briefs.settings(), "close_snapshot": _snapshot_settings(), "my_rule": evening.settings(), **facts.settings()}}
     return _guard(report)
 
 

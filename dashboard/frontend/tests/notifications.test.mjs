@@ -5,12 +5,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   FIRST_PAGE, MAX_KEPT, POLL_MS, POLL_PAGE, addNewer, addOlder, badgeCount, firstPage, markAllRead, markRead, nextPollDelay,
-  oldestSeq, rollbackRead,
+  oldestSeq, rollbackRead, shortBody,
 } from '../src/features/notifications/inbox.ts';
 
 const item = (seq, read = false) => ({
   seq, kind: 'alert', level: 'warning', title: `#${seq}`, body: '', data: null, created_at: '2026-11-17T02:00:00Z',
   read_at: read ? '2026-11-17T03:00:00Z' : null,
+});
+
+test('of a long text the first and the last line stay in sight', () => {
+  // The notification of an evening: news of three companies, then the sale his rule asks for.
+  const evening = '示例酒业：18:30 监管问询；示例电子：19:05 业绩预告；示例互联：17:55 停复牌。点开可看标题和原文。\n你的规则要求卖：示例地产。';
+  assert.deepEqual(shortBody(evening), { first: evening.split('\n')[0], last: '你的规则要求卖：示例地产。', more: false });
+  assert.deepEqual(shortBody('one'), { first: 'one', last: null, more: false });
+  assert.deepEqual(shortBody('one\n\ntwo\nthree\n'), { first: 'one', last: 'three', more: true });
+  assert.deepEqual(shortBody(''), { first: '', last: null, more: false });
 });
 
 test('the first page sets the cursor to the newest seq in the inbox', () => {
@@ -39,6 +48,17 @@ test('newer pages arrive oldest first; the cursor moves to the last item; a full
   // An empty poll keeps the cursor; a repeated item is not shown twice.
   assert.equal(addNewer(inbox, { items: [], unread: 3, last_seq: 8 }).inbox.cursor, 8);
   assert.equal(addNewer(inbox, { items: [item(8)], unread: 3, last_seq: 8 }).inbox.items.length, 3);
+});
+
+test('a notification that takes the place of another marks it as read on an open page too', () => {
+  const inbox = firstPage({ items: [item(6), item(5), item(4)], unread: 3, unread_by_level: { info: 0, warning: 3, critical: 0 }, last_seq: 6 });
+  const joined = { ...item(8), created_at: '2026-11-17T13:43:00Z', data: { trading_date: '2026-11-17', replaces: [6, 2] } };
+  const { inbox: now } = addNewer(inbox, { items: [joined], unread: 3, unread_by_level: { info: 0, warning: 3, critical: 0 }, last_seq: 8 });
+  assert.deepEqual(now.items.map((entry) => [entry.seq, entry.read_at]), [[8, null], [6, '2026-11-17T13:43:00Z'], [5, null], [4, null]]);
+  assert.deepEqual([now.unread, now.urgent], [3, 3], 'the counts are those of the server');
+  // One he has read keeps its own time, and a damaged field changes nothing.
+  assert.equal(addNewer(firstPage({ items: [item(6, true)], unread: 0, last_seq: 6 }), { items: [joined], unread: 1, last_seq: 8 }).inbox.items[1].read_at, '2026-11-17T03:00:00Z');
+  assert.equal(addNewer(inbox, { items: [{ ...joined, data: { replaces: 6 } }], unread: 4, last_seq: 8 }).inbox.items[1].read_at, null);
 });
 
 test('older pages go below, until a short page', () => {

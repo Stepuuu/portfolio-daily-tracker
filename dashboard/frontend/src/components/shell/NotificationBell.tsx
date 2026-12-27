@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 import { AlertTriangle, Bell, Info } from 'lucide-react'
 import { Button, Drawer, Popover, Skeleton, cx, focusRing, numeric, useMediaQuery } from '@/components/ui'
 import { fmtDateTime, fmtRelative } from '@/lib/format'
-import { bellOf, isUrgent, type Notification } from '@/features/notifications/inbox'
+import { bellOf, isUrgent, shortBody, type Notification } from '@/features/notifications/inbox'
 import { notificationTarget } from '@/features/notifications/target'
 import { PAGE_PATHS } from './pagePaths'
 import { useAppMode } from './useAppMode'
@@ -16,16 +16,25 @@ import { useInbox, type InboxFeed } from './useInbox'
 import { t } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
 
-/** Two lines of the text, and 展开 when there is more. */
+/** The first and the last line of the text, each in two at most, and 展开 when there is more. */
 function ItemBody({ text, open, onToggle }: { text: string; open: boolean; onToggle: () => void }) {
-  const box = useRef<HTMLParagraphElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const [cut, setCut] = useState(false)
+  const { first, last, more } = shortBody(text)
   useLayoutEffect(() => {
-    if (box.current && !open) setCut(box.current.scrollHeight > box.current.clientHeight + 1)
-  }, [text, open])
+    const element = box.current
+    if (!element || open) return
+    const measure = () => setCut(more || [...element.children].some((line) => line.scrollHeight > line.clientHeight + 1))
+    measure()
+    const observer = new ResizeObserver(measure)       // on a phone the sheet opens after this: nothing in it has a height yet
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [text, open, more])
   return (
     <>
-      <p ref={box} className={cx('mt-0.5 text-table text-fg-2 [overflow-wrap:anywhere]', open ? 'whitespace-pre-line' : 'line-clamp-2')}>{text}</p>
+      <div ref={box} className="mt-0.5 text-table text-fg-2 [overflow-wrap:anywhere]">
+        {open ? <p className="whitespace-pre-line">{text}</p> : <><p className="line-clamp-2">{first}</p>{last && <p className="line-clamp-2">{last}</p>}</>}
+      </div>
       {(cut || open) && (
         <button
           type="button"

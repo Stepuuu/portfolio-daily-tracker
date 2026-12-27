@@ -123,6 +123,11 @@ const ROUTINES = {
   ],
 };
 
+test('the look at his rule stands after the brief of the evening', () => {
+  const kinds = routineRows({ ...ROUTINES, routines: [{ kind: 'my_rule', title: '对照我的规则' }, ...ROUTINES.routines] }).map((row) => row.kind);
+  assert.deepEqual(kinds, ['premarket', 'close_snapshot', 'postmarket', 'my_rule', 'later_kind']);
+});
+
 test('routines in the order of the day, with switch, time, today, last success and next run', () => {
   const rows = routineRows(ROUTINES);
   assert.deepEqual(rows.map((row) => row.kind), ['premarket', 'close_snapshot', 'postmarket', 'later_kind']);

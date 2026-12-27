@@ -72,6 +72,21 @@ def test_the_library_lists_everything_that_can_be_tested(client, quick, tmp_path
     assert answer["code"] == {"allowed": True, "reason": None, "rights": library.code_switch()["rights"]} and answer["code"]["rights"] and len(answer["templates"]) == 9 and {"id", "name", "text", "rule", "code"} == set(answer["templates"][0])
 
 
+def test_a_name_the_program_gave_goes_with_the_numbers_of_the_rule(client):
+    def saved(made, name, **changes):
+        rule = {"version": 2, "entry": {"rule": "always"}, "exits": [], "stop_pct": 8, **changes, "name": name}
+        return client.put(f"{BASE}/files/{made['id']}", json={"kind": "rule", "rule": rule, "base_sha256": made["sha256"]}).json()
+    made = client.post(f"{BASE}/files", json={"kind": "rule", "rule": {"version": 2, "entry": {"rule": "always"}, "exits": [], "stop_pct": 8}, "name": "亏 8% 就走"}).json()
+    twelve = saved(made, "亏 8% 就走", stop_pct=12)
+    assert (twelve["name"], twelve["rule"]["name"], twelve["rule"]["stop_pct"]) == ("亏 12% 就走", "亏 12% 就走", 12)
+    assert saved(twelve, "我的底线", stop_pct=10)["name"] == "我的底线", "a name he typed stays"
+    second = client.post(f"{BASE}/files", json={"kind": "rule", "rule": {"version": 2, "entry": {"rule": "always"}, "exits": [], "stop_pct": 9}, "name": "Down 9%, out"}).json()
+    assert saved(second, "Down 9%, out", stop_pct=7)["name"] == "Down 7%, out", "in the language it was written in"
+    third = client.post(f"{BASE}/files", json={"kind": "rule", "rule": {"version": 2, "entry": {"rule": "always"}, "exits": [], "stop_pct": 9}, "name": "亏 9% 就走"}).json()
+    client.post(f"{BASE}/files", json={"kind": "rule", "rule": {"version": 2, "entry": {"rule": "always"}, "exits": [], "stop_pct": 6}, "name": "亏 6% 就走"}).raise_for_status()
+    assert saved(third, "亏 9% 就走", stop_pct=6)["name"] == "亏 6% 就走 2", "no two of one name"
+
+
 def test_the_examples_have_the_parameters_their_classes_have():
     from backend.api.backtest_strategies import _examples
     classes = _examples()

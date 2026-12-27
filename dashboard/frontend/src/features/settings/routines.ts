@@ -49,7 +49,7 @@ export interface RoutineRow {
 }
 
 /** The kinds in the order the day runs them; anything else after them, by title. */
-const ORDER = ['premarket', 'close_snapshot', 'postmarket']
+const ORDER = ['facts_morning', 'premarket', 'close_snapshot', 'postmarket', 'my_rule', 'facts_evening']
 
 const at = (iso: string): string => fmtDateTime(iso, { timeZone: DISPLAY_ZONE })
 

@@ -40,9 +40,24 @@ read the first entry: their results were wrong whenever the stock paid dividends
 - The English interface named the fee rates behind an estimated fee, and the source of a price taken from a quote, in
   Chinese. A price or rate taken on an English page also stored the English name of its source in the note of the entry;
   notes are now stored in Chinese on every page and shown in the language of the page.
+- On a phone, a long notification under the bell was cut without 展开 (show more).
 
 ### Added
 
+- **按规则对账 (against a rule)** in 研究 › 交易复盘 (research › trade review): what your trades would have brought if you had
+  kept to one rule for selling, stock by stock, with the days and prices behind every figure. There are ready-made
+  rules, such as selling at a loss of 8%, and you can write your own.
+- **我的规则 (my rule).** Choose one rule for selling; it counts from the next trading day. After every close the app looks at
+  your holdings and says on 今日简报 (daily brief) and 今日 (today) which of them the rule asks you to sell, and why. You can
+  say with one click why you still hold one, and when you record a purchase you first see what the rule makes of it. It
+  never places an order.
+- **财报日与公司大事 (results days and company events)** in the pre-market brief: for every company you hold in the mainland, in
+  Hong Kong and in New York, the announcements that matter, when it publishes results (not known yet for those in New
+  York), and which companies announced nothing. An announcement that should not wait for the morning, such as a profit
+  warning, is told in the evening. The app reads them twice a day from Eastmoney's public list, to which it sends the
+  codes of the stocks you hold or have traded; `TRACKER_FACTS=0` switches it off.
+- **One notification an evening.** The post-market brief, your rule and the companies' news no longer send one each: a later
+  one takes the place of an unread one. What is new stands first.
 - **Eight checks on every result**, among them a second program that works out every day of the account again, and, for
   your own code, a test whether it used prices of later days: the days after a date are exchanged for a large rise, a large
   fall, and removed, and the orders before it must stay the same. The page says what each one found, and what was not checked.
@@ -83,6 +98,9 @@ read the first entry: their results were wrong whenever the stock paid dividends
   stock, period and settings. Capital left empty becomes an amount that pays for one lot.
 - Old addresses of the backtest pages (`/backtest?tab=history`, `?run=…`, `?sweep=…`) lead to the new places.
 - The pictures of the English README and guides show the English interface.
+- In the daily brief, 公告与新闻 (announcements and news) lists the news only: the announcements have their own section above
+  it. The post-market brief says that the stops and targets it checks are those of your plans and alerts, and leaves them
+  out when you have set none.
 
 ### Upgrading from 4.2
 

@@ -53,6 +53,7 @@ QUERY_VALUES = {
     'strategy_name': 'x', 'metric': 'sharpe_ratio', 'top_n': '3', 'order_by': 'run_date DESC', 'days': '5',
     'probe': '1', 'enabled': '1', 'source': 'manual', 'unread': '1', 'before': '0', 'after': '0',
     'from': '2026-11-09', 'to': '2026-11-13', 'range': 'all', 'figures': 'true', 'lines': 'sma:20,boll', 'view': 'page', 'ids': 'x,y',
+    'rule': 'template:sma', 'proposal': '1',
 }
 # Where a route only takes other values than the table's: without them it would answer 422 and read nothing.
 ROUTE_VALUES = {'/api/tracker/benchmark': {'ticker': 'IDX:000300'}, '/api/backtest/data/compare': {'tickers': 'SHA:600519,SHE:000001'}}

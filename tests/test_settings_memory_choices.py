@@ -12,6 +12,7 @@ from backend import features
 from core import desk_store
 from core.memory.extractor import MemoryExtractor
 from core.memory.models import ExperienceLevel, RiskTolerance, TradingStyle, UserMemory
+from core.routines import load_kinds
 
 FRONTEND = Path(__file__).resolve().parents[1] / 'dashboard' / 'frontend' / 'src' / 'features' / 'settings'
 MEMORY_TS = (FRONTEND / 'memory.ts').read_text(encoding='utf-8')
@@ -40,8 +41,8 @@ def test_the_sector_boxes_are_the_extractors_closed_list():
 
 # What desk.sqlite3 holds, as the backup statement says it; update both together.
 DESK_SCHEMAS = {
-    'account_profiles', 'alerts', 'briefs', 'import_identities', 'import_mappings', 'import_sessions',
-    'instrument_aliases', 'notifications', 'plan_link_drafts', 'plans', 'proposals', 'routine_runs', 'setup_state',
+    'account_profiles', 'alerts', 'briefs', 'facts', 'import_identities', 'import_mappings', 'import_sessions',
+    'instrument_aliases', 'my_rule', 'notifications', 'plan_link_drafts', 'plans', 'proposals', 'routine_runs', 'setup_state',
     'symbol_index', 'watchlist',
 }
 
@@ -49,11 +50,12 @@ DESK_SCHEMAS = {
 def test_every_desk_schema_is_named_in_the_backup_statement():
     features.routers()          # imports every feature, which registers its schema
     features.background_tasks()
+    load_kinds()                # and every routine, which starts with the application
     registered = set(desk_store._registered)
     assert registered == DESK_SCHEMAS, (
         'desk.sqlite3 has a new or removed schema: say what it stores in '
         'dashboard/frontend/src/features/settings/backup.ts and update DESK_SCHEMAS here; '
         f'new {sorted(registered - DESK_SCHEMAS)}, gone {sorted(DESK_SCHEMAS - registered)}')
     statement = (FRONTEND / 'backup.ts').read_text(encoding='utf-8')
-    for words in ('提醒', '计划', '自选', '放弃', '简报', '例行任务', '导入', '列对应', '别名', '费率', '通知', '设置向导'):
+    for words in ('提醒', '计划', '我的规则', '自选', '放弃', '简报', '例行任务', '导入', '列对应', '别名', '费率', '通知', '设置向导', '公司公告'):
         assert words in statement, words

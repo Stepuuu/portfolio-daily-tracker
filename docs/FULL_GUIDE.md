@@ -317,7 +317,7 @@ Address `/plans` (**Plans & review › Plans**). A plan is only for your records
 
 Address `/review` (**Plans & review › Daily brief**). Two briefs are made automatically on every A-share trading day (A-shares are stocks listed in mainland China):
 
-- **Pre-market brief** (08:45): the overnight US, Hong Kong and A-share indices; how far each holding and watchlist item is from its stop and target; plans and notes whose review date has come; announcements and news about your A-share holdings since the previous close (original text from third-party websites, for reference only); alerts that fired recently; proposals waiting for confirmation.
+- **Pre-market brief** (08:45): the overnight US, Hong Kong and A-share indices; how far each holding and watchlist item is from its stop and target; plans and notes whose review date has come; the announcements and results days of the companies you hold; news about your A-share holdings (original text from third-party websites, for reference only); alerts that fired recently; proposals waiting for confirmation.
 - **Post-market brief** (15:45): the day's trades and how they compare with your plans; the day profit of each holding (every row says which day's close or intraday price it uses); alerts that fired that day; holdings beyond a stop or target; lessons (about your trading, proposed by the assistant) waiting for confirmation.
 
 ![The pre-market and post-market briefs of a fictional trading day](images/en/brief.png)
@@ -326,9 +326,19 @@ Every number is computed by the program from the ledger and from quotes that car
 
 - Quantities, prices and fees of trades are written exactly as the ledger holds them, with every digit.
 - When an alert rule and a trade plan give the same stop or target price for one holding, it is listed once and counted as one breach, and every plan and rule behind it is named.
-- When some holdings under **Holdings past a stop or target** have only a price that is **Stale**, or a US close that is not final yet, the count is marked **Estimated**, and the holdings that could not be checked are listed.
+- **Stops and targets of plans and alerts** looks only at the prices set in trade plans and alerts, and is left out when there are none; my rule has its own block above. When some holdings there have only a price that is **Stale**, or a US close that is not final yet, the count is marked **Estimated**, and the holdings that could not be checked are listed.
 - **Pending proposals** counts every preview that was made against the current version of the ledger and can still be confirmed (manual previews that have already expired are not counted). The ledger page lists at most 30 regular proposals and 10 manual previews, so when there are many, the numbers in the two places differ.
 - Briefs go only to the notifications inside the app (the bell). They are not pushed to Feishu (a Chinese workplace chat app); only the daily close report is pushed to Feishu.
+
+**My rule** stands at the top. Once you have chosen a rule for selling under [Against a rule](#against-a-rule), the app looks at your holdings with the closing prices after every trading day (17:30): which stock the rule asks you to sell, when and why, and how far the price is from that line now. If you still hold it, one click says why. After **I have thought it over: not by the rule this time** it stays quiet until, for example, the condition is met anew. Whether you sell is your decision; the app places no order. When the rule asks for nothing and there is nothing else to say, nothing is shown here.
+
+**Results days and company events** is about the A-share, Hong Kong and US companies you hold: announcements that matter (the time, what kind it is, the title and a link to the original), results due within two weeks, and which companies announced nothing or could not be read. The app reads Eastmoney's list of announcements (a Chinese financial website) at 08:15 and 21:40 every day. What matters is judged by the type and the title, which can be wrong; the other titles are one click away. Funds have no company announcements, and the results days of US companies cannot be looked up at present. `TRACKER_FACTS=0` switches it off; `TRACKER_MY_RULE=0` stops my rule from looking by itself in the evening.
+
+**One notification an evening.** The post-market brief (15:45), my rule (17:30) and the companies' news of the evening (21:40) make one: when a later one has something new, it takes the place of the unread one of the same day, which is marked as read. What is new stands first, what the rule asks for in one line; that the post-market brief is ready is said only when there is nothing else. If you have read the earlier one, only what is new is said, and which sales the rule still asks for. The pre-market brief and a run that failed have notifications of their own. A notification contains no amount, no number of shares and no account. For example:
+
+> **Sample Holdings: Profit warning**
+> Published at 17:48. Open it for the titles and links.
+> Your rule asks for a sale: Sample Bank, Sample Electronics.
 
 Use ‹ › to change the trading day, and press **Make now** / **Make again** to make a brief by hand. When a brief fails, the parts already made are still saved, and the page shows when it will be tried again. With `TRACKER_BRIEF_COMMENTARY=1` a comment by the chat model is added. It is shown apart as **Comment by the model** and supplies no facts.
 
@@ -423,6 +433,12 @@ Address `/trades` (**Research › Trade review**). It answers the question "did 
   Trade prices in the ledger must lie within the high and low of their day. Snapshot prices are used only to check the daily bars. If the snapshots of a few days (at most 3, or a tenth of the days checked if that is more, and never more than the days and trades that do match) used the price of the trading day before or after, one sentence says so and the comparison is not affected. If only one day out of 20 or more matches no neighboring trading day either, the comparison is still made and that day is named (except the first day, the last day and days with a trade). If several days in a row differ from the close by the same ratio, or if more days do not match, there is still no comparison. Snapshots of the same stock in several accounts are counted together.
 - **Realized profit** counts only the sales in the ledger. Each currency is kept apart, and they are not added together.
 
+### Against a rule
+
+**Against a rule** at the top of the trade review answers "what if I had always sold by one rule?" Choose a ready-made rule (such as selling at a loss of 8%) or write your own. Your purchases stay as they were; only the sales are compared. The result is split into what the rule asked you to sell and you still hold, what you sold earlier than the rule, and what you sold later. Every stock opens to show the day, the price and the reason. Stocks without daily bars, or whose bars do not fit the ledger, are left out with the reason.
+
+Press **Make it my rule**, and from the next trading day on it watches your holdings. You can leave out an account or a stock, and change or stop the rule at any time; the earlier record stays. What it finds after each close stands in the [Daily brief](#daily-brief) and on the Today page, and when you record a purchase you first see what the rule would make of it.
+
 ## Notes
 
 Address `/notes`: research notes that record why you invested, what would make the reason invalid, and the next review date. A new entry does not overwrite earlier conclusions. When the review date comes, the note appears on the Today page and in the pre-market brief.
@@ -493,6 +509,7 @@ What is still held on the last day is valued at that day's close, less the fees 
 2. If today is an ex-date, the dividend and the new shares are booked for the shares held at yesterday's close. A fraction of a share is paid in cash. Stops and limits that are still waiting come down in the same proportion.
 3. The open: first sales, then purchases. A stop that the open is already below sells at the open.
 4. During the day: a stop sells when the low reaches it, a target when the high reaches it. When both are reached on one day the stop counts, because daily prices do not show which came first.
+   A stop of a mainland stock that is reached on the day of the purchase cannot sell that day (T+1). From the next trading day on it waits until the price reaches it again, or the open is already below it; it does not sell at the next open by itself.
 5. The close: the net value of the day is worked out at the closing price. A dividend counts in it from the ex-date on, and can be spent from the trading day after it was paid. In Hong Kong and the US that is often weeks after the ex-date.
 
 **The price of a fill** is the open plus or minus slippage, 0.05% each way unless you change it, then rounded against you to the smallest price step. For a cheap stock that rounding is often much more than 0.05%; **Costs** says what it really was on average. The price never lies outside the day's high and low or the price limits. A target and a limit order fill at the price you wrote, without slippage, or at the open when that is better.
@@ -872,7 +889,7 @@ The web app reads the backend's running mode again every minute, and also when t
 **Settings › Backup & export** has two download buttons: **Download the ledger backup** gives you `ledger-backup.sqlite3`, and **Download the desk data backup** gives you `desk-backup.sqlite3`. Both are consistent copies made while the backend is running. They correspond to two files in the data directory:
 
 - **Ledger** (`ledger.sqlite3`): all confirmed entries (opening balances, buys and sells, dividends, deposits and withdrawals, currency exchanges, splits and reversals); the ledger proposals not confirmed yet, whether from **Record an entry**, from an import or from the assistant; and the research notes.
-- **Desk data** (`desk.sqlite3`): the price alert rules and the record of alerts that fired; the trade plans and their links to trades; the watchlist; the assistant's proposals (including the lessons and profile changes you discarded); the pre-market and post-market briefs and the run history of the daily routines; the import records, the column mappings and the code aliases; the fee rates of each account; the notifications inside the app; and whether the setup wizard has been completed.
+- **Desk data** (`desk.sqlite3`): the price alert rules and the record of alerts that fired; the trade plans and their links to trades; my rule (every change of it, what it asked to be sold, and the reasons you clicked); the watchlist; the assistant's proposals (including the lessons and profile changes you discarded); the pre-market and post-market briefs and the run history of the daily routines; the company announcements, report figures and results days read from public sources; the import records, the column mappings and the code aliases; the fee rates of each account; the notifications inside the app; and whether the setup wizard has been completed.
 
 **Not in these two backups**: the assistant's memory (`dashboard/data/memory.json`), the model settings and API keys (`config.json`, `.env`), the experiments of the research lab, the backtest records and the stored prices, the strategies you wrote (`dashboard/backtesting/strategies/custom`), and the old holdings files and the close snapshots (the JSON and CSV files in the data directory). Back these up separately if you need them. **Export the entries (JSON)** makes a JSON file that is convenient to read but cannot be used to restore.
 

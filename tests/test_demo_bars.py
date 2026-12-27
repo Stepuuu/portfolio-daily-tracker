@@ -47,6 +47,20 @@ def test_every_trade_of_the_demo_lies_inside_its_days_range(demo):
     assert checked >= 3
 
 
+@pytest.mark.parametrize('demo', ['large'], indirect=True)
+def test_a_hong_kong_open_lies_on_a_step_of_the_exchange(demo):
+    """The step depends on the price. A rule can trade only on a step, so an open between two of them is one it cannot pay."""
+    from backtesting.broker.market_rules import tick_size
+    directory, quotes = demo
+    asked = [ticker for ticker in quotes if ticker.startswith('HKG:')]
+    for ticker in asked:
+        frame = demo_bars(ticker, directory=directory)
+        for day, price in zip(frame.index, frame.open.tolist()):
+            steps = price / tick_size(ticker, day, price, market='hk')
+            assert abs(steps - round(steps)) < 1e-6, (ticker, day.date().isoformat(), price)
+    assert asked
+
+
 def test_the_last_bar_is_the_scripted_quote_and_the_one_before_its_previous_close(demo):
     directory, quotes = demo
     for ticker, quote in quotes.items():

@@ -120,7 +120,7 @@ def reachable(region, brief):
             # A section's own count stands beside its title instead of under a name of its own.
             assert fact["label"] in text or section["title"] in titles and fact is section["facts"][0], fact["label"]
             if fact["source"] and fact["source"] != "fake":
-                assert fact["source"] in text, fact["source"]
+                assert {"eastmoney": "东财"}.get(fact["source"], fact["source"]) in text, fact["source"]
             # The sentence of the fact: all of it, but for the value it repeats and marks that only separate its parts.
             for part in re.split(r"[\s，；：、（）()]+", fact["text"] or ""):
                 assert part in text or part.replace("不可用", "") in text, (fact["label"], part)

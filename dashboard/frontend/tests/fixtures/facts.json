@@ -1,0 +1,1121 @@
+{
+ "timeline": {
+  "ticker": "SHA:DEMO1",
+  "name": "示例电子",
+  "market": "CN",
+  "kind": "stock",
+  "from": "2025-10-01",
+  "to": "2026-12-25",
+  "rules": {
+   "window_days": 60
+  },
+  "us_days": {},
+  "openings": [],
+  "lanes": {
+   "company": {
+    "cover": {
+     "state": "ok",
+     "from": "2025-10-01",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:43:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "figures": [
+     {
+      "id": "f:2025-09-30",
+      "period_end": "2025-09-30",
+      "report": "q3",
+      "label": "2025 三季报",
+      "at": {
+       "session": "2025-10-31",
+       "part": "before"
+      },
+      "published": "2025-10-30T18:33:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202510300000000001.html",
+      "fresh": false,
+      "revenue": {
+       "value": "4100000000.00",
+       "growth": "30.9",
+       "words": null,
+       "grade": "later",
+       "now": null
+      },
+      "profit": {
+       "value": "310000000.00",
+       "growth": "26.0",
+       "words": null,
+       "grade": "later",
+       "now": null
+      }
+     },
+     {
+      "id": "f:2025-12-31",
+      "period_end": "2025-12-31",
+      "report": "fy",
+      "label": "2025 年报",
+      "at": {
+       "session": "2026-04-28",
+       "part": "before"
+      },
+      "published": "2026-04-27T20:05:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202604270000000001.html",
+      "fresh": false,
+      "revenue": {
+       "value": "5630000000.00",
+       "growth": "27.8",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      },
+      "profit": {
+       "value": "402000000.00",
+       "growth": "22.4",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      }
+     },
+     {
+      "id": "f:2026-03-31",
+      "period_end": "2026-03-31",
+      "report": "q1",
+      "label": "2026 一季报",
+      "at": {
+       "session": "2026-04-28",
+       "part": "before"
+      },
+      "published": "2026-04-27T20:06:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202604270000000003.html",
+      "fresh": false,
+      "revenue": {
+       "value": "1480000000.00",
+       "growth": "24.0",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      },
+      "profit": {
+       "value": "118000000.00",
+       "growth": "18.9",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      }
+     },
+     {
+      "id": "f:2026-06-30",
+      "period_end": "2026-06-30",
+      "report": "h1",
+      "label": "2026 半年报",
+      "at": {
+       "session": "2026-08-31",
+       "part": "before"
+      },
+      "published": "2026-08-28T20:14:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202608280000000001.html",
+      "fresh": false,
+      "revenue": {
+       "value": "3050000000.00",
+       "growth": "17.2",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      },
+      "profit": {
+       "value": "214000000.00",
+       "growth": "6.3",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      }
+     },
+     {
+      "id": "f:2026-09-30",
+      "period_end": "2026-09-30",
+      "report": "q3",
+      "label": "2026 三季报",
+      "at": {
+       "session": "2026-10-30",
+       "part": "before"
+      },
+      "published": "2026-10-29T19:02:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202610290000000001.html",
+      "fresh": false,
+      "revenue": {
+       "value": "4600000000.00",
+       "growth": "12.1",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      },
+      "profit": {
+       "value": "296000000.00",
+       "growth": "-4.5",
+       "words": null,
+       "grade": "untouched",
+       "now": null
+      }
+     }
+    ]
+   },
+   "events": {
+    "cover": {
+     "state": "ok",
+     "from": "2025-10-01",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:41:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "items": [
+     {
+      "id": "e:AN202510300000000001",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "2025年第三季度报告",
+      "form": null,
+      "at": {
+       "session": "2025-10-31",
+       "part": "before"
+      },
+      "published": "2025-10-30T18:33:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202510300000000001.html"
+     },
+     {
+      "id": "e:AN202601220000000001",
+      "kind": "F",
+      "label": "业绩预告",
+      "level": 1,
+      "title": "2025年度业绩预告",
+      "form": null,
+      "at": {
+       "session": "2026-01-23",
+       "part": "before"
+      },
+      "published": "2026-01-22T18:40:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202601220000000001.html"
+     },
+     {
+      "id": "e:AN202604270000000001",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "2025年年度报告",
+      "form": null,
+      "at": {
+       "session": "2026-04-28",
+       "part": "before"
+      },
+      "published": "2026-04-27T20:05:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202604270000000001.html"
+     },
+     {
+      "id": "e:AN202604270000000002",
+      "kind": "D",
+      "label": "分红",
+      "level": 1,
+      "title": "2025年度利润分配预案的公告",
+      "form": null,
+      "at": {
+       "session": "2026-04-28",
+       "part": "before"
+      },
+      "published": "2026-04-27T20:05:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202604270000000002.html"
+     },
+     {
+      "id": "e:AN202604270000000003",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "2026年第一季度报告",
+      "form": null,
+      "at": {
+       "session": "2026-04-28",
+       "part": "before"
+      },
+      "published": "2026-04-27T20:06:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202604270000000003.html"
+     },
+     {
+      "id": "e:AN202605200000000001",
+      "kind": "H",
+      "label": "增减持",
+      "level": 1,
+      "title": "关于持股5%以上股东减持股份计划的公告",
+      "form": null,
+      "at": {
+       "session": "2026-05-21",
+       "part": "before"
+      },
+      "published": "2026-05-20T17:55:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202605200000000001.html"
+     },
+     {
+      "id": "e:AN202607140000000001",
+      "kind": "B",
+      "label": "回购",
+      "level": 1,
+      "title": "关于回购公司股份方案的公告",
+      "form": null,
+      "at": {
+       "session": "2026-07-15",
+       "part": "before"
+      },
+      "published": "2026-07-14T19:10:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202607140000000001.html"
+     },
+     {
+      "id": "e:AN202608280000000001",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "2026年半年度报告",
+      "form": null,
+      "at": {
+       "session": "2026-08-31",
+       "part": "before"
+      },
+      "published": "2026-08-28T20:14:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202608280000000001.html"
+     },
+     {
+      "id": "e:AN202609150000000001",
+      "kind": "C",
+      "label": "重大合同",
+      "level": 1,
+      "title": "关于签订重大合同的公告",
+      "form": null,
+      "at": {
+       "session": "2026-09-16",
+       "part": "before"
+      },
+      "published": "2026-09-15T18:12:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202609150000000001.html"
+     },
+     {
+      "id": "e:AN202610290000000001",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "2026年第三季度报告",
+      "form": null,
+      "at": {
+       "session": "2026-10-30",
+       "part": "before"
+      },
+      "published": "2026-10-29T19:02:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202610290000000001.html"
+     },
+     {
+      "id": "e:AN202610300000000001",
+      "kind": "S",
+      "label": "停复牌、退市风险",
+      "level": 1,
+      "title": "关于重要事项停牌的公告",
+      "form": null,
+      "at": {
+       "session": "2026-10-30",
+       "part": "during"
+      },
+      "published": "2026-10-30T12:10:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202610300000000001.html"
+     },
+     {
+      "id": "e:AN202611200000000001",
+      "kind": "X",
+      "label": "高管变动",
+      "level": 1,
+      "title": "关于财务总监辞职的公告",
+      "form": null,
+      "at": {
+       "session": "2026-11-23",
+       "part": "before"
+      },
+      "published": "2026-11-20T18:30:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202611200000000001.html"
+     },
+     {
+      "id": "e:AN202612010000000001",
+      "kind": "L",
+      "label": "诉讼仲裁",
+      "level": 1,
+      "title": "关于涉及诉讼的公告",
+      "form": null,
+      "at": {
+       "session": "2026-12-02",
+       "part": "before"
+      },
+      "published": "2026-12-01T19:44:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202612010000000001.html"
+     },
+     {
+      "id": "e:AN202612070000000001",
+      "kind": "G",
+      "label": "监管、问询",
+      "level": 1,
+      "title": "关于收到问询函的公告",
+      "form": null,
+      "at": {
+       "session": "2026-12-08",
+       "part": "before"
+      },
+      "published": "2026-12-07T20:31:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/000000/AN202612070000000001.html"
+     }
+    ],
+    "minor": 61,
+    "other": 214
+   }
+  },
+  "trades": [
+   {
+    "id": "t:2026-03-03:buy:长期账户",
+    "day": "2026-03-03",
+    "first_day": "2026-03-03",
+    "last_day": "2026-03-03",
+    "side": "buy",
+    "shares": "1000",
+    "price": "10.00",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 1,
+    "company": {
+     "known": "f:2025-09-30",
+     "with": null,
+     "before": null,
+     "year_ago": null,
+     "newer": [
+      "e:AN202601220000000001"
+     ],
+     "same_day": [],
+     "latest": "f:2026-09-30",
+     "report": "e:AN202510300000000001"
+    },
+    "events": {
+     "known": [
+      "e:AN202601220000000001"
+     ],
+     "known_other": 14,
+     "same_day": [],
+     "same_day_other": 0,
+     "after": 12,
+     "after_other": 196
+    }
+   },
+   {
+    "id": "t:2026-05-12:buy:长期账户",
+    "day": "2026-05-12",
+    "first_day": "2026-05-12",
+    "last_day": "2026-05-12",
+    "side": "buy",
+    "shares": "800",
+    "price": "12.90",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 1,
+    "company": {
+     "known": "f:2026-03-31",
+     "with": "f:2025-12-31",
+     "before": null,
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": "f:2026-09-30",
+     "report": "e:AN202604270000000003"
+    },
+    "events": {
+     "known": [
+      "e:AN202604270000000003",
+      "e:AN202604270000000002",
+      "e:AN202604270000000001"
+     ],
+     "known_other": 31,
+     "same_day": [],
+     "same_day_other": 0,
+     "after": 9,
+     "after_other": 158
+    }
+   },
+   {
+    "id": "t:2026-08-31:buy:长期账户",
+    "day": "2026-08-31",
+    "first_day": "2026-08-31",
+    "last_day": "2026-08-31",
+    "side": "buy",
+    "shares": "500",
+    "price": "12.40",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 1,
+    "company": {
+     "known": "f:2026-06-30",
+     "with": null,
+     "before": "f:2026-03-31",
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": "f:2026-09-30",
+     "report": "e:AN202608280000000001"
+    },
+    "events": {
+     "known": [
+      "e:AN202608280000000001",
+      "e:AN202607140000000001"
+     ],
+     "known_other": 27,
+     "same_day": [],
+     "same_day_other": 0,
+     "after": 6,
+     "after_other": 71
+    }
+   },
+   {
+    "id": "t:2026-10-30:sell:长期账户",
+    "day": "2026-10-30",
+    "first_day": "2026-10-30",
+    "last_day": "2026-10-30",
+    "side": "sell",
+    "shares": "600",
+    "price": "11.20",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 2,
+    "company": {
+     "known": "f:2026-09-30",
+     "with": null,
+     "before": "f:2026-06-30",
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": null,
+     "report": "e:AN202610290000000001"
+    },
+    "events": {
+     "known": [
+      "e:AN202610290000000001",
+      "e:AN202609150000000001",
+      "e:AN202608280000000001"
+     ],
+     "known_other": 19,
+     "same_day": [
+      "e:AN202610300000000001"
+     ],
+     "same_day_other": 1,
+     "after": 3,
+     "after_other": 33
+    }
+   }
+  ]
+ },
+ "timeline_hk": {
+  "ticker": "HKG:09999",
+  "name": "示例控股",
+  "market": "HK",
+  "kind": "stock",
+  "from": "2025-06-01",
+  "to": "2026-12-25",
+  "rules": {
+   "window_days": 60
+  },
+  "us_days": {},
+  "openings": [
+   {
+    "account": "研究账户",
+    "day": "2025-06-02",
+    "shares": "300"
+   }
+  ],
+  "lanes": {
+   "company": {
+    "cover": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_connected",
+     "problem": null
+    },
+    "figures": []
+   },
+   "events": {
+    "cover": {
+     "state": "partly",
+     "from": "2025-06-01",
+     "to": "2026-10-12",
+     "checked_at": "2026-10-12T21:44:00+08:00",
+     "reason": "gap",
+     "problem": "数据源连接失败"
+    },
+    "items": [
+     {
+      "id": "e:AN202607310000000001",
+      "kind": "F",
+      "label": "业绩预告",
+      "level": 1,
+      "title": "盈利警告",
+      "form": null,
+      "at": {
+       "session": "2026-08-03",
+       "part": "before"
+      },
+      "published": "2026-07-31T17:48:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/09999/AN202607310000000001.html"
+     },
+     {
+      "id": "e:AN202608190000000001",
+      "kind": "R",
+      "label": "业绩公告",
+      "level": 1,
+      "title": "截至2026年6月30日止六个月中期业绩公告",
+      "form": null,
+      "at": {
+       "session": "2026-08-19",
+       "part": "during"
+      },
+      "published": "2026-08-19T12:19:00+08:00",
+      "url": "https://data.eastmoney.com/notices/detail/09999/AN202608190000000001.html"
+     }
+    ],
+    "minor": 7,
+    "other": 38
+   }
+  },
+  "trades": [
+   {
+    "id": "t:2026-09-14:buy:研究账户",
+    "day": "2026-09-14",
+    "first_day": "2026-09-10",
+    "last_day": "2026-09-14",
+    "side": "buy",
+    "shares": "300",
+    "price": "41.20",
+    "account": "研究账户",
+    "estimated": true,
+    "fills": 1,
+    "company": {
+     "known": null,
+     "with": null,
+     "before": null,
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": null,
+     "report": "e:AN202608190000000001"
+    },
+    "events": {
+     "known": [
+      "e:AN202608190000000001",
+      "e:AN202607310000000001"
+     ],
+     "known_other": 3,
+     "same_day": [],
+     "same_day_other": 1,
+     "after": 0,
+     "after_other": 4
+    }
+   }
+  ]
+ },
+ "timeline_us": {
+  "ticker": "NASDAQ:DEMOS",
+  "name": "示例软件",
+  "market": "US",
+  "kind": "stock",
+  "from": "2025-12-26",
+  "to": "2026-12-25",
+  "rules": {
+   "window_days": 60
+  },
+  "us_days": {
+   "长期账户": null
+  },
+  "openings": [],
+  "lanes": {
+   "company": {
+    "cover": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_connected",
+     "problem": null
+    },
+    "figures": []
+   },
+   "events": {
+    "cover": {
+     "state": "ok",
+     "from": "2023-12-26",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:42:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "items": [
+     {
+      "id": "e:AN202605200000000001",
+      "kind": "R",
+      "label": "业绩公布",
+      "level": 1,
+      "title": "Current report, items 2.02 and 9.01",
+      "form": "8-K 2.02",
+      "at": {
+       "session": "2026-05-20",
+       "part": "during"
+      },
+      "published": "2026-05-20T16:26:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202605200000000001.html"
+     },
+     {
+      "id": "e:AN202605200000000002",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "Quarterly report [Sections 13 or 15(d)]",
+      "form": "10-Q",
+      "at": {
+       "session": "2026-05-20",
+       "part": "during"
+      },
+      "published": "2026-05-20T16:41:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202605200000000002.html"
+     },
+     {
+      "id": "e:AN202607020000000001",
+      "kind": "X",
+      "label": "高管变动",
+      "level": 1,
+      "title": "Current report, item 5.02",
+      "form": "8-K 5.02",
+      "at": {
+       "session": "2026-07-02",
+       "part": "during"
+      },
+      "published": "2026-07-02T16:24:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202607020000000001.html"
+     },
+     {
+      "id": "e:AN202608260000000001",
+      "kind": "R",
+      "label": "业绩公布",
+      "level": 1,
+      "title": "Current report, items 2.02 and 9.01",
+      "form": "8-K 2.02",
+      "at": {
+       "session": "2026-08-26",
+       "part": "during"
+      },
+      "published": "2026-08-26T16:23:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202608260000000001.html"
+     },
+     {
+      "id": "e:AN202608260000000002",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "Quarterly report [Sections 13 or 15(d)]",
+      "form": "10-Q",
+      "at": {
+       "session": "2026-08-26",
+       "part": "during"
+      },
+      "published": "2026-08-26T16:37:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202608260000000002.html"
+     }
+    ],
+    "minor": 11,
+    "other": 20
+   }
+  },
+  "trades": [
+   {
+    "id": "t:2026-08-27:buy:长期账户",
+    "day": "2026-08-27",
+    "first_day": "2026-08-26",
+    "last_day": "2026-08-27",
+    "side": "buy",
+    "shares": "50",
+    "price": "120.00",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 1,
+    "company": {
+     "known": null,
+     "with": null,
+     "before": null,
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": null,
+     "report": "e:AN202605200000000002"
+    },
+    "events": {
+     "known": [
+      "e:AN202607020000000001"
+     ],
+     "known_other": 2,
+     "same_day": [
+      "e:AN202608260000000002",
+      "e:AN202608260000000001"
+     ],
+     "same_day_other": 1,
+     "after": 0,
+     "after_other": 9
+    }
+   }
+  ]
+ },
+ "timeline_us_said": {
+  "ticker": "NASDAQ:DEMOS",
+  "name": "示例软件",
+  "market": "US",
+  "kind": "stock",
+  "from": "2025-12-26",
+  "to": "2026-12-25",
+  "rules": {
+   "window_days": 60
+  },
+  "us_days": {
+   "长期账户": "new_york"
+  },
+  "openings": [],
+  "lanes": {
+   "company": {
+    "cover": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_connected",
+     "problem": null
+    },
+    "figures": []
+   },
+   "events": {
+    "cover": {
+     "state": "ok",
+     "from": "2023-12-26",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:42:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "items": [
+     {
+      "id": "e:AN202605200000000001",
+      "kind": "R",
+      "label": "业绩公布",
+      "level": 1,
+      "title": "Current report, items 2.02 and 9.01",
+      "form": "8-K 2.02",
+      "at": {
+       "session": "2026-05-20",
+       "part": "during"
+      },
+      "published": "2026-05-20T16:26:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202605200000000001.html"
+     },
+     {
+      "id": "e:AN202605200000000002",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "Quarterly report [Sections 13 or 15(d)]",
+      "form": "10-Q",
+      "at": {
+       "session": "2026-05-20",
+       "part": "during"
+      },
+      "published": "2026-05-20T16:41:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202605200000000002.html"
+     },
+     {
+      "id": "e:AN202607020000000001",
+      "kind": "X",
+      "label": "高管变动",
+      "level": 1,
+      "title": "Current report, item 5.02",
+      "form": "8-K 5.02",
+      "at": {
+       "session": "2026-07-02",
+       "part": "during"
+      },
+      "published": "2026-07-02T16:24:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202607020000000001.html"
+     },
+     {
+      "id": "e:AN202608260000000001",
+      "kind": "R",
+      "label": "业绩公布",
+      "level": 1,
+      "title": "Current report, items 2.02 and 9.01",
+      "form": "8-K 2.02",
+      "at": {
+       "session": "2026-08-26",
+       "part": "during"
+      },
+      "published": "2026-08-26T16:23:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202608260000000001.html"
+     },
+     {
+      "id": "e:AN202608260000000002",
+      "kind": "R",
+      "label": "定期报告",
+      "level": 1,
+      "title": "Quarterly report [Sections 13 or 15(d)]",
+      "form": "10-Q",
+      "at": {
+       "session": "2026-08-26",
+       "part": "during"
+      },
+      "published": "2026-08-26T16:37:00-04:00",
+      "url": "https://data.eastmoney.com/notices/detail/DEMOS/AN202608260000000002.html"
+     }
+    ],
+    "minor": 11,
+    "other": 20
+   }
+  },
+  "trades": [
+   {
+    "id": "t:2026-08-27:buy:长期账户",
+    "day": "2026-08-27",
+    "first_day": "2026-08-27",
+    "last_day": "2026-08-27",
+    "side": "buy",
+    "shares": "50",
+    "price": "120.00",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 1,
+    "company": {
+     "known": null,
+     "with": null,
+     "before": null,
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": null,
+     "report": "e:AN202608260000000002"
+    },
+    "events": {
+     "known": [
+      "e:AN202608260000000002",
+      "e:AN202608260000000001",
+      "e:AN202607020000000001"
+     ],
+     "known_other": 2,
+     "same_day": [],
+     "same_day_other": 1,
+     "after": 0,
+     "after_other": 9
+    }
+   }
+  ]
+ },
+ "timeline_fund": {
+  "ticker": "SHA:510000",
+  "name": "示例宽基",
+  "market": "CN",
+  "kind": "fund",
+  "from": "2025-12-26",
+  "to": "2026-12-25",
+  "rules": {
+   "window_days": 60
+  },
+  "us_days": {},
+  "openings": [],
+  "lanes": {
+   "company": {
+    "cover": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_applicable",
+     "problem": null
+    },
+    "figures": []
+   },
+   "events": {
+    "cover": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_applicable",
+     "problem": null
+    },
+    "items": [],
+    "minor": 0,
+    "other": 0
+   }
+  },
+  "trades": [
+   {
+    "id": "t:2026-06-16:buy:长期账户",
+    "day": "2026-06-16",
+    "first_day": "2026-06-16",
+    "last_day": "2026-06-16",
+    "side": "buy",
+    "shares": "2000",
+    "price": "3.950",
+    "account": "长期账户",
+    "estimated": false,
+    "fills": 1,
+    "company": {
+     "known": null,
+     "with": null,
+     "before": null,
+     "year_ago": null,
+     "newer": [],
+     "same_day": [],
+     "latest": null,
+     "report": null
+    },
+    "events": {
+     "known": [],
+     "known_other": 0,
+     "same_day": [],
+     "same_day_other": 0,
+     "after": 0,
+     "after_other": 0
+    }
+   }
+  ]
+ },
+ "events": {
+  "ticker": "SHA:DEMO1",
+  "name": "示例电子",
+  "level": 2,
+  "total": 61,
+  "more": true,
+  "cover": {
+   "state": "ok",
+   "from": "2025-10-01",
+   "to": "2026-12-25",
+   "checked_at": "2026-12-25T21:41:00+08:00",
+   "reason": null,
+   "problem": null
+  },
+  "items": [
+   {
+    "id": "e:AN202608200000000001",
+    "kind": "B",
+    "label": "回购",
+    "level": 2,
+    "title": "关于股份回购进展情况的公告",
+    "form": null,
+    "at": {
+     "session": "2026-08-21",
+     "part": "before"
+    },
+    "published": "2026-08-20T17:02:00+08:00",
+    "url": "https://data.eastmoney.com/notices/detail/000000/AN202608200000000001.html"
+   },
+   {
+    "id": "e:AN202608030000000001",
+    "kind": "W",
+    "label": "债务、兑付",
+    "level": 2,
+    "title": "关于召开2024年度第一期中期票据持有人会议的公告",
+    "form": null,
+    "at": {
+     "session": "2026-08-04",
+     "part": "before"
+    },
+    "published": "2026-08-03T17:40:00+08:00",
+    "url": "https://data.eastmoney.com/notices/detail/000000/AN202608030000000001.html"
+   }
+  ]
+ },
+ "us_days": {
+  "account": "长期账户",
+  "days": "new_york"
+ },
+ "status": {
+  "checked_at": "2026-12-25T21:43:00+08:00",
+  "next_at": "2026-12-26T08:15:00+08:00",
+  "waiting_texts": 0,
+  "stocks": [
+   {
+    "ticker": "SHA:DEMO1",
+    "name": "示例电子",
+    "events": {
+     "state": "ok",
+     "from": "2025-10-01",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:41:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "company": {
+     "state": "ok",
+     "from": "2025-10-01",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:43:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "next": {
+     "day": "2027-03-26",
+     "report": "fy",
+     "sure": "booked",
+     "before": null,
+     "url": null
+    }
+   },
+   {
+    "ticker": "HKG:09999",
+    "name": "示例控股",
+    "events": {
+     "state": "partly",
+     "from": "2025-06-01",
+     "to": "2026-10-12",
+     "checked_at": "2026-10-12T21:44:00+08:00",
+     "reason": "gap",
+     "problem": "数据源连接失败"
+    },
+    "company": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_connected",
+     "problem": null
+    },
+    "next": {
+     "day": null,
+     "report": null,
+     "sure": "unread",
+     "before": null,
+     "url": "https://data.eastmoney.com/notices/detail/09999/AN202612180000000001.html"
+    }
+   },
+   {
+    "ticker": "NASDAQ:DEMOS",
+    "name": "示例软件",
+    "events": {
+     "state": "ok",
+     "from": "2023-12-26",
+     "to": "2026-12-25",
+     "checked_at": "2026-12-25T21:42:00+08:00",
+     "reason": null,
+     "problem": null
+    },
+    "company": {
+     "state": "none",
+     "from": null,
+     "to": null,
+     "checked_at": null,
+     "reason": "not_connected",
+     "problem": null
+    },
+    "next": null
+   }
+  ]
+ }
+}

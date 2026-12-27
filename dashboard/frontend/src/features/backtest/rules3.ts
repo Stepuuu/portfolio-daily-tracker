@@ -207,7 +207,7 @@ export function withArg(item: ConditionForm, side: Side, key: string, value: str
   return next
 }
 
-/** A number of an indicator was changed somewhere, and stands elsewhere as it was: 单均线 buys above and sells below the same average. */
+/** A number of an indicator was changed somewhere, and stands elsewhere as it was: 均线趋势 buys above and sells below the same average. */
 export interface Twin { id: string; side: Side; key: string; from: string; to: string }
 
 /** The rule with the other places changed too, and how many they are. */

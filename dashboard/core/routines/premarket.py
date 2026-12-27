@@ -19,9 +19,19 @@ levels      every holding (ledger, as of the trading day, per account) and watch
             the account it covers (none: every account).
 reviews     plans (draft or active) and research-journal entries whose review date
             is due: on or before the trading day, at most 30 days back.
+company_events  财报日与公司大事 (``core.facts.brief``): results days and announcements of
+            the companies held in all three markets, from what the program's own two
+            looks a day have stored; nothing is asked for here. Left out with
+            ``TRACKER_FACTS=0``, without a company, and in a scripted mode whose store
+            holds nothing of the kind. The brief waits for such a look while it is being made,
+            some minutes at most (after a start later than 08:45 both begin at once). When it
+            has to say that announcements were not read and the look is still to be tried
+            again, it is made once more after that (``run``).
 news        announcements and news headlines of A-share holdings since the
             previous close, from the akshare provider behind the agent's news
-            tools (isolated calls with timeouts). When the provider cannot be
+            tools (isolated calls with timeouts). Announcements of a listing the
+            section before speaks for are not asked for again, also when that one has
+            nothing fresh: it is the same source. When the provider cannot be
             reached, or is not queried (scripted quotes, demo), the section says
             数据源不可用 and why; never an empty list as if nothing happened.
             Headlines are third-party text and stay inside ``untrusted_text``.
@@ -38,20 +48,25 @@ pending     proposals waiting for confirmation (generic proposals and ledger
 The ledger is read once (``brief_inputs.read_snapshot``) and replayed as of the
 trading day; when it cannot be read the brief still comes, with the ledger's
 facts 不可用 and the run failed so that it is retried.
+
+``so_far`` is the page of a day whose brief is still to come: 财报日与公司大事 alone, as it is known now.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Set, Tuple
 
 from core import watchlist
 from core.agent_tools._envelope import untrusted, valid_date
 from core.provider_errors import log_failure
 from core.alerts.engine import KIND_LABELS
+from core.facts import brief as company_events
+from core.market import names as security_names
 from core.market.calendar import CN, FIRST_PRICE, HK, SHANGHAI, US, ZONES
-from core.market.instruments import InstrumentError, parse
+from core.market.instruments import InstrumentError, parse, quote_key
 from core.market.quotes import DELAYED, LIVE, LiveQuote
 from core.market.search import INDEX_NAMES
 from core.market.today import quote_object
@@ -82,8 +97,32 @@ def due(clock):
 
 
 async def run(trading_date: str):
-    """The scheduler's entry: the brief is stored by the outcome's ``commit`` while the run owns its claim."""
-    return await briefs.produce(KIND, trading_date, build, store=False)
+    """The scheduler's entry: the brief is stored by the outcome's ``commit`` while the run owns its claim.
+
+    A brief that lacks announcements is stored and announced like any other; its run then waits (``scheduler.waiting``) for the look
+    that is still to come and makes it again. This uses up no retry.
+    """
+    from core.routines import facts
+    if briefs.enabled(KIND) and await asyncio.to_thread(_announcements_are_read, trading_date):
+        return scheduler.waiting(msg('公告还在读取，读完就生成'), scheduler.wall_clock() + facts.SOON)
+    lacking = []
+
+    async def built(*args, **options):
+        brief, blockers = await build(*args, **options)
+        lacking.append(company_events.unread(brief))
+        return brief, blockers
+    outcome = await briefs.produce(KIND, trading_date, built, store=False)
+    again = await asyncio.to_thread(facts.next_look, trading_date) if outcome.status == 'ok' and lacking == [True] else None
+    if again is None or again >= briefs.retry_until(trading_date):
+        return outcome
+    return replace(scheduler.waiting(msg('有公告还没有读到，读到后会再生成一次'), again, outcome.detail), commit=outcome.commit)
+
+
+def _announcements_are_read(trading_date: str) -> bool:
+    """Whether the look at the announcements is just being made. A run that nobody scheduled does not wait for it."""
+    from core.routines import facts
+    row = scheduler.run_for(KIND, trading_date)
+    return row is not None and facts.being_read(trading_date, datetime.fromisoformat(row['created_at']))
 
 
 def _guarded(reader, problem: str):
@@ -523,6 +562,38 @@ def pending_section(data: dict, now: datetime, lessons_only: bool = False) -> di
         '只算生成时已经存在、仍可确认的方案（全部计入，包括账本还没有任何记录时的期初余额预览）。'))
 
 
+# -- company events (from the store) ------------------------------------------------
+
+def _company_events(held, runtime, trading_date: str, now: datetime) -> Tuple[Optional[dict], Set[str]]:
+    """``(the section, the listings it speaks for)``; ``(None, none)`` where it is off or has nobody to speak of."""
+    try:
+        if getattr(runtime, 'mode', None) == 'fake' and not company_events.looked_up(held):
+            return None, set()                  # scripted quotes: the sources are not asked, only the demo's seed is there
+        covered = company_events.covered(held, runtime.clock)
+        return company_events.section(held, runtime.clock, trading_date, now), covered
+    except Exception as exc:
+        logger.warning('premarket brief: company events: %s', type(exc).__name__)
+        return company_events.unreadable(now), set()
+
+
+def so_far(day: str, runtime=None) -> Optional[dict]:
+    """A brief with 财报日与公司大事 alone: what the program has seen by now that the brief of ``day`` (today or later) will hold. It is
+    made when it is read, stored nowhere, and asks no source. None when there is nothing to speak of, and in the demo."""
+    if briefs.demo_mode():
+        return None
+    if runtime is None:
+        from core.market.runtime import get_market_runtime
+        runtime = get_market_runtime()
+    now = runtime.clock.now()
+    if day < now.astimezone(SHANGHAI).date().isoformat():
+        return None
+    view, _ = read_ledger_view(Ellipsis, day)
+    held = view.held() if view else []
+    nameless = [ticker for _, ticker, name in held if name == ticker]
+    section, _ = _company_events(view.held(security_names.listed(nameless)) if nameless else held, runtime, day, now)
+    return briefs.assemble(KIND, day, now, [section]) if section else None
+
+
 # -- news (async: the provider calls are isolated, with timeouts) ------------------
 
 def _news_subjects(held: Sequence[Tuple[str, str, str]]) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
@@ -573,7 +644,8 @@ def _resolve_news_provider(news_provider, runtime):
 
 
 async def _news(held, clock, trading_date: str, now: datetime, news_provider, runtime,
-                ledger_problem: Optional[str] = None) -> dict:
+                ledger_problem: Optional[str] = None, covered: Collection[str] = ()) -> dict:
+    """``covered``: the quote keys of the listings whose announcements stand in 财报日与公司大事 already."""
     from core.agent_tools._envelope import provider_error
     from providers.news.cn_news_provider import ERR_FORMAT, SRC_NEWS, SRC_NOTICE, error_text
     stamp = briefs.stamp(now)
@@ -592,14 +664,14 @@ async def _news(held, clock, trading_date: str, now: datetime, news_provider, ru
         return briefs.section('news', title, [briefs.fact(
             msg('持仓'), 0, msg('没有持仓，不查询公告与新闻'), source=inputs.SOURCE_LEDGER, as_of=stamp, unit='count',
             metric='news_subject_count')])
-    if others:
-        reason = msg('公告与新闻数据源只支持 A 股')
-        facts.append(briefs.fact(msg('港股、美股持仓'), None,
-                                 msg('未查询：{reason}（{names}）', reason=reason,
-                                     names=msg('、').join(name for _, name in others[:10])),
-                                 source=None, as_of=stamp, unit='count',
-                                 status={'code': 'not_queried', 'reason': reason, 'estimated': False},
-                                 metric='announcement_count'))
+    for above, reason in ((True, msg('港股、美股的新闻没有接上，公告见上一段')), (False, msg('公告与新闻数据源只支持 A 股'))):
+        names = [name for ticker, name in others if (quote_key(ticker) in covered) is above]
+        if names:
+            facts.append(briefs.fact(msg('港股、美股持仓'), None,
+                                     msg('未查询：{reason}（{names}）', reason=reason, names=msg('、').join(names[:10])),
+                                     source=None, as_of=stamp, unit='count',
+                                     status={'code': 'not_queried', 'reason': reason, 'estimated': False},
+                                     metric='announcement_count'))
     if not a_shares:
         return briefs.section('news', title, facts)
     if provider is None:
@@ -621,7 +693,8 @@ async def _news(held, clock, trading_date: str, now: datetime, news_provider, ru
             return {'error': log_failure(logger, f'premarket brief news ({kind})', exc),
                     'source': SRC_NOTICE if kind == 'notice' else SRC_NEWS}
 
-    calls = [(kind, ticker) for ticker, _ in subjects for kind in ('notice', 'news')]
+    calls = [(kind, ticker) for ticker, _ in subjects for kind in ('notice', 'news')
+             if kind == 'news' or quote_key(ticker) not in covered]
     try:
         results = await asyncio.wait_for(asyncio.gather(*(one(kind, ticker) for kind, ticker in calls)),
                                          NEWS_BUDGET_SECONDS)
@@ -636,6 +709,8 @@ async def _news(held, clock, trading_date: str, now: datetime, news_provider, ru
                  SRC_NOTICE, 150),
                 ('news', msg('{name} 新闻', name=name), msg('自 {day} 收盘以来数据源没有返回新闻', day=day_text(previous_day)),
                  SRC_NEWS, 120)):
+            if (kind, ticker) not in answers:
+                continue
             result = answers[(kind, ticker)]
             if not isinstance(result, dict) or 'error' in result or not isinstance(result.get('items'), list):
                 problem = provider_error(result, source, (SRC_NEWS, SRC_NOTICE))
@@ -656,13 +731,20 @@ async def _news(held, clock, trading_date: str, now: datetime, news_provider, ru
             facts.append(briefs.fact(label, len(recent), text, source=result.get('source') or source,
                                      as_of=result.get('fetched_at') or stamp, unit='count', ref={'ticker': ticker},
                                      metric='announcement_count' if kind == 'notice' else 'news_count', items=items))
-    note = msg('A 股持仓自上一交易日（{date}）收盘以来的公告和新闻标题；公告按发布日期（含 {day} 当天）。'
-               '标题是第三方网站的原文，仅供查阅。数据源没有返回不代表没有发生相关事件。',
-               date=previous_day, day=day_text(previous_day))
+    if any(kind == 'notice' for kind, _ in calls):
+        note = msg('A 股持仓自上一交易日（{date}）收盘以来的公告和新闻标题；公告按发布日期（含 {day} 当天）。'
+                   '标题是第三方网站的原文，仅供查阅。数据源没有返回不代表没有发生相关事件。',
+                   date=previous_day, day=day_text(previous_day))
+        if covered:
+            note += msg('公司的公告见「财报日与公司大事」。')
+    else:
+        note = msg('A 股持仓自上一交易日（{date}）收盘以来的新闻标题。'
+                   '标题是第三方网站的原文，仅供查阅。数据源没有返回不代表没有发生相关事件。', date=previous_day)
+        note += msg('公告见「财报日与公司大事」。')
     if len(a_shares) > NEWS_TICKERS:
         note += msg('只查询了前 {count} 只持仓。', count=NEWS_TICKERS)
     status = None
-    if failures and len(failures) == 2 * len(subjects):
+    if failures and len(failures) == len(calls):
         status = briefs.unavailable_status(msg('数据源不可用：{reason}', reason=failures[0]))
     return briefs.section('news', title, facts, note=note, status=status)
 
@@ -679,9 +761,10 @@ async def build(trading_date: str, *, runtime, ledger=Ellipsis, news_provider=No
     now = clock.now()
     data = await asyncio.to_thread(_collect, trading_date, runtime, ledger, now)
     data['trading_date'] = trading_date
-    news = await _news(data['held'], clock, trading_date, now, news_provider, runtime, data['ledger_problem'])
-    sections = [_overnight(data['quotes'], clock, now), _levels(data, now), _reviews(data, trading_date, now), news,
-                _alerts(data, now, data['names']), pending_section(data, now)]
+    events, covered = await asyncio.to_thread(_company_events, data['held'], runtime, trading_date, now)
+    news = await _news(data['held'], clock, trading_date, now, news_provider, runtime, data['ledger_problem'], covered)
+    sections = [_overnight(data['quotes'], clock, now), _levels(data, now), _reviews(data, trading_date, now),
+                *([events] if events else []), news, _alerts(data, now, data['names']), pending_section(data, now)]
     notices = ledger_notices(data['view'], data['ledger_problem'], trading_date)
     calendar = briefs.calendar_notice(clock, trading_date)
     if calendar is not None:

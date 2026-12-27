@@ -90,6 +90,12 @@ function counted(counts: UnreadCounts, items: Notification[]): Pick<Inbox, 'unre
   return { unread: counts.unread, urgent: levels ? levels.warning + levels.critical : items.filter((item) => !item.read_at && isUrgent(item)).length }
 }
 
+/** The rows that a newer one took the place of (`data.replaces`: core/routines/evening_notice.py) are read on the server; here too. */
+function withoutReplaced(items: Notification[]): Notification[] {
+  const by = new Map(items.flatMap(({ data, created_at }) => (Array.isArray(data?.replaces) ? data.replaces.map((seq) => [seq, created_at] as const) : [])))
+  return by.size ? items.map((item) => (!item.read_at && by.has(item.seq) ? { ...item, read_at: by.get(item.seq) ?? null } : item)) : items
+}
+
 function byNewest(items: Notification[]): Notification[] {
   const seen = new Map<number, Notification>()
   for (const item of items) seen.set(item.seq, item)
@@ -122,7 +128,7 @@ function bound(items: Notification[], keepFrom: number | null): number {
  */
 export function addNewer(inbox: Inbox, page: InboxPage, limit = POLL_PAGE): { inbox: Inbox; more: boolean } {
   const last = page.items.length ? page.items[page.items.length - 1].seq : inbox.cursor
-  const items = byNewest([...page.items, ...inbox.items])
+  const items = withoutReplaced(byNewest([...page.items, ...inbox.items]))
   // A long-lived page keeps only the newest MAX_KEPT; the rest stay on the server (加载更早的通知). What the
   // person loaded on request stays while the panel is open.
   const kept = items.slice(0, bound(items, inbox.keepFrom))
@@ -197,6 +203,13 @@ export function markAllRead(inbox: Inbox, upTo: number, at = new Date().toISOStr
 export function badgeCount(unread: number): string | null {
   if (!unread || unread < 0) return null
   return unread > 99 ? '99+' : String(unread)
+}
+
+/** What of a text the list shows before 展开: its first line and its last, which on an evening with other news is the sale his rule asks for.
+ * `more`: there are others between them. */
+export function shortBody(text: string): { first: string; last: string | null; more: boolean } {
+  const lines = text.split('\n').filter((line) => line.trim())
+  return { first: lines[0] ?? '', last: lines.length > 1 ? lines[lines.length - 1] : null, more: lines.length > 2 }
 }
 
 export interface Bell {

@@ -1,0 +1,36 @@
+{
+ "rules": [
+  {
+   "id": "custom:s_1a2b3c4d",
+   "kind": "own",
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+   "saved_at": "2026-03-15",
+   "judges_entry": true,
+   "entry_reason": null,
+   "reason": null
+  },
+  {
+   "id": "template:sma",
+   "kind": "ready",
+   "name": "均线趋势",
+   "sentence": "收盘价大于 20 日均线时买入；收盘价小于 20 日均线时卖出。",
+   "saved_at": null,
+   "judges_entry": true,
+   "entry_reason": null,
+   "reason": null
+  },
+  {
+   "id": "template:hold",
+   "kind": "ready",
+   "name": "一直持有",
+   "sentence": "第一个能成交的交易日买入；一直拿到最后。",
+   "saved_at": null,
+   "judges_entry": false,
+   "entry_reason": "这条规则没有买入条件，只核对卖出",
+   "reason": "这条规则从来不要求卖出，没有可以核对的"
+  }
+ ],
+ "default": "custom:s_1a2b3c4d",
+ "booked": true
+}

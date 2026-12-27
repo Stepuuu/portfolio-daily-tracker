@@ -54,6 +54,13 @@ def test_a_verified_close_keeps_the_count_plain(home):
     assert count['value'] == 0 and count['status'] is None and count['text'] == '没有持仓越过止损或目标'
 
 
+def test_without_a_stop_or_a_target_the_brief_says_nothing_of_them(home):
+    """The standing rule has levels of its own; a 0 here would sound as if it asked for nothing."""
+    ledger = portfolio(home)
+    script(home, '2026-11-17T15:45:00+08:00')
+    assert 'levels' not in [section['id'] for section in build(postmarket, TUESDAY, home, ledger)[0]['sections']]
+
+
 def test_a_new_york_close_not_yet_final_is_not_a_verified_count(home):
     portfolio(home, positions=[position(US1, '10', '100', '示例美股')])
     rules.create({'ticker': US1, 'kind': 'stop_loss', 'threshold': '120'})

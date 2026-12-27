@@ -111,6 +111,17 @@ def swapped(text: str, old: str, new: str) -> str:
     return msg(text.key, **{name: swapped(value, old, new) for name, value in text.values.items()})
 
 
+def without(text: str, template: str) -> str:
+    """``text`` with only what stands in the ``{text}`` slot wherever it was made with ``template``, still translatable."""
+    if not isinstance(text, Msg):
+        return text
+    if text.key is None:
+        return _parts(*(without(part, template) for part in text.parts)) if text.parts else text
+    if text.key == template:
+        return without(text.values['text'], template)
+    return msg(text.key, **{name: without(value, template) for name, value in text.values.items()})
+
+
 def recognised(text: str, templates: Iterable[str]) -> str:
     """The ``msg`` that a text stored as plain Chinese was made with, when it is one of ``templates``; else the text."""
     literal = lambda template: len(_SLOT.sub('', template))     # noqa: E731

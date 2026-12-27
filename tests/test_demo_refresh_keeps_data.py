@@ -113,7 +113,7 @@ def test_an_untouched_marked_demo_of_another_format_is_rebuilt(root):
     older_format(portfolio)
     result = refresh(portfolio, '--ledger')
     assert result.returncode == 0, result.stderr
-    assert '重新生成' in result.stdout and json.loads((portfolio / 'demo.json').read_text())['format'] == 2
+    assert '重新生成' in result.stdout and json.loads((portfolio / 'demo.json').read_text())['format'] == 3
     assert {'SHA:DEMO', 'NASDAQ:DEMO'} <= set(held(portfolio))
     assert sorted(path.name for path in root.iterdir()) == ['portfolio'], 'no staging directory is left'
 

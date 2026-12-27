@@ -8,5 +8,5 @@ def forget_kinds(monkeypatch):
     The modules that register a kind are imported first: one imported for the first time during the test would
     register in the temporary registry only, and its kind would be unknown to every later test of the process.
     """
-    import core.lessons, core.plans, core.watchlist  # noqa: E401,F401
+    import core.lessons, core.my_rule.proposal, core.plans, core.watchlist  # noqa: E401,F401
     monkeypatch.setattr(proposals, '_kinds', {})

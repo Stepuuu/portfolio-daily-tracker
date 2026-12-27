@@ -25,6 +25,7 @@ def _no_paused_provider():
 @pytest.fixture(autouse=True)
 def _no_bars_from_the_network(monkeypatch):
     """The clients of the bars' sources refuse unless a test hands in a transport or a stand-in (``tests/fake_market.py``)."""
+    from core.facts import web
     from core.market import polite, tencent_bars
 
     def offline(function):
@@ -39,3 +40,4 @@ def _no_bars_from_the_network(monkeypatch):
     monkeypatch.setattr(requests.sessions.Session, 'request', refused)       # akshare's way
     monkeypatch.setattr(polite, 'fetch', offline(polite.fetch))
     monkeypatch.setattr(tencent_bars, 'open_client', offline(tencent_bars.open_client))
+    monkeypatch.setattr(web, 'open_client', offline(web.open_client))         # announcements and results days

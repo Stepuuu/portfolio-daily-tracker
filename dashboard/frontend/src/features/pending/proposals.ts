@@ -4,7 +4,7 @@
 import { fmtMoney, fmtQty } from '../../lib/format.ts'
 import { CORRECTION_MARK } from '../ledger/events.ts'
 import { LEDGER_KIND_LABEL, kindLabel } from '../ledger/kinds.ts'
-import { t } from '../../lib/i18n.ts'
+import { t, tc } from '../../lib/i18n.ts'
 
 export interface LedgerEvent {
   id?: string
@@ -103,14 +103,14 @@ export function describeLedgerProposal(proposal: LedgerProposal): string {
   return rest > 0 ? t('{describeLedgerEvent} 等 {count} 笔', { describeLedgerEvent: describeLedgerEvent(first), count: proposal.events.length }) : describeLedgerEvent(first)
 }
 
-export type PendingGroup = 'ledger' | 'alert' | 'plan' | 'lesson' | 'watchlist' | 'other'
+export type PendingGroup = 'ledger' | 'my_rule' | 'alert' | 'plan' | 'lesson' | 'watchlist' | 'other'
 
 export const GROUP_LABEL: Record<PendingGroup, string> = {
-  ledger: t('账本'), alert: t('提醒'), plan: t('计划'), lesson: t('教训'), watchlist: t('自选'), other: t('其他'),
+  ledger: t('账本'), my_rule: tc('mine', '我的规则'), alert: t('提醒'), plan: t('计划'), lesson: t('教训'), watchlist: t('自选'), other: t('其他'),
 }
 
 const KIND_GROUP: [RegExp, PendingGroup][] = [
-  [/^alert/, 'alert'], [/plan/, 'plan'], [/lesson/, 'lesson'], [/watch/, 'watchlist'],
+  [/^my_rule$/, 'my_rule'], [/^alert/, 'alert'], [/plan/, 'plan'], [/lesson/, 'lesson'], [/watch/, 'watchlist'],
 ]
 
 /** Which tray group a generic proposal kind belongs to. */
@@ -118,9 +118,9 @@ export function proposalGroup(kind: string): PendingGroup {
   return KIND_GROUP.find(([pattern]) => pattern.test(kind))?.[1] ?? 'other'
 }
 
-/** Generic proposals by group, in the tray's order (提醒, 计划, 教训, 自选, 其他). */
+/** Generic proposals by group, in the tray's order (我的规则, 提醒, 计划, 教训, 自选, 其他). */
 export function groupProposals(items: GenericProposal[]): [PendingGroup, GenericProposal[]][] {
-  const order: PendingGroup[] = ['alert', 'plan', 'lesson', 'watchlist', 'other']
+  const order: PendingGroup[] = ['my_rule', 'alert', 'plan', 'lesson', 'watchlist', 'other']
   const groups = new Map<PendingGroup, GenericProposal[]>()
   for (const item of items) {
     const group = proposalGroup(item.kind)
@@ -166,9 +166,9 @@ export function sourceLabel(source: string): string {
   return source
 }
 
-/** Payload fields as label / value pairs for the in-place review, in a stable order. */
+/** Payload fields as label / value pairs for the in-place review, in a stable order. The blocks of a trading rule are not text: the summary has its sentence. */
 export function payloadFields(payload: Record<string, unknown>): [string, string][] {
   return Object.entries(payload ?? {})
-    .filter(([, value]) => value !== null && value !== undefined && value !== '')
-    .map(([key, value]): [string, string] => [key, typeof value === 'object' ? JSON.stringify(value) : String(value)])
+    .filter(([key, value]) => value !== null && value !== undefined && value !== '' && !(key === 'rule' && typeof value === 'object'))
+    .map(([key, value]): [string, string] => [key === 'name' && payload.rule ? t('名称') : key, typeof value === 'object' ? JSON.stringify(value) : String(value)])
 }

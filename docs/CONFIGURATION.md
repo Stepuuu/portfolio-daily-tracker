@@ -74,6 +74,8 @@ The close snapshot uses the `proxy` setting in the portfolio's `config.json` for
 | `TRACKER_CLOSE_SNAPSHOT` | on | `0`: no automatic close snapshot. Its time, 15:40, is fixed |
 | `TRACKER_PREMARKET`, `TRACKER_PREMARKET_TIME` | on, `08:45` | the brief before the open, and its time in Beijing |
 | `TRACKER_POSTMARKET`, `TRACKER_POSTMARKET_TIME` | on, `15:45` | the brief after the close, and its time in Beijing |
+| `TRACKER_MY_RULE` | on | `0`: **My rule** does not look by itself in the evening, so no notification tells you when it asks for a sale; the pages still show it. Its time, 17:30 in Beijing, is fixed |
+| `TRACKER_FACTS` | on | `0`: company announcements and results days are neither read (08:15 and 21:40 in Beijing, both fixed) nor shown |
 | `TRACKER_BRIEF_COMMENTARY` | off | `1`: add a comment by the chat model to the briefs |
 
 ## Assistant
