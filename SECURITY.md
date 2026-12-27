@@ -31,9 +31,12 @@ turns the check off; use it only behind a gateway that validates the host.
 
 ## Code execution
 
-Custom strategy upload executes Python with the backend process's privileges.
-It is disabled by default. Only trusted local users should set
-`TRACKER_ALLOW_CUSTOM_STRATEGIES=1`; this flag does not create a sandbox.
+The backtester can run Python strategies that you write or upload. This is disabled by
+default; only trusted local users should set `TRACKER_ALLOW_CUSTOM_STRATEGIES=1`. Each run
+has a process of its own with limits on time and memory and without the backend's keys in
+its environment. That guards against accidents. It is not a security boundary: the process
+has the rights of the user the backend runs as. Strategies made of conditions contain no
+code and need no switch.
 Trusted Python research plugins (`TRACKER_LAB_PLUGINS`) also run with local
 process privileges, and so do extensions (`TRACKER_EXTENSIONS`, see
 [docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
@@ -41,7 +44,10 @@ process privileges, and so do extensions (`TRACKER_EXTENSIONS`, see
 ## Data sent elsewhere
 
 The codes of your holdings and watchlist are sent to Eastmoney, Tencent and Yahoo to
-fetch prices; quantities and amounts are not.
+fetch prices; quantities and amounts are not. A backtest sends the code of its stock to
+these and to Sina. It also downloads the CSI 300 with dividends from China Securities
+Index, and the list of securities from the Hong Kong exchange; neither request names a
+stock.
 
 Research model profiles store environment variable names, never secret values.
 Enabling an external model sends your question, the portfolio context and tool

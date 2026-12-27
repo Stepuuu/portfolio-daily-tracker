@@ -56,6 +56,29 @@ def test_every_text_has_its_english_and_there_is_no_other():
         assert text.strip() or not key.strip(), key
 
 
+def written(path):
+    """[(text, English)] of the dictionary in a file as it is written there, also what a later line would replace."""
+    [table] = [node.value for node in ast.parse(path.read_text('utf8')).body
+               if isinstance(node, ast.Assign) and node.targets[0].id == 'ENGLISH' and isinstance(node.value, ast.Dict)]
+    return [(ast.literal_eval(key), ast.literal_eval(value)) for key, value in zip(table.keys, table.values)]
+
+
+def test_the_backtester_has_a_file_of_texts_for_each_of_its_parts():
+    """Several people add texts at the same time, each in the file of his part: none may replace another's English."""
+    from core.texts_en_backtest import PARTS
+    folder = DASHBOARD / 'core' / 'texts_en_backtest'
+    assert {path.stem for path in folder.glob('*.py')} == {*PARTS, '__init__'} == {
+        'data', 'rules', 'engine', 'author', 'proof', 'service', 'library', '__init__'}
+    said = {}
+    for path in [DASHBOARD / 'core' / 'texts_en.py', *(folder / f'{part}.py' for part in PARTS)]:
+        pairs = written(path)
+        twice = [text for text in dict(pairs) if [key for key, _ in pairs].count(text) > 1] if len(dict(pairs)) != len(pairs) else []
+        assert twice == [], f'twice in {path.name}'
+        for text, translation in pairs:
+            assert said.setdefault(text, translation) == translation, f'{path.name} has another English for: {text}'
+    assert said == ENGLISH
+
+
 def test_a_text_is_its_chinese_everywhere_but_in_an_english_answer():
     text = msg('没有 {ticker} 的日线', ticker='SHA:600519')
     assert text == '没有 SHA:600519 的日线' and hash(text) == hash('没有 SHA:600519 的日线')

@@ -5,6 +5,7 @@ Matching order across symbols (engine.py:646), the unverified splice
 (engine.py:688) and today's bar in a DataFrame passed in (engine.py:246),
 each with the reviewer's reproduction. Offline, hand-made frames.
 """
+import dataclasses
 import itertools
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +15,7 @@ import pytest
 from backtesting.broker.simulated import BrokerConfig
 from backtesting.engine import BacktestEngine, MarketDataUnavailableError
 from backtesting.strategies.base import Strategy
+from tests.fake_market import only_bars
 
 NO_FEES = BrokerConfig(slippage_pct=0.0, commission_buy=0.0, commission_sell=0.0, min_commission=0.0)
 CHINA = timezone(timedelta(hours=8))
@@ -167,20 +169,38 @@ class Offline:
         return self.frame.loc[start_date:end_date].copy()
 
 
-def spliced_engine(monkeypatch):
-    """Cache: SHA:600000 qfq Jan 2-3 at 10 covering Jan 1-3. The provider now has
-    only Jan 4-5, at 5 (another anchor, no shared date to compare)."""
+def two_series_engine(monkeypatch):
+    """Cache: an imported SHA:600000 qfq Jan 2-3 at 10 covering Jan 1-3. The provider has
+    only Jan 4-5, at 5."""
     e = BacktestEngine(initial_cash=2_000.0, broker_config=NO_FEES)
     e._store.save_daily("SHA:600000", bars([10.0, 10.0], start="2024-01-02"), "qfq")
     e._store.record_coverage("SHA:600000", "qfq", "2024-01-01", "2024-01-03")
-    monkeypatch.setattr(e._loader, "get_daily", Offline(bars([5.0, 5.0], start="2024-01-04")).get_daily)
+    only_bars(monkeypatch, e, Offline(bars([5.0, 5.0], start="2024-01-04")).get_daily)
     return e
 
 
-def test_an_unverified_splice_is_refused_without_allow_partial(monkeypatch):
+def with_a_seam(engine):
+    """No load makes a splice any more; the engine still refuses one, or names it, when a repository reports it."""
+    load = engine.repository.load
+
+    def spliced(*args, **kwargs):
+        frame, coverage = load(*args, **kwargs)
+        return frame, dataclasses.replace(coverage, complete=False, unverified=["2024-01-03"], splice_seams=["2024-01-04"])
+    engine.repository.load = spliced
+    return engine
+
+
+def test_a_window_with_an_imported_part_runs_on_one_series(monkeypatch):
     # Reviewer's reproduction: old closes [10, 10] plus downloaded [5, 5] ran with
     # allow_partial=false (offline=false, complete=false): $2,000 became $1,499.99.
-    e = spliced_engine(monkeypatch)
+    e = two_series_engine(monkeypatch)
+    e.add_data("600000", "2024-01-03", "2024-01-05", warmup=0)
+    assert e._data_feeds["600000"]._df["close"].tolist() == [5.0, 5.0]
+    assert e.coverage["600000"].unverified == [] and e.coverage["600000"].splice_seams == []
+
+
+def test_an_unverified_splice_is_refused_without_allow_partial(monkeypatch):
+    e = with_a_seam(two_series_engine(monkeypatch))
     with pytest.raises(MarketDataUnavailableError) as raised:
         e.add_data("600000", "2024-01-03", "2024-01-05", warmup=0)
     assert "2024-01-03" in str(raised.value) and "锚点" in str(raised.value)
@@ -188,7 +208,7 @@ def test_an_unverified_splice_is_refused_without_allow_partial(monkeypatch):
 
 
 def test_an_allowed_unverified_splice_names_the_seam(monkeypatch):
-    e = spliced_engine(monkeypatch)
+    e = with_a_seam(two_series_engine(monkeypatch))
     e.add_data("600000", "2024-01-03", "2024-01-05", warmup=0, allow_partial=True)
     e.add_strategy(Idle)
     result = e.run()
@@ -244,7 +264,7 @@ def windowed_engine(monkeypatch, days):
     def offline(*args, **kwargs):
         raise ConnectionError("network unreachable")
 
-    monkeypatch.setattr(e._loader, "get_daily", offline)
+    only_bars(monkeypatch, e, offline)
     return e
 
 
@@ -271,10 +291,10 @@ def test_a_window_served_from_its_interval_is_complete_only_with_its_whole_warmu
 
 class ScribblesOnItsFrame(Strategy):
     def on_bar(self):
-        self.data.add_factor("volume", self.data._df["volume"] * 0)
+        self.data.add_factor("volume", self.data.get_series("volume") * 0)
 
     def on_stop(self):
-        self.data.add_factor("close", self.data._df["close"] * 2)
+        self.data.add_factor("close", self.data.get_series("close") * 2)
 
 
 def test_the_engine_keeps_the_frame_it_handed_over():

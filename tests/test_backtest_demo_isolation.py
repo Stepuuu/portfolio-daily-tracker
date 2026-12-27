@@ -86,7 +86,7 @@ def test_synthetic_bars_are_deterministic_per_ticker():
 def test_demo_history_is_isolated_from_the_users_own(client, demo):
     listing = client.get("/api/backtest/history").json()
     assert listing["runs"] == [] and listing["stats"]["total_runs"] == 0
-    assert str(demo["portfolio"] / "backtest_demo") in listing["stats"]["db_path"]
+    assert str(demo["portfolio"] / "backtest_demo") in backtest._get_history_store(reading=True).db_path and "db_path" not in listing["stats"]
     assert client.get("/api/backtest/history/private-run").status_code == 404
     assert client.get("/api/backtest/data/symbols").json() == {"symbols": []}
 
@@ -136,7 +136,7 @@ def test_demo_defaults(client, demo):
     body = client.get("/api/backtest/defaults", params={"ticker": "SHA:DEMO"}).json()
     assert body["demo"] is True and body["name"] == "示例宽基" and body["benchmark"] is None
     assert body["line_zh"] == "示例宽基 · SHA:DEMO · A股 · CNY · 每手 100 股"
-    assert body["assumptions_zh"].endswith("前复权，不对比指数")
+    assert body["assumptions_zh"].endswith("真实价格，不对比指数")
 
 
 @pytest.mark.skipif(sys.version_info < (3, 10), reason="backend.main needs Python 3.10+")
@@ -151,15 +151,35 @@ def test_the_real_application_lets_the_demo_run_backtests_and_nothing_else(demo,
     run_id = started.json()["run_id"]
     done = wait_run(client, run_id)
     assert done["status"] == "completed"
+    assert backtest.SERVICE.registry.get(run_id).checks_done.wait(60)                 # until then it stops the checks
     assert client.post(f"/api/backtest/runs/{run_id}/cancel").status_code == 409     # reached the route
     assert client.post(f"/api/backtest/runs/{run_id}/reflect").status_code == 202
     assert client.get(f"/api/backtest/runs/{run_id}/export").status_code == 200
+    rule = {"kind": "rule", "rule": {"version": 2, "name": "x", "entry": {"rule": "always"}, "exits": [], "position_pct": 100}}
+    assert client.post("/api/backtest/strategies/check", json=rule).json()["ok"] is True, "a rule can be looked at in the demo"
+    assert client.post("/api/backtest/runs/preflight", json={}).status_code != 403
     for path in ("/api/backtest/run-sync", "/api/backtest/run", f"/api/backtest/history/{run_id}/star",
-                 f"/api/backtest/history/{run_id}/rerun", "/api/backtest/data/download", "/api/backtest/quick-test"):
+                 f"/api/backtest/history/{run_id}/rerun", "/api/backtest/data/download", "/api/backtest/quick-test", "/api/backtest/data/update",
+                 "/api/backtest/data/update/x/cancel", "/api/backtest/data/import-csv", "/api/backtest/strategies/files", "/api/backtest/strategies/upload",
+                 f"/api/backtest/runs/{run_id}/save"):
         response = client.post(path, json={})
         assert response.status_code == 403 and response.json() == {"detail": "Demo mode is read-only"}, path
     assert client.delete(f"/api/backtest/history/{run_id}").status_code == 403
+    assert client.put("/api/backtest/strategies/files/custom:x", json=rule).status_code == 403
+    assert client.delete("/api/backtest/strategies/files/custom:x").status_code == 403
     assert client.get("/api/backtest/history").json()["runs"] == []          # the demo saves nothing
+
+
+def test_a_search_of_the_demo_leaves_nothing_behind(client, demo):
+    from backend.api import backtest_sweeps
+    before = sorted(demo["private"].parent.rglob("*"))
+    body = {"tickers": ["SHA:DEMO"], "preset": "ma_trend", "grid": {"period": [10, 20, 60]}, "period": "3y", "train_ratio": 0.7, "metric": "sharpe_ratio"}
+    begun = client.post("/api/backtest/sweeps", json=body)
+    assert begun.status_code == 202, begun.text
+    assert backtest_sweeps.searches().registry.get(begun.json()["sweep_id"]).done_event.wait(60)
+    result = client.get(begun.json()["poll"]).json()["result"]
+    assert result["demo"] is True and len(result["tickers"][0]["rows"]) == 3 and result["tickers"][0]["verdict"]["tries"] >= 3
+    assert sorted(demo["private"].parent.rglob("*")) == before
 
 
 @pytest.mark.parametrize("save", [None, True, False])

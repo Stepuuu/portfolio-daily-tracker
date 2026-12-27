@@ -265,10 +265,11 @@ class TechnicalFactors:
     ) -> Tuple[pd.Series, pd.Series, pd.Series]:
         """
         布林带.
+        标准差除以 n (总体标准差), 与 Bollinger 的定义和行情软件一致.
         返回: (upper, middle, lower)
         """
         middle = TechnicalFactors.sma(close, period)
-        std = close.rolling(period).std()
+        std = close.rolling(period).std(ddof=0)
         upper = middle + num_std * std
         lower = middle - num_std * std
         return upper, middle, lower

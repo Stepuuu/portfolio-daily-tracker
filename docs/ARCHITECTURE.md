@@ -13,9 +13,9 @@ everything else is derived from it or stands beside it.
 | `dashboard/core/{alerts,routines,importers,agent_tools}/` | alert monitor; close snapshot and briefs; broker files; the assistant's tools |
 | `dashboard/core/{plans,proposals,watchlist,notify,desk_store}.py` | the desk: what you plan and watch, stored in `desk.sqlite3` |
 | `dashboard/core/{portfolio_days,performance,trade_review}.py` | reads the daily records; returns and sources; trade review |
-| `dashboard/core/{texts,texts_en}.py`, `backend/language.py` | what the backend says, its English, and the language of an answer |
+| `dashboard/core/{texts,texts_en}.py`, `core/texts_en_backtest/`, `backend/language.py` | what the backend says, its English (the backtester has a dictionary of its own), and the language of an answer |
 | `dashboard/core/lab_*.py`, `research_agent.py` | research lab: datasets, jobs, agent, MCP bridge |
-| `dashboard/backtesting/` | data, broker rules and fees, presets, run service, parameter search |
+| `dashboard/backtesting/` | the backtester; see [How a backtest runs](#how-a-backtest-runs) |
 | `dashboard/{agents,providers}/` | the assistant's loop; model, news and older quote providers |
 | `dashboard/feishu_workbench/` | the Feishu card service, a process of its own |
 | `dashboard/frontend/src/` | React. `routes.tsx` is the page table; see below |
@@ -42,6 +42,30 @@ Record an entry / broker file / assistant / Feishu card
                                        ledger trades + index closes ──────┴──▶ Returns & drawdown, Trade review
 ```
 
+## How a backtest runs
+
+```
+POST /api/backtest/runs ─▶ run_plan.py: what is asked for, every default filled in
+        ─▶ data/repository.py: traded prices, dividends and splits, trading days, checks of the data
+        ─▶ engine.py + broker/: one trading day after another ─▶ a record of every order, fill, event and day
+        ─▶ analyzer/referee.py: a second program works the record out again; another account: the run fails; a fill against the rules: "Do not use"
+        ─▶ analyzer/{measures,robust,trust}.py: figures, luck, the eight checks ─▶ page_result.py ─▶ history/
+```
+
+| Path in `dashboard/backtesting/` | What it is |
+|---|---|
+| `contracts.py` | the types that the parts hand to each other, and the arithmetic of adjusting and rounding |
+| `data/` | `sources.py` asks, `actions.py` decides which dividend is believed, `store.py` keeps, `checks.py` judges |
+| `broker/` | `simulated.py` fills orders, `ledger.py` holds the money (`Decimal`, cents), `market_rules.py` and the JSON tables have the dated rules |
+| `strategies/` | rules (`spec.py`, `rules.py`), own code (`authoring.py` for classes, `columns.py` for functions), indicators, templates, saved files (`library.py`) |
+| `sandbox.py`, `sandbox_child.py` | own code runs in a child process |
+| `analyzer/` | figures, the second program, the look-ahead test, statistics of luck |
+| `sweep*.py` | searches |
+| `golden_ledgers.json`, `selfcheck.py` | accounts worked out by hand; the program checks itself against them after an update |
+
+The second program (`analyzer/referee*.py`) imports nothing from the engine or the broker, and a test keeps it that way.
+Do not mend one by copying from the other: that they are two is the point.
+
 ## Rules that hold everywhere
 
 - Only a confirmed proposal changes the ledger. The assistant and extensions propose.
@@ -58,6 +82,8 @@ Record an entry / broker file / assistant / Feishu card
 - **A page:** a file in `pages/`, one line in `routes.tsx`, a service, rules in `features/`, a Node test.
 - **A text:** `t()` or `msg()` with the Chinese, and its English in the dictionary ([CONTRIBUTING.md](../CONTRIBUTING.md)).
 - **An endpoint:** a router in `backend/api/`, one line in `backend/features.py`, a test beside `tests/test_*_api.py`.
+- **A fee, a price limit or another market rule:** a dated row in the JSON tables of `dashboard/backtesting/broker/`, or in
+  `market_rules.py` and, on its own, in `analyzer/referee_rules.py`; a test with a date before and after the change.
 - **An assistant tool:** a file in `core/agent_tools/`; tools read or propose, never write
   ([AGENT_TOOLS.md](../dashboard/docs/AGENT_TOOLS.md), in Chinese).
 - **Private additions:** an extension package, without changing this repository ([EXTENSIONS.md](EXTENSIONS.md)).

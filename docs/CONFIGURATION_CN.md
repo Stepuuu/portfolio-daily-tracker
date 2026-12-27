@@ -33,7 +33,7 @@
 | `PORTFOLIO_DIR` | `engine/portfolio`（Docker 中为 `/app/portfolio`） | 账本、桌面数据、快照和旧版持仓文件 |
 | `TRACKER_REPORTS_DIR` | `engine/reports` | 每日 Markdown 日报（`portfolio-YYYYMMDD.md`）。请写绝对路径；放在 `PORTFOLIO_DIR` 里就会随数据一起备份 |
 | `TRACKER_CONFIG_FILE` | `dashboard/` 下的 `config.json`（Docker 中为 `dashboard-data` 卷里的 `/app/data/config.json`） | 设置向导保存的模型设置和密钥 |
-| `TRACKER_BACKTEST_DIR` | `dashboard/data` | 日线缓存和回测历史 |
+| `TRACKER_BACKTEST_DIR` | `dashboard/data` | 回测用的：存着的行情、记录，和你的策略的各个版本 |
 | `TRACKER_LAB_DIR` | `dashboard/data/lab` | 研究工作台的数据 |
 | `TRACKER_DEMO_MODE` | 关 | `1`：虚构数据、只读。`make tour` 和 `make demo` 会设置 |
 | `TRACKER_LAB_ONLY` | 关 | `1`：只有研究和设置。`make lab` 会设置 |
@@ -88,7 +88,8 @@
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
-| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | 关 | `1`：允许上传 Python 策略。它以后端的全部权限运行 |
+| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | 关 | `1`：允许在回测里编写和运行 Python 策略。每个策略在单独的进程里运行，太久会被停下；这是防误操作，不是安全隔离，只运行你信得过的代码。用条件拼出来的规则不需要这个开关 |
+| `TRACKER_STRATEGY_DIR` | `dashboard/backtesting/strategies/custom` | 自己的策略放在哪个目录，一个策略一个文件。`docker-compose.yml` 已设为 `/app/data/strategies`：默认的位置在镜像里，重新构建后就没有了 |
 | `TRACKER_LAB_PLUGINS` | 无 | 要加载的研究插件（[RESEARCH_EXTENSIONS.md](RESEARCH_EXTENSIONS.md)） |
 | `TRACKER_LAB_URL` | `http://127.0.0.1:8000` | `scripts/research.py` 连接的后端 |
 | `TRACKER_URL` | `http://127.0.0.1:8000` | 研究工作台的 MCP 桥接连接的后端 |

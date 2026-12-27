@@ -5,10 +5,14 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from backtesting.analyzer import referee
 from backtesting.broker.market_rules import price_limit_pct
 from backtesting.broker.simulated import BrokerConfig, SimulatedBroker
+from backtesting.contracts import InstrumentFacts, MarketData
 from backtesting.engine import BacktestEngine
 from backtesting.strategies.base import Order, Position, Strategy
+from core.texts import english
+from tests.backtesting.real_runs import free, play, table
 
 
 def bar(date="2024-01-02", open_=10.0, high=None, low=None, close=None, volume=1_000_000, prev_close=10.0):
@@ -67,8 +71,60 @@ def test_st_one_price_limit_down_at_5_percent_blocks_a_sell():
     assert filled("600010", bar(open_=9.50, prev_close=10.00), order=sell("600010"), holding=1000) == 0
 
 
-def test_one_price_bar_below_the_pattern_threshold_fills():
+@pytest.mark.parametrize("before, price, locked", [
+    (1.88, 1.97, "up"),                # 1.974: +4.79 %, the day of 600289 that was missed
+    (1.90, 2.00, "up"), (1.89, 1.98, "up"),                      # 1.995 is half a cent: up; 1.9845: down
+    (1.89, 1.99, None),                # a cent beyond the limit of an ST share: another share's day
+    (10.00, 10.48, None), (10.00, 10.49, None), (10.00, 10.51, None), (10.00, 10.50, "up"),      # 4.8 % and more used to be enough
+    (1.87, 1.78, "down"), (2.10, 2.00, "down"),                  # 1.7765; 1.995 half up is 2.00: -4.76 %
+    (10.00, 9.52, None), (10.00, 9.50, "down"),
+    (0.07, 0.08, "up"),                # never less than a cent
+])
+def test_the_limit_of_an_st_share_is_a_price_in_cents(before, price, locked):
+    day = bar(date="2025-01-15", open_=price, prev_close=before)
+    assert filled("600289", day) == (0 if locked == "up" else 1000)
+    assert filled("600289", day, order=sell("600289"), holding=1000) == (0 if locked == "down" else 1000)
+    # The second program reads the same day with its own code: a purchase and a sale of a run on two bars.
+    market = MarketData.build("SHA:600289", table([before, before, price, before], start="2025-01-13"))
+    config = free(slippage_pct=0.0)
+    plan = {"2025-01-13": lambda s: s.buy(quantity=100), "2025-01-14": lambda s: (s.close_position(), s.buy(quantity=300))}
+    result = play(market, plan, symbol="SHA:600289", config=config, capital=10_000)
+    assert referee.check(result.record(), market, schedule={"markets": {}}).ok
+    # The first day after the change fills both ways: 5 % is no limit of anybody any more.
+    late = bar(date="2026-07-06", open_=price, prev_close=before)
+    assert filled("600289", late) == 1000 or abs(price / before - 1) > 0.09
+
+
+def test_a_fill_on_a_locked_st_day_is_found():
+    """The figure of the review: the purchase that no market gave. The second program names it."""
+    market = MarketData.build("SHA:600289", table([1.88, 1.88, 1.97, 2.07, 2.10], start="2025-01-13"))
+    honest = play(market, {"2025-01-14": lambda s: s.buy(quantity=1000)}, symbol="SHA:600289").record()
+    assert [fill for fill in honest["fills"] if fill["phase"] != "end"] == [] and honest["orders"][0]["reason"] == "limit_up"
+    known = MarketData.build("SHA:600289", table([1.88, 1.88, 1.97, 2.07, 2.10], start="2025-01-13"), facts=InstrumentFacts(limit_class="main"))
+    bought = play(known, {"2025-01-14": lambda s: s.buy(quantity=1000)}, symbol="SHA:600289").record()             # stated: not ST
+    assert [fill["price"] for fill in bought["fills"] if fill["phase"] != "end"] == [1.97]
+    assert referee.check(bought, known, schedule={"markets": {}}).ok
+    assert {problem["code"] for problem in referee.check(bought, market, schedule={"markets": {}}).problems} == {"limit_closed"}
+
+
+def test_what_is_taken_for_an_st_day_is_said():
+    rows = [1.88, 1.88, 1.97, (2.00, 2.05, 1.99, 2.02), 1.92, 1.95]
+    market = MarketData.build("SHA:600289", table(rows, start="2025-01-13"))
+    [text] = [item["text"] for item in play(market, symbol="SHA:600289").caveats if item["code"] == "st_assumed"]
+    assert "2025-01-15、2025-01-17 全天只有一个价" in text and "别的日子按 10%" in text
+    assert english(text).startswith("SHA:600289: on 2025-01-15, 2025-01-17 there was one price all day")
+    for other in (MarketData.build("SHE:300750", table(rows, start="2025-01-13")), MarketData.build("SHA:600289", table(rows, start="2026-07-13"))):
+        assert not [item for item in play(other, symbol=other.ticker).caveats if item["code"] == "st_assumed"]
+
+
+def test_one_price_bar_below_the_limit_of_an_st_share_fills():
     assert filled("600010", bar(open_=10.40, prev_close=10.00)) == 1000      # +4%
+
+
+def test_adjusted_prices_alone_find_the_five_percent_within_their_rounding():
+    # Real 9.40 -> 9.87 (+5 %) is 0.94 -> 0.99 in a series divided by ten: +5.3 %.
+    assert filled("600010", bar(open_=0.99, prev_close=0.94, volume=10_000_000), basis="adjusted") == 0
+    assert filled("600010", bar(open_=1.01, prev_close=0.94, volume=10_000_000), basis="adjusted") == 1000                 # +7.4 %, no limit of anybody
 
 
 def test_one_price_pattern_does_not_apply_to_a_20_percent_board():

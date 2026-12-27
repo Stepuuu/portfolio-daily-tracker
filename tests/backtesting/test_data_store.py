@@ -197,8 +197,10 @@ def test_existing_cache_file_is_migrated_idempotently(tmp_path):
         conn.executescript(LEGACY_SCHEMA)
 
     store = DataStore(db_path=str(path))
-    # Old rows stay readable, but are not trusted as coverage.
-    assert len(store.load_daily("TEST", "2024-01-01", "2024-01-31", "qfq")) == 2
+    # Adjusted rows of an earlier version stay in the file, set aside: only what the user imported is served, and nothing says
+    # that these were. Nothing is trusted as coverage.
+    assert len(store.load_daily("TEST", "2024-01-01", "2024-01-31", "qfq")) == 0
+    assert store.old_series() == [{"symbol": "TEST", "adjust": "old_qfq", "rows": 2, "first": "2024-01-02", "last": "2024-01-03"}]
     assert store.get_coverage("TEST", "qfq") == []
     assert store.is_data_available("TEST", "2024-01-02", "2024-01-03", "qfq") is False
 
@@ -207,4 +209,4 @@ def test_existing_cache_file_is_migrated_idempotently(tmp_path):
         reopened = DataStore(db_path=str(path))
         assert reopened.get_coverage("TEST", "qfq") == [("2024-01-02", "2024-01-03", "2024-01-04T09:00:00")]
         assert reopened.is_data_available("TEST", "2024-01-02", "2024-01-03", "qfq") is True
-        assert len(reopened.load_daily("TEST", "2024-01-01", "2024-01-31", "qfq")) == 2
+        assert len(reopened.load_daily("TEST", "2024-01-01", "2024-01-31", "old_qfq")) == 2

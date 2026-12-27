@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.api import trades
-from backtesting.data.loader import EASTMONEY_PAUSE, DataLoader
+from backtesting.data.loader import EASTMONEY_PAUSE, DataLoader, _Fetched
 from core import portfolio_days, trade_review
 from core.market import closes, names
 from core.market.runtime import set_market_runtime
@@ -78,8 +78,8 @@ def bars(answers):
         def _fetch_akshare_em(self, function, symbol, *args, **kwargs):
             return self._answer(symbol)
 
-        def _fetch_fallback(self, sym, *args):
-            return self._answer(sym.ticker)
+        def _fetch_tencent(self, sym, *args):
+            return _Fetched(self._answer(sym.ticker), 'tencent.newfqkline')
 
         def _fetch_yahoo_daily(self, symbol, *args):
             return self._answer(symbol)
@@ -133,7 +133,7 @@ def test_the_stock_follows_the_contract(desk, client, monkeypatch):
     assert REVIEW_KEYS == set(data) and all(TRADE_KEYS <= set(entry) for entry in data['trades'])
     assert (data['summary']['actual_pnl'], data['summary']['kept_pnl'], data['summary']['sell_effect']) == ('400.00', '300.00', '100.00')
     assert set(data['points'][0]) == {'date', 'close', 'quantity', 'actual_pnl', 'kept_pnl', 'index_pnl'}
-    assert data['source'] == '东方财富' and data['index'] == {'ticker': 'IDX:000300', 'name': '沪深300'} and data['reason'] is None
+    assert data['source'] == '腾讯财经' and data['index'] == {'ticker': 'IDX:000300', 'name': '沪深300'} and data['reason'] is None
     assert data['points'][-1]['date'] == data['to'] == '2026-11-17'
 
 

@@ -41,6 +41,7 @@ PATH_VALUES = {
     'account': ['长期账户', 'A1'], 'symbol': ['SHA:DEMO', '600519'], 'keyword': ['DEMO'],
     'proposal_id': ['1', 'x'], 'session_id': ['x'], 'date': ['2026-11-17'], 'image_path': ['x.png'],
     'plan': ['1', '2'], 'run_id': ['x'], 'identifier': ['x'], 'strategy_id': ['ma_cross', 'x'],
+    'ticker': ['SHA:DEMO', 'SHA:600519'], 'update_id': ['x'], 'file_id': ['custom:own', 'x'], 'sha256': ['0' * 64],
 }
 # Query parameters by name: required ones always, optional ones on a second call. Unknown names get "1".
 QUERY_VALUES = {
@@ -51,10 +52,10 @@ QUERY_VALUES = {
     'quantity': '100', 'price': '10', 'amount': '1000', 'side': 'buy', 'direction': 'buy', 'currency': 'CNY',
     'strategy_name': 'x', 'metric': 'sharpe_ratio', 'top_n': '3', 'order_by': 'run_date DESC', 'days': '5',
     'probe': '1', 'enabled': '1', 'source': 'manual', 'unread': '1', 'before': '0', 'after': '0',
-    'from': '2026-11-09', 'to': '2026-11-13', 'range': 'all', 'figures': 'true',
+    'from': '2026-11-09', 'to': '2026-11-13', 'range': 'all', 'figures': 'true', 'lines': 'sma:20,boll', 'view': 'page', 'ids': 'x,y',
 }
 # Where a route only takes other values than the table's: without them it would answer 422 and read nothing.
-ROUTE_VALUES = {'/api/tracker/benchmark': {'ticker': 'IDX:000300'}}
+ROUTE_VALUES = {'/api/tracker/benchmark': {'ticker': 'IDX:000300'}, '/api/backtest/data/compare': {'tickers': 'SHA:600519,SHE:000001'}}
 # Tool arguments by name and type.
 TOOL_VALUES = {
     'ticker': 'SHA:DEMO', 'symbol': 'SHA:DEMO', 'tickers': ['SHA:DEMO', 'NASDAQ:DEMO'], 'symbols': ['SHA:DEMO'],

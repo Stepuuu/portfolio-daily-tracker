@@ -56,13 +56,13 @@ class Service:
         setattr(self.cls, service_module.STRATEGY_SOURCE_ATTR, self.source)
 
     def resolve(self, name):
-        if name != "custom:gate5":
+        if name != "gate5":
             raise ValueError(f"未知策略: {name}")
         return self.cls
 
     def run(self):
         task = self.service.start(self.service.plan(parse_spec(
-            {"ticker": "600519", "strategy": "custom:gate5", "period": "1y"})))
+            {"ticker": "600519", "strategy": "gate5", "period": "1y"})))
         return finish(task)
 
     def rerun(self, saved):

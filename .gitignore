@@ -61,3 +61,7 @@ engine/portfolio/transactions/
 **/feishu-workbench/config.json
 **/feishu-workbench/bridge.token
 **/.portfolio-update.lock
+
+# Strategies written on the page (TRACKER_STRATEGY_DIR puts them elsewhere)
+dashboard/backtesting/strategies/custom/*
+!dashboard/backtesting/strategies/custom/__init__.py

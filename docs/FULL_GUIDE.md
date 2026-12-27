@@ -429,42 +429,410 @@ Address `/notes`: research notes that record why you invested, what would make t
 
 ## Backtest
 
-Address `/backtest` (**Research › Backtest**). It tests a simple rule on one stock with past prices, and says how reliable the result is.
+Address `/backtest` (**Research › Backtest**). It takes the past daily prices of one stock, works out how a way of buying and selling would have done, and says what was checked about the result and what was not.
+It describes one stretch of the past. It is not a forecast and not investment advice.
 
-![The result of a backtest (synthetic data): the conclusion, the comparison with holding all the time, net value and drawdown, and notes on how far to trust it](images/en/backtest-result.png)
+![The result of a backtest (synthetic data): five lines to compare, the conclusion, the checks, candles and net value](images/en/backtest-result.png)
 
-1. **Quick backtest**: choose the **Stock** (type a code or name, or open the list to pick a holding). You can also press **Backtest** in a holding's row on Today or **Holdings & cost**, to backtest that holding; press **Backtest** on a stock's page; or press **Backtest this plan** in a trade plan.
-2. Choose a method:
-   - **Holding (for comparison)**: buy on the first day that can be traded and hold to the end;
-   - **Moving average**: buy when the close rises above the N-day moving average, sell when it falls below;
-   - **Rebound after a fall**: buy when RSI(14), the relative strength index over 14 days, is below 30; sell when it is above 70, after holding for a full 20 days, or at a loss of 8%;
-   - **Breakout**: buy when the close is a new N-day high, sell when it falls below the lowest close of M days;
-   - **Stop and target (a holding)**: buy on a given date, then leave at a loss of 8%, at a gain of 20%, or after a fall of 10% from the high. Each of the three can be switched off.
-3. Choose the period (**1 year**, **3 years**, **5 years** or **Custom**) and the **Capital**, then press **Start the backtest**.
-4. The result: a conclusion written by the program; a comparison with holding the same stock all the time and with a market index (CSI 300, Hang Seng Index or S&P 500); the return curve, the drawdown, every trade and the monthly returns; and caveats (such as in-sample, meaning that the rule was not tested on any other period or stock; prices not adjusted for dividends and splits; data spliced together from separate downloads; assumed fees). A comparison that cannot be computed is shown as **Unavailable**, not as 0%. An AI reading is not made by default; press **Generate an AI reading** when you want one.
+There are five places, named at the top of the page:
 
-   A position that has not been sold when the data ends does not count as a completed trade. It is listed apart under **Still held at the end**: buy date, valuation date, shares, average buy price, last close and unrealized profit, with the status **Valued, not sold**. **Completed trades** lists only positions that were sold.
-5. **History** keeps every run (with a manifest of the run: the settings, a hash of the data, and the versions of the engine and the fee table). You can press **Run again** to check it; it shows whether the data, the strategy, the settings or the engine have changed (for an uploaded strategy, the fingerprint used for this also covers the local modules it imports). The history lists 100 runs at a time; press **Load more** for earlier ones. A backtest saved with unadjusted prices is still unadjusted when you open it again. Records saved by v3.2.1 and earlier are marked **Record from an older version**: they show only what was saved then, the missing parts are shown as unavailable, and they can be exported but not run again.
+| Place | Address | What it is for |
+|---|---|---|
+| **Test** | `/backtest` | choose a stock, a method, a period and the capital, run, read the result |
+| **Write** | `/backtest/write` | put a rule together from conditions, or write Python |
+| **Data** | `/backtest/data` | candles, dividends, indicators, and what came out of checking the prices |
+| **Search** | `/backtest/search` | try many settings of one method, or several methods side by side |
+| **Records** | `/backtest/runs` | earlier backtests; choose 2 to 5 to compare them |
 
-   **Data** manages the local cache of daily bars. For each security and each kind of price adjustment it shows the source, the download time, the date range and whether the data is complete. **Update to today** refreshes every kind of adjustment in the cache and states to which day each one now reaches. **Strategy files** shows the built-in strategies (uploading Python strategies is off by default and needs `TRACKER_ALLOW_CUSTOM_STRATEGIES=1`).
+In this chapter: [run one](#run-one) · [read the result](#read-the-result) · [how it comes about](#how-a-result-comes-about) · [with a pocket calculator](#check-one-with-a-pocket-calculator) · [the eight checks](#the-eight-checks) · [the data](#look-at-the-data) · [a strategy from conditions](#write-a-strategy-from-conditions) · [in code](#write-a-strategy-in-code) · [searches](#search-for-settings-and-why-most-finds-are-luck) · [records](#records) · [sources](#where-the-data-comes-from) · [what is left out](#what-is-left-out)
 
-How orders fill: at the opening price of the next bar (one bar is one trading day) after the signal, with 0.05% slippage (every price is assumed to be that much worse for you). A-shares follow T+1: shares bought today can be sold only from the next trading day on. The lot size is 100 shares (on the STAR Market of the Shanghai exchange, at least 200 shares and then in steps of 1 share; for Hong Kong 100 shares are assumed, and the result says so). Nothing fills on a day when the price stays locked at the price limit (the furthest an A-share may rise or fall in one day). At most 10% of a bar's volume is used. Stops and targets trigger within a bar. A buy order that does not fill expires after 1 bar; a sell order is retried for at most 20 bars.
+### Run one
 
-Taxes and fees are read by date from `dashboard/backtesting/broker/fee_schedules.json` (stamp duty, transfer fee, Hong Kong trading fee and levies, US SEC fee). The default commission is only an assumption, and you can change it. **Not modeled**: minute data, short selling, margin, options, placing orders, screening many stocks, a table of Hong Kong lot sizes, and the dividend tax that depends on how long you held the shares.
+1. Choose a stock by code or name: mainland stocks and listed funds, Hong Kong, US. **Backtest** on Today, in **Holdings & cost**, on a stock's page and in a trade plan brings you here with the form filled in.
+2. Choose a method. Five are ready-made:
+   - **Holding (for comparison)**: puts the whole capital in from the first open that can be bought at, and holds to the end. What the first day does not sell is bought on the days after;
+   - **Moving average**: buys when the close rises above its N-day average, sells when it falls below (20 days unless you change it);
+   - **Rebound after a fall**: buys when RSI(14) is below 30; sells when it is above 70, after 20 trading days, or at a loss of 8%;
+   - **Breakout**: buys when the close is above the highest close of the 20 days before, sells when it is below the lowest close of the 10 days before;
+   - **Stop and target (a holding)**: buys from the date you give, then sells at a loss of 8%, at a gain of 20%, or after a fall of 10% from the high. 0 switches each of them off.
 
-**Compare methods** (switch to it inside the quick backtest): compares **Holding**, **Moving average**, **Rebound after a fall** and **Breakout**, with their default parameters, over the same period and with the same capital and fees. For one stock it shows the curves and all the figures. For 2 to 6 stocks it is a table in which each cell is the difference from holding all the time; click a cell to open the full backtest. When the dates or sources of the data are not the same, the page only states the differences and does not rank. The results are not saved in the history. The link contains only the settings; after opening it again, press **Start the comparison** to compute it once more. Picking the best of several methods is itself a choice made on the same stretch of history; it does not mean that the method will work later.
+   There are also three examples in code, and the strategies you wrote yourself.
+3. Choose the period (the last 1, 3, 5 or 10 years, or your own dates) and the capital, then press **Run**. Capital left empty is ¥100,000, or, when that does not pay for one lot, a round amount that does; the settings say so. The first run of a stock downloads its prices, which takes about 5 to 20 seconds.
+4. Fees, slippage, dividend tax, rights issues, interest on idle cash, the kind of price and the comparison index are under **Setup**. What you leave empty takes its default. **Assumptions and data** on the result lists every setting that was used.
 
-**Parameter search** (the tab of that name on the backtest page): one preset method × several sets of parameters × up to 6 securities, with at most 60 sets of parameters and 240 backtests at a time. The history of each security is cut into two parts: the training period (by default the first 70%) is used to choose the parameters, and the out-of-sample part is used only for checking and takes no part in the choice. Each part starts with the full capital and no position, and every run is a complete backtest. Sets without a trade in the training period are placed last; when no set has a trade, no conclusion is drawn. The results are kept only in memory and must be run again after the backend restarts; to keep a set of parameters, press **Full backtest** to run it once, which saves it in the history. **Stop and target (a holding)** buys only once and cannot be searched.
+### Read the result
 
-Where the daily bars come from: Shanghai and Shenzhen stocks, ETFs and A-share indices are requested from Eastmoney first, and from Tencent when Eastmoney refuses; Hong Kong stocks are requested from Eastmoney first, and from Yahoo when Eastmoney refuses (only forward-adjusted, meaning that past prices are restated for later dividends and splits). When Eastmoney drops the connection or does not answer within 8 seconds, requests that have a fallback source ask the fallback first for the next 30 seconds; each further dropped connection doubles this time, up to 10 minutes. As soon as Eastmoney recovers it is used again. Requests without a fallback (such as unadjusted Hong Kong prices) still ask it directly. The source named in a result is the one that actually supplied the data.
+The table at the top has five lines. A line that does not exist, such as an index that could not be read, is left out:
 
-Methods that read no indicator, such as holding all the time, get no automatic warm-up (extra bars before the start, used only for indicators), and they do not carry the two caveats about parameters seen on the same stretch of history and about too few completed trades.
+- **This strategy**: the return after commission, taxes, fees and slippage.
+- **Always holding**: the same money and the same fees, all of it in the stock from the first open that can be bought at, held to the end.
+- **Price with dividends**: what the stock itself did. Dividends are put back in on the same day; capital, whole lots and fees are left out. It is therefore often higher than **Always holding**, whose dividends stay in the account as cash unless you choose otherwise. When the dividends could not be fetched and you chose to go on without them, the line is called **Price without dividends**, and the conclusion says that they are missing.
+- **X% invested every day**: X is the average part this strategy had invested. A strategy that is out of the market half the time should rise less and fall less. Only this line shows whether the timing helped. It is a computed line, without fees.
+- **The index**: the CSI 300 with dividends; the S&P 500 and the Hang Seng Index without them, and the table says so.
 
-When the daily bars in the cache stop before the latest trading day that has closed, they are downloaded again (at most once an hour for the same series; backtests in between rely on the latest check). If the source still does not have that day, the result ends at the last bar there is, and the caveats say up to which day the quotes reach (`data_ends_early`).
+When one lot is dear or little is traded, **Always holding** may not get what its money pays for: less than 90% is invested after 20 trading days, or it buys later than the first day on which anybody could. The line is then called **Always holding (partly)**, the reason stands under the table, and the conclusion, the line in the chart and the years and months are set against **Price with dividends** instead. With more capital the comparison is with always holding again.
 
-Demo mode can backtest only the codes in the demo holdings. It uses fictional prices made by the program, does not compare with an index, and does not save the result in the history.
+**Sharpe** is the usual one: the daily return of the whole account less the risk-free rate of the time, its average over its volatility, for a year. Cash that is not invested counts too, so a method that is often out of the market gets less. The range beside it holds with roughly 95% confidence.
 
-The known limitations are listed [here](LIMITATIONS.md#backtest).
+Beside the table (above it in a narrow window) are the conclusion and the eight checks. The program writes the conclusion by fixed rules; no model is asked.
+**Ahead in this period** is said only when the strategy made more than always holding and more than the same exposure, did not lose money itself, and with every try counted in there is a confidence of 95% that it is not luck. For your own code the check for future data must have an answer first, and it is never said of code with 6 or more dates in it.
+**Test on unseen days** takes the method and the stock to **Search**.
+**Generate an AI reading** at the end of **Overview** lets the model you have set up put the figures into a few sentences. It is made only when you press it, and sends the stock code, the name of the strategy and the figures of this run to that model. What it writes is an opinion, not a check. Without a model, fixed sentences are used.
+
+The tabs: **Overview** (months and years, the deepest drawdowns), **Trades** (every trade, and the orders that did not fill; when the run reaches the last stored day and its close asks for a purchase or a sale, one line at the top says so, which is not advice), **Costs** (where the money went, and what worse fills would do), **Luck or not** (against random days, without the best trades, the range of the Sharpe ratio), **Assumptions and data** (every setting, what else is good to know, the dividends and prices that were used, and what the program checked about itself), **Code** and **Log**. **Export** gives tables (trades, fills, dividends and splits, daily net value and the settings, for Excel) or everything as JSON.
+
+What is still held on the last day is valued at that day's close, less the fees and tax of selling it. It counts in the return and not in the win rate.
+
+### How a result comes about
+
+**Prices.** What is stored are the prices as they were traded, and every dividend, bonus share, split and rights issue. Orders fill at the traded prices; dividends and shares are booked in the account. For an indicator such as an average, past prices are restated to the day on which the method decides. So an ex-dividend day is not taken for a fall, and no dividend is used before it was paid.
+
+**The order of a day.**
+
+1. After the close of the day before, the method sees prices up to that close and decides. Its order can fill at today's open at the earliest.
+2. If today is an ex-date, the dividend and the new shares are booked for the shares held at yesterday's close. A fraction of a share is paid in cash. Stops and limits that are still waiting come down in the same proportion.
+3. The open: first sales, then purchases. A stop that the open is already below sells at the open.
+4. During the day: a stop sells when the low reaches it, a target when the high reaches it. When both are reached on one day the stop counts, because daily prices do not show which came first.
+5. The close: the net value of the day is worked out at the closing price. A dividend counts in it from the ex-date on, and can be spent from the trading day after it was paid. In Hong Kong and the US that is often weeks after the ex-date.
+
+**The price of a fill** is the open plus or minus slippage, 0.05% each way unless you change it, then rounded against you to the smallest price step. For a cheap stock that rounding is often much more than 0.05%; **Costs** says what it really was on average. The price never lies outside the day's high and low or the price limits. A target and a limit order fill at the price you wrote, without slippage, or at the open when that is better.
+
+**Quantity.** Purchases are in whole lots: 100 shares in Shanghai and Shenzhen; at least 200 on the STAR Market and then any number; in Hong Kong the lot the exchange publishes for the stock; 1 share in the US. The number of shares is worked out at the close on which the method decided: fewer are bought when the open is dearer and the money does not reach, none are added when it is cheaper. An order takes at most 10% of the day's volume, and at most 3% when it fills exactly at a price limit. **Always holding**, and a purchase with a buy date and no stop or target, goes on buying on the days after until it has the shares that the first day's price would have paid for. Other purchases are not completed later.
+
+**What does not fill.** Nothing trades on a halted day. A stock locked at its upper limit all day cannot be bought, one locked at its lower limit cannot be sold. A purchase that does not fill that day is dropped, unless you gave it a date from which to buy; a sale keeps waiting for up to 20 days on which the stock trades, also one with a limit price; once all shares are sold, the other sales that still wait are cancelled (they go on waiting when shares are bought again at that same open). Of several limits the one the price passes first fills first: sales from the lowest up, purchases from the highest down. Mainland stocks and most funds bought today can be sold from the next trading day on (T+1). Bond, money-market, gold, cross-border and commodity futures funds can be sold the same day.
+
+**Fees and taxes** are those of the day of the fill. Each part is rounded to the cent on its own; Hong Kong stamp duty is rounded up to the next dollar and the SEC fee up to the next cent. The table is `dashboard/backtesting/broker/fee_schedules.json`.
+
+| Market | Commission (you can change it) | On sales | On purchases and sales |
+|---|---|---|---|
+| Mainland stocks | 0.025%, at least ¥5 | stamp duty 0.05% (0.1% before 2023-08-28) | transfer fee 0.001% (0.002% before 2022-04-29) |
+| Mainland funds | 0.025%, at least ¥5 | none | none |
+| Hong Kong | 0.025%, at least HK$5 | none | stamp duty 0.1% (0.13% from August 2021 to 2023-11-16; none on funds), trading fee 0.00565%, two levies of about 0.0029% |
+| US | 0 | SEC fee, at the rate of the day | none |
+
+**Dividend tax.** For mainland stocks it is taken when you sell, by how long each share was held: 20% up to one month, 10% up to one year, nothing after that; from dividends between 2013 and 2015-09-07, 5% is taken also after more than a year. From dividends before 2013, 10% was kept back when they were paid (20% before June 2005), however long the share was held. Dividends of funds are not taxed. For Hong Kong and the US it depends on the person, so nothing is taken unless you enter a rate under **Setup**.
+
+**Rights issues** are taken up as far as the cash reaches, unless you choose otherwise. The new shares can be sold from the ex-date on; in reality they are listed some days later (11 days for China Merchants Securities in 2020). **Idle cash** earns nothing unless you choose the market rate or a fixed one.
+
+### Check one with a pocket calculator
+
+China Merchants Bank (600036), **Stop and target (a holding)**, buy date 2025-06-03, everything else as proposed, capital ¥100,000, from 2025-06-03 to 2025-09-30.
+Open `/backtest?ticker=600036&preset=stop_target&entry=2025-06-03&start=2025-06-03&end=2025-09-30&capital=100000` and press **Run**.
+
+| Step | How | Result |
+|---|---|---:|
+| Price paid | open of 2025-06-03: 43.50 × 1.0005 = 43.522, rounded up to the cent | 43.53 |
+| Shares | 100,000 ÷ 43.53 = 2,297, in whole lots | 2,200 |
+| Amount paid | 2,200 × 43.53 | 95,766.00 |
+| Fees of the purchase | commission 95,766 × 0.025% = 23.94, transfer fee × 0.001% = 0.96 | 24.90 |
+| Cash left | 100,000 − 95,766.00 − 24.90 | 4,209.10 |
+| Dividend | ex-date 2025-07-11, ¥2 a share × 2,200 | 4,400.00 |
+| Proportion of the ex-date | (close of the day before, 48.24, − 2) ÷ 48.24 | 0.95854 |
+| Line 10% below the high | highest price since the purchase, 48.55 on 2025-07-10, × 0.95854 × 0.9 = 41.883, rounded down to the cent | 41.88 |
+| Price of the sale | the low of 2025-09-01 is 41.88 and reaches the line. With slippage it would be 41.85, but nobody sold below 41.88 that day | 41.88 |
+| Amount of the sale | 2,200 × 41.88 | 92,136.00 |
+| Fees of the sale | commission 23.03, stamp duty × 0.05% = 46.07, transfer fee 0.92 | 70.02 |
+| Dividend tax | held for almost three months: 4,400 × 10% | 440.00 |
+| **Money at the end** | 4,209.10 + 4,400.00 + 92,136.00 − 70.02 − 440.00 | **100,235.08** |
+
+The price fell from 43.53 to 41.88, and the trade still made ¥235.08: the dividend after tax, ¥3,960, is more than the ¥3,630 lost on the price plus the fees. Holding over the same days gives −3.00%.
+
+### The eight checks
+
+Each check ends in one of these: No problem found, Doubtful, Do not use, No answer, Not checked. **No problem found means only that somebody looked and found nothing. It does not mean that the strategy is good.**
+When **Books** does not add up, the backtest fails and shows no figures.
+
+| Check | What was done | What it does not show |
+|---|---|---|
+| **Data** | whether trading days are missing, whether moves go beyond the price limits, whether dividends and splits have two sources, and the closes against a second source; with less than three quarters of the days compared there is no tick but **Checked in part only** | two sources can be wrong together; open, high, low and volume have one source only; an imported file can be checked only in part |
+| **Books** | a second program works out the cash, shares, dividends, taxes, fees and net value of every day from the prices again and compares each day | both programs use the same fee table and the same prices; an error there is made twice |
+| **Fills** | every fill lies between the day's high and low and obeys price limits, halts, T+1, lots, price steps and the volume cap; no fill that was due is missing. For rules made of conditions, every decision to buy or sell is worked out again too | whether you would really have got that price |
+| **Future data** | only for your own code: on up to 12 dates the later prices are exchanged for a large rise, for a large fall, and then removed, and the strategy runs again each time; code that works out whole columns is asked with every day as the last one; a run on forward-adjusted prices is made once more with all prices multiplied by a number. The earlier orders must be the same every time | dates and prices that were read off a chart and written into the code; that you already knew what rose when you wrote it |
+| **Repeat** | only for your own code: the same prices once more must give the same orders | what another period would look like |
+| **Trades** | fewer than 10 completed trades say nothing, 10 to 29 are rough; gives the range in which the true win rate roughly lies | enough trades are not proof: they are not independent of each other |
+| **Out of sample** | only when opened from **Search**: how the method did in the part that was not used to choose it | what the future brings. A part that is used again and again is no longer unseen |
+| **Tries** | how often this stock and period were tried: other settings and other dates each count, and so do the same settings on other stocks; a warning from 4 on. Deleting records does not lower it | what you tried elsewhere, or in your head |
+
+Ready-made methods and rules made of conditions cannot name a later day, so **Future data** and **Repeat** are not run for them and say Not checked.
+These two need many more runs, which are made after the figures have appeared. When the program was closed before they were done, the record has the button **Finish the checks**.
+
+**Luck or not** has a few more figures:
+
+- **The range of the Sharpe ratio.** One stretch of history is one sample. The bar shows where the true value lies with about 95% confidence. When it crosses 0, skill and luck cannot be told apart.
+- **Random days.** The same number of trades, each held as long, bought on random days, 1,000 times over. If the strategy is no better than most of them, its days were no help. It needs 10 trades.
+- **Without the best trades.** What is left without the best 1 or 3, as if the account had held no shares during them.
+- **Confidence it beats the same exposure.** With many tries the best one looks good even if none works. This is what is left when that is taken off; it has to reach 95%.
+
+### Look at the data
+
+The list shows the stocks that are stored: the last year as a line, the close and its change, up to which day, whether days are missing, whether something is doubtful. Choose one for its candles. **Update** downloads up to the last closed trading day and fills the days in between that were never downloaded; **Import CSV** takes a file of your own; **Compare** draws several stocks in one chart.
+A stock whose dividends were never asked for says so, and its returns are without them; **Ask now** fetches them.
+
+- **Day / Week / Month**, **Forward-adjusted / Real prices**, **Log** (the same rise has the same height), **Measure** (drag over a stretch to see how much it moved), **Indicators**.
+- Keys: ← → one step, with Shift ten, + − zoom, M starts measuring, Esc ends it.
+
+The marks in the chart:
+
+| Mark | Meaning |
+|---|---|
+| a diamond at the lower edge | a dividend, bonus shares, a split, a rights issue or a lowered reference price, with the amount beside it |
+| an amber dot at the lower edge | a day the checks have doubts about |
+| a triangle (results only) | pointing up: a purchase; pointing down: a sale |
+| a hollow triangle | an order that did not fill |
+| a short upright line (results only) | a purchase or sale too: where they are crowded some have no triangle until you zoom in |
+| a shaded stretch | days on which shares were held |
+
+Below the chart: **Overview** (what holding it gave and from which day on, year by year, what was checked), **Dividends and splits**, **Two sources** (on which days which figure differs) and **Figures of every day**.
+A stock with a jump that looks like a missing split cannot be tested. When you have looked it up and the move was real, press **This move is real**; you can take that back. Until then every return and drawdown over that day is a —, with the reason beside it.
+When a company spins off a business, **Dividends and splits** names the new company and what it was worth per share. It is booked as cash received and is not part of the dividends per year.
+Forward-adjusted prices here are scaled by the reference price of each ex-date, so a percentage is what a holder really got who bought shares with every dividend. Most quote programs subtract the dividends instead; see [Where the data comes from](#where-the-data-comes-from).
+
+**Import CSV**: one file, one stock. The first line names the columns: `date,open,high,low,close,volume`; Chinese names work too, in UTF-8 or GBK. You see the newest days as they were read before anything is stored. Volume is in shares. It is read as lots of 100 when the column is named `成交量(手)`, when you choose **Lots**, or when the turnover in the file proves it; the preview says so.
+
+With prices **As traded (not adjusted)**, dividends are downloaded separately and the stock can be tested at real prices. Prices that are already adjusted can only be tested with the same adjustment, and there is no second source to check them with.
+
+**A download never overwrites what you imported.** An update fetches only the days that are missing and compares the rest. When the two do not agree the program does not decide: the page of the stock says where they differ, and you press **Use the imported ones** or **Use the download**. Until then the stock cannot be tested. **Use the download** deletes the imported prices; import the file again to go back.
+
+**Download everything again** (under **More actions** of a stock) is for prices that the source has corrected. An ordinary update takes only new days and does not see it.
+When a new version of the program reads dividends and splits in another way, the stored ones are read again at the next run or update; without a network they are used as they are, and the page says so.
+
+**Prices of an earlier version.** 4.2.0 and earlier stored prices of another kind, which are not used any more. A line above the list says how many stocks that concerns: **Download again** replaces them, **Delete the old prices** frees the space.
+
+### Write a strategy from conditions
+
+Under **Write**, start from a template or press **New**. A rule has these parts and needs no switch:
+
+- **Buy**: when the conditions are met; on the first day; or on a given date.
+- **Sell**: when a condition is met; of several, one is enough.
+- a **stop** at a loss, a **target** at a gain, a sale after a **fall from the peak**, a sale after so many trading days.
+- **Size**: the percentage of the whole account used each time, and how many days to wait after a sale.
+
+A condition is "left side, comparison, right side". The left side is a figure; the comparison is one of crosses above, crosses below, is above, is below, is at least, is at most; the right side is another figure or a fixed number.
+**Add condition** means that all must hold. **Add group** can ask for any one of several, up to three levels deep. Both sides can use the value of some days ago, or a multiple of it.
+
+A rule can also be kept as a file `<name>.rule.json`, sent to the API, or turned into code and continued there. The whole format:
+
+```json
+{
+  "version": 2,
+  "name": "Above the average on high volume",
+  "entry": {"all": [
+    {"rule": "compare", "left": {"indicator": "close"}, "op": "cross_above", "right": {"indicator": "sma", "period": 20}},
+    {"rule": "compare", "left": {"indicator": "volume"}, "op": ">", "right": {"indicator": "volume_sma", "period": 20, "times": 1.5}}
+  ]},
+  "exits": [
+    {"rule": "compare", "left": {"indicator": "close"}, "op": "<", "right": {"indicator": "sma", "period": 20}}
+  ],
+  "position_pct": 100,
+  "stop_pct": 8,
+  "target_pct": 20,
+  "trailing_pct": 10,
+  "max_hold_days": 60,
+  "cooldown_days": 5
+}
+```
+
+| Key | What to write |
+|---|---|
+| `entry` | a condition; or `{"rule": "always"}`: buy on the first day, once. Or leave it out and give `entry_date` |
+| `entry_date` | `"2024-03-01"`: buy on the first day from then on that can be traded |
+| `exits` | a list of conditions, which may be empty |
+| `position_pct` | 0 to 100; 100 when left out |
+| `stop_pct` `target_pct` `trailing_pct` | percent, 8 is 8%. Counted from the price paid, triggered during the day. Leaving it out, or 0, means off |
+| `max_hold_days` | the day of the purchase is day 0; halted days do not count |
+| `cooldown_days` | the day the position was closed is day 0 |
+| a condition | `{"rule": "compare", "left": …, "op": …, "right": …}`, or `{"all": […]}`, `{"any": […]}` |
+| `op` | `>` `<` `>=` `<=` `cross_above` `cross_below` |
+| `left` `right` | `{"indicator": …}` with `"period"`, or `"args"` when it takes several numbers; also `"offset": 3` (3 days ago) and `"times": 1.5`. `right` can be a plain number |
+| `args` | MACD: `{"fast": 12, "slow": 26, "signal": 9}`; Bollinger: `{"period": 20, "width": 2}`; KDJ: `{"n": 9, "k": 3, "d": 3}` |
+
+The names of the indicators are in the [table below](#indicators).
+
+### Write a strategy in code
+
+Code is switched off at first. Set `TRACKER_ALLOW_CUSTOM_STRATEGIES=1` before you start the app, and it can run. It runs on this computer with your rights, so run only code you trust.
+Each run has a process of its own, with at most 60 seconds and 2 GB of memory (less on a small machine); beyond that it is stopped, and you are told at which line and on which day. This guards against accidents. It is not a security boundary; see [Security](SECURITY.md).
+
+Both forms begin with the same line. Use either.
+
+**Form 1: a function.** It gives, for every day at once, how much you want to hold at the close. The position is changed to that at the next open.
+
+```python
+from backtesting.write import *
+
+def position(bars, days=Param(20, 2, 250, "Average days")):
+    return bars.close > sma(bars.close, days)
+```
+
+True or 1 is everything, 0.5 is half, False or 0 is nothing. A day without a value (an average that has not enough days yet) counts as nothing. Going from 1 to 0.5 sells half in whole lots; when less than one lot is missing to the part you want, there is no order.
+
+**Form 2: a class.** It decides once after every close. It can buy and sell in parts, set stops and look at what it holds.
+
+```python
+from backtesting.write import *
+
+class AverageWithStop(Strategy):
+    days = Param(20, 2, 250, "Average days")
+
+    def init(self):                       # once at the start: the indicators
+        self.ma = self.I.sma(self.days)
+
+    def next(self):                       # after every close: buy or sell
+        if self.data.close > self.ma:
+            self.buy(stop_pct=8)          # at the next open, with a stop 8% below
+        elif self.data.close < self.ma:
+            self.close()                  # sell everything at the next open
+```
+
+**Save and try** checks the text first, then runs it on the stock and period chosen above. When something is wrong, **Problems** names the line, what is wrong and what to write instead; looking at later days is found too.
+A text that is not right yet does not replace the saved file; it is kept as a draft. Every saved version can be brought back. A strategy opened again stands beside its newest stored result; opening it runs nothing. **Help** on the right holds the tables below, each entry with an example; a click puts it into the code.
+Strategies written for JoinQuant (聚宽), RiceQuant (米筐) or backtrader and formulas of 通达信 or TradingView do not run here as they are. Paste one, and **Problems** says for the words it knows what to write here instead. It does not rewrite the text for you.
+
+#### Parameters
+
+`Param(default, min, max, "name", step=…, choices=[…])`. The number then appears at the top of the page and can be searched. A default written as `"2024-03-01"` is a date. `参数(20, 最小=5, 最大=120, 说明="…")` is the same in Chinese.
+
+#### Indicators
+
+| Name in a rule | In a function | In a class (in `init`) | What it is |
+|---|---|---|---|
+| `close` `open` `high` `low` | `bars.close` … | `self.data.close` … | prices |
+| `volume` `amount` | `bars.volume` `bars.amount` | `self.data.volume` `self.data.amount` | shares traded, money traded |
+| `sma` `ema` | `sma(bars.close, 20)` | `self.I.sma(20)` | simple and exponential average, today included |
+| `highest` `lowest` | `highest(bars.high, 20)` | `self.I.highest(20)` | highest high, lowest low of the 20 days before today, **today not included** |
+| `highest_close` `lowest_close` | `highest(bars.close, 20)` | `self.I.highest_close(20)` | the same of the closes |
+| `rsi` | `rsi(bars.close, 14)` | `self.I.rsi(14)` | 0 to 100, after Wilder |
+| `macd_dif` `macd_dea` `macd_hist` | `dif, dea, hist = macd(bars.close, 12, 26, 9)` | `self.I.macd(12, 26, 9)` | the histogram is DIF − DEA, not doubled |
+| `boll_upper` `boll_mid` `boll_lower` | `upper, middle, lower = boll(bars.close, 20, 2)` | `self.I.boll(20, 2)` | Bollinger bands |
+| `kdj_k` `kdj_d` | `k, d = kdj(bars, 9, 3, 3)` | `self.I.kdj(9, 3, 3)` | KDJ |
+| `atr` | `atr(bars, 14)` | `self.I.atr(14)` | average range of a day, in money |
+| `volume_sma` | `sma(bars.volume, 20)` | `self.I.volume_sma(20)` | average volume |
+| `change_pct` | `change_pct(bars.close, 1)` | `self.I.change_pct(1)` | change against some days ago in percent, 5 is 5% |
+| `volatility` | `volatility(bars.close, 20)` | `self.I.volatility(20)` | yearly volatility in percent |
+
+In a function, `sma`, `ema` and the others work on any column. The formulas are at the top of `dashboard/backtesting/strategies/indicators.py`.
+The deviation of the Bollinger bands is divided by the number of days N, as their author and most programs do; `volatility` divides by N − 1.
+
+#### In a function
+
+| Write | Meaning |
+|---|---|
+| `bars.close` `bars.open` `bars.high` `bars.low` | whole columns of prices, adjusted for dividends and splits, so they can be compared across an ex-date |
+| `bars.real_close` `bars.real_open` `bars.real_high` `bars.real_low` | the prices of that day as traded. For a fixed price, as in `bars.real_close > 1000` |
+| `bars.volume` `bars.amount` `bars.dates` | shares, money, dates (`bars.dates.month == 12`) |
+| `bars.last_of_month` `bars.last_of_week` `bars.first_of_month` | whether the day is the last trading day of its month or week, or the first of its month |
+| `.shift(1)` | the value of the day before. Never negative |
+| `.rolling(20).mean()` | the average of the last 20 days; also `max` `min` `sum` `std` |
+| `.diff(1)` `.pct_change(1)` | how much more than a day ago; the change as a part (0.05 is 5%) |
+| `cross_above(a, b)` `cross_below(a, b)` | crosses above, crosses below; true on that day only |
+| `hold(enter, leave)` | buys on the first condition and holds until the second |
+| `A & B`, `A \| B` | both; either. Put each condition in brackets |
+| `0.5 * (condition)` | half the money. Several of these can be added up |
+
+#### In a class
+
+| Write | Meaning |
+|---|---|
+| `self.data.close` `.open` `.high` `.low` `.volume` `.amount` | today's figure; `self.data.close(1)` is yesterday's. Never negative |
+| `self.data.prev_close` `.pct_change` `.change` `.turnover` `.vwap` | close of the day before (on an ex-date the reference price), change in %, change in money, turnover rate, average price |
+| `self.data.history(60)` | a table of the last 60 days, today in the last row |
+| `self.data.date` `self.today` | today's date, as `"2024-03-07"` |
+| `self.data.last_of_month` `.last_of_week` `.first_of_month` | whether today is the last trading day of its month or week, or the first of its month |
+
+| `self.buy()` | buys at the next open with all the money. Does not buy again while something is held |
+| `self.buy(weight=0.5)` | with half of the account. Or `quantity=200` (shares), or `amount=20000` (money) |
+| `stop_pct=8` `target_pct=20` `trailing_pct=10` | inside `buy`: stop, target, fall from the high; triggered during the day |
+| `limit=…` `not_before="2024-03-01"` `add=True` | inside `buy`: a limit price (a purchase has it for the next day only), wait until a date, buy although something is held |
+| `self.close()` | sells everything and withdraws the sales that wait for a limit |
+| `self.sell(0.5)` | sells half, rounded down to whole lots. Also `part=` `quantity=` `limit=` `reason="max_hold"`. A sale with a limit waits for up to 20 traded days too |
+| `self.set_stop(price)` `self.set_target(price)` | moves the stop or the target to a price |
+| `if self.position:` | whether something is held. `self.position` has `quantity` (shares), `days` (days held, without halted ones; the days in the table under **Trades** are those of the exchange, halts included), `avg_cost`, `profit_pct` (gain in %), `weight` (part of the account), `value` and `close()` (sell everything) |
+| `self.cash` `self.equity` | cash that can be spent, the whole account |
+| `self.bought` `self.bars_since_exit` | whether it ever bought; trading days since the last position was closed |
+| `self.p.days` | the value of a parameter, the same as `self.days` |
+| `cross_above(a, b)` `cross_below(a, b)` | crosses above, crosses below today |
+| `self.log("…", x)` `self.plot("name", x)` | a line in the log; a line in the chart |
+| `on_trade(self, trade)` `on_corporate_action(self, event, factor)` | optional: called after a fill, and on an ex-date |
+
+When a strategy keeps a price in a variable of its own for later (as in `self.entry = self.data.close`), that number is out of date after an ex-date. There are two ways out. Write `on_corporate_action` and multiply the price you kept by `factor`. Or do nothing: the program then runs on forward-adjusted prices and says so in the settings. The prices and shares of such a run are not the ones of that time.
+
+You can import `numpy`, `pandas`, `math`, `statistics`, `datetime`, `collections`, `itertools`, `functools`, `random`, `re`, `decimal` and similar modules for working things out, but reading or writing files and going online are refused while the strategy runs, and the run stops at that line.
+Strategies written for 4.2.0 (`on_init` / `on_bar` / `parameters`) still run.
+
+### Search for settings, and why most finds are luck
+
+**Settings**: choose a method and 1 to 6 stocks, and give a parameter several values; at most 60 settings and 240 backtests at a time.
+The history of each stock is cut in two. The first part (70% unless you change it) is used to choose, the second only to check. Both begin with all the money and no shares.
+When every parameter has one value, the same setting is run on up to 30 stocks; nothing is chosen then, and nothing is cut.
+
+Among many tries, one always looks good. Try 20 settings that are worth nothing, each with a 5% chance to pass by luck: the chance that at least one passes is 1 − 0.95²⁰ ≈ 64%. So a find has to pass two tests:
+
+1. In the part that was not used to choose, it made money, and more than **the same average amount invested every day**. In a stock that rose, anybody who held it made money.
+2. With all tries counted in, the confidence that it is not luck reaches 95%. Earlier tries on roughly the same period (more than a fifth of the shorter one shared) and the other stocks of the same search count too.
+
+One to try: the CSI 300 ETF (510300) over the last 10 years, choosing among averages of 5, 10, 20, 40 and 60 days. Training picks 40 days. Out of sample it made 24.1%, and the same average amount invested every day only 13.8%, which looks good.
+With the number of tries and the ups and downs of each day counted in, the confidence that it is not luck is 11%, so the conclusion is "no evidence" (figures of 2026-12-25).
+
+Most searches end like this. That is not a fault of the program; it is usual for simple methods on daily prices. And passing both tests still speaks only about this stretch of the past.
+
+The result also shows every setting in both parts (a good one should have good neighbours; a single peak is mostly luck), and what came out **had one picked again every half year**, chosen on two years and used for the next half year. Where the setting changes, everything is sold at the close and the next one begins with cash; all costs are taken off.
+Click a setting to open its full backtest. The last 50 searches are kept and can be opened after a restart; when prices have changed since, the page says so.
+
+**Methods**: several methods with their usual numbers on 1 to 6 stocks, with the same days and capital, beside always holding. They are not kept in the records.
+
+### Records
+
+Runs of the ready-made methods, the examples and your saved strategies are kept in **Records**. Code and rules that you have not saved are kept only when you ask for it. Of the same method, numbers, stock, period and settings only the newest run is kept, unless the older one has a star or a note; the address of a replaced run leads to the newer one.
+ You can search, star, annotate and delete them, and **Compare** 2 to 5: their net values in one chart, and what differs in settings and strategy.
+A run on other prices than **Real prices** says so in its row, and one whose stored prices have changed since says **Prices changed**. **Doubtful** speaks of the prices, the books, the fills or future data; a method that was only tried often on the stock says **Many tries**.
+When a run could not be kept, because the disk is full for example, the result says why; press **Save again**, or it is gone when the program restarts.
+A record holds all settings, a fingerprint of the prices, and the versions of the program and the fee table. The same prices, settings and code give the same result again. **Run again** works a record out once more with its settings and says which figures changed.
+
+**Records of the old method.** 4.2.0 and earlier used forward-adjusted prices from which the data vendor had subtracted the dividends, so returns of stocks that paid dividends were wrong (see the [changelog](../CHANGELOG.md)). These records are still there, marked **Old method, returns unreliable**. **Run again with the present program** works them out anew. Records of v3.2.1 and earlier hold no settings: they can be read and exported, not run again.
+Prices stored by earlier versions are kept under another name and not used any more. They can be deleted under **Data**.
+
+### Where the data comes from
+
+| | Daily prices | Dividends, bonus shares, splits | Checked against |
+|---|---|---|---|
+| Mainland stocks | Tencent, else Eastmoney | Tencent, Sina, Eastmoney | Sina |
+| Mainland funds | Tencent, else Eastmoney | Sina, Eastmoney | Sina |
+| Hong Kong | Tencent, else Eastmoney | Sina, Eastmoney, Tencent | none |
+| US | Sina; the years before a move to another exchange from Tencent | Eastmoney, Tencent; splits from Sina; spin-offs from the table of company notices | Tencent (from 2018) |
+| Indices | CSI 300 with dividends: China Securities Index, or without them, and then it says so; S&P 500: Tencent, else Sina; Hang Seng: Tencent; both without dividends | | |
+
+Backtests ask nothing of Yahoo: its terms do not allow programs. Only Yahoo has the S&P 500 with dividends, so the one without them is used, and the line of the index lacks them.
+
+**US spin-offs** are in no price source, so they come from a table put together by hand from the companies' own notices (Form 8937, press releases, SEC filings): `dashboard/backtesting/data/us_spin_offs.json`, 171 companies, as of 2026-12-26. The new shares count as cash at the price in the notice, or, when the notice states none, at the price of their first day of trading; the data check says which. This is as if you had sold them on that day: what they did later does not count. The change of the day itself is worked out from the prices of both companies at the same time, not by taking the value off the close of the day before. **The table is not complete.** A spin-off that is not in it looks like a fall in the price, and the return comes out too low; the data check names the days that open more than 10 % lower, except those on which the whole market fell.
+
+A few stocks have old prices that the source has converted (DuPont before 2019-06-03, for example), so they are not the ones traded then. When a split does not show in the price, the data check calls the data wrong and says from which day on it can be used.
+
+The lot size of a Hong Kong stock comes from Tencent's quote. It is asked for with the first prices of the stock and again after 30 days. A stock whose lot is not known is taken with lots of 100, and the result says so.
+
+**When dividends do not agree.** A dividend that only one source has is booked only when the price really fell by about that much on its ex-date. Of different amounts the middle one is taken (in Hong Kong the one most sources have, or Sina's when no two agree), and the result says that they did not agree.
+
+On some ex-dates there is only the exchange's reference price, without a dividend or new shares. Most of them are reorganisations: most of the new shares went to the creditors, and sometimes a part to ordinary holders. So there is a table made from the companies' notices (`dashboard/backtesting/data/reorganisations.json`, 104 cases, looked for until 2026-12-26), and a holder is booked what it says, which can be nothing.
+For a case that is not in the table: when the price was lowered by no more than 10%, the holder is taken to have received nothing and the page says that this was not checked; when it was lowered by more, the check **Data** says **Do not use**, and from which day on the stock can be tested.
+
+
+Prices that a vendor has already adjusted are not used. The forward-adjusted prices of Tencent and Eastmoney **subtract** later dividends from old prices, which makes every percentage wrong: the more dividends and the longer the time, the more. Here only the traded prices and the dividends are taken, and the proportions are worked out by the program.
+
+These sources publish no description and can change at any time. When dividends cannot be fetched and none are stored, the run stops and says so. It does not go on as if there were none.
+
+### What is left out
+
+- Daily prices only. They do not show whether the high or the low came first; when it matters, the worse case for you is taken. There are no minute prices and no order book.
+- One stock at a time. No rotation, and no test of how stocks were picked. To test only stocks that exist and are famous today is optimistic in itself: nobody tries the ones that were delisted.
+- No short selling, margin, options or trading after hours.
+- Slippage is a fixed guess. When your order is large enough to move the price, reality is worse.
+- Mainland: the exchange handling fee and the regulator's fee are taken as part of the commission. There is no list of when a stock was ST; so before 2026-07-06 a day of a main-board stock with a single price at exactly the 5% limit is taken for an ST stock locked at its limit: nothing fills, and the result says so. All other days have the 10% limit. There are no special rules for the first day of a delisting period or of a resumed listing.
+- Hong Kong: no settlement fee, platform fee or odd-lot market. US: no FINRA fee.
+- New shares of a rights issue can be sold from the ex-date on, although they are listed some days later.
+- The tax on the face value of bonus shares is left out. Reinvesting dividends is off unless you choose it.
+- The Beijing exchange, B shares, LOFs and closed-end funds are not supported.
+- Demo mode can test only the codes in the demo holdings, on prices made by the program, and does not keep the results.
+
+Other limits are listed under [Known limitations](LIMITATIONS.md#backtest).
 
 ## Assistant
 
@@ -506,7 +874,7 @@ The web app reads the backend's running mode again every minute, and also when t
 - **Ledger** (`ledger.sqlite3`): all confirmed entries (opening balances, buys and sells, dividends, deposits and withdrawals, currency exchanges, splits and reversals); the ledger proposals not confirmed yet, whether from **Record an entry**, from an import or from the assistant; and the research notes.
 - **Desk data** (`desk.sqlite3`): the price alert rules and the record of alerts that fired; the trade plans and their links to trades; the watchlist; the assistant's proposals (including the lessons and profile changes you discarded); the pre-market and post-market briefs and the run history of the daily routines; the import records, the column mappings and the code aliases; the fee rates of each account; the notifications inside the app; and whether the setup wizard has been completed.
 
-**Not in these two backups**: the assistant's memory (`dashboard/data/memory.json`), the model settings and API keys (`config.json`, `.env`), the experiments of the research lab, the backtest history and the cached daily bars, and the old holdings files and the close snapshots (the JSON and CSV files in the data directory). Back these up separately if you need them. **Export the entries (JSON)** makes a JSON file that is convenient to read but cannot be used to restore.
+**Not in these two backups**: the assistant's memory (`dashboard/data/memory.json`), the model settings and API keys (`config.json`, `.env`), the experiments of the research lab, the backtest records and the stored prices, the strategies you wrote (`dashboard/backtesting/strategies/custom`), and the old holdings files and the close snapshots (the JSON and CSV files in the data directory). Back these up separately if you need them. **Export the entries (JSON)** makes a JSON file that is convenient to read but cannot be used to restore.
 
 The two backups are two separate downloads, and each holds what was there at the moment you downloaded it. If you record a trade between the two downloads, they will not match. While you make a backup, record nothing, and download both files one directly after the other.
 
@@ -529,7 +897,7 @@ Why you must close the pages first: if a page is open during the restore, new no
 3. The databases are upgraded automatically. `desk.sqlite3` is created on the first write; if it already exists, it is upgraded when the backend starts (except in demo mode). `ledger.sqlite3` gains one table on the first write. The backtest history `backtest_history.db` gains its new columns on the first write (opened read-only, a file from an older version is read as it is, so a read-only copy can be read too). An existing cache of daily bars, `backtesting.db`, gains its new tables when it is opened. Reading alone (opening a page, or the assistant reading data) creates no file and does not change the ledger or the desk data.
 4. After starting, open `/setup`. If there is no ledger yet, choose **Move earlier holdings** or **Import a broker file** to create the opening balance. If there is already a ledger, check the fees, quotes, alerts and daily routines here.
 5. Once the ledger is in use, the old holdings page, `POST /api/settings/cash` and the holdings endpoints of `/api/portfolio` return 409 (an HTTP error code); a later version will remove them. Old links redirect: `/portfolio` → `/ledger`, `/memory` → `/settings/preferences`, `/help` → `/settings/about`, `/dashboard` → `/`.
-6. The technical indicators RSI, ATR, ADX and MFI now follow their standard definitions, so old backtest results that used them will differ. A backtest saved by v3.2 has no run manifest (the record of the settings needed to run it again). When you open it, it is marked **Record from an older version** and the missing parts show **Unavailable**. You can export it but not run it again; the message is "This record was saved by an older version without the settings needed to repeat it (the run manifest), so it cannot be run again".
+6. A backtest saved by v3.2 used adjusted prices that were wrong and is marked **Old method, returns unreliable**. It holds no settings, so you can read and export it but not run it again; the message is "This record was saved by an older version without the settings needed to repeat it (the run manifest), so it cannot be run again". See [Records](#records).
 7. Alert rules that repeat each other (such as `HKG:700` and `HKG:00700` with the same threshold) are merged at the first write after the upgrade: the oldest one is kept, the others are disabled with the reason stated, and one notification is sent. A repeated rule disabled this way does not stop you from disabling or editing the one that was kept, and you can still change its own note. But you cannot enable it again while the kept one exists.
 8. An import preview that was not confirmed before the upgrade (including one made by the CSV import of 3.2) is refused once when you confirm it, and withdrawn. Import the same file again. A proposal for B shares (shares listed in Shanghai or Shenzhen but traded in US or Hong Kong dollars) made before the upgrade is refused when you confirm it; just discard it.
 9. If you used `portfolio_scheduler.py` or cron to make the daily snapshot, you can stop it. If you keep it, the snapshot of a day is still not made twice.
@@ -547,8 +915,8 @@ Why you must close the pages first: if a page is open during the restore, new no
 | ≈ before a figure | The figure was converted at an exchange rate, or estimated | For reference; it is not a booked amount |
 | **Waiting** | The close snapshot is waiting for the closing price to be final. Examples: "Waiting for the final close (Hong Kong); recorded after 16:10" and "… recorded at 16:28 at the latest". The times are Beijing time | Nothing to do; the snapshot is made automatically when the time comes. This is not a failure. To check again at once, run it by hand with **Run now** under **Settings › Jobs & notifications** |
 | **with estimates** | The snapshot of this day used estimated prices or exchange rates, or the old holdings files | Check the day before you use it in a review; it is not made again automatically |
-| **Record from an older version** | A backtest result saved by v3.2.1 or earlier, with only the parts that were saved then | You can only view and export it, not run it again |
-| **Valued, not sold** | A position not yet sold when the backtest ended, valued at the last close | See **Still held at the end** in the backtest result; it does not count as a completed trade |
+| **Old method, returns unreliable** | A backtest saved by 4.2.0 or earlier. Its adjusted prices had the dividends subtracted from old prices, so its returns are wrong | Press **Run again with the present program**. Those of v3.2.1 and earlier can only be viewed and exported |
+| **Valued at the end (not sold)** | A position not yet sold when the backtest ended, valued at the close of the last day, less the fees and tax of selling it | It counts in the return, not in the win rate |
 | **Not compared** | In the reconciliation of an import, some rows that would affect this balance are not counted yet | First deal with the rows marked **Needs review** or tick the rows concerned, then look at the reconciliation |
 | **Noon price** | The last price before the midday break | Nothing to do; it counts as verified, and is updated after the afternoon open |
 | **Previous close** | There has been no trade yet today (before the open, or the stock is suspended), so the previous close is used | Nothing to do. Price alerts are not checked in this case |

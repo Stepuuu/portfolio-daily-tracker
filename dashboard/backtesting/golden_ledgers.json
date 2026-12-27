@@ -1,0 +1,829 @@
+{
+ "format": 1,
+ "about": [
+  "Shared examples of the account rules (AMENDMENTS.md, accounting). ENGINE and PROOF both compare with this file; change it only through the integrator.",
+  "Made with exact fractions by a ledger that shares no code with the application and checked against values worked out by hand. Money and marks are rounded to 6 places, price factors to 9.",
+  "fees: rates of the amount; each fee is rounded half up to the cent; transfer_fee on both sides, stamp_duty on sales only.",
+  "prices: one order against one bar, tick 0.01. price null: no fill. limit_up / limit_down null: no daily limit.",
+  "ex_date_limits: main board, the limits of an ex-date start from the reference price.",
+  "entry_day: exits from the average fill price on the day of the purchase, slippage 0, no fees; bars are open, high, low, close. exit_day: same, next or null.",
+  "as_of: bars are counted from 1; one event before bar 4. ATR is Wilder with period 2, EMA of period 2 starts at the first close, highest_close_2 leaves out the present bar, change_pct in percent.",
+  "base: hold from the start of the window with first_decision before_start; the plan is made at the close before.",
+  "ledgers.input: sessions are the open days of the market; one without a bar is a halt. bars: open, high, low, close, volume. An order is sent at the close of decided_on and works from the next session on; quantity null: the whole position.",
+  "ledgers.expected.equity: after the close, one row per session, without an end valuation. fills.fees: the sum of the fees. fills.tax_lots: purchase date, shares, dividends per share, rate. stop_level: the working stop, not rounded. events.reference is on the tick, events.mark is not rounded; events.orders: what the working orders became. round_trips: closed ones only."
+ ],
+ "fees": {
+  "none": {"commission": 0, "min_commission": 0, "transfer_fee": 0, "stamp_duty": 0},
+  "cn2024": {"commission": 0, "min_commission": 0, "transfer_fee": 1e-05, "stamp_duty": 0.0005}
+ },
+ "prices": [
+  {"id": "P1", "side": "buy", "type": "market", "level": null, "open": 10.01, "high": 10.01, "low": 9.9, "slippage_pct": 0.0005, "price": 10.01, "limit_up": null, "limit_down": null},
+  {"id": "P2", "side": "buy", "type": "market", "level": null, "open": 8.03, "high": 8.2, "low": 7.95, "slippage_pct": 0.0005, "price": 8.04, "limit_up": null, "limit_down": null},
+  {"id": "P3", "side": "sell", "type": "market", "level": null, "open": 8.03, "high": 8.2, "low": 7.95, "slippage_pct": 0.0005, "price": 8.02, "limit_up": null, "limit_down": null},
+  {"id": "P4", "side": "buy", "type": "market", "level": null, "open": 1.11, "high": 1.15, "low": 1.1, "slippage_pct": 0, "price": 1.11, "limit_up": null, "limit_down": null},
+  {"id": "P5", "side": "sell", "type": "market", "level": null, "open": 0.29, "high": 0.3, "low": 0.28, "slippage_pct": 0, "price": 0.29, "limit_up": null, "limit_down": null},
+  {"id": "P6", "side": "sell", "type": "stop", "level": 9.204, "open": 9.5, "high": 9.6, "low": 9.2, "slippage_pct": 0.0005, "price": 9.2, "limit_up": null, "limit_down": null},
+  {"id": "P7", "side": "sell", "type": "stop", "level": 9.204, "open": 9.5, "high": 9.6, "low": 9.21, "slippage_pct": 0.0005, "price": null, "limit_up": null, "limit_down": null},
+  {"id": "P8", "side": "sell", "type": "stop", "level": 9.204, "open": 9.0, "high": 9.1, "low": 8.9, "slippage_pct": 0.0005, "price": 8.99, "limit_up": null, "limit_down": null},
+  {"id": "P9", "side": "sell", "type": "target", "level": 12.004, "open": 11.8, "high": 12.0, "low": 11.7, "slippage_pct": 0.0005, "price": null, "limit_up": null, "limit_down": null},
+  {"id": "P10", "side": "sell", "type": "target", "level": 12.004, "open": 11.8, "high": 12.01, "low": 11.7, "slippage_pct": 0.0005, "price": 12.01, "limit_up": null, "limit_down": null},
+  {"id": "P11", "side": "sell", "type": "target", "level": 12.004, "open": 12.3, "high": 12.4, "low": 12.1, "slippage_pct": 0.0005, "price": 12.3, "limit_up": null, "limit_down": null},
+  {"id": "P12", "side": "buy", "type": "limit", "level": 19.06125, "open": 19.3, "high": 19.4, "low": 19.06, "slippage_pct": 0.0005, "price": 19.06, "limit_up": null, "limit_down": null},
+  {"id": "P13", "side": "buy", "type": "limit", "level": 19.06125, "open": 19.3, "high": 19.4, "low": 19.07, "slippage_pct": 0.0005, "price": null, "limit_up": null, "limit_down": null},
+  {"id": "P14", "side": "buy", "type": "limit", "level": 19.06125, "open": 18.9, "high": 19.1, "low": 18.8, "slippage_pct": 0.0005, "price": 18.9, "limit_up": null, "limit_down": null},
+  {"id": "P15", "side": "sell", "type": "market", "level": null, "open": 8.9, "high": 9.05, "low": 8.85, "slippage_pct": 0, "price": 8.9, "limit_up": 9.9, "limit_down": 8.1}
+ ],
+ "ex_date_limits": {"prev_close": 10.0, "cash": 1.0, "reference": 9.0, "limit_pct": 0.1, "limit_up": 9.9, "limit_down": 8.1},
+ "entry_day": [
+  {"id": "E1", "market": "US", "type": "market", "level": null, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 100, 80, 99], "next_bar": null, "fill": 100, "exit_day": "same", "exit": 92.0, "reason": "stop", "ambiguous": false},
+  {"id": "E2", "market": "US", "type": "market", "level": null, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 121, 99, 118], "next_bar": null, "fill": 100, "exit_day": "same", "exit": 120.0, "reason": "target", "ambiguous": false},
+  {"id": "E3", "market": "US", "type": "market", "level": null, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 121, 80, 110], "next_bar": null, "fill": 100, "exit_day": "same", "exit": 92.0, "reason": "stop", "ambiguous": false},
+  {"id": "E4", "market": "US", "type": "limit", "level": 95, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 101, 85, 96], "next_bar": null, "fill": 95, "exit_day": "same", "exit": 87.4, "reason": "stop", "ambiguous": false},
+  {"id": "E5", "market": "US", "type": "limit", "level": 95, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 115, 94, 97], "next_bar": null, "fill": 95, "exit_day": null, "exit": null, "reason": null, "ambiguous": true},
+  {"id": "E6", "market": "US", "type": "limit", "level": 95, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 115, 94, 114.5], "next_bar": null, "fill": 95, "exit_day": "same", "exit": 114.0, "reason": "target", "ambiguous": false},
+  {"id": "E7", "market": "US", "type": "limit", "level": 95, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [94, 95, 86, 90], "next_bar": null, "fill": 94, "exit_day": "same", "exit": 86.48, "reason": "stop", "ambiguous": false},
+  {"id": "E8", "market": "CN", "type": "market", "level": null, "stop_pct": 8, "target_pct": 20, "trailing_pct": null, "bar": [100, 100, 91, 99], "next_bar": [99, 100, 95, 98], "fill": 100, "exit_day": null, "exit": null, "reason": null, "ambiguous": false},
+  {"id": "E9", "market": "US", "type": "market", "level": null, "stop_pct": null, "target_pct": null, "trailing_pct": 10, "bar": [100, 110, 99, 105], "next_bar": [104, 105, 98, 100], "fill": 100, "exit_day": "next", "exit": 99.0, "reason": "trailing", "ambiguous": false}
+ ],
+ "as_of": {
+  "close": [10, 11, 12, 5.5, 6],
+  "high": [10.2, 11.1, 12.2, 5.6, 6.1],
+  "low": [9.8, 10, 11, 5.3, 5.4],
+  "volume": [1000, 1200, 900, 2400, 2000],
+  "event": {"before_bar": 4, "cash": 1.2, "share_ratio": 1.0, "reference": 5.4, "price_factor": 0.45},
+  "F": [1, 1, 1, 2.222222, 2.222222],
+  "S": [1, 1, 1, 2, 2],
+  "seen_at_bar": {
+   "3": {"close": [10, 11, 12], "volume": [1000, 1200, 900], "sma3": 11, "sma3_offset_1": null, "ema2": 11.555556, "atr2": 1.15, "change_pct_1": 9.0909, "volume_sma3": 1033.333333, "highest_close_2": 11},
+   "4": {"close": [4.5, 4.95, 5.4, 5.5], "volume": [2000, 2400, 1800, 2400], "sma3": 5.283333, "sma3_offset_1": 4.95, "ema2": 5.4, "atr2": 0.40875, "change_pct_1": 1.8519, "volume_sma3": 2200, "highest_close_2": 5.4},
+   "5": {"close": [4.5, 4.95, 5.4, 5.5, 6], "volume": [2000, 2400, 1800, 2400, 2000], "sma3": 5.633333, "sma3_offset_1": 5.283333, "ema2": 5.8, "atr2": 0.554375, "change_pct_1": 9.0909, "volume_sma3": 2066.666667, "highest_close_2": 5.5}
+  }
+ },
+ "base": {
+  "capital": 10000,
+  "lot": 100,
+  "last_bar_before": {"date": "2024-05-31", "close": 10.0},
+  "first_session": {"date": "2024-06-03", "open": 10.2, "close": 10.5},
+  "planned_shares": 1000,
+  "base_date": "2024-05-31",
+  "shares": 900,
+  "cash": 820,
+  "equity": [["2024-05-31", 10000], ["2024-06-03", 10270]],
+  "first_daily_return": 0.027,
+  "daily_returns": 1
+ },
+ "ledgers": [
+  {
+   "id": "L1_split_fraction",
+   "why": "3-for-2 split, odd lot: 333 -> 499.5",
+   "input": {
+    "symbol": "US:TEST",
+    "lot": 1,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2025-06-02", "2025-06-03", "2025-06-04", "2025-06-05"],
+    "bars": {"2025-06-02": [30, 30, 30, 30, 1000000], "2025-06-03": [30, 30, 30, 30, 1000000], "2025-06-04": [20, 21, 20, 21, 1000000], "2025-06-05": [21, 21, 21, 21, 1000000]},
+    "actions": [{"ex_date": "2025-06-04", "cash": 0, "share_ratio": 0.5, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2025-06-02", "side": "buy", "type": "market", "quantity": 333, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2025-06-02", "shares": 0, "mark": 30, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2025-06-03", "shares": 333, "mark": 30, "cash": 10, "receivable": 0, "total": 10000},
+     {"date": "2025-06-04", "shares": 499, "mark": 21, "cash": 20, "receivable": 0, "total": 10499},
+     {"date": "2025-06-05", "shares": 499, "mark": 21, "cash": 20, "receivable": 0, "total": 10499}
+    ],
+    "fills": [
+     {"date": "2025-06-03", "order_id": "a", "side": "buy", "quantity": 333, "price": 30, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2025-06-04", "ex_date": "2025-06-04", "price_factor": 0.666666667, "reference": 20, "mark": 20, "shares_before": 333, "shares_after": 499, "dividend": 0, "fraction_cash": 10, "due": "2025-06-04", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L2_dividend_pay_later_tax20",
+   "why": "dividend 1.00, paid two sessions later, sold inside one month",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 20000,
+    "fees": "cn2024",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "rule",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [9.05, 9.1, 8.95, 9.0, 1000000], "2024-06-06": [9, 9, 9, 9, 1000000], "2024-06-07": [9.2, 9.2, 9.2, 9.2, 1000000], "2024-06-11": [9.3, 9.3, 9.3, 9.3, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 1.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": "2024-06-07"}],
+    "orders": [
+     {"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null},
+     {"id": "b", "decided_on": "2024-06-07", "side": "sell", "type": "market", "quantity": null, "level": null, "stop_pct": null}
+    ]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 20000, "receivable": 0, "total": 20000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 9999.9, "receivable": 0, "total": 19999.9},
+     {"date": "2024-06-05", "shares": 1000, "mark": 9, "cash": 9999.9, "receivable": 1000, "total": 19999.9},
+     {"date": "2024-06-06", "shares": 1000, "mark": 9, "cash": 9999.9, "receivable": 1000, "total": 19999.9},
+     {"date": "2024-06-07", "shares": 1000, "mark": 9.2, "cash": 10999.9, "receivable": 0, "total": 20199.9},
+     {"date": "2024-06-11", "shares": 0, "mark": 9.3, "cash": 20095.16, "receivable": 0, "total": 20095.16}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0.1, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2024-06-11", "order_id": "b", "side": "sell", "quantity": 1000, "price": 9.3, "fees": 4.74, "dividend_tax": 200, "tax_lots": [["2024-06-04", 1000, 1, 0.2]], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.9, "reference": 9, "mark": 9, "shares_before": 1000, "shares_after": 1000, "dividend": 1000, "fraction_cash": 0, "due": "2024-06-07", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [{"closed": "2024-06-11", "cost": 10000.1, "pnl": 95.16, "return": 0.009516, "dividends": 1000, "fraction_cash": 0, "dividend_tax": 200}],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L3_dividend_in_halt",
+   "why": "ex-date on a session without a bar: the mark falls with the dividend",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-07": [9.1, 9.1, 9.1, 9.1, 1000000], "2024-06-11": [9.1, 9.1, 9.1, 9.1, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 1.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": "2024-06-06"}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 0, "receivable": 0, "total": 10000},
+     {"date": "2024-06-05", "shares": 1000, "mark": 9, "cash": 0, "receivable": 1000, "total": 10000},
+     {"date": "2024-06-06", "shares": 1000, "mark": 9, "cash": 1000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-07", "shares": 1000, "mark": 9.1, "cash": 1000, "receivable": 0, "total": 10100},
+     {"date": "2024-06-11", "shares": 1000, "mark": 9.1, "cash": 1000, "receivable": 0, "total": 10100}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.9, "reference": 9, "mark": 9, "shares_before": 1000, "shares_after": 1000, "dividend": 1000, "fraction_cash": 0, "due": "2024-06-06", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L4_split_in_halt",
+   "why": "10 for 10 bonus on a halted session: equity must not double",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-07": [5.1, 5.1, 5.1, 5.1, 1000000], "2024-06-11": [5.1, 5.1, 5.1, 5.1, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 0, "share_ratio": 1.0, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 0, "receivable": 0, "total": 10000},
+     {"date": "2024-06-05", "shares": 2000, "mark": 5, "cash": 0, "receivable": 0, "total": 10000},
+     {"date": "2024-06-06", "shares": 2000, "mark": 5, "cash": 0, "receivable": 0, "total": 10000},
+     {"date": "2024-06-07", "shares": 2000, "mark": 5.1, "cash": 0, "receivable": 0, "total": 10200},
+     {"date": "2024-06-11", "shares": 2000, "mark": 5.1, "cash": 0, "receivable": 0, "total": 10200}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.5, "reference": 5, "mark": 5, "shares_before": 1000, "shares_after": 2000, "dividend": 0, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L5_two_events_one_halt",
+   "why": "two dividends inside one halt chain: 10 -> 9 -> 8, factor 0.8 (0.81 is wrong)",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-07": [8, 8, 8, 8, 1000000], "2024-06-11": [8, 8, 8, 8, 1000000]},
+    "actions": [
+     {"ex_date": "2024-06-05", "cash": 1.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": null},
+     {"ex_date": "2024-06-06", "cash": 1.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": null}
+    ],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 0, "receivable": 0, "total": 10000},
+     {"date": "2024-06-05", "shares": 1000, "mark": 9, "cash": 1000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-06", "shares": 1000, "mark": 8, "cash": 2000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-07", "shares": 1000, "mark": 8, "cash": 2000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-11", "shares": 1000, "mark": 8, "cash": 2000, "receivable": 0, "total": 10000}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.9, "reference": 9, "mark": 9, "shares_before": 1000, "shares_after": 1000, "dividend": 1000, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []},
+     {"date": "2024-06-06", "ex_date": "2024-06-06", "price_factor": 0.888888889, "reference": 8, "mark": 8, "shares_before": 1000, "shares_after": 1000, "dividend": 1000, "fraction_cash": 0, "due": "2024-06-06", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L6_market_buy_across_exdate",
+   "why": "market buy decided at 20.00, 1-for-1 bonus before the fill",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10500,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06"],
+    "bars": {"2024-06-03": [20, 20, 20, 20, 1000000], "2024-06-04": [10.1, 10.3, 10.0, 10.2, 1000000], "2024-06-05": [10.2, 10.2, 10.2, 10.2, 1000000], "2024-06-06": [10.2, 10.2, 10.2, 10.2, 1000000]},
+    "actions": [{"ex_date": "2024-06-04", "cash": 0, "share_ratio": 1.0, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 500, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 20, "cash": 10500, "receivable": 0, "total": 10500},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10.2, "cash": 400, "receivable": 0, "total": 10600},
+     {"date": "2024-06-05", "shares": 1000, "mark": 10.2, "cash": 400, "receivable": 0, "total": 10600},
+     {"date": "2024-06-06", "shares": 1000, "mark": 10.2, "cash": 400, "receivable": 0, "total": 10600}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10.1, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-04", "ex_date": "2024-06-04", "price_factor": 0.5, "reference": 10, "mark": 10, "shares_before": 0, "shares_after": 0, "dividend": 0, "fraction_cash": 0, "due": "2024-06-04", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": [{"id": "a", "quantity": 1000, "level": null}]}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L7_limit_buy_across_exdate",
+   "why": "limit buy 19.55 decided at 20.00; dividend 0.50 before the fill: factor 0.975, limit 19.06125 -> 19.06",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06"],
+    "bars": {"2024-06-03": [20, 20, 20, 20, 1000000], "2024-06-04": [19.3, 19.4, 19.06, 19.2, 1000000], "2024-06-05": [19.2, 19.2, 19.2, 19.2, 1000000], "2024-06-06": [19.2, 19.2, 19.2, 19.2, 1000000]},
+    "actions": [{"ex_date": "2024-06-04", "cash": 0.5, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "limit", "quantity": 500, "level": 19.55, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 20, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 500, "mark": 19.2, "cash": 470, "receivable": 0, "total": 10070},
+     {"date": "2024-06-05", "shares": 500, "mark": 19.2, "cash": 470, "receivable": 0, "total": 10070},
+     {"date": "2024-06-06", "shares": 500, "mark": 19.2, "cash": 470, "receivable": 0, "total": 10070}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 500, "price": 19.06, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-04", "ex_date": "2024-06-04", "price_factor": 0.975, "reference": 19.5, "mark": 19.5, "shares_before": 0, "shares_after": 0, "dividend": 0, "fraction_cash": 0, "due": "2024-06-04", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": [{"id": "a", "quantity": 500, "level": 19.06125}]}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L8_sell_on_exdate",
+   "why": "sell-all decided the day before the ex-date: sells the new shares too, keeps the dividend",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "cn2024",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "rule",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [7.5, 7.6, 7.4, 7.5, 1000000], "2024-06-06": [7.5, 7.5, 7.5, 7.5, 1000000], "2024-06-07": [7.5, 7.5, 7.5, 7.5, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 0.25, "share_ratio": 0.3, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [
+     {"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 900, "level": null, "stop_pct": null},
+     {"id": "b", "decided_on": "2024-06-04", "side": "sell", "type": "market", "quantity": null, "level": null, "stop_pct": null}
+    ]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 900, "mark": 10, "cash": 999.91, "receivable": 0, "total": 9999.91},
+     {"date": "2024-06-05", "shares": 0, "mark": 7.5, "cash": 9950.43, "receivable": 0, "total": 9950.43},
+     {"date": "2024-06-06", "shares": 0, "mark": 7.5, "cash": 9950.43, "receivable": 0, "total": 9950.43},
+     {"date": "2024-06-07", "shares": 0, "mark": 7.5, "cash": 9950.43, "receivable": 0, "total": 9950.43}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 900, "price": 10, "fees": 0.09, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2024-06-05", "order_id": "b", "side": "sell", "quantity": 1170, "price": 7.5, "fees": 4.48, "dividend_tax": 45, "tax_lots": [["2024-06-04", 900, 0.25, 0.2], ["2024-06-05", 270, 0, 0.2]], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.75, "reference": 7.5, "mark": 7.5, "shares_before": 900, "shares_after": 1170, "dividend": 225, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": [{"id": "b", "quantity": 1170, "level": null}]}
+    ],
+    "round_trips": [{"closed": "2024-06-05", "cost": 9000.09, "pnl": -49.57, "return": -0.005508, "dividends": 225, "fraction_cash": 0, "dividend_tax": 45}],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L9_partial_sell_after_bonus",
+   "why": "sell 100 of 300 decided before a 3-for-10 bonus: 130 of 390 is not a legal order, 100 is",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06"],
+    "bars": {"2024-06-03": [13, 13, 13, 13, 1000000], "2024-06-04": [13, 13, 13, 13, 1000000], "2024-06-05": [10, 10, 10, 10, 1000000], "2024-06-06": [10, 10, 10, 10, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 0, "share_ratio": 0.3, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [
+     {"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 300, "level": null, "stop_pct": null},
+     {"id": "b", "decided_on": "2024-06-04", "side": "sell", "type": "market", "quantity": 100, "level": null, "stop_pct": null}
+    ]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 13, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 300, "mark": 13, "cash": 6100, "receivable": 0, "total": 10000},
+     {"date": "2024-06-05", "shares": 290, "mark": 10, "cash": 7100, "receivable": 0, "total": 10000},
+     {"date": "2024-06-06", "shares": 290, "mark": 10, "cash": 7100, "receivable": 0, "total": 10000}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 300, "price": 13, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2024-06-05", "order_id": "b", "side": "sell", "quantity": 100, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.769230769, "reference": 10, "mark": 10, "shares_before": 300, "shares_after": 390, "dividend": 0, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": [{"id": "b", "quantity": 100, "level": null}]}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "R1_rights_full",
+   "why": "3 rights per 10 at 6.00, cash 5000: all 300 taken",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 15000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [9.08, 9.2, 9.0, 9.1, 1000000], "2024-06-06": [9.1, 9.1, 9.1, 9.1, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 0, "share_ratio": 0, "rights_ratio": 0.3, "rights_price": 6.0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 15000, "receivable": 0, "total": 15000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 5000, "receivable": 0, "total": 15000},
+     {"date": "2024-06-05", "shares": 1300, "mark": 9.1, "cash": 3200, "receivable": 0, "total": 15030},
+     {"date": "2024-06-06", "shares": 1300, "mark": 9.1, "cash": 3200, "receivable": 0, "total": 15030}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.907692308, "reference": 9.08, "mark": 9.076923, "shares_before": 1000, "shares_after": 1300, "dividend": 0, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 300, "rights_taken": 300, "rights_paid": 1800, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "R2_rights_partial",
+   "why": "cash 900: 150 taken, 150 lapse",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10900,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [9.08, 9.2, 9.0, 9.1, 1000000], "2024-06-06": [9.1, 9.1, 9.1, 9.1, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 0, "share_ratio": 0, "rights_ratio": 0.3, "rights_price": 6.0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 10900, "receivable": 0, "total": 10900},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 900, "receivable": 0, "total": 10900},
+     {"date": "2024-06-05", "shares": 1150, "mark": 9.1, "cash": 0, "receivable": 0, "total": 10465},
+     {"date": "2024-06-06", "shares": 1150, "mark": 9.1, "cash": 0, "receivable": 0, "total": 10465}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.907692308, "reference": 9.08, "mark": 9.076923, "shares_before": 1000, "shares_after": 1150, "dividend": 0, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 300, "rights_taken": 150, "rights_paid": 900, "value_lost": 461.54, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "R3_rights_skip",
+   "why": "rights=skip: the value is really lost",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 15000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "skip",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [9.08, 9.2, 9.0, 9.1, 1000000], "2024-06-06": [9.1, 9.1, 9.1, 9.1, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 0, "share_ratio": 0, "rights_ratio": 0.3, "rights_price": 6.0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 15000, "receivable": 0, "total": 15000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 5000, "receivable": 0, "total": 15000},
+     {"date": "2024-06-05", "shares": 1000, "mark": 9.1, "cash": 5000, "receivable": 0, "total": 14100},
+     {"date": "2024-06-06", "shares": 1000, "mark": 9.1, "cash": 5000, "receivable": 0, "total": 14100}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.907692308, "reference": 9.08, "mark": 9.076923, "shares_before": 1000, "shares_after": 1000, "dividend": 0, "fraction_cash": 0, "due": "2024-06-05", "rights_offered": 300, "rights_taken": 0, "rights_paid": 0, "value_lost": 923.08, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L10_reverse_split",
+   "why": "1-for-10: 100*(1-0.9) is 9.999999999999998 in floats, must be 10 shares",
+   "input": {
+    "symbol": "US:TEST",
+    "lot": 1,
+    "tick": 0.01,
+    "capital": 1000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2025-06-02", "2025-06-03", "2025-06-04"],
+    "bars": {"2025-06-02": [2, 2, 2, 2, 1000000], "2025-06-03": [2, 2, 2, 2, 1000000], "2025-06-04": [20.5, 20.5, 20.5, 20.5, 1000000]},
+    "actions": [{"ex_date": "2025-06-04", "cash": 0, "share_ratio": -0.9, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2025-06-02", "side": "buy", "type": "market", "quantity": 100, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2025-06-02", "shares": 0, "mark": 2, "cash": 1000, "receivable": 0, "total": 1000},
+     {"date": "2025-06-03", "shares": 100, "mark": 2, "cash": 800, "receivable": 0, "total": 1000},
+     {"date": "2025-06-04", "shares": 10, "mark": 20.5, "cash": 800, "receivable": 0, "total": 1005}
+    ],
+    "fills": [
+     {"date": "2025-06-03", "order_id": "a", "side": "buy", "quantity": 100, "price": 2, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2025-06-04", "ex_date": "2025-06-04", "price_factor": 10, "reference": 20, "mark": 20, "shares_before": 100, "shares_after": 10, "dividend": 0, "fraction_cash": 0, "due": "2025-06-04", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "L11_300750_stop_across_bonus",
+   "why": "real bars: 25.20 cash and 8 new shares per 10 on 2023-04-26; the 8% stop must not fire",
+   "input": {
+    "symbol": "SHE:300750",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 100000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2023-04-21", "2023-04-24", "2023-04-25", "2023-04-26", "2023-04-27", "2023-04-28"],
+    "bars": {"2023-04-21": [404.99, 404.99, 404.99, 404.99, 1000000], "2023-04-24": [405.1, 406.0, 392.88, 396.88, 17377384], "2023-04-25": [398.0, 398.0, 380.0, 385.9, 16898929], "2023-04-26": [213.0, 227.95, 210.01, 224.5, 39707529], "2023-04-27": [224.0, 232.48, 222.31, 231.0, 33969078], "2023-04-28": [234.0, 237.33, 226.89, 230.85, 27104800]},
+    "actions": [{"ex_date": "2023-04-26", "cash": 2.52, "share_ratio": 0.8, "rights_ratio": 0, "rights_price": 0, "pay_date": null}],
+    "orders": [{"id": "a", "decided_on": "2023-04-21", "side": "buy", "type": "market", "quantity": 200, "level": null, "stop_pct": 8}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2023-04-21", "shares": 0, "mark": 404.99, "cash": 100000, "receivable": 0, "total": 100000},
+     {"date": "2023-04-24", "shares": 200, "mark": 396.88, "cash": 18980, "receivable": 0, "total": 98356},
+     {"date": "2023-04-25", "shares": 200, "mark": 385.9, "cash": 18980, "receivable": 0, "total": 96160},
+     {"date": "2023-04-26", "shares": 360, "mark": 224.5, "cash": 19484, "receivable": 0, "total": 100304},
+     {"date": "2023-04-27", "shares": 360, "mark": 231, "cash": 19484, "receivable": 0, "total": 102644},
+     {"date": "2023-04-28", "shares": 360, "mark": 230.85, "cash": 19484, "receivable": 0, "total": 102590}
+    ],
+    "fills": [
+     {"date": "2023-04-24", "order_id": "a", "side": "buy", "quantity": 200, "price": 405.1, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": 372.692, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2023-04-26", "ex_date": "2023-04-26", "price_factor": 0.551927673, "reference": 212.99, "mark": 212.988889, "shares_before": 200, "shares_after": 360, "dividend": 504, "fraction_cash": 0, "due": "2023-04-26", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": 205.699028, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "T1_tax_fifo",
+   "why": "two lots, one dividend 1.00; 500 of lot 1 sold exactly one year after its purchase (10%), a day later the rest: lot 1 free, lot 2 10%",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 20000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "rule",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-03-08", "2024-03-11", "2024-06-20", "2024-06-21", "2025-03-10", "2025-03-11", "2025-03-12", "2025-03-13"],
+    "bars": {"2024-03-08": [10, 10, 10, 10, 1000000], "2024-03-11": [10, 10, 10, 10, 1000000], "2024-06-20": [10, 10, 10, 10, 1000000], "2024-06-21": [9, 9, 9, 9, 1000000], "2025-03-10": [9, 9, 9, 9, 1000000], "2025-03-11": [9, 9, 9, 9, 1000000], "2025-03-12": [9, 9, 9, 9, 1000000], "2025-03-13": [9, 9, 9, 9, 1000000]},
+    "actions": [{"ex_date": "2024-06-21", "cash": 1.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": "2024-06-21"}],
+    "orders": [
+     {"id": "a", "decided_on": "2024-03-08", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null},
+     {"id": "b", "decided_on": "2024-03-11", "side": "buy", "type": "market", "quantity": 900, "level": null, "stop_pct": null},
+     {"id": "c", "decided_on": "2025-03-10", "side": "sell", "type": "market", "quantity": 500, "level": null, "stop_pct": null},
+     {"id": "d", "decided_on": "2025-03-11", "side": "sell", "type": "market", "quantity": null, "level": null, "stop_pct": null}
+    ]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-03-08", "shares": 0, "mark": 10, "cash": 20000, "receivable": 0, "total": 20000},
+     {"date": "2024-03-11", "shares": 1000, "mark": 10, "cash": 10000, "receivable": 0, "total": 20000},
+     {"date": "2024-06-20", "shares": 1900, "mark": 10, "cash": 1000, "receivable": 0, "total": 20000},
+     {"date": "2024-06-21", "shares": 1900, "mark": 9, "cash": 2900, "receivable": 0, "total": 20000},
+     {"date": "2025-03-10", "shares": 1900, "mark": 9, "cash": 2900, "receivable": 0, "total": 20000},
+     {"date": "2025-03-11", "shares": 1400, "mark": 9, "cash": 7350, "receivable": 0, "total": 19950},
+     {"date": "2025-03-12", "shares": 0, "mark": 9, "cash": 19860, "receivable": 0, "total": 19860},
+     {"date": "2025-03-13", "shares": 0, "mark": 9, "cash": 19860, "receivable": 0, "total": 19860}
+    ],
+    "fills": [
+     {"date": "2024-03-11", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2024-06-20", "order_id": "b", "side": "buy", "quantity": 900, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2025-03-11", "order_id": "c", "side": "sell", "quantity": 500, "price": 9, "fees": 0, "dividend_tax": 50, "tax_lots": [["2024-03-11", 500, 1, 0.1]], "stop_level": null, "reason": "signal"},
+     {"date": "2025-03-12", "order_id": "d", "side": "sell", "quantity": 1400, "price": 9, "fees": 0, "dividend_tax": 90, "tax_lots": [["2024-03-11", 500, 1, 0], ["2024-06-20", 900, 1, 0.1]], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-21", "ex_date": "2024-06-21", "price_factor": 0.9, "reference": 9, "mark": 9, "shares_before": 1900, "shares_after": 1900, "dividend": 1900, "fraction_cash": 0, "due": "2024-06-21", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [{"closed": "2025-03-12", "cost": 19000, "pnl": -140, "return": -0.007368, "dividends": 1900, "fraction_cash": 0, "dividend_tax": 140}],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "I1_interest",
+   "why": "3.65% on idle cash, a weekend and a holiday between sessions; no trade",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 100000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0.0365,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [10, 10, 10, 10, 1000000], "2024-06-06": [10, 10, 10, 10, 1000000], "2024-06-07": [10, 10, 10, 10, 1000000], "2024-06-11": [10, 10, 10, 10, 1000000]},
+    "actions": [],
+    "orders": []
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 100000, "receivable": 0, "total": 100000},
+     {"date": "2024-06-04", "shares": 0, "mark": 10, "cash": 100010, "receivable": 0, "total": 100010},
+     {"date": "2024-06-05", "shares": 0, "mark": 10, "cash": 100020.001, "receivable": 0, "total": 100020.001},
+     {"date": "2024-06-06", "shares": 0, "mark": 10, "cash": 100030.003, "receivable": 0, "total": 100030.003},
+     {"date": "2024-06-07", "shares": 0, "mark": 10, "cash": 100040.006, "receivable": 0, "total": 100040.006},
+     {"date": "2024-06-11", "shares": 0, "mark": 10, "cash": 100080.022003, "receivable": 0, "total": 100080.022003}
+    ],
+    "fills": [],
+    "events": [],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 80.022003
+   }
+  },
+  {
+   "id": "L12_sold_before_pay_date",
+   "why": "sold after the ex-date, paid after the sale: the receivable outlives the position and belongs to that round trip",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 10000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "rule",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-05": [9, 9, 9, 9, 1000000], "2024-06-06": [9, 9, 9, 9, 1000000], "2024-06-07": [9, 9, 9, 9, 1000000], "2024-06-11": [9, 9, 9, 9, 1000000]},
+    "actions": [{"ex_date": "2024-06-05", "cash": 1.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": "2024-06-10"}],
+    "orders": [
+     {"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null},
+     {"id": "b", "decided_on": "2024-06-05", "side": "sell", "type": "market", "quantity": null, "level": null, "stop_pct": null}
+    ]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 10000, "receivable": 0, "total": 10000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 0, "receivable": 0, "total": 10000},
+     {"date": "2024-06-05", "shares": 1000, "mark": 9, "cash": 0, "receivable": 1000, "total": 10000},
+     {"date": "2024-06-06", "shares": 0, "mark": 9, "cash": 8800, "receivable": 1000, "total": 9800},
+     {"date": "2024-06-07", "shares": 0, "mark": 9, "cash": 8800, "receivable": 1000, "total": 9800},
+     {"date": "2024-06-11", "shares": 0, "mark": 9, "cash": 9800, "receivable": 0, "total": 9800}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2024-06-06", "order_id": "b", "side": "sell", "quantity": 1000, "price": 9, "fees": 0, "dividend_tax": 200, "tax_lots": [["2024-06-04", 1000, 1, 0.2]], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [
+     {"date": "2024-06-05", "ex_date": "2024-06-05", "price_factor": 0.9, "reference": 9, "mark": 9, "shares_before": 1000, "shares_after": 1000, "dividend": 1000, "fraction_cash": 0, "due": "2024-06-10", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [{"closed": "2024-06-06", "cost": 10000, "pnl": -200, "return": -0.02, "dividends": 1000, "fraction_cash": 0, "dividend_tax": 200}],
+    "unfilled": [],
+    "interest": 0
+   }
+  },
+  {
+   "id": "H1_orders_across_a_halt",
+   "why": "a buy sent the day before a halt dies on the first halted session, a sell waits and fills at the first open",
+   "input": {
+    "symbol": "SHA:600000",
+    "lot": 100,
+    "tick": 0.01,
+    "capital": 30000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": false,
+    "sessions": ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-06", "2024-06-07", "2024-06-11"],
+    "bars": {"2024-06-03": [10, 10, 10, 10, 1000000], "2024-06-04": [10, 10, 10, 10, 1000000], "2024-06-07": [8.0, 8.2, 7.9, 8.1, 1000000], "2024-06-11": [8.1, 8.1, 8.1, 8.1, 1000000]},
+    "actions": [],
+    "orders": [
+     {"id": "a", "decided_on": "2024-06-03", "side": "buy", "type": "market", "quantity": 1000, "level": null, "stop_pct": null},
+     {"id": "b", "decided_on": "2024-06-04", "side": "sell", "type": "market", "quantity": null, "level": null, "stop_pct": null},
+     {"id": "c", "decided_on": "2024-06-04", "side": "buy", "type": "market", "quantity": 500, "level": null, "stop_pct": null}
+    ]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2024-06-03", "shares": 0, "mark": 10, "cash": 30000, "receivable": 0, "total": 30000},
+     {"date": "2024-06-04", "shares": 1000, "mark": 10, "cash": 20000, "receivable": 0, "total": 30000},
+     {"date": "2024-06-05", "shares": 1000, "mark": 10, "cash": 20000, "receivable": 0, "total": 30000},
+     {"date": "2024-06-06", "shares": 1000, "mark": 10, "cash": 20000, "receivable": 0, "total": 30000},
+     {"date": "2024-06-07", "shares": 0, "mark": 8.1, "cash": 28000, "receivable": 0, "total": 28000},
+     {"date": "2024-06-11", "shares": 0, "mark": 8.1, "cash": 28000, "receivable": 0, "total": 28000}
+    ],
+    "fills": [
+     {"date": "2024-06-04", "order_id": "a", "side": "buy", "quantity": 1000, "price": 10, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2024-06-07", "order_id": "b", "side": "sell", "quantity": 1000, "price": 8, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"}
+    ],
+    "events": [],
+    "round_trips": [{"closed": "2024-06-07", "cost": 10000, "pnl": -2000, "return": -0.2, "dividends": 0, "fraction_cash": 0, "dividend_tax": 0}],
+    "unfilled": [{"order_id": "c", "date": "2024-06-05", "reason": "suspended"}],
+    "interest": 0
+   }
+  },
+  {
+   "id": "V1_reinvest",
+   "why": "reinvest_dividends: 200.00 becomes usable on the pay date and buys at the next open, 8.00 is carried",
+   "input": {
+    "symbol": "US:TEST",
+    "lot": 1,
+    "tick": 0.01,
+    "capital": 5000,
+    "fees": "none",
+    "slippage_pct": 0,
+    "cash_rate": 0,
+    "dividend_tax": "none",
+    "rights": "subscribe",
+    "reinvest_dividends": true,
+    "sessions": ["2025-06-02", "2025-06-03", "2025-06-04", "2025-06-05", "2025-06-06"],
+    "bars": {"2025-06-02": [50, 50, 50, 50, 1000000], "2025-06-03": [50, 50, 50, 50, 1000000], "2025-06-04": [48, 48, 48, 48, 1000000], "2025-06-05": [48, 48, 48, 48, 1000000], "2025-06-06": [48, 49, 48, 49, 1000000]},
+    "actions": [{"ex_date": "2025-06-04", "cash": 2.0, "share_ratio": 0, "rights_ratio": 0, "rights_price": 0, "pay_date": "2025-06-05"}],
+    "orders": [{"id": "a", "decided_on": "2025-06-02", "side": "buy", "type": "market", "quantity": 100, "level": null, "stop_pct": null}]
+   },
+   "expected": {
+    "equity": [
+     {"date": "2025-06-02", "shares": 0, "mark": 50, "cash": 5000, "receivable": 0, "total": 5000},
+     {"date": "2025-06-03", "shares": 100, "mark": 50, "cash": 0, "receivable": 0, "total": 5000},
+     {"date": "2025-06-04", "shares": 100, "mark": 48, "cash": 0, "receivable": 200, "total": 5000},
+     {"date": "2025-06-05", "shares": 100, "mark": 48, "cash": 200, "receivable": 0, "total": 5000},
+     {"date": "2025-06-06", "shares": 104, "mark": 49, "cash": 8, "receivable": 0, "total": 5104}
+    ],
+    "fills": [
+     {"date": "2025-06-03", "order_id": "a", "side": "buy", "quantity": 100, "price": 50, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "signal"},
+     {"date": "2025-06-06", "order_id": "reinvest", "side": "buy", "quantity": 4, "price": 48, "fees": 0, "dividend_tax": 0, "tax_lots": [], "stop_level": null, "reason": "reinvest"}
+    ],
+    "events": [
+     {"date": "2025-06-04", "ex_date": "2025-06-04", "price_factor": 0.96, "reference": 48, "mark": 48, "shares_before": 100, "shares_after": 100, "dividend": 200, "fraction_cash": 0, "due": "2025-06-05", "rights_offered": 0, "rights_taken": 0, "rights_paid": 0, "value_lost": 0, "stop_level": null, "orders": []}
+    ],
+    "round_trips": [],
+    "unfilled": [],
+    "interest": 0
+   }
+  }
+ ]
+}

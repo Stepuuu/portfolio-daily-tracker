@@ -69,7 +69,7 @@ export async function pollReflection(
   return {
     status: 'timeout', result: null, attempts: maxAttempts,
     // exact-ok: seconds of waiting, not a figure
-    message: t('等了约 {seconds} 秒解读还没有生成；稍后在历史记录里打开这次回测可以看到', { seconds: Math.round((interval * maxAttempts) / 1000) }),
+    message: t('等了约 {seconds} 秒解读还没有生成；稍后在“记录”里打开这次回测可以看到', { seconds: Math.round((interval * maxAttempts) / 1000) }),
   }
 }
 

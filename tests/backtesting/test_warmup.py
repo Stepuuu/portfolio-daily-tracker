@@ -8,6 +8,7 @@ import pytest
 
 from backtesting.engine import BacktestEngine
 from backtesting.strategies.base import Strategy
+from tests.fake_market import only_bars
 
 
 def bars(start, end):
@@ -46,7 +47,7 @@ class Probe(Strategy):
 
 def engine_with(provider, monkeypatch):
     engine = BacktestEngine(initial_cash=100_000)
-    monkeypatch.setattr(engine._loader, "get_daily", provider)
+    only_bars(monkeypatch, engine, provider)
     return engine
 
 
@@ -129,15 +130,15 @@ def test_dataframe_without_a_start_keeps_its_first_bars_as_warmup():
 def test_covered_window_without_cached_warmup_runs_offline_with_a_caveat(monkeypatch):
     engine = BacktestEngine(initial_cash=100_000)
     window = bars("2024-01-01", "2024-12-31")
-    engine._store.save_daily("600000", window, "qfq")
-    engine._store.record_coverage("600000", "qfq", "2024-01-01", "2024-12-31")
+    engine._store.save_daily("600000", window, "")
+    engine._store.record_coverage("600000", "", "2024-01-01", "2024-12-31")
     calls = []
 
     def provider_down(*args, **kwargs):
         calls.append(args)
         raise ConnectionError("provider down")
 
-    monkeypatch.setattr(engine._loader, "get_daily", provider_down)
+    only_bars(monkeypatch, engine, provider_down)
     engine.add_data("600000", "2024-01-01", "2024-12-31", warmup=60)
     engine.add_strategy(Probe)
     result = engine.run()
@@ -154,7 +155,7 @@ def test_cached_warmup_bars_are_used(monkeypatch):
     history = bars("2023-06-01", "2024-12-31")
     engine._store.save_daily("600000", history, "qfq")
     engine._store.record_coverage("600000", "qfq", "2023-06-01", "2024-12-31")
-    monkeypatch.setattr(engine._loader, "get_daily", lambda *a, **k: pytest.fail("no download expected"))
+    only_bars(monkeypatch, engine, lambda *a, **k: pytest.fail("no download expected"))
 
     engine.add_data("600000", "2024-01-01", "2024-12-31", warmup=60)
     engine.add_strategy(Probe)

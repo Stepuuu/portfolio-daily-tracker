@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import pytest
 
-from backtesting.data.loader import DataLoader
+from backtesting.data.loader import DataLoader, _Fetched
 from backtesting.data.repository import BarRepository
 from backtesting.data.store import DataStore
 
@@ -114,13 +114,14 @@ def test_a_retained_loader_does_not_serve_its_morning_frame_after_the_close(stor
     clock = Clock("2024-01-03 10:00")
     fetches = []
 
-    def provider(symbol, start_date, end_date, adjust):
+    def provider(symbol, start_date, end_date):
         fetches.append(clock.now)
         today = 11.0 if clock.now.hour < 15 else 15.0
-        return frame(["2024-01-02", "2024-01-03"], [10.0, today]).reset_index()
+        return _Fetched(frame(["2024-01-02", "2024-01-03"], [10.0, today]).reset_index(), "akshare.stock_zh_a_hist")
 
     loader = DataLoader(now=clock)
     monkeypatch.setattr(loader, "_fetch_routed", provider)
+    monkeypatch.setattr(loader, "get_actions", lambda *_: [])
     repo = BarRepository(store=store, loader=loader, now=clock)
 
     bars, cov = repo.load("600519", "2024-01-02", "2024-01-03")
@@ -130,7 +131,7 @@ def test_a_retained_loader_does_not_serve_its_morning_frame_after_the_close(stor
     bars, cov = repo.load("600519", "2024-01-02", "2024-01-03")
     assert bars["close"].tolist() == [10.0, 15.0]
     assert cov.complete is True and cov.provisional_last_bar is False
-    assert closes(store, "SHA:600519") == [10.0, 15.0]
+    assert closes(store, "SHA:600519", "") == [10.0, 15.0]
     assert len(fetches) == 2
 
 
@@ -138,20 +139,21 @@ def test_the_loader_keeps_no_frame_that_had_a_provisional_bar(monkeypatch):
     clock = Clock("2024-01-03 10:00")
     fetches = []
 
-    def provider(symbol, start_date, end_date, adjust):
+    def provider(symbol, start_date, end_date):
         fetches.append(clock.now)
-        return frame(["2024-01-02", "2024-01-03"], [10.0, 11.0]).reset_index()
+        return _Fetched(frame(["2024-01-02", "2024-01-03"], [10.0, 11.0]).reset_index(), "akshare.stock_zh_a_hist")
 
     loader = DataLoader(now=clock)
     monkeypatch.setattr(loader, "_fetch_routed", provider)
-    first = loader.get_daily("600519", "2024-01-02", "2024-01-03")
+    first = loader.get_daily("600519", "2024-01-02", "2024-01-03", "")
     assert first.attrs["fetched_at"].startswith("2024-01-03T10:00")
-    loader.get_daily("600519", "2024-01-02", "2024-01-03")
+    clock.now = shanghai("2024-01-03 10:03")       # an answer is used again for two minutes (bars, then their events)
+    loader.get_daily("600519", "2024-01-02", "2024-01-03", "")
     assert len(fetches) == 2                      # the morning frame was not kept
 
     clock.now = shanghai("2024-01-03 20:00")
-    loader.get_daily("600519", "2024-01-02", "2024-01-03")
-    again = loader.get_daily("600519", "2024-01-02", "2024-01-03")
+    loader.get_daily("600519", "2024-01-02", "2024-01-03", "")
+    again = loader.get_daily("600519", "2024-01-02", "2024-01-03", "")
     assert len(fetches) == 3                      # a final frame is kept ...
     assert again.attrs["fetched_at"].startswith("2024-01-03T20:00")    # ... with its fetch time
 
@@ -169,8 +171,8 @@ def test_the_repository_judges_a_frame_by_the_time_it_was_fetched(store):
     bars, cov = repo.load("600519", "2024-01-02", "2024-01-03")
 
     assert bars["close"].tolist() == [10.0]
-    assert closes(store, "SHA:600519") == [10.0]
-    assert spans(store, "SHA:600519") == [("2024-01-02", "2024-01-02")]
+    assert closes(store, "SHA:600519", "") == [10.0]
+    assert spans(store, "SHA:600519", "") == [("2024-01-02", "2024-01-02")]
     assert cov.complete is False and cov.dropped_provisional == ["2024-01-03"]
     assert cov.fetched_at.startswith("2024-01-03T10:00")
 
@@ -182,12 +184,12 @@ def test_the_repository_judges_a_frame_by_the_time_it_was_fetched(store):
 def old_morning_cache(store):
     """What an earlier version (or a CSV imported at 10:00) left: Jan 3's row written
     at 10:00 on Jan 3 with the morning close 11, and coverage through Jan 3."""
-    store.save_daily("SHA:600519", frame(["2024-01-02", "2024-01-03"], [10.0, 11.0]), "qfq")
+    store.save_daily("SHA:600519", frame(["2024-01-02", "2024-01-03"], [10.0, 11.0]), "")
     written = shanghai("2024-01-03 10:00").astimezone().strftime("%Y-%m-%d %H:%M:%S")
     with sqlite3.connect(store.db_path) as conn:
         conn.execute("UPDATE daily_bars SET created_at=? WHERE date='2024-01-03'", (written,))
         conn.execute("INSERT INTO bar_coverage (symbol, adjust, start_date, end_date, fetched_at) "
-                     "VALUES ('SHA:600519', 'qfq', '2024-01-02', '2024-01-03', '2024-01-03T10:00:00')")
+                     "VALUES ('SHA:600519', '', '2024-01-02', '2024-01-03', '2024-01-03T10:00:00')")
 
 
 def test_a_row_stored_while_provisional_is_downloaded_again_after_the_close(store):
@@ -200,7 +202,7 @@ def test_a_row_stored_while_provisional_is_downloaded_again_after_the_close(stor
     assert cov.complete is True and cov.cached is False and len(loader.calls) == 1
     # The morning row is not an anchor to compare the new download with.
     assert store.last_save.replaced is False
-    assert closes(store, "SHA:600519") == [10.0, 15.0]
+    assert closes(store, "SHA:600519", "") == [10.0, 15.0]
 
     bars, cov = repo.load("600519", "2024-01-02", "2024-01-03")
     assert bars["close"].tolist() == [10.0, 15.0] and cov.cached is True and len(loader.calls) == 1
@@ -225,7 +227,7 @@ def test_a_provisional_row_the_new_download_lacks_is_removed(store):
 
     bars, cov = repo.load("600519", "2024-01-02", "2024-01-03")
     assert bars["close"].tolist() == [10.0]
-    assert closes(store, "SHA:600519") == [10.0]
+    assert closes(store, "SHA:600519", "") == [10.0]
 
 
 def test_a_record_with_nothing_final_does_not_leave_an_earlier_report(store):

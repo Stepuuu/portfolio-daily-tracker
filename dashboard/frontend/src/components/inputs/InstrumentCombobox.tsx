@@ -12,6 +12,9 @@
 // takes only a complete EXCH:CODE that is one listing, Esc cancels that, and leaving the field never
 // guesses: only a complete EXCH:CODE that is one usable listing among the field's own (filtered) rows is
 // taken, and only where the caller allows it (`resolveOnBlur`).
+//
+// Typing replaces the stock that is there: the text is selected when the field gets the focus (useSelectOnFocus), and when a pick or
+// the page puts another one into a field that has it.
 import {
   useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type ReactNode, type Ref,
@@ -26,7 +29,9 @@ import {
 import { useAppMode } from '@/components/shell/useAppMode'
 import { rememberInstrument } from '@/services/instruments'
 import { pickerNotices } from './pickerNotices'
+import { selectAll, useSelectOnFocus } from './useSelectOnFocus'
 import { clearInstrumentCache, searchOnce, useInstrumentSearch } from './useInstrumentSearch'
+import type { SearchPlace } from '@/services/instruments'
 import { t } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
 
@@ -60,6 +65,8 @@ export interface InstrumentComboboxProps {
   listMinWidth?: number
   /** Which edge of the field the list lines up with. */
   align?: 'start' | 'end'
+  /** Where the pick is used (services/instruments.ts). */
+  place?: SearchPlace
 }
 
 /** Exchanges picked for letter symbols during this page's life (symbol → ticker). */
@@ -114,7 +121,7 @@ function OptionRow({
 export function InstrumentCombobox({
   value, onValueChange, onPick, filter, resolveOnBlur = false, pickFirstOnEnter = false, onEscape, inputRef,
   id, placeholder, disabled, invalid, autoFocus, ariaLabel, size = 'md', prefix, suffix, className, listMinWidth = 0,
-  align = 'start',
+  align = 'start', place,
 }: InstrumentComboboxProps) {
   const baseId = useId()
   const listId = `${baseId}-list`
@@ -130,16 +137,19 @@ export function InstrumentCombobox({
   const [highlight, setHighlight] = useState<{ rows: string; key: string } | null>(null)
   const [placement, setPlacement] = useState<Placement | null>(null)
   const picked = useRef<string | null>(null)
+  /** The text as it was typed; null after a pick. Any other text came from the page. */
+  const typed = useRef<string | null>(value)
+  const whole = useSelectOnFocus()
   const latestValue = useRef(value)
   latestValue.current = value
   const { readOnlyReason } = useAppMode()
 
   const query = focused && !composing ? normalizeQuery(value) : null
-  const search = useInstrumentSearch(query)
+  const search = useInstrumentSearch(query, place)
   const results = applyChosenExchanges(search.error ? inferredResults(value) : search.data?.results ?? [], chosenExchanges)
-  const items = arrangeResults(results, filter)
-  const options = optionsOf(items)
   const shownQuery = search.query ?? ''
+  const items = arrangeResults(results, filter, !shownQuery)
+  const options = optionsOf(items)
   // The list on screen answers what is in the field now (not the previous text, still shown while typing).
   const fresh = search.query !== null && search.query === normalizeQuery(value) && !search.loading
   /** Which answer the rows on screen are: a highlight made on other rows is not carried over. */
@@ -187,6 +197,12 @@ export function InstrumentCombobox({
     }
   }, [open, align, listMinWidth])
 
+  useLayoutEffect(() => {
+    if (typed.current === value) return
+    typed.current = value
+    if (document.activeElement === input.current) selectAll(input.current)
+  })
+
   const choose = (result: InstrumentResult) => {
     if (!result.ticker || !result.supported) return
     let chosen = result
@@ -207,6 +223,7 @@ export function InstrumentCombobox({
     }
     pendingEnter.current = null
     picked.current = chosen.ticker
+    typed.current = null
     setOpen(false)
     setHighlight(null)
     onPick(chosen)
@@ -232,7 +249,7 @@ export function InstrumentCombobox({
       else normalise()
       return
     }
-    searchOnce(normalizeQuery(text)).then((data) => {
+    searchOnce(normalizeQuery(text), place).then((data) => {
       if (latestValue.current !== text) return
       const found = typedChoice(text, rowsOf(data.results))
       if (found) choose(found)
@@ -322,7 +339,6 @@ export function InstrumentCombobox({
       onMouseDown={(event) => event.preventDefault()}
       className="z-50 flex animate-pop-in flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg shadow-overlay motion-reduce:animate-none"
     >
-      {!shownQuery && options.length > 0 && <p className="px-3 pb-1 pt-2 text-caption text-fg-3">{t('持仓和自选')}</p>}
       {search.error && (
         <p className="px-3 pt-2 text-caption text-warn">{tx('搜索暂时不可用：{error}{countPart}', { error: search.error, countPart: results.length ? t('；按代码规则列出') : '' })}</p>
       )}
@@ -392,6 +408,7 @@ export function InstrumentCombobox({
         spellCheck={false}
         enterKeyHint="search"
         onChange={(event) => {
+          typed.current = event.target.value
           onValueChange(event.target.value)
           if (!focused) setFocused(true)
           if (!composingRef.current) {
@@ -409,15 +426,19 @@ export function InstrumentCombobox({
           setOpen(true)
           setHighlight(null)
         }}
-        onFocus={() => {
+        onMouseDown={whole.onMouseDown}
+        onFocus={(event) => {
+          whole.onFocus(event)
           setFocused(true)
           if (!value.trim()) setOpen(true)
         }}
-        onClick={() => {
+        onClick={(event) => {
+          whole.onClick(event)
           if (!focused) setFocused(true)
           if (!open && value !== picked.current) setOpen(true)
         }}
         onBlur={(event) => {
+          whole.onBlur(event)
           if (list.current?.contains(event.relatedTarget as Node | null)) return
           setFocused(false)
           setOpen(false)

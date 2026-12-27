@@ -79,7 +79,7 @@ def test_sharpe_and_sortino_are_omitted_below_60_daily_returns():
 def test_volatility_is_the_daily_standard_deviation_times_sqrt_252():
     returns = [0.012, -0.010] * 40
     stats = stats_for_returns(returns)
-    assert stats.volatility == pytest.approx(np.std(returns) * math.sqrt(252), rel=1e-9)
+    assert stats.volatility == pytest.approx(np.std(returns, ddof=1) * math.sqrt(252), rel=1e-9)
 
 
 def test_cagr_uses_calendar_days():

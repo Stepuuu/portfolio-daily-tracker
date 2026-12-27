@@ -1,0 +1,77 @@
+{
+  "version": "2026-12-25.1",
+  "about": "Codes that tell an instrument's class where the code itself does not, from the exchanges' own lists; read by market_rules.py. A code is written alone or as first-last. as_of: the day of the list; an instrument listed later is in no list until this file is renewed (InstrumentFacts can state its class). What each class means, and since when, stands in market_rules.py.",
+  "lists": [
+    {"class": "fund20", "exchange": "SSE", "as_of": "2026-12-25",
+     "source": "Funds that hold only STAR market shares; 20 % by article 6.6 of the trading rules. Shanghai Stock Exchange, Guide No. 4 on securities trading, allocation of code segments, third revision of 2026 (2026-08-31): https://www.sse.com.cn/lawandrules/guide/stock/jyglywznylc/zn/c/c_20260831_10830435.shtml. The segments hold exactly the 128 funds of this class in the fund list of the Shanghai Stock Exchange (https://www.sse.com.cn/assortment/fund/list/).",
+     "codes": ["587500-587999", "588000-588299", "588700-588999", "589000-589999"]},
+    {"class": "fund20", "exchange": "SSE", "as_of": "2026-12-25",
+     "source": "The segments 587000-587499 and 588300-588699 also allow funds with other shares, so these stand one by one: every fund listed there on this day follows an index of STAR market or of STAR market and ChiNext shares only (index names in the fund list of the Shanghai Stock Exchange (https://www.sse.com.cn/assortment/fund/list/)), 20 % by article 6.6. A later fund of these segments needs a look.",
+     "codes": [
+       "588300", "588310", "588320", "588330", "588350", "588360", "588370", "588380", "588390", "588400", "588410", "588420", "588430", "588450",
+       "588460", "588470", "588480", "588490", "588500", "588510", "588520", "588530", "588550", "588560", "588660", "588670", "588680", "588690"
+     ]},
+    {"class": "fund20", "exchange": "SZSE", "as_of": "2026-12-25",
+     "source": "Shenzhen Stock Exchange, list of the funds with a 20 % price limit, published under article 3.3.13 of its trading rules: https://www.szse.cn/market/product/list/all/index.html (second table).",
+     "codes": [
+       "158011", "158022", "158025", "158031", "158040", "158041", "158049", "158050", "158052", "158053", "158055", "158056", "158057", "158058",
+       "158059", "158060", "158061", "158062", "158063", "158067", "158072", "158078", "158079", "158081", "158082", "158088", "158091", "158109",
+       "159009", "159012", "159022", "159069", "159076", "159107", "159122", "159139", "159140", "159141", "159142", "159149", "159187", "159190",
+       "159205", "159242", "159243", "159246", "159247", "159256", "159261", "159270", "159279", "159287", "159288", "159289", "159290", "159291",
+       "159292", "159293", "159295", "159298", "159363", "159367", "159368", "159369", "159370", "159371", "159372", "159373", "159375", "159377",
+       "159381", "159382", "159383", "159387", "159388", "159541", "159563", "159571", "159572", "159573", "159575", "159597", "159603", "159675",
+       "159676", "159681", "159682", "159773", "159777", "159780", "159781", "159782", "159783", "159804", "159808", "159810", "159814", "159821",
+       "159836", "159908", "159915", "159948", "159949", "159952", "159956", "159957", "159958", "159964", "159966", "159967", "159971", "159977",
+       "159991", "160143", "160223", "160325", "160529", "160637", "160926", "161040", "161914", "162720", "166027"
+     ]},
+    {"class": "debt_or_gold", "exchange": "SSE", "as_of": "2026-12-25",
+     "source": "Bond funds and exchange-traded money market funds (511, 551), gold (518): article 3.1.5 of the trading rules. Shanghai Stock Exchange, Guide No. 4 on securities trading, allocation of code segments, third revision of 2026 (2026-08-31): https://www.sse.com.cn/lawandrules/guide/stock/jyglywznylc/zn/c/c_20260831_10830435.shtml. The same funds as in these classes of the fund list of the Shanghai Stock Exchange (https://www.sse.com.cn/assortment/fund/list/).",
+     "codes": ["511000-511999", "551000-551999", "518000-518999"]},
+    {"class": "cross_border", "exchange": "SSE", "as_of": "2026-12-25",
+     "source": "Funds of foreign and Hong Kong shares: Shanghai Stock Exchange, Guide No. 4 on securities trading, allocation of code segments, third revision of 2026 (2026-08-31): https://www.sse.com.cn/lawandrules/guide/stock/jyglywznylc/zn/c/c_20260831_10830435.shtml. 510900 stands in a segment of domestic funds and is named in the exchange's notice of 2015-01-09. The same funds as in this class of the fund list of the Shanghai Stock Exchange (https://www.sse.com.cn/assortment/fund/list/).",
+     "codes": ["510900", "513000-513999", "520500-520999", "526000-526999"]},
+    {"class": "debt_or_gold", "exchange": "SZSE", "as_of": "2026-12-25",
+     "source": "Shenzhen Stock Exchange, fund list, table of the funds with same-day resale: https://fund.szse.cn/marketdata/fundslist/index.html (third table); bond, money market and gold funds of it.",
+     "codes": [
+       "159001", "159003", "159005", "159110", "159111", "159112", "159113", "159115", "159116", "159200", "159395", "159396", "159397", "159398",
+       "159400", "159600", "159649", "159650", "159651", "159700", "159816", "159972", "159812", "159830", "159831", "159834", "159934", "159937"
+     ]},
+    {"class": "commodity_futures", "exchange": "SZSE", "as_of": "2026-12-25",
+     "source": "Shenzhen Stock Exchange, fund list, table of the funds with same-day resale: https://fund.szse.cn/marketdata/fundslist/index.html (third table); the three funds of commodity futures.",
+     "codes": ["159980", "159981", "159985"]},
+    {"class": "cross_border", "exchange": "SZSE", "as_of": "2026-12-25",
+     "source": "Shenzhen Stock Exchange, fund list, table of the funds with same-day resale: https://fund.szse.cn/marketdata/fundslist/index.html (third table); all others: funds of foreign and Hong Kong shares, listed open-end funds that invest abroad.",
+     "codes": [
+       "158000", "158003", "158039", "158042", "159010", "159015", "159028", "159040", "159047", "159089", "159091", "159100", "159101", "159102",
+       "159105", "159109", "159117", "159118", "159120", "159121", "159125", "159126", "159127", "159128", "159130", "159131", "159132", "159135",
+       "159137", "159143", "159152", "159167", "159169", "159170", "159179", "159185", "159186", "159191", "159196", "159198", "159202", "159210",
+       "159217", "159220", "159237", "159239", "159245", "159251", "159262", "159265", "159266", "159268", "159269", "159271", "159277", "159280",
+       "159281", "159285", "159286", "159297", "159302", "159303", "159312", "159316", "159318", "159323", "159329", "159331", "159333", "159365",
+       "159366", "159501", "159502", "159506", "159509", "159513", "159518", "159519", "159529", "159545", "159557", "159561", "159567", "159568",
+       "159569", "159570", "159577", "159605", "159607", "159612", "159615", "159632", "159636", "159655", "159659", "159660", "159687", "159688",
+       "159691", "159696", "159699", "159711", "159712", "159718", "159726", "159735", "159740", "159741", "159742", "159747", "159750", "159751",
+       "159776", "159788", "159792", "159822", "159850", "159866", "159892", "159920", "159941", "159954", "159960", "160125", "160140", "160216",
+       "160322", "160416", "160644", "160717", "160719", "160723", "160924", "161116", "161124", "161125", "161126", "161127", "161128", "161129",
+       "161130", "161815", "161831", "162411", "162415", "162719", "163208", "164701", "164705", "164824", "164906", "165513"
+     ]},
+    {"class": "hk_etf", "exchange": "HKEX", "as_of": "2026-12-28",
+     "source": "HKEX Stock Code Allocation Plan of 2026-03-12, exchange traded funds and leveraged and inverse products: https://www.hkex.com.hk/-/media/HKEX-Market/Products/Securities/Stock-Code-Allocation-Plan/scap.pdf. All 466 exchange traded products of HKEX's list of securities are in these segments and no other security is.",
+     "codes": [
+       "02800-02849", "03000-03199", "03400-03599", "07200-07399", "07500-07599", "07700-07799", "09000-09599", "09700-09849", "41500-41599", "82800-82849", "83000-83199", "83400-83599", "87200-87399", "87500-87599",
+       "87700-87799"
+     ]},
+    {"class": "hk_reit", "exchange": "HKEX", "as_of": "2026-12-28",
+     "source": "The real estate investment trusts of HKEX's list of securities: https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx.",
+     "codes": [
+       "00405", "00435", "00778", "00808", "00823", "01426", "01503", "01881", "02191", "02778", "87001"
+     ]},
+    {"class": "hk_part_b", "exchange": "HKEX", "as_of": "2026-12-28",
+     "source": "HKEX's list of securities, column Spread Table, 3 = Part B: the funds of bonds and money market paper that trade in steps of 0.05 at every price: https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx. They are in the segments of hk_etf too.",
+     "codes": [
+       "02817", "02819", "02821", "03001", "03053", "03071", "03077", "03096", "03122", "03137", "03146", "03152", "03161", "03192",
+       "03196", "03199", "03420", "03421", "03461", "03471", "03472", "03480", "03551", "09001", "09011", "09077", "09078", "09096",
+       "09146", "09177", "09196", "09446", "09472", "09480", "09817", "41551", "82817", "83001", "83053", "83122", "83146", "83161",
+       "83192", "83196", "83199", "83420", "83461", "83551"
+     ]}
+  ]
+}

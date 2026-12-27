@@ -6,8 +6,11 @@ import type { InstrumentSearch } from '@/lib/instrument'
 
 export type { InstrumentKind, InstrumentResult, InstrumentSearch } from '@/lib/instrument'
 
-export async function searchInstruments(q: string, limit = 10, signal?: AbortSignal): Promise<InstrumentSearch> {
-  return (await api.get<InstrumentSearch>('/instruments/search', { params: { q, limit }, signal })).data
+/** `place`: where the pick is used. For a backtest the stored stocks come first, by the names the program shows, under the codes it stores them by. */
+export type SearchPlace = 'backtest'
+
+export async function searchInstruments(q: string, limit = 10, signal?: AbortSignal, place?: SearchPlace): Promise<InstrumentSearch> {
+  return (await api.get<InstrumentSearch>('/instruments/search', { params: { q, limit, place }, signal })).data
 }
 
 /** Remember which exchange a letter symbol means (`symbol`), or a display name for a ticker (`name`). */

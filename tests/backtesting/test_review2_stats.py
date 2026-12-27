@@ -5,6 +5,7 @@ import json
 import pandas as pd
 import pytest
 
+from backtesting.analyzer import measures
 from backtesting.analyzer.stats import BacktestStats
 from backtesting.strategies.base import Trade
 
@@ -34,7 +35,7 @@ def test_constant_positive_returns_leave_sharpe_and_sortino_undefined():
     assert payload["sharpe_ratio"] is None and payload["sortino_ratio"] is None
     assert "标准差为 0" in payload["undefined"]["sharpe_ratio"]
     assert "下行偏差为 0" in payload["undefined"]["sortino_ratio"]
-    assert payload["calmar_ratio"] is None and "回撤" in payload["undefined"]["calmar_ratio"]
+    assert payload["calmar_ratio"] is None and "回撤" in stats([100 * 1.001 ** k for k in range(361)]).to_dict()["undefined"]["calmar_ratio"]
     json.dumps(payload, allow_nan=False)
 
 
@@ -45,12 +46,24 @@ def test_too_few_returns_is_explained_differently_from_a_zero_denominator():
 
 
 def test_defined_ratios_are_still_reported():
-    s = stats([100, 101, 99, 102, 100, 103] * 11, benchmark=[10.0, 11.0])
+    s = stats([100, 101, 99, 102, 100, 103] * 61, benchmark=[10.0, 11.0])
     payload = s.to_dict()
     for key in ("sharpe_ratio", "sortino_ratio", "calmar_ratio", "volatility", "annualized_return",
                 "benchmark_return", "alpha"):
         assert payload[key] is not None, key
     assert "sharpe_ratio" not in payload["undefined"]
+
+
+@pytest.mark.parametrize("days, told", [(1, False), (36, False), (153, False), (359, False), (360, True), (365, True)])
+def test_a_rate_per_year_needs_a_year(days, told):
+    """2024-09-02 to 10-08 was +37 % a year for a method and +931 % for the index: a part of a year made into a whole one says nothing."""
+    values = [100, 95, *[100 + at * 0.1 for at in range(days - 1)]]
+    line = [(pd.Timestamp("2024-01-01") + pd.Timedelta(days=at), value, value, 0.0) for at, value in enumerate(values)]
+    payload = BacktestStats(equity_curve=line, trades=[], initial_cash=100.0).to_dict()
+    for key in ("annualized_return", "calmar_ratio"):
+        assert (payload[key] is not None) is told, key
+        assert told or payload["undefined"][key] == measures.TOO_SHORT
+    assert (measures.annualized(0.1, "2024-01-01", (pd.Timestamp("2024-01-01") + pd.Timedelta(days=days)).strftime("%Y-%m-%d")) is not None) is told
 
 
 def test_trade_ratios_without_a_denominator_are_undefined():

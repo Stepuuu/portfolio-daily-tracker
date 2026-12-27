@@ -87,5 +87,5 @@ test('nginx lets through every upload the backend accepts', () => {
   const pictures = constant('chat.py', 'MAX_IMAGES') * constant('chat.py', 'MAX_IMAGE_BYTES');
   const overhead = 1024 * 1024;    // the form around the files
   assert.ok(pictures >= 80 * 1024 * 1024 && limit > pictures + overhead, 'the pictures of one chat message');
-  assert.ok(limit > constant('backtest.py', 'MAX_CSV_BYTES') + overhead, 'a file of daily bars');
+  assert.ok(limit > constant('backtest_data.py', 'MAX_CSV_BYTES') + overhead, 'a file of daily bars');
 });

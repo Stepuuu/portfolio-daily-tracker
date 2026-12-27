@@ -29,6 +29,12 @@ class SmaCrossStrategy(Strategy):
         self._prev_fast = None
         self._prev_slow = None
 
+    def on_corporate_action(self, event, price_factor):
+        # 除权除息后, 昨天的两条均线换算到今天的价格 (两条一起换算, 交叉的判断不变).
+        if self._prev_fast is not None:
+            self._prev_fast *= price_factor
+            self._prev_slow *= price_factor
+
     def on_bar(self):
         fast_period = self.parameters["fast_period"]
         slow_period = self.parameters["slow_period"]

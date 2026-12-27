@@ -13,11 +13,16 @@ import imports from './imports'
 import review from './review'
 import settings from './settings'
 import backtest from './backtest'
+import backtestRun from './backtestRun'
+import backtestWrite from './backtestWrite'
+import backtestData from './backtestData'
+import backtestRecords from './backtestRecords'
 import lab from './lab'
 import reports from './reports'
 import assistant from './assistant'
 
 export default {
   ...common, ...shell, ...today, ...market, ...alerts, ...plans, ...trades, ...ledger, ...setup, ...performance, ...imports,
-  ...review, ...settings, ...backtest, ...lab, ...reports, ...assistant,
+  ...review, ...settings, ...backtest, ...backtestRun, ...backtestWrite, ...backtestData, ...backtestRecords,
+  ...lab, ...reports, ...assistant,
 } as Record<string, string>

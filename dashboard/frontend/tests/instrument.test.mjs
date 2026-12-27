@@ -144,6 +144,17 @@ test('the list keeps the backend order, applies the filter, drops repeats and he
   assert.deepEqual(optionsOf(held).map((item) => item.ticker), ['SHA:600519']);
 });
 
+test('the list of an empty field says what its stocks are: stored prices are no holdings', () => {
+  const said = (rows, own = true) => arrangeResults(rows, undefined, own).map((item) => (item.type === 'heading' ? `# ${item.text}` : item.result.ticker));
+  const stored = result('SHA:600519', { matched_by: 'stored' });
+  const held = result('HKG:00700', { matched_by: 'holdings', in_holdings: true });
+  const watched = result('SHE:000001', { matched_by: 'watchlist' });
+  assert.deepEqual(said([stored]), ['# 存过行情的股票', 'SHA:600519']);
+  assert.deepEqual(said([held, watched]), ['# 持仓和自选', 'HKG:00700', 'SHE:000001']);
+  assert.deepEqual(said([stored, held, watched]), ['# 存过行情的股票', 'SHA:600519', '# 持仓和自选', 'HKG:00700', 'SHE:000001']);
+  assert.deepEqual(said([stored, held], false), ['SHA:600519', 'HKG:00700'], 'what was typed needs no heading');
+});
+
 test('arrow keys wrap around the options; Home and End jump', () => {
   assert.equal(moveActive(3, -1, 'ArrowDown'), 0);
   assert.equal(moveActive(3, 2, 'ArrowDown'), 0);

@@ -29,7 +29,7 @@ MAX_INDICATOR_NAMES = 12
 ADJUST_NOTES = {
     'qfq': '前复权(qfq)：历史价格按分红送转向最新价对齐，早期价格不等于当时的真实成交价；'
            '最新一根收盘价与未复权实时价在没有除权时相同。',
-    'yahoo_auto_adjust': '雅虎财经已按拆股和分红调整的价格，历史价格不等于当时的真实成交价。',
+    'none': '不复权(none)：当时的真实成交价，分红和拆合股这次没有取到；除权那天会跳空，不要用它计算跨过除权日的涨跌。',
 }
 
 PRICE = '价格（前复权，与K线同币种）'
@@ -219,7 +219,8 @@ async def get_indicators(ticker: str, names: Any = None, days: Any = 5) -> Dict[
     tail = frame.index[-count:]
     names_out = list(columns)
     rows = [[str(date)] + [num(columns[column].get(date)) for column in names_out] for date in tail]
-    notes = ['指标基于前复权日线计算；价格类指标与未复权的实时价并不总是同一口径，不要直接相减。',
+    notes = ['指标基于前复权日线计算；价格类指标与未复权的实时价并不总是同一口径，不要直接相减。' if result.adjust != 'none' else
+             '指标基于不复权日线计算：除权那天的跳空会让均线、MACD 等失真。',
              '空值(null)表示历史数据不足以计算该指标，不是 0。']
     notes.extend(session_notes + list(getattr(result, 'notes', []) or []))
     if clamped:
@@ -291,8 +292,9 @@ def market_tools(runtime):
     price = Tool(
         name='get_price_history',
         description=('查询一只A股/场内ETF/港股/美股最近的日K线（开高低收、成交量），最多 250 个交易日。价格币种和成交量单位见结果的 currency 和 units'
-                     '（ETF 成交量为份，其余为股）。数据来源和复权方式按品种实际使用的接口如实标注在 source、provider、adjust 里：'
-                     'A股、ETF、港股来自东方财富日线（通过 akshare，前复权 qfq），美股来自雅虎财经（已按拆股分红调整）。'
+                     '（ETF 成交量为份，其余为股）。数据来源和复权方式如实标注在 source、provider、adjust 里：'
+                     'A股、ETF、港股的成交价来自腾讯财经，美股来自雅虎财经；前复权(qfq)由本机用成交价和分红、拆合股算出，'
+                     '分红没有取到时 adjust 为 none（不复权）。'
                      '最后一根可能是该交易所当日盘中未收盘的数据（会按该交易所的交易时段标记 last_bar_provisional），可能晚于实时行情。'
                      '结果带 coverage（实际起止日期、条数、是否完整）。要谈论价格走势、区间涨跌、最高最低价时必须先调用本工具，'
                      '不得凭记忆编造价格；回答时必须引用结果里的 source 和 data_date。失败时返回 error，此时要如实告诉用户查不到。'),
@@ -301,7 +303,7 @@ def market_tools(runtime):
         function=get_price_history)
     indicators = Tool(
         name='get_indicators',
-        description=('计算一只A股/ETF/港股/美股的技术指标（均线、MACD、RSI、KDJ、布林带、ATR 等），基于前复权（美股为雅虎调整价）日线在本机计算，'
+        description=('计算一只A股/ETF/港股/美股的技术指标（均线、MACD、RSI、KDJ、布林带、ATR 等），基于前复权日线在本机计算，'
                      '最后一根可能是当日盘中未收盘的数据（last_bar_provisional=true 时）。返回最近 days 个交易日的指标值（null 表示历史不足）。'
                      '只能使用固定名单内的指标名：' + ', '.join(INDICATOR_NAMES) + '。'
                      '指标是前复权口径，不要与未复权实时价直接比较。引用时必须写明 source 和 data_date，'

@@ -26,12 +26,12 @@ LOG_FUNCTIONS = {'print', 'log_failure', 'log'}
 # The application's own error classes: every message is the application's text (Chinese for people, or a
 # fixed English sentence of the code), never an upstream library's. A class defined in the application.
 APP_ERRORS = {
-    'AlertRuleError', 'ApplyFailed', 'BarError', 'BriefError', 'Conflict', 'CsvRefused', 'DataQualityError',
-    'DeskStoreError', 'FeeInputError',
+    'ActionsUnavailable', 'AlertRuleError', 'ApplyFailed', 'BarError', 'BriefError', 'Conflict', 'CsvRefused', 'DataQualityError',
+    'DayError', 'DeskStoreError', 'FeeInputError',
     'ImportFailure', 'IndexFetchError', 'InputUnavailable', 'InstrumentError', 'InvalidProposal', 'LedgerBusy',
-    'LedgerDamaged', 'LedgerError', 'LedgerUnavailable', 'LegacyError', 'LegacyStale', 'LockUnavailable',
+    'LedgerDamaged', 'LedgerError', 'LedgerUnavailable', 'LegacyError', 'LegacyStale', 'LibraryError', 'LineError', 'LockUnavailable',
     'MarketUnavailable', 'MemoryWriteRefused', 'NotFound', 'PlanConflict', 'PlanError', 'PlanNotFound',
-    'ProfileError', 'ProposalError', 'QuoteRequestError', 'RecordsUnreadable', 'RuleConflict', 'RuleNotFound', 'RunRefused',
+    'ProfileError', 'ProposalError', 'QuoteRequestError', 'RecordsUnreadable', 'Refused', 'RuleConflict', 'RuleNotFound', 'RunRefused',
     'SetupError', 'StaleProposal', 'SymbolError', 'ToolArgumentError', 'ToolRequestError', 'WatchlistConflict',
     'WatchlistError',
     'WatchlistNotFound',
@@ -85,11 +85,6 @@ ALLOWED = {
         'decimal / _unit_value: the cell parsers, as above',
     ('dashboard/core/importers/transactions.py', "return msg('{name}（{label}）：{problem}', name=name, label=label, problem=exc)"):
         'importers.values.bounded: the cell parser, as above',
-    # -- the person's own code (custom strategies, off unless TRACKER_ALLOW_CUSTOM_STRATEGIES=1) --
-    ('dashboard/backend/api/backtest.py', 'raise HTTPException(status_code=400, detail=f"Python 语法错误: {e}")'):
-        "the compiler's message about the strategy file the person uploaded: the line to fix in their own code",
-    ('dashboard/backend/api/backtest.py', 'raise HTTPException(status_code=400, detail=f"策略加载失败: {e}")'):
-        "what importing the person's own uploaded strategy raised: about their code, which they must fix",
     # -- kept inside the process --
     ('dashboard/core/lab_compute.py',
      'output = {"error": classify(exc), "diagnostic": f"{type(exc).__name__}: {str(exc)[:1000]}"}'):

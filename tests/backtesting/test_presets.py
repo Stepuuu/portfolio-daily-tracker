@@ -252,7 +252,7 @@ def test_stop_target_with_everything_off_just_holds():
 def test_stop_target_enters_on_the_first_bar_on_or_after_the_date():
     df = frame([(100 + i,) * 4 for i in range(12)])
     result = run_preset(df, "stop_target", {"entry_date": "2024-01-06"}, warmup=2)      # a Saturday
-    assert buys(result) == [(day(5), 105.0)]
+    assert buys(result) == [(day(4), 104.0)]                                            # Monday's open
 
 
 # ------------------------------------------------------------------ #

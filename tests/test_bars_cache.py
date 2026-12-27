@@ -421,7 +421,7 @@ def test_the_app_keeps_the_loader_s_bars():
     try:
         source = get_bar_source()
         assert isinstance(source, CachedBarSource) and isinstance(source._source, LoaderBarSource)
-        assert get_bar_source() is source and 'stock_hk_hist' in source.source_label('HKG:700')
+        assert get_bar_source() is source and '腾讯财经' in source.source_label('HKG:700')
     finally:
         set_bar_source(None)
 

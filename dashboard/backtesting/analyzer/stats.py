@@ -4,10 +4,13 @@
 
 指标计算:
   收益类:   总收益率、年化收益 (按日历天数)、基准收益、Alpha
-  风险类:   最大回撤、波动率 (日收益标准差 x sqrt(252))、VaR、下行偏差
-  效率类:   夏普比率、索提诺比率 (至少 60 个日收益才计算)、卡玛比率
+  风险类:   最大回撤、波动率 (日收益样本标准差 x sqrt(252))、VaR、下行偏差
+  效率类:   夏普比率、索提诺比率 (至少 60 个日收益才计算; 无风险收益由调用方按日给出, 不给则年化 3%)、卡玛比率
   交易类:   按"回合"统计 (空仓 -> 持仓 -> 空仓, 分批成交合并): 交易次数、胜率、
-            盈亏比 (平均盈利/平均亏损)、利润因子 (总盈利/总亏损)、持仓天数
+            盈亏比 (平均盈利/平均亏损)、利润因子 (总盈利/总亏损)、持仓天数;
+            送转、拆合股和分红按事件计入回合 (round_trips 的 events)
+
+结果页用的逐笔交易、同仓位对照、年度表、回撤表等在 trades.py 和 measures.py.
 
 分母为 0 或样本为空的指标没有定义 (例如净值每天涨 1% 时夏普比率的分母为 0):
 记入 ``undefined`` (指标名 -> 原因), ``to_dict()`` 输出 None, 绝不输出 0.
@@ -15,9 +18,10 @@
 import math
 import numpy as np
 import pandas as pd
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any, Dict, List, Mapping, Sequence, Tuple, Optional
 from dataclasses import dataclass, field
 from collections import defaultdict
+from backtesting.analyzer.measures import TOO_SHORT, YEAR_FROM
 from core.texts import msg
 
 # 无风险利率 (年化3%, 日化); 夏普与索提诺共用
@@ -31,8 +35,10 @@ BREAKEVEN_EPSILON = 0.005
 
 ANNUALIZATION_NOTE = (
     "CAGR = (final value / initial cash)^(365.25 / calendar days) - 1 over the measured dates; "
-    "volatility = standard deviation of daily returns x sqrt(252); Sharpe and Sortino use a 3% "
-    "risk-free rate and are omitted (null) below 60 daily returns or when their denominator is zero"
+    "volatility = sample standard deviation of daily returns x sqrt(252); Sharpe and Sortino use the "
+    "daily return of the whole account less the risk-free rate of the currency on that day (3% a year "
+    "where no rate is given), and are omitted (null) below 60 daily returns or when their denominator is "
+    "zero"
 )
 UNDEFINED_NOTE = (
     "a statistic whose denominator is zero or whose sample is empty (no variation, no downside, no "
@@ -60,13 +66,48 @@ def _is_end_mark(trade) -> bool:
     return getattr(trade, "reason", "") == "end_mark" or getattr(trade, "order_id", "") == "FORCE_CLOSE"
 
 
-def round_trips(trades) -> List[Dict[str, Any]]:
+def _in_order(trades, events: Sequence[Mapping[str, Any]]) -> List[Tuple[bool, Any]]:
+    """(is a fill, row): events before the fills of their day, everything else in the order it came."""
+    if not events:
+        return [(True, trade) for trade in trades]
+    rows = [(_day(event["date"]) or "", 0, at, event) for at, event in enumerate(events)]
+    rows += [(_day(trade.timestamp) or "", 1, at, trade) for at, trade in enumerate(trades)]
+    return [(kind == 1, row) for _, kind, _, row in sorted(rows, key=lambda item: item[:3])]
+
+
+def _book_event(trip: Dict[str, Any], event: Mapping[str, Any]) -> None:
+    """A corporate action while the position is open: other shares, and cash that is part of its profit. The rights paid
+    for are in the cost already when the engine works out Trade.pnl, so only the money paid grows here."""
+    before = float(event["shares_before"])
+    if before:
+        trip["max_quantity"] *= float(event["shares_after"]) / before
+    trip["adjusted_price"] *= float(event["price_factor"])
+    cash = float(event["dividend"]) + float(event["fraction_cash"])
+    trip["dividends"] += cash
+    trip["tax"] += float(event.get("tax") or 0.0)
+    trip["pnl"] += cash - float(event.get("tax") or 0.0)
+    trip["buy_cost"] += float(event["rights_paid"])
+
+
+def round_trips(trades, events: Sequence[Mapping[str, Any]] = ()) -> List[Dict[str, Any]]:
     """Group fills into round trips: per symbol, from flat to a position and back
-    to flat. A position still open after the last fill is not a round trip."""
+    to flat. A position still open after the last fill is not a round trip.
+
+    ``events``: the corporate actions the account booked (contracts.EventRow; mode "real"). They change the number of
+    shares held, so a split is no unfinished trade, and their cash is part of the trip: ``dividends`` (paid-out fractions
+    included) and ``tax`` (the event's optional ``tax`` and the ``dividend_tax`` of the sales), both 0 without events.
+    ``quantity`` is then the largest holding in the shares of the last day, ``entry_price`` the price paid, and
+    ``entry_price_adjusted`` the same in the prices of the last day."""
     trips: List[Dict[str, Any]] = []
     open_trips: Dict[str, Dict[str, Any]] = {}
     held: Dict[str, float] = defaultdict(float)
-    for trade in trades:
+    for is_fill, trade in _in_order(trades, events):
+        if not is_fill:
+            trip = open_trips.get(trade["symbol"])
+            if trip is not None:
+                _book_event(trip, trade)
+                held[trade["symbol"]] = float(trade["shares_after"])
+            continue
         symbol = trade.symbol
         qty = float(trade.quantity)
         if trade.direction == "buy":
@@ -76,8 +117,10 @@ def round_trips(trades) -> List[Dict[str, Any]]:
                     "symbol": symbol, "entry_date": _day(trade.timestamp), "fills": 0,
                     "bought": 0.0, "buy_value": 0.0, "buy_cost": 0.0,
                     "sold": 0.0, "sell_value": 0.0, "pnl": 0.0, "max_quantity": 0.0, "end_mark": False,
+                    "dividends": 0.0, "tax": 0.0, "adjusted_price": 0.0,
                 }
             trip["fills"] += 1
+            trip["adjusted_price"] = (trip["adjusted_price"] * held[symbol] + qty * float(trade.price)) / (held[symbol] + qty)
             trip["bought"] += qty
             trip["buy_value"] += qty * float(trade.price)
             trip["buy_cost"] += qty * float(trade.price) + float(trade.commission)
@@ -91,6 +134,7 @@ def round_trips(trades) -> List[Dict[str, Any]]:
             trip["sold"] += qty
             trip["sell_value"] += qty * float(trade.price)
             trip["pnl"] += float(trade.pnl)
+            trip["tax"] += float(getattr(trade, "dividend_tax", 0.0) or 0.0)
             trip["end_mark"] = trip["end_mark"] or _is_end_mark(trade)
             trip["exit_reason"] = "end_mark" if _is_end_mark(trade) else getattr(trade, "reason", "signal") or "signal"
             trip["exit_date"] = _day(trade.timestamp)
@@ -111,9 +155,12 @@ def _finish_trip(trip: Dict[str, Any]) -> Dict[str, Any]:
         "exit_date": trip["exit_date"],
         "quantity": int(quantity) if float(quantity).is_integer() else quantity,
         "entry_price": round(trip["buy_value"] / trip["bought"], 6) if trip["bought"] else None,
+        "entry_price_adjusted": round(trip["adjusted_price"], 6) if trip["bought"] else None,
         "exit_price": round(trip["sell_value"] / trip["sold"], 6) if trip["sold"] else None,
         "pnl": round(trip["pnl"], 2),
         "return_pct": round(trip["pnl"] / trip["buy_cost"], 6) if trip["buy_cost"] else None,
+        "dividends": round(trip["dividends"], 2),
+        "tax": round(trip["tax"], 2),
         "holding_days": int((exit_ - entry).days),
         "fills": trip["fills"],
         "exit_reason": "end_mark" if trip["end_mark"] else trip.get("exit_reason", "signal"),
@@ -130,6 +177,10 @@ class BacktestStats:
     trades: list                    # Trade 列表
     initial_cash: float
     benchmark_prices: Optional[List[float]] = None  # 基准标的收盘价序列
+    # What the same money earned without risk, one number per daily return (measures.hurdle); None: 3% / 252 every day.
+    risk_free: Optional[Sequence[float]] = None
+    # Corporate actions the account booked (RunRecord "events"): they belong to the round trips. None in the other modes.
+    events: Sequence[Mapping[str, Any]] = ()
 
     # ──────────────── 延迟计算字段 ────────────────
     # 收益
@@ -190,6 +241,14 @@ class BacktestStats:
         self._compute_ratios(equity_df)
         self._compute_trade_stats()
 
+    def _hurdle(self, daily_ret: pd.Series):
+        """The risk-free return of every day in ``daily_ret``."""
+        if self.risk_free is None:
+            return RISK_FREE_DAILY
+        if len(self.risk_free) != len(daily_ret):
+            raise ValueError(f"risk_free has {len(self.risk_free)} values for {len(daily_ret)} daily returns")
+        return np.asarray(self.risk_free, dtype=float)
+
     def _to_equity_df(self) -> pd.DataFrame:
         if not self.equity_curve:
             return pd.DataFrame(
@@ -224,23 +283,13 @@ class BacktestStats:
 
         # 年化: 按首尾日期之间的日历天数 (A股每年约 242 个交易日, 不是 252)
         days = (df.index[-1] - df.index[0]).days
-        years = days / DAYS_PER_YEAR
-        if years > 0 and self.total_return > -1:
-            try:
-                self.annualized_return = float((1 + self.total_return) ** (1 / years) - 1)
-            except OverflowError:
-                self.annualized_return = float("inf")
-            if not math.isfinite(self.annualized_return):
-                # A large gain over a few days compounds beyond any float: no meaningful rate.
-                self.annualized_return = 0.0
-                self.undefined["annualized_return"] = (
-                    msg("{days} 个日历日的收益 {total_return} 折算成年化后超出可表示的范围, 年化收益没有意义", days=days,
-                        total_return=f"{self.total_return:+.2%}"))
-        elif years > 0:
-            self.annualized_return = -1.0                # wiped out
-        else:
+        if days < YEAR_FROM:                             # a part of a year made into a whole one exaggerates
             self.annualized_return = 0.0
-            self.undefined["annualized_return"] = msg("测算期不足一个日历日, 无法年化")
+            self.undefined["annualized_return"] = TOO_SHORT
+        elif self.total_return > -1:
+            self.annualized_return = float((1 + self.total_return) ** (DAYS_PER_YEAR / days) - 1)
+        else:
+            self.annualized_return = -1.0                # wiped out
 
         # 基准收益: buy-and-hold (如果提供了基准价格序列)
         if self.benchmark_prices and len(self.benchmark_prices) >= 2:
@@ -291,15 +340,17 @@ class BacktestStats:
                 dd_duration = 0
         self.max_drawdown_duration = max_dd_dur
 
-        # 年化波动率
-        self.volatility = float(daily_ret.std(ddof=0) * math.sqrt(252))
+        # 年化波动率: 样本标准差 (n-1), 与夏普比率的分母相同
+        self.volatility = float(daily_ret.std(ddof=1) * math.sqrt(252)) if len(daily_ret) > 1 else 0.0
+        if len(daily_ret) < 2:
+            self.undefined["volatility"] = msg("只有 1 个日收益, 波动率没有定义")
 
         # VaR 95% (历史模拟法)
         self.var_95 = float(np.percentile(daily_ret, 5))
 
         # 下行偏差: sqrt(mean(min(r - 目标, 0)^2)), 对全部交易日求均值 (目标 = 日化无风险利率),
         # 再按 sqrt(252) 年化. 只对负收益求样本标准差会在亏损幅度相同时得到 0.
-        shortfall = np.minimum(daily_ret - RISK_FREE_DAILY, 0.0)
+        shortfall = np.minimum(daily_ret - self._hurdle(daily_ret), 0.0)
         self.downside_deviation = float(math.sqrt((shortfall ** 2).mean()) * math.sqrt(252))
 
     # ------------------------------------------------------------------ #
@@ -307,8 +358,6 @@ class BacktestStats:
     # ------------------------------------------------------------------ #
 
     def _compute_ratios(self, df: pd.DataFrame):
-        rf = RISK_FREE_DAILY
-
         if df.empty or len(df) < 2:
             self.sharpe_ratio = None
             self.sortino_ratio = None
@@ -325,7 +374,7 @@ class BacktestStats:
         too_few = msg("日收益只有 {count} 个, 少于 {least} 个, 不计算", count=len(daily_ret), least=MIN_RETURNS_FOR_RATIOS)
 
         # 夏普比率
-        excess = daily_ret - rf
+        excess = daily_ret - self._hurdle(daily_ret)
         excess_std = float(excess.std())
         self.sharpe_ratio = None
         if not enough:
@@ -358,7 +407,7 @@ class BacktestStats:
     # ------------------------------------------------------------------ #
 
     def _compute_trade_stats(self):
-        self.round_trips = round_trips(self.trades)
+        self.round_trips = round_trips(self.trades, self.events)
         closed = [trip for trip in self.round_trips if not trip["end_mark"]]
         self.total_trades = len(self.round_trips)
         self.closed_trades = len(closed)
@@ -402,11 +451,18 @@ class BacktestStats:
             self.undefined["avg_holding_days"] = msg("没有成交, 平均持仓天数没有定义")
             return
 
-        # 平均持仓天数 (按 symbol 做 FIFO 买卖配对)
+        # 平均持仓天数 (按 symbol 做 FIFO 买卖配对; 期末估值不是卖出, 不计入, 与"已完成的交易"一致)
         holding_days_total = 0.0
         matched_quantity = 0.0
         buy_queues = defaultdict(list)
-        for trade in self.trades:
+        for is_fill, trade in _in_order(self.trades, self.events):
+            if not is_fill:
+                if trade["shares_before"]:
+                    for lot in buy_queues[trade["symbol"]]:
+                        lot[0] *= float(trade["shares_after"]) / float(trade["shares_before"])
+                continue
+            if _is_end_mark(trade):
+                continue
             ts = pd.to_datetime(trade.timestamp)
             if trade.direction == "buy":
                 buy_queues[trade.symbol].append([float(trade.quantity), ts])

@@ -154,9 +154,8 @@ def test_without_a_configured_llm_the_rule_based_text_is_labelled(monkeypatch, r
     reflection = reflect(reflector, result)
 
     assert reflection["source"] == "rules"
-    assert "规则分析" in reflection["analysis"]
-    assert "未使用 LLM" in reflection["analysis"]
-    assert "整体评级" in reflection["analysis"]
+    assert "没有用 AI" not in reflection["analysis"], "the page says it beside the reading, from its source"
+    assert "整体评级" not in reflection["analysis"] and "⭐" not in reflection["analysis"]
 
 
 @pytest.mark.parametrize("provider", [
@@ -166,8 +165,7 @@ def test_without_a_configured_llm_the_rule_based_text_is_labelled(monkeypatch, r
 def test_failed_or_empty_llm_call_falls_back_to_rules(result, provider):
     reflection = reflect(BacktestReflector(llm_provider=provider, history_store=object()), result)
 
-    assert reflection["source"] == "rules"
-    assert "未使用 LLM" in reflection["analysis"]
+    assert reflection["source"] == "rules" and reflection["lessons"] == [], "the facts stand in the reading, once"
 
 
 # A configured key with a trailing newline makes httpx/h11 raise an error whose
@@ -259,6 +257,7 @@ def fact_payload(trips=3):
         "metrics": {"total_return": 0.182, "annualized_return": 0.057, "max_drawdown": -0.25, "win_rate": 0.3,
                     "closed_trades": trips, "sharpe_ratio": None, "profit_factor": 0.8},
         "caveats": [{"code": "few_trades", "level": "warning", "text": "只有 3 笔完整交易"}],
+        "trust": {"verdict": "unknown", "title": "看不出好坏", "text": "交易太少。"},
         "round_trips": [{"entry_date": f"2024-01-{i + 1:02d}", "exit_date": f"2024-02-{i + 1:02d}",
                          "pnl": (i - 1) * 100.0} for i in range(trips)],
     }
@@ -294,8 +293,8 @@ def test_rules_only_when_the_llm_is_switched_off(monkeypatch):
 
     reflection = asyncio.run(BacktestReflector(use_llm=False).reflect_facts(fact_payload()))
 
-    assert reflection["source"] == "rules" and "未使用 LLM" in reflection["analysis"]
-    assert "整体评级" in reflection["analysis"]
+    assert reflection["source"] == "rules"
+    assert "⭐" not in reflection["analysis"] and "**结论**：看不出好坏。交易太少。" in reflection["analysis"]
     # Facts only: no advice to change entry conditions or stops on the same history.
     for text in [reflection["analysis"], *reflection["lessons"]]:
         assert "优化" not in text and "调整" not in text and "止损机制" not in text

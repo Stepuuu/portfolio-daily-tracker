@@ -1,41 +1,94 @@
-"""Production routes for the backtest browser fixture: bars without the network, a slow rule-based reading.
+"""The real backtest service for the browser smokes, on invented bars: every route, store, check and process as in the application, only the
+providers of prices are replaced.
 
-Like ``browser_app``, external services are not started. Outside the demo the backtest service loads
-bars through ``FixtureLoader``: the demo's deterministic random walk (backtesting.demo.synthetic_bars)
-for any stock and index, except that ``IDX:HSI`` has none (a Hong Kong run's index comparison is then
-unavailable) and ``US:MSFT`` (NASDAQ:MSFT) takes ``BACKTEST_FIXTURE_SLOW_SECONDS`` to arrive (a run in progress can
-be watched and left). In the demo the service keeps its own synthetic loader. The AI reading is the
-rule-based reflector (no model, no network), written after ``BACKTEST_FIXTURE_REFLECT_SECONDS`` so the
-page shows it pending first.
+``InventedLoader`` stands where ``DataLoader`` asks a provider. Its bars are the demo's deterministic walk (backtesting.demo.synthetic_bars) on
+the sessions of the exchange, brought to about the price the stock is known for, so that one lot of 贵州茅台 costs more than the usual capital;
+each stock pays one dividend a year, and a second source agrees with everything. ``SHA:600999`` and ``IDX:HSI`` have no bars, and
+``US:MSFT`` takes ``BACKTEST_FIXTURE_SLOW_SECONDS`` to arrive, so that a run on its way can be watched and left. The reading is the one
+made by rules (no model), written after ``BACKTEST_FIXTURE_REFLECT_SECONDS``. External services are not started, as in ``browser_app``.
 """
 import asyncio
 import os
 import time
 from contextlib import asynccontextmanager
 
+import pandas as pd
+
 from backend.main import app
 from backend.api import backtest
-from backtesting.demo import synthetic_bars
+from backtesting.contracts import CorporateAction
+from backtesting.data import loader as providers
+from backtesting.data.actions import Actions
+from backtesting.data.sessions import expected_sessions
+from backtesting.data.store import DataStore
+from backtesting.data.symbols import PROVIDER_TENCENT, resolve
+from backtesting.demo import EPOCH, synthetic_bars
 from backtesting.reflection import BacktestReflector
 
-NO_BARS = {"IDX:HSI"}
-SLOW = {"US:MSFT"}                  # NASDAQ:MSFT as the service names it
+NO_BARS = {"SHA:600999", "IDX:HSI"}
+SLOW = {"US:MSFT"}
+#: What it is called, and about what it costs.
+KNOWN = {
+    "SHA:600519": ("贵州茅台", 1500.0), "SHA:510300": ("沪深300ETF", 4.0), "SHE:000001": ("平安银行", 12.0), "HKG:00700": ("腾讯控股", 480.0), "US:AAPL": ("苹果", 230.0),
+    "US:MSFT": ("微软", 420.0), "IDX:000300": ("沪深300", 4000.0), "IDX:SPX": ("标普500", 5800.0),
+}
+SOURCES = ("tencent", "sina")
+PLACES = {"HK": 1}
 
 
-class FixtureLoader:
-    """Stands in for DataLoader: synthetic daily bars, no network."""
+def invented(symbol) -> pd.DataFrame:
+    """Every bar there is of a stock: the same whatever is asked for."""
+    bars = synthetic_bars(symbol.ticker, EPOCH, DataStore.last_complete_day(None, symbol.market))
+    days = expected_sessions(symbol.market, bars.index[0], bars.index[-1], bars.index)
+    bars = bars[bars.index.isin(days)]
+    _, price = KNOWN.get(symbol.ticker, ("", 0.0))
+    places = 3 if symbol.ticker == "SHA:510300" else PLACES.get(symbol.market, 2)
+    prices = ["open", "high", "low", "close"]
+    bars[prices] = (bars[prices] * (price / bars["close"].median() if price else 1.0)).round(places)
+    bars["amount"] = (bars["close"] * bars["volume"]).round(2)
+    return bars
 
-    source = "fixture.synthetic"
 
-    def get_daily(self, symbol, start_date, end_date, adjust="qfq"):
-        ticker = getattr(symbol, "ticker", None) or str(symbol).strip().upper()
-        if ticker in NO_BARS:
-            raise RuntimeError(f"fixture: no bars for {ticker}")
-        if ticker in SLOW:
+class InventedLoader(providers.DataLoader):
+    def _fetch_routed(self, symbol, start_date, end_date):
+        symbol = resolve(symbol)
+        if symbol.ticker in NO_BARS:
+            raise RuntimeError(f"fixture: no bars for {symbol.ticker}")
+        if symbol.ticker in SLOW:
             time.sleep(float(os.environ.get("BACKTEST_FIXTURE_SLOW_SECONDS", "4")))
-        frame = synthetic_bars(ticker, start_date, end_date)
-        frame.attrs["source"] = self.source
+        bars = invented(symbol).loc[pd.Timestamp(start_date):pd.Timestamp(end_date)]
+        if bars.empty:
+            raise RuntimeError(f"fixture: no bars for {symbol.ticker} in {start_date} to {end_date}")
+        return providers._Fetched(bars.reset_index(), PROVIDER_TENCENT, name=KNOWN.get(symbol.ticker, ("",))[0])
+
+    def _ask_for_events(self, sym, start_date):
+        return None
+
+    def get_actions(self, symbol, start_date, end_date):
+        """A dividend of about 2 % on the first session after the middle of June."""
+        symbol = resolve(symbol)
+        if not symbol.adjustable:
+            return Actions()
+        bars = self._raw(symbol, start_date, end_date)
+        paid = []
+        for year in sorted(set(bars.index.year)):
+            days = bars.index[(bars.index >= pd.Timestamp(year, 6, 15)) & (bars.index.year == year)]
+            if len(days) and days[0] > bars.index[0] and days[0].month == 6:
+                day = days[0].strftime("%Y-%m-%d")
+                paid.append(CorporateAction(day, cash=round(float(bars["close"].loc[days[0]]) * .02, 2), pay_date=day, kinds=("cash",), sources=SOURCES, checked=True))
+        first, last = (day.strftime("%Y-%m-%d") for day in (bars.index[0], bars.index[-1]))
+        return Actions(paid, answered=SOURCES, fetched_at=bars.attrs.get("fetched_at")).within(first, last)
+
+    def get_second_source(self, symbol, start_date, end_date):
+        symbol = resolve(symbol)
+        if not symbol.adjustable:
+            return None
+        frame = self._raw(symbol, start_date, end_date)[["open", "high", "low", "close", "volume"]].copy()
+        frame.attrs.update(source=SOURCES[1], compare="level")
         return frame
+
+    def refresh_facts(self, symbol, directory=None):
+        return None
 
 
 class SlowReflector:
@@ -52,6 +105,5 @@ async def fixture_lifespan(app):
 
 
 app.router.lifespan_context = fixture_lifespan
+providers.DataLoader = InventedLoader
 backtest.SERVICE.reflector_factory = lambda use_llm: SlowReflector()
-if os.environ.get("TRACKER_DEMO_MODE") != "1":
-    backtest.SERVICE.loader_factory = lambda plan: FixtureLoader()

@@ -12,13 +12,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 import backtesting.presets as real_presets
-from backend.api import backtest
+from backend.api import backtest, backtest_data
 from backend.language import HEADER, Answer, LanguageOfRequest
 from backtesting import saved_texts, service as service_module
 from backtesting.data.loader import DataLoader
 from backtesting.data.store import DataStore
 from backtesting.reflection.llm_reflector import BacktestReflector
-from core.texts import current, english, texts_of
+from core.texts import current, english, msg, texts_of
+from core.texts_en import ENGLISH
 from tests.backtesting.test_service import TODAY, FakeLoader, wave
 
 CHINESE = re.compile("[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]")
@@ -30,7 +31,9 @@ STAYS = {
     r"(result\.)?manifest\.spec\.strategy.*\.name": "the rule of a run saved by an earlier version, which a rerun compares; no page shows it",
     r"(result\.)?facts\.strategy\.id": "a record of v3 has nothing but the name for it",
     r"(result\.)?assumptions\.fees": "no page shows it; English, with the Chinese names of two fees in brackets",
-    r"source_code": "the code of a strategy",
+    r"source_code|(result\.)?source\.code": "the code of a strategy",
+    r"request\..*": "what the person sent",
+    r"(result\.)?logs\[\]\.text": "what a strategy writes into its log is its own words",
 }
 
 
@@ -103,7 +106,8 @@ def run(client, headers=EN, **spec):
     assert started.status_code == 202, started.text
     body = finished(client, started.json()["poll"], headers)
     assert body["status"] == "completed", body["error"]
-    return body
+    assert backtest.SERVICE.registry.get(body["run_id"]).checks_done.wait(60)      # what is checked afterwards changes parts of the result
+    return finished(client, started.json()["poll"], headers)
 
 
 def database(tmp_path):
@@ -128,7 +132,7 @@ RUNS = [
     {}, {"preset": "buy_and_hold", "benchmark": "none"}, {"preset": "rsi_rebound", "period": "1y"},
     {"preset": "breakout", "ticker": "0700.HK"}, {"preset": "stop_target", "ticker": "AAPL", "params": {"entry_date": "2025-03-03"}},
     {"adjust": "", "allow_unadjusted": True}, {"adjust": "hfq", "commission_buy": 0.0003, "commission_sell": 0.0005},
-    {"capital": 1000}, {"preset": None, "strategy": "sma_cross"}, {"preset": None, "strategy": "dual_ma", "period": "5y"},
+    {"capital": 5000}, {"preset": None, "strategy": "sma_cross"}, {"preset": None, "strategy": "dual_ma", "period": "5y"},
     {"period": "custom", "start_date": "2010-01-04", "end_date": "2023-06-30", "benchmark": "IDX:000905"},
 ]
 
@@ -144,7 +148,8 @@ def test_a_run_is_english_from_its_start_until_it_is_opened_again_in_a_later_ver
     # What is stored is the Chinese; how its texts were made stands beside it and leaves the backend in no answer.
     row = stored(tmp_path, first["run_id"])
     saved = json.loads(row["result_json"])
-    assert saved.pop("_texts") and saved == chinese
+    assert saved.pop("_texts") and saved == {key: value for key, value in chinese.items() if key not in ("equity", "prices", "benchmark")} | {
+        key: saved[key] for key in ("benchmark",) if key in saved}
     assert row["headline_zh"] == chinese["headline_zh"] and row["strategy_name"] == chinese["facts"]["strategy"]["name"]
     assert "_texts" not in client.get(f"/api/backtest/history/{first['run_id']}").text
 
@@ -158,9 +163,23 @@ def test_a_run_is_english_from_its_start_until_it_is_opened_again_in_a_later_ver
     assert finished(client, path)["result"] == first["result"]
     assert client.get(path).json()["result"] == chinese
 
-    # Saved by an earlier version, which kept nothing beside the texts: they are told from the Chinese.
-    change(tmp_path, first["run_id"], lambda saved: saved.pop("_texts"))
-    assert finished(client, path)["result"] == {**first["result"], "manifest": saved["manifest"]}
+
+@pytest.mark.parametrize("kept", [True, False], ids=["its texts kept", "nothing beside the texts"])
+def test_a_run_saved_by_an_earlier_version_is_english(client, tmp_path, kept):
+    """Version 4.2.0 kept how its texts were made; the versions before it did not, so they are told from the Chinese."""
+    from tests.backtesting.test_run_records import write_v420
+    (tmp_path / "bt").mkdir(exist_ok=True)
+    write_v420(tmp_path / "bt" / "backtest_history.db")
+    rows = client.get("/api/backtest/history", headers=EN).json()["runs"]
+    assert len(rows) == 2 and chinese_in([{**row, "notes": "", "tags": ""} for row in rows]) == {}
+    for row in rows:
+        if not kept:
+            change(tmp_path, row["run_id"], lambda saved: saved.pop("_texts"))
+        path = f"/api/backtest/runs/{row['run_id']}"
+        said = finished(client, path)["result"]
+        assert said["era"] == "legacy" and said["trust"]["text"] and said["headline_zh"] == row["headline_zh"]
+        assert chinese_in(client.get(path, params={"view": "page"}, headers=EN).json()) == {}
+        assert CHINESE.search(client.get(path).json()["result"]["trust"]["text"])
 
 
 def test_a_name_or_note_of_a_person_is_never_translated(client, tmp_path):
@@ -173,7 +192,9 @@ def test_a_name_or_note_of_a_person_is_never_translated(client, tmp_path):
 
 
 def test_the_language_of_a_request_changes_no_figure_and_no_fingerprint(client, tmp_path):
-    plain, told = (run(client, headers=headers)["run_id"] for headers in (None, EN))
+    plain = run(client)["run_id"]
+    client.put(f"/api/backtest/history/{plain}/notes", json={"notes": "stays beside the next one"})
+    told = run(client, headers=EN)["run_id"]
 
     def comparable(run_id):
         saved = json.loads(stored(tmp_path, run_id)["result_json"])
@@ -324,12 +345,12 @@ def test_a_run_that_fails_says_why_in_english(client, loader, monkeypatch):
         assert body["status"] == "failed"
         return body["error"]["message"]
 
-    assert failed(ticker="000001").startswith("No prices were received: SHE:000001 (qfq) from ")
+    assert failed(ticker="000001").startswith("No prices were received: The prices of 000001 from ")
     split = wave()
-    split.loc["2025-03-03":, ["open", "high", "low", "close"]] /= 2
+    split.loc["2025-03-03":, ["open", "high", "low", "close", "amount"]] /= 2
     loader.frames["SHA:600000"] = split.round(2)
     assert "look like ex-dates" in failed(ticker="600000", adjust="")
-    monkeypatch.setattr(backtest.SERVICE, "build_result", lambda *args, **kwargs: 1 / 0)
+    monkeypatch.setattr(service_module, "build_result", lambda *args, **kwargs: 1 / 0)
     assert failed() == "Internal error in the backtest; see the server log"
 
 
@@ -344,8 +365,10 @@ def test_prices_with_trouble_are_told_in_english(client, loader):
     loader.frames.pop("IDX:000300")
     loader.frames["SHA:600519"] = loader.frames["SHA:600519"].loc[:"2026-10-30"]
     run(client, period="1y")
+    loader.frames["SHA:600000"] = wave()
+    run(client, ticker="600000", period="1y")
     loader.frames.clear()
-    codes = {item["code"] for item in run(client, period="5y")["result"]["caveats"]}
+    codes = {item["code"] for ticker in ("600519", "600000") for item in run(client, ticker=ticker, period="5y")["result"]["caveats"]}
     assert {"offline_cache", "index_unavailable"} <= codes
 
 
@@ -369,7 +392,7 @@ def test_every_verdict_of_a_search_is_english():
     said = [verdict({"test": {**part, **test}, "train": {**part, **train}}, hold, rank, 6) for test, train, hold, rank in (
         ({}, {"fills": 0}, 0.1, 1), ({"fills": 0, "closed_trades": 0}, {}, 0.1, 1), ({}, {}, None, 1), ({"closed_trades": 2}, {}, 0.2, 1),
         ({"closed_trades": 0}, {}, 0.2, 1), ({}, {}, 0.05, 5), ({}, {}, 0.2, 1), ({}, {}, 0.05, 1), ({}, {"closed_trades": 1}, 0.05, 1))]
-    assert len({item["code"] for item in said}) == 6
+    assert {item["code"] for item in said} == {"unknown", "no_trades", "few_trades", "unstable", "behind"}       # "ahead" needs daily returns
     assert [item["text"] for item in said if CHINESE.search(english(item["text"]))] == []
 
 
@@ -381,7 +404,7 @@ def test_the_data_tab_is_english(client, loader, monkeypatch):
     done = send(symbol="600519")
     assert done.status_code == 200 and chinese_in(done.json()) == {}, done.text
     assert client.post("/api/backtest/data/download", json={
-        "symbol": "600519", "start_date": "2025-01-02", "end_date": "2025-12-31"}).json()["adjustments"][0]["label"] == "前复权"
+        "symbol": "600519", "start_date": "2025-01-02", "end_date": "2025-12-31"}).json()["adjustments"][0]["label"] == "真实价格"
     broken = loader.frames["SHA:600519"].copy()
     broken["high"] = broken["low"] - 1
     loader.frames.update({"SHA:600000": broken, "600000": broken})
@@ -395,7 +418,7 @@ def test_the_data_tab_is_english(client, loader, monkeypatch):
     bars = loader.frames["SHA:600519"].loc["2025-01-02":"2025-06-30"]
     assert send_csv(bars.to_csv()).status_code == 200
     head = "date,open,high,low,close,volume\n"
-    monkeypatch.setattr(backtest, "MAX_CSV_BYTES", 2 * 1024 * 1024)
+    monkeypatch.setattr(backtest_data, "MAX_CSV_BYTES", 2 * 1024 * 1024)
     for content, adjust in ((b"\xff\xfe\x00", ""), (b"x" * (2 * 1024 * 1024 + 1), ""), ("date,open\n2025-01-02,1\n", ""),
                             ("date,open,open,high,low,close,volume\n", ""), (head + "2025-01-02,5,4,3,5,100\n", ""),
                             (head + "soon,a,b,c,d,e\n", ""), (bars.to_csv(), "xyz")):
@@ -460,12 +483,15 @@ def test_the_demo_is_english(client, tmp_path, monkeypatch):
         set_market_runtime(None)
 
 
-def test_the_files_of_an_export_stay_chinese(client):
+def test_the_files_for_a_program_stay_chinese_and_the_one_for_people_is_in_the_language_of_the_page(client):
     run_id = run(client)["run_id"]
     assert CHINESE.search(client.get(f"/api/backtest/runs/{run_id}/export?format=json", headers=EN).json()["headline_zh"])
-    for query in ("format=json", "format=csv", "format=csv&part=fills", "format=csv&part=round_trips"):
+    for query in ("format=json", "format=csv&part=fills", "format=csv&part=round_trips"):
         path = f"/api/backtest/runs/{run_id}/export?{query}"
         assert client.get(path, headers=EN).content == client.get(path).content, query
+    read = [client.get(f"/api/backtest/runs/{run_id}/export?format=csv", headers=headers).content.decode("utf-8-sig") for headers in ({}, EN)]
+    assert read[0].startswith("[结果]\n股票,") and read[1].startswith("[Result]\n") and "\n[Trades]\nNo.,Bought on,Bought at,Shares bought,Sold on," in read[1]
+    assert [line for line in read[1].split("[For checking]")[0].splitlines() if CHINESE.search(line) and "贵州茅台" not in line] == []
 
 
 def test_every_label_of_the_tables_has_its_english():
@@ -498,6 +524,27 @@ def test_a_text_that_only_looks_like_one_of_the_templates_stays():
         assert saved_texts.told(text) is text
     assert english(saved_texts.told("期间没有成交。")) == "There was no fill in this period."
     assert texts_of({"a": saved_texts.told("信号"), "b": "信号"}) == {"a": {"key": "信号", "values": {}}}
+
+
+@pytest.mark.parametrize("name, method, shown", [
+    ("SMA金叉策略", "sma_cross", "SMA crossover"), ("均线趋势", "ma_trend", "Moving average"), ("SMA金叉策略", "custom:s_1", "SMA金叉策略"),
+    ("均线趋势", "custom:s_1", "均线趋势"), ("均线趋势", None, "均线趋势")])
+def test_the_name_of_a_method_is_translated_and_the_name_someone_chose_is_not(name, method, shown):
+    assert english(saved_texts.strategy_text(name, method)) == shown
+
+
+def test_a_sentence_that_is_no_longer_written_is_still_told(monkeypatch):
+    """Saved runs keep the words of their day: a reworded sentence stays in saved_texts.RETIRED."""
+    old = "以前的说法：成交 {count} 笔，{why}。"
+    monkeypatch.setitem(ENGLISH, old, "As it was said before: {count} {count:fill|fills}, {why}.")
+    known = saved_texts._known.__wrapped__
+    monkeypatch.setattr(saved_texts, "_told", saved_texts._told.__wrapped__)
+    monkeypatch.setattr(saved_texts, "_known", known)
+    stored = "以前的说法：成交 3 笔，资金不足。"
+    assert english(saved_texts.told(stored)) == stored
+    monkeypatch.setattr(saved_texts, "RETIRED", (msg(old),))
+    assert english(saved_texts.told(stored)) == "As it was said before: 3 fills, not enough cash."
+    assert english(saved_texts.told_result({"caveats": [{"text": stored}]})["caveats"][0]["text"]) == "As it was said before: 3 fills, not enough cash."
 
 
 def test_nothing_is_told_for_a_chinese_page(client, monkeypatch):

@@ -25,6 +25,7 @@ from typing import Callable, Dict, Optional
 import numpy as np
 import pandas as pd
 
+from backtesting.contracts import MarketData
 from backtesting.data.symbols import STOCK, Symbol
 from core.texts import msg
 
@@ -137,7 +138,26 @@ class DemoLoader:
         if ticker.startswith("IDX:") or ":" not in ticker:
             raise DemoDataError(msg("演示模式没有 {ticker} 的行情", ticker=ticker))
         # Like a real source, today's bar is not complete yet.
-        last = min(pd.Timestamp(end_date), pd.Timestamp(self._now()).normalize() - pd.Timedelta(days=1))
+        last = min(pd.Timestamp(end_date), pd.Timestamp(self._now()).tz_localize(None).normalize() - pd.Timedelta(days=1))
         frame = synthetic_bars(ticker, start_date, last)
         frame.attrs["source"] = DEMO_SOURCE
         return frame
+
+    def get_actions(self, symbol, start_date, end_date) -> list:
+        """The invented prices have no dividends and no splits."""
+        return []
+
+
+def demo_market(ticker, start, end, warmup_bars: int = 0, now=None) -> MarketData:
+    """A demo ticker as ``BarRepository.load_market`` gives a real one: invented bars, no events, every bar's day a session, and one
+    check that says so. DemoDataError when there are no bars."""
+    from backtesting.data.checks import demo
+    from backtesting.data.instruments import facts
+    loader = DemoLoader(None if now is None else lambda: now)
+    symbol = str(ticker).strip().upper()
+    bars = loader.get_daily(symbol, EPOCH, end)
+    first = int(bars.index.searchsorted(pd.Timestamp(start)))
+    bars = bars.iloc[max(first - warmup_bars, 0):]
+    if bars.empty:
+        raise DemoDataError(msg("演示模式没有 {ticker} 的行情", ticker=symbol))
+    return MarketData.build(symbol, bars, facts=facts(symbol), checks=[demo()])

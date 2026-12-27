@@ -38,10 +38,11 @@ ranges and unique increasing dates. The workbench rejects invalid raw data
 instead of silently filling missing volume or rewriting price ranges.
 
 CSV `volume` is a share count. Convert A-share lots to shares (×100) before
-importing. The AKShare A-share daily download adapter converts its
-[documented lot units](https://akshare.akfamily.xyz/data/stock/stock.html) at the
-provider boundary. Existing caches without reliable unit metadata are not rewritten;
-verify their source units or download a new dataset version. The classic backtest
+importing; downloads are converted for you. Adjusted prices are worked out here
+from the traded prices and the dividends. Datasets that 4.2.0 or earlier downloaded
+or copied with adjusted prices can have the dividends of mainland
+and Hong Kong stocks subtracted from old prices, which makes their returns wrong:
+make a new version of them. The classic backtest
 broker uses share volume for participation limits; the research workbench's
 fractional-allocation simulation does not use absolute volume as a capacity limit.
 

@@ -2,6 +2,8 @@
 
 ``GET  /search?q=&limit=``   ``{query, results, source, as_of, index_available, index_reason,
                              omitted}`` (rules and result fields in ``core/market/search.py``).
+                             ``place=backtest``: for a field of the backtest, the stored stocks
+                             first, all under its own tickers (``backtesting/data/find.py offers``).
                              ``limit`` 1-50, default 10; ``q`` at most 40 characters.
                              An empty ``q`` lists holdings, then the watchlist.
                              ``omitted`` is ``[{source, reason}]``: each of the person's
@@ -36,7 +38,7 @@ import re
 import sqlite3
 import time
 import unicodedata
-from typing import Any, Callable, List
+from typing import Any, Callable, List, Literal, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
@@ -115,7 +117,8 @@ def _scripted_names() -> dict:
 
 @router.get('/search')
 def search(q: str = Query('', max_length=instrument_search.MAX_QUERY),
-           limit: int = Query(instrument_search.DEFAULT_LIMIT, ge=1, le=instrument_search.MAX_LIMIT)):
+           limit: int = Query(instrument_search.DEFAULT_LIMIT, ge=1, le=instrument_search.MAX_LIMIT),
+           place: Optional[Literal['backtest']] = Query(None)):
     index = instrument_search.get_symbol_index()
     deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
     omitted: List[dict] = []
@@ -131,6 +134,11 @@ def search(q: str = Query('', max_length=instrument_search.MAX_QUERY),
             index.ensure_fresh(min(SEARCH_WAIT_SECONDS, max(deadline - time.monotonic(), 0.0)))
         payload = instrument_search.search(q, limit, holdings=held, watchlist_items=watched, alias_rows=remembered,
                                            index=index, names=_scripted_names())
+    if place == 'backtest':
+        from backtesting.data.find import offers
+        from backtesting.storage import demo_mode
+        if not demo_mode():                      # the demo has invented instruments only
+            payload['results'] = offers(q, limit, payload['results'])
     return {**payload, 'omitted': omitted}
 
 

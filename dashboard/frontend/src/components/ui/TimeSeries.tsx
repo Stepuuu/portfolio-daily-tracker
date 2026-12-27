@@ -57,6 +57,8 @@ export interface TimeSeriesProps {
   dates: string[]
   /** Text of a step, when the steps are not dates ("20 天"). `dates` then holds any strings, evenly spaced. */
   formatStep?: (step: string) => string
+  /** The same under the axis, where the title has said already what is counted. */
+  markStep?: (step: string) => string
   lines: SeriesLine[]
   /**
    * Where the owner's line stands right now, apart from the saved days: a ring after the line's end, joined to it
@@ -110,7 +112,7 @@ function MarkerKey({ kind }: { kind: SeriesMarker['kind'] }) {
  * phone the day's figures stand above the plot, the last day's when none is being read.
  */
 export function TimeSeries({
-  label, dates, formatStep, lines, live, area = false, baseline, markers, markerNames, under, formatAxis, height, selected = null, onSelect,
+  label, dates, formatStep, markStep = formatStep, lines, live, area = false, baseline, markers, markerNames, under, formatAxis, height, selected = null, onSelect,
   details, className,
 }: TimeSeriesProps) {
   const [box, width] = useWidth()
@@ -163,8 +165,8 @@ export function TimeSeries({
 
   const ticks = useMemo(() => {
     const marks = dateTicks(dates, Math.max(2, Math.floor(plotWidth / 68))) // exact-ok: how many labels fit
-    return formatStep ? marks.map(({ index }) => ({ index, label: formatStep(dates[index]) })) : marks
-  }, [dates, plotWidth, formatStep])
+    return markStep ? marks.map(({ index }) => ({ index, label: markStep(dates[index]) })) : marks
+  }, [dates, plotWidth, markStep])
 
   const { index: at, bind } = useCrosshair({ count, width: plotWidth, tail: live ? LIVE_ROOM : 0, onSelect, start: selected })
   const stepName = (index: number) => (formatStep ? formatStep(dates[index]) : dates[index])

@@ -1,0 +1,9 @@
+{
+"about": "Events that no list of dividends or splits has, or has wrong, from the companies' notices. Amounts are per share held before the ex-date, in the currency of the quote.",
+"read": "2026-12-26",
+"rows": [
+{"ticker":"US:ASML","ex_date":"2012-11-29","cash":11.858,"shares":-0.23,"basis":"Repayment of capital of EUR 9.18 for each old share, then 77 new shares for 100 old ones (notice). Holders in New York were paid in dollars at the rate of 2012-11-27; the dollars are those of Tencent's list, 15.40 for each NEW share, times 0.77. The European Central Bank's rate of that day (1.2961) gives 11.898","source":"https://www.sec.gov/Archives/edgar/data/0000937966/000119312512470856/d439738dex991.htm"},
+{"ticker":"US:NVO","ex_date":"2014-01-09","shares":4,"basis":"Split 5 for 1 of the American depositary receipts, effective 2014-01-09; the shares in Copenhagen were split on 2014-01-02 (notice)","source":"https://www.globenewswire.com/news-release/2013/12/10/595738/0/en/Novo-Nordisk-A-S-Stock-split-information.html"},
+{"ticker":"HKG:01038","ex_date":"2015-12-29","not_paid":7.5,"basis":"Special dividend under the condition that the merger with Power Assets came about; the independent holders voted it down on 2015-11-24, so it was not paid (notice, section D)","source":"https://www.cki.com.hk/english/PDF_file/announcement/2015/20151124_2.pdf"}
+]
+}

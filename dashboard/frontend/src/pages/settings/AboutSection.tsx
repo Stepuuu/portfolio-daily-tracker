@@ -8,7 +8,7 @@ import { Field, Panel, SegmentedControl, buttonClass, cx, focusRing } from '@/co
 import { SHORTCUTS } from '@/components/shell/ShortcutsDialog'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme'
-import { ABOUT_TIPS, ASSISTANT_KEYS, DOC_LINKS, MODE_LABEL } from '@/features/settings/about'
+import { ABOUT_TIPS, ASSISTANT_KEYS, CREDITS, DOC_LINKS, MODE_LABEL } from '@/features/settings/about'
 import { readLanguagePreference, t, tc, type LanguagePreference } from '@/lib/i18n'
 import { changeLanguage } from '@/components/shell/LanguageSwitch'
 
@@ -88,25 +88,30 @@ export function AboutSection() {
           {ABOUT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
         </ul>
       </Panel>
-      <Panel title={t('文档')} description={t('在项目仓库中打开（新标签页）。')}>
-        <ul className="flex flex-col gap-2">
-          {DOC_LINKS.map((doc) => (
-            <li key={doc.href}>
-              <a
-                href={doc.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={cx('inline-flex items-center gap-1 rounded-sm text-body text-accent underline-offset-4 hover:underline', focusRing)}
-              >
-                {doc.label}
-                <ExternalLink size={14} aria-hidden />
-              </a>
-              <span className="ml-2 text-table text-fg-3">{doc.description}</span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
+      <Panel title={t('文档')} description={t('在项目仓库中打开（新标签页）。')}><Links items={DOC_LINKS} /></Panel>
+      <Panel title={t('用到的开源作品')}><Links items={CREDITS} /></Panel>
     </>
+  )
+}
+
+function Links({ items }: { items: typeof DOC_LINKS }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {items.map((item) => (
+        <li key={item.href}>
+          <a
+            href={item.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cx('inline-flex items-center gap-1 rounded-sm text-body text-accent underline-offset-4 hover:underline', focusRing)}
+          >
+            {item.label}
+            <ExternalLink size={14} aria-hidden />
+          </a>
+          <span className="ml-2 text-table text-fg-3">{item.description}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -1,0 +1,11 @@
+Portfolio tracker
+This program is under the MIT License (LICENSE). Its web pages also contain the work of others; this file names what their licences ask to be
+named.
+
+Lightweight Charts
+The charts of the backtest pages are drawn by TradingView Lightweight Charts™.
+Copyright (c) 2026 TradingView, Inc. https://www.tradingview.com/
+Licensed under the Apache License, Version 2.0. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. The library is used unchanged. Its licence asks for this notice and for a link
+to https://www.tradingview.com/ on the pages that use it: the link stands under every such chart and in 设置 › 关于.

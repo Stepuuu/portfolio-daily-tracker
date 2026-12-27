@@ -46,7 +46,7 @@ test('polling is bounded: it gives up after the last attempt and says where to l
   const state = await pollReflection('r1', fetchRun, { maxAttempts: 4, sleep: () => Promise.resolve() });
   assert.equal(state.status, 'timeout');
   assert.equal(calls.length, 4);
-  assert.match(state.message, /历史记录/);
+  assert.match(state.message, /“记录”/);
   assert.ok(POLL_MAX_ATTEMPTS > 0 && Number.isInteger(POLL_MAX_ATTEMPTS));
 });
 
@@ -79,17 +79,17 @@ test('the backtest page asks for a reading only on request, polls the state with
   const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
   const hooks = readFileSync(join(src, 'components', 'backtest', 'hooks.ts'), 'utf8');
   const service = readFileSync(join(src, 'services', 'backtest.ts'), 'utf8');
-  const view = readFileSync(join(src, 'components', 'backtest', 'Reflection.tsx'), 'utf8');
-  assert.match(hooks, /pollReflection\(/);
-  assert.match(hooks, /fetchRun\(run, false\)/);                     // the result itself is not re-sent
-  assert.match(service, /include_result=false/);
+  const view = readFileSync(join(src, 'components', 'backtest', 'result', 'Reading.tsx'), 'utf8');
+  assert.match(hooks, /pollReflection\(id, \(run\) => fetchRunState\(run\)/);
+  assert.match(service, /fetchRunState\(id: string[^\n]*\n[^\n]*include_result=false/);    // the result itself is not re-sent
   assert.match(hooks, /status === 'pending'\) poll\(runId\)/);        // a reading already pending is followed
-  assert.match(view, /解读生成中/);
+  assert.match(view, /onClick=\{onStart\}/);
+  assert.match(view, /正在写，大约半分钟/);
   assert.match(view, /模型的看法，不是事实/);
   assert.doesNotMatch(view, /dangerouslySetInnerHTML|Markdown/);
 });
 
-// Gate review: a reading generated, then the run reopened from 历史, offered 「生成 AI 解读」 again: the full
+// A reading generated, then the run opened again from the records, offered 「生成 AI 解读」 again: the full
 // result cached when the run finished (reflection none) won over the state read afterwards (completed).
 test('a reopened run shows the reading the server holds, not the one cached with the full result', () => {
   const done = { status: 'completed', result: { analysis: 'ok' }, message: null };
@@ -101,9 +101,10 @@ test('a reopened run shows the reading the server holds, not the one cached with
   assert.deepEqual(freshestReflection({ data: { reflection: none }, updatedAt: 1000 }, { data: { reflection: done }, updatedAt: 3000 }), done);
   assert.deepEqual(freshestReflection({ data: undefined, updatedAt: 0 }, full), none);
   assert.equal(freshestReflection({ data: undefined, updatedAt: 0 }, { data: undefined, updatedAt: 0 }), undefined);
-  // The run's state is read again whenever the run is shown, and a finished reading is kept in the cache.
-  const hooks = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'components', 'backtest', 'hooks.ts'), 'utf8');
-  assert.match(hooks, /refetchOnMount: 'always'/);
-  assert.match(hooks, /freshestReflection\(/);
-  assert.match(hooks, /setQueryData/);
+  // The run's state is read again whenever the run is shown, and a finished reading is kept with its result.
+  const file = (...path) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'components', 'backtest', ...path), 'utf8');
+  const run = file('shared', 'useRun3.ts');
+  assert.match(run, /refetchOnMount: 'always'/);
+  assert.match(run, /freshestReflection\(/);
+  assert.match(file('result', 'Reading.tsx'), /setQueryData<RunSnapshot3>\(runPageKey\(id\)/);
 });

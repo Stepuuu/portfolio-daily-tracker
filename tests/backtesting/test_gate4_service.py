@@ -13,6 +13,7 @@ import pytest
 
 import backtesting.presets as real_presets
 from backtesting.analyzer.caveats import fee_limit_caveats
+from backtesting.broker.fees import compute_fees
 from backtesting.broker.simulated import BrokerConfig
 from backtesting.service import BacktestService, TaskRegistry, parse_spec
 from backtesting.summary import headline
@@ -47,7 +48,7 @@ def test_buy_and_hold_on_a_recent_listing_runs_on_every_bar(tmp_path, monkeypatc
     result = start(service, preset="buy_and_hold", period="1y")
     facts = result["facts"]
     assert facts["warmup_bars"] == 0 and facts["warmup_auto"] is True
-    assert facts["first_date"] == "2026-09-21"
+    assert facts["base_date"] == "2026-09-21" and facts["first_date"] == "2026-09-22"      # decided after the first close there is
     assert facts["total_return"] is not None and facts["total_return"] != 0
     assert facts["same_stock_return"] is not None
     assert "warmup_short" not in codes_of(result)
@@ -90,10 +91,12 @@ def test_an_hk_stock_gets_no_etf_stamp_duty_warning(symbol):
 
 
 @pytest.mark.parametrize("symbol", ["HKG:02800", "2828.HK", "HKG:03033", "HKG:07226", "HKG:82800", "HKG:09834"])
-def test_an_hk_etf_code_gets_the_stamp_duty_warning(symbol):
+def test_an_hk_etf_code_needs_no_stamp_duty_warning_any_more(symbol):
+    # The exemption is in the fee schedule: nothing is overstated, so only the platform fees are left to say.
+    assert compute_fees(symbol, "buy", 1000, 20.0, "2024-06-03").stamp_duty == 0.0
     found = fee_limit_caveats([symbol], BrokerConfig())
-    assert len(found) == 1 and found[0]["level"] == "warning"
-    assert "ETF" in found[0]["text"] and "印花税" in found[0]["text"]
+    assert len(found) == 1 and found[0]["level"] == "info"
+    assert "印花税" not in found[0]["text"] and "中央结算" in found[0]["text"]
 
 
 def test_an_hk_run_on_tencent_has_only_the_info_note(svc):

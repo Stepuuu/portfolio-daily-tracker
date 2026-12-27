@@ -17,8 +17,8 @@ def details(client):
 
 def test_each_cached_instrument_says_its_source_time_and_completeness(client, env):
     covered = make_bars(start='2024-01-01', periods=20)
-    env.bars.save_daily('600000', covered, 'qfq')
-    env.bars.record_coverage('600000', 'qfq', '2024-01-01', '2024-01-26', fetched_at='2024-02-01T10:00:00',
+    env.bars.save_daily('600000', covered, '')
+    env.bars.record_coverage('600000', '', '2024-01-01', '2024-01-26', fetched_at='2024-02-01T10:00:00',
                              source='akshare.stock_zh_a_hist')
     unrecorded = make_bars(start='2024-01-01', periods=10)
     env.bars.save_daily('600001', unrecorded, 'qfq')                  # bars without any download record
@@ -30,9 +30,9 @@ def test_each_cached_instrument_says_its_source_time_and_completeness(client, en
     full = rows['600000']
     assert (full['source'], full['fetched_at'], full['complete']) == (
         'akshare.stock_zh_a_hist', '2024-02-01T10:00:00', True)
-    [qfq] = full['adjustments']
-    assert (qfq['adjust'], qfq['rows'], qfq['first'], qfq['last']) == ('qfq', 20, '2024-01-01', '2024-01-26')
-    assert qfq['coverage'] == [['2024-01-01', '2024-01-26']] and qfq['complete'] is True
+    [traded] = full['adjustments']
+    assert (traded['adjust'], traded['rows'], traded['first'], traded['last']) == ('', 20, '2024-01-01', '2024-01-26')
+    assert traded['coverage'] == [['2024-01-01', '2024-01-26']] and traded['complete'] is True
     assert (full['start_date'], full['end_date']) == ('2024-01-01', '2024-01-26')     # the old fields stay
 
     unknown = rows['600001']

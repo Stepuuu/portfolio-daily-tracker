@@ -52,7 +52,7 @@ def service(tmp_path, monkeypatch, custom):
     fake = FakeLoader({"SHA:600519": wave(), "IDX:000300": wave(base=3800.0, seed=2)})
 
     def resolver(name):
-        if name != "custom:gate4":
+        if name != "gate4":
             raise ValueError(f"未知策略: {name}")
         return custom[0]
 
@@ -66,7 +66,7 @@ def finish(task):
 
 
 def first_run(service):
-    return finish(service.start(service.plan(parse_spec({"ticker": "600519", "strategy": "custom:gate4",
+    return finish(service.start(service.plan(parse_spec({"ticker": "600519", "strategy": "gate4",
                                                          "period": "1y"}))))
 
 

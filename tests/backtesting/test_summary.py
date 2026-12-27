@@ -54,6 +54,14 @@ def test_a_short_period_has_no_annualised_return_in_the_headline():
     assert "196 天" in missing[0]["text"]
 
 
+def test_the_year_is_counted_from_the_day_on_which_the_account_began():
+    """358 days from the first session, 360 from the close before it: the page had a yearly figure and a sentence that there was none."""
+    facts = {**PLAN_EXAMPLE, "first_date": "2025-01-02", "last_date": "2025-12-26"}
+    assert [c["code"] for c in headline(facts)[1]] == ["short_period"]
+    text, missing = headline({**facts, "base_date": "2024-12-31"})
+    assert "年化" in text and missing == []
+
+
 def test_an_open_position_at_the_end_and_hong_kong_dollars():
     facts = {**PLAN_EXAMPLE, "closed_trades": 0, "winning_trades": 0, "open_at_end": 1, "fills": 1,
              "fees_total": 12.345, "currency": "HKD", "index_name": "恒生指数", "index_return": -0.02}
@@ -62,6 +70,7 @@ def test_an_open_position_at_the_end_and_hong_kong_dollars():
 
     assert text.endswith("恒生指数 -2.0%。最大回撤 -14.1%（2024-09-13→2025-01-10）。"
                          "没有完成的交易，期末仍持有 1 笔（按最后收盘价估值），费用合计 HK$12.35。")
+    assert headline({**facts, "costs_total": 20.5})[0].endswith("，成本一共 HK$20.50。"), "the one total of the page, when it is known"
 
 
 def test_no_fills_and_no_drawdown():
@@ -150,7 +159,7 @@ def test_unadjusted_data_with_gaps():
 
     assert [c["code"] for c in items] == ["unadjusted_gaps", "unadjusted_prices"]
     assert items[0]["text"] == ("不复权价格在 2024-06-20 出现疑似除权或拆合股的跳空，回测把它当成了真实涨跌，"
-                                "结果可能严重失真；建议改用前复权。")
+                                "结果可能严重失真；请把价格改成“真实价格”。")
 
 
 def test_demo_bars_are_labelled():
@@ -160,7 +169,7 @@ def test_demo_bars_are_labelled():
 
 def test_commission_and_rerun_caveats():
     assert summary.commission_caveat("CN", 0.00025, 5.0, "CNY")["text"] == (
-        "佣金按A股默认 0.025%（每笔最低 5 元）估算，与你券商的实际费率可能不同，可在高级设置里修改。")
+        "佣金按A股默认 0.025%（每笔最低 5 元）估算，与你券商的实际费率可能不同，可以在“设定”里改成你自己的。")
     assert "0 估算" in summary.commission_caveat("US", 0.0, 0.0, "USD")["text"]
     changed = summary.data_changed_caveat([{"ticker": "SHA:600519", "before": "a" * 64, "after": "b" * 64}])
     assert changed["level"] == "warning" and "SHA:600519 aaaaaaaa→bbbbbbbb" in changed["text"]
@@ -169,3 +178,14 @@ def test_commission_and_rerun_caveats():
 def test_sort_puts_warnings_first_and_keeps_one_per_code():
     items = [summary.caveat("a", "info", "1"), summary.caveat("b", "warning", "2"), summary.caveat("a", "warning", "3")]
     assert summary.sort_caveats(items) == [summary.caveat("b", "warning", "2"), summary.caveat("a", "info", "1")]
+
+
+def test_an_order_of_the_last_day_is_no_warning():
+    """It waits for a day that has not come: nothing went wrong."""
+    from backtesting.analyzer.caveats import unfilled_caveats
+    waiting = {"reason": "end_of_data", "outcome": "open_at_end"}
+    (alone,) = unfilled_caveats([waiting])
+    assert alone["level"] == "info" and "最后一天收盘后还有 1 个委托在等" in alone["text"]
+    mixed, apart = unfilled_caveats([waiting, {"reason": "limit_up", "outcome": "expired"}])
+    assert mixed["level"] == "warning" and "有 1 个委托没有按时全部成交" in mixed["text"] and "1 个最终没有成交" in mixed["text"]
+    assert apart == alone, "that one is still waiting: it is no order that did not fill"

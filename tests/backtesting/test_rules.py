@@ -173,8 +173,8 @@ DATED = frame([(100 + i,) * 4 for i in range(12)])      # bar i opens and closes
 
 
 @pytest.mark.parametrize("entry_date, fill_index", [
-    ("2024-01-09", 6),     # a trading day (bar 5): decided on its close, filled at bar 6's open
-    ("2024-01-06", 5),     # a Saturday: the first bar on/after is Monday 01-08 (bar 4), filled at bar 5
+    ("2024-01-09", 5),     # a trading day (bar 5): filled at its open, sized with the close before it
+    ("2024-01-06", 4),     # a Saturday: the first bar on/after is Monday 01-08 (bar 4), filled at its open
     ("2023-12-01", 3),     # before the data starts: the first tradable bar is bar 2, filled at bar 3
     ("2024-01-03", 3),     # inside the warm-up: same as before the start
 ])
@@ -205,12 +205,22 @@ def test_entry_date_and_entry_rule_together_are_refused():
 #  Broker interaction
 # ------------------------------------------------------------------ #
 
-def test_buy_blocked_by_a_one_price_limit_up_expires_and_is_decided_again():
-    # Bar 1's close is the signal; bar 2 is a one-price limit-up board (11.00): the buy cannot
-    # fill and expires after that bar. The rule is looked at again on bar 2's close and a
-    # fresh order fills at bar 3's open; the old order is not carried or chased.
+def test_buy_and_hold_waits_through_a_one_price_limit_up():
+    # Bar 1's close is the decision; bar 2 is a one-price limit-up board (11.00): the buy cannot
+    # fill. An entry without a condition is an order for the first day a purchase is possible: it
+    # goes on working and fills at bar 3's open.
     df = frame([10, 10, 11.0, (11.0, 11.4, 10.9, 11.2), 11.2], start="2024-01-02")
     result = run(df, {"entry": ALWAYS}, symbol="600000")
+    assert buys(result) == [(day(3), 11.0)]
+    assert [(u["reason"], u["outcome"], u["signal_date"]) for u in result.unfilled] == [
+        ("limit_up", "filled_late", day(1))]
+
+
+def test_buy_blocked_by_a_one_price_limit_up_expires_and_is_decided_again():
+    # The same with a condition: the buy expires after the limit-up bar. The rule is looked at again on
+    # bar 2's close and a fresh order fills at bar 3's open; the old order is not carried or chased.
+    df = frame([10, 10, 11.0, (11.0, 11.4, 10.9, 11.2), 11.2], start="2024-01-02")
+    result = run(df, {"entry": {"rule": "compare", "left": CLOSE, "op": ">", "right": 5}}, symbol="600000")
     assert buys(result) == [(day(3), 11.0)]
     assert [(u["reason"], u["outcome"], u["signal_date"]) for u in result.unfilled] == [
         ("limit_up", "expired", day(1))]
@@ -308,6 +318,41 @@ def test_changing_a_future_bar_never_changes_an_earlier_trade(name):
     assert compared > 0                                    # the comparison was not vacuous
 
 
+def ready_made():
+    """Every method that comes with the program: (its name, class, arguments)."""
+    from backtesting.run_method import load_presets, preset_method
+    from backtesting.strategies.examples import DualMaStrategy, RsiMeanReversionStrategy, SmaCrossStrategy
+    presets = load_presets()
+    for key in presets.PRESETS:
+        method = preset_method(presets, key, {"entry_date": "2024-08-01"} if key == "stop_target" else {})
+        yield key, method.cls, method.kwargs
+    for cls in (SmaCrossStrategy, RsiMeanReversionStrategy, DualMaStrategy):
+        yield cls.__name__, cls, {"rsi_period": 4} if cls is RsiMeanReversionStrategy else {}        # else it hardly ever buys
+
+
+def played(df, cls, kwargs):
+    engine = BacktestEngine(initial_cash=100_000, broker_config=BrokerConfig(slippage_pct=0.0), use_cache=False)
+    engine.add_data("AAPL", "", "", df=df, adjust="", warmup=120)
+    engine.add_strategy(cls, **kwargs)
+    return engine.run()
+
+
+@pytest.mark.parametrize("name, cls, kwargs", [pytest.param(*row, id=row[0]) for row in ready_made()])
+def test_no_ready_made_method_looks_ahead_or_depends_on_chance(name, cls, kwargs):
+    """What the panel says of them (trust._NOT_AGAIN): the later prices were exchanged, and they ran twice."""
+    compared = 0
+    for seed in (1, 2, 3):
+        original = random_bars(seed, 520)
+        whole = played(original, cls, kwargs)
+        assert comparable(played(original, cls, kwargs), original.index[-1]) == comparable(whole, original.index[-1])
+        for split in (260, 400, 480):
+            changed = random_bars(seed, 520, after=seed + 100, split=split)
+            first = comparable(whole, original.index[split])
+            assert first == comparable(played(changed, cls, kwargs), original.index[split])
+            compared += len(first)
+    assert compared > 0, "the comparison was not vacuous"
+
+
 def test_rule_signals_equal_on_a_truncated_history():
     df = random_bars(7)
     rules = [SPECS["ma"]["entry"], SPECS["rsi"]["entry"], SPECS["breakout"]["entry"], SPECS["breakout"]["exits"][0]]
@@ -342,8 +387,8 @@ def test_indicators_come_from_technical_factors():
     ({"entry": {"rule": "compare", "left": {"indicator": "macd_x", "period": 5}, "op": ">", "right": 1}}, "未知的指标"),
     ({"entry": {"rule": "compare", "left": CLOSE, "op": "=>", "right": 1}}, "未知的比较符号"),
     ({"entry": {"rule": "compare", "left": CLOSE, "op": ">", "right": 1}, "bogus": 1}, "未知的字段"),
-    ({"entry": {"rule": "compare", "left": {"indicator": "sma"}, "op": ">", "right": 1}}, "周期"),
-    ({"entry": {"rule": "compare", "left": {"indicator": "sma", "period": 0}, "op": ">", "right": 1}}, "周期"),
+    ({"entry": {"rule": "compare", "left": {"indicator": "sma"}, "op": ">", "right": 1}}, "均线天数应为数字"),
+    ({"entry": {"rule": "compare", "left": {"indicator": "sma", "period": 0}, "op": ">", "right": 1}}, "均线天数要在 1 到 1000 之间"),
     ({"entry": {"rule": "compare", "left": {"indicator": "sma", "period": 2.5}, "op": ">", "right": 1}}, "整数"),
     ({"entry": {"rule": "compare", "left": {"indicator": "sma", "period": True}, "op": ">", "right": 1}}, "数字"),
     ({"entry": {"rule": "compare", "left": 3, "op": ">", "right": 1}}, "至少"),

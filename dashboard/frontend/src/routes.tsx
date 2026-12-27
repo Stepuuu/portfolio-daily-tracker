@@ -32,6 +32,8 @@ export interface PageRoute {
   under?: { default: string; lab?: string }
   /** Rendered without the app shell (full-screen pages such as the UI gallery or a setup wizard). */
   bare?: boolean
+  /** The page draws a row of places of its own under the header: the shell adds no second row of tabs above it. */
+  ownTabs?: boolean
 }
 
 export interface NavSection {
@@ -78,7 +80,7 @@ export const sections: NavSection[] = [
   },
   {
     id: 'research', label: t('研究'), icon: FlaskConical, mobile: 'more', home: { lab: '/lab' }, pages: [
-      { path: '/backtest', label: t('回测'), element: lazy(() => import('./pages/research/Backtest')) },
+      { path: '/backtest', label: t('回测'), element: lazy(() => import('./pages/research/Backtest')), ownTabs: true },
       { path: '/trades', label: t('交易复盘'), element: lazy(() => import('./pages/trades/Trades')), modes: DESK },
       { path: '/reports', label: t('公司研报'), element: lazy(() => import('./pages/reports/Reports')), feature: 'research_reports' },
       { path: '/lab', label: t('工作台'), element: lazy(() => import('./pages/ResearchLab')) },
@@ -108,11 +110,21 @@ export const hiddenRoutes: PageRoute[] = [
   // `/stock?ticker=EXCH:CODE` (components/stock `stockHref`): where every stock name leads, in every mode.
   { path: '/stock', label: t('股票'), element: lazy(() => import('./pages/market/Stock')), under: { default: '/market', lab: '/backtest' } },
   { path: '/reports/:id', label: t('研报'), element: lazy(() => import('./pages/reports/Report')), feature: 'research_reports', under: { default: '/reports' } },
+  // The places of 回测 beside /backtest itself, and one result (features/backtest/model.ts `runPath`, components/backtest/shared/PlacesNav).
+  { path: '/backtest/write', label: t('写策略'), element: lazy(() => import('./pages/research/BacktestWrite')), under: { default: '/backtest' }, ownTabs: true },
+  { path: '/backtest/data', label: t('看数据'), element: lazy(() => import('./pages/research/BacktestData')), under: { default: '/backtest' }, ownTabs: true },
+  { path: '/backtest/search', label: t('找参数'), element: lazy(() => import('./pages/research/BacktestSearch')), under: { default: '/backtest' }, ownTabs: true },
+  { path: '/backtest/runs', label: t('回测记录'), element: lazy(() => import('./pages/research/BacktestRuns')), under: { default: '/backtest' }, ownTabs: true },
+  { path: '/backtest/runs/:id', label: t('回测结果'), element: lazy(() => import('./pages/research/BacktestResult')), under: { default: '/backtest' }, ownTabs: true },
+  { path: '/backtest/compare', label: t('回测对比'), element: lazy(() => import('./pages/research/BacktestCompare')), under: { default: '/backtest' }, ownTabs: true },
   { path: '/setup', label: t('设置向导'), element: lazy(() => import('./pages/setup/Setup')), under: { default: '/settings' } },
   // A section of 设置 (features/settings/sections.ts); the navigation's entry is `/settings`.
   { path: '/settings/:section', label: t('设置'), element: lazy(() => import('./pages/settings/Settings')), under: { default: '/settings' } },
   ...(import.meta.env.DEV
-    ? [{ path: '/__ui/*', label: t('组件库'), element: lazy(() => import('./pages/dev/UiGallery')), bare: true }]
+    ? [
+      { path: '/__ui/*', label: t('组件库'), element: lazy(() => import('./pages/dev/UiGallery')), bare: true },
+      { path: '/__ui/backtest/*', label: t('组件库'), element: lazy(() => import('./pages/dev/BacktestGallery')), bare: true },
+    ]
     : []),
 ]
 

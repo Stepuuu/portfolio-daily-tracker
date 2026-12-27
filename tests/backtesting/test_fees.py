@@ -131,8 +131,8 @@ def test_hk_trading_fee_and_afrc_levy_by_date():
 
 
 def test_hk_before_the_earliest_row_is_flagged():
-    assert fee("00700", "buy", 100, 300.0, "2014-06-03").assumed is True
-    assert fee("00700", "buy", 100, 300.0, "2015-06-03").assumed is False
+    assert fee("00700", "buy", 100, 300.0, "2005-12-16").assumed is True      # the levy's first row is 2005-12-19
+    assert fee("00700", "buy", 100, 300.0, "2005-12-19").assumed is False
 
 
 # ------------------------------------------------------------------ #
@@ -156,9 +156,11 @@ def test_us_sec_fee_on_sells_by_date(when, sec):
 
 
 def test_us_before_the_earliest_row_is_flagged():
-    f = fee("AAPL", "sell", 100, 200.0, "2020-06-01")
-    assert f.sec_fee == 0.11                                 # earliest row, $5.10 per million
+    f = fee("AAPL", "sell", 100, 200.0, "2014-03-17")
+    assert f.sec_fee == 0.45                                 # earliest row, $22.10 per million
     assert f.assumed is True
+    f = fee("AAPL", "sell", 100, 200.0, "2020-06-01")
+    assert (f.sec_fee, f.assumed) == (0.45, False)
 
 
 def test_schedule_is_versioned_and_every_row_cites_a_source():
@@ -166,7 +168,10 @@ def test_schedule_is_versioned_and_every_row_cites_a_source():
     assert schedule.version
     rows = [row for market in schedule.data["markets"].values()
             for component in market["components"].values() for row in component["rows"]]
-    assert rows and all(row.get("source") and "verify" in row["source"] for row in rows)
+    assert rows and all("http" in row["source"] and isinstance(row["confirmed"], bool) for row in rows)
+    # Where the official text itself could not be read, the source says so.
+    assert [row["from"] for row in rows if not row["confirmed"]] == ["2022-04-29"]
+    assert all("could not be opened" in row["source"] for row in rows if not row["confirmed"])
 
 
 # ------------------------------------------------------------------ #

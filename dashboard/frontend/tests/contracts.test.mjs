@@ -165,12 +165,12 @@ test('the services ask for what the routes accept and nothing else', async () =>
   const asked = [];
   api.defaults.adapter = async (config) => {
     asked.push(`${config.url}?${new URLSearchParams(config.params)}`);
-    return { data: { items: [], item: {} }, status: 200, statusText: 'OK', headers: {}, config };
+    return { data: { items: [], item: {}, runs: [] }, status: 200, statusText: 'OK', headers: {}, config };
   };
   const { benchmarkKey, contributionKey, fetchBenchmark, fetchContribution, fetchPerformance, performanceKey } = await import('../src/services/performance.ts');
   const { fetchTradeReview, fetchTradeSummary } = await import('../src/services/trades.ts');
   const { MAX_REPORTS, fetchReport, fetchReports } = await import('../src/services/reports.ts');
-  const { fetchHistory } = await import('../src/services/backtest.ts');
+  const { fetchRecords, fetchSweeps } = await import('../src/services/backtest.ts');
   await fetchPerformance({ range: 'ytd' });
   await fetchPerformance({ range: 'ytd', from: '2026-11-01', to: '2026-11-30', account: '波段账户' });
   await fetchBenchmark('IDX:HSI', { range: '1m' });
@@ -179,8 +179,9 @@ test('the services ask for what the routes accept and nothing else', async () =>
   await fetchTradeReview('SHA:DEMO', '长持账户');
   await fetchReports(MAX_REPORTS);
   await fetchReport('a/b');
-  await fetchHistory();
-  await fetchHistory(3, 0, 'SHA:DEMO');
+  await fetchRecords();
+  await fetchRecords({ ticker: 'SHA:DEMO', limit: 3 });
+  await fetchSweeps();
   const encoded = (name) => encodeURIComponent(name);
   assert.deepEqual(asked, [
     '/tracker/performance?range=ytd',
@@ -191,8 +192,9 @@ test('the services ask for what the routes accept and nothing else', async () =>
     `/trades/review?ticker=SHA%3ADEMO&account=${encoded('长持账户')}`,
     '/research/reports?limit=500',
     '/research/reports/a%2Fb?',
-    '/backtest/history?limit=100&offset=0',
-    '/backtest/history?limit=3&offset=0&symbol=SHA%3ADEMO',
+    '/backtest/history?',
+    '/backtest/history?ticker=SHA%3ADEMO&limit=3',
+    '/backtest/sweeps?',
   ]);
   // The same question has the same key, however it is put; another range or account has another.
   assert.deepEqual(performanceKey({ range: 'ytd', account: undefined }), performanceKey({ range: 'ytd' }));

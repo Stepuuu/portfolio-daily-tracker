@@ -7,6 +7,7 @@ import pandas as pd
 
 from backtesting.engine import BacktestEngine
 from backtesting.strategies.base import Strategy
+from tests.fake_market import only_bars
 
 FEATURES = ["prev_close", "change", "returns", "ma_5", "ma_20", "ma_60", "ema_12", "macd_line",
             "rsi_14", "hist_vol_20", "bb_upper_20", "atr_14", "volume_ma_20", "vwap"]
@@ -55,7 +56,7 @@ class FactorStrategy(Strategy):
 
 def run(provider, monkeypatch):
     engine = BacktestEngine(initial_cash=100_000)
-    monkeypatch.setattr(engine._loader, "get_daily", provider)
+    only_bars(monkeypatch, engine, provider)
     engine.add_data("600000", "2023-06-01", "2024-12-31", warmup=60)
     engine.add_strategy(FactorStrategy)
     return engine, engine.run()
