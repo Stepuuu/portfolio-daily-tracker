@@ -44,6 +44,10 @@ export interface UntrustedText {
 
 export interface FactItem {
   text?: string
+  /** An announcement: the program's word for its kind; `text` is then when it was published. */
+  label?: string
+  /** The page of the source; a link only when `sourceHref` (link.ts) says so. */
+  url?: string
   ref?: FactRef
   level?: 'warning' | 'info' | null
   published?: string | null
@@ -66,6 +70,8 @@ export interface Fact {
   figures?: Record<string, string>
   signed?: boolean
   items?: FactItem[]
+  /** The items are titles that can wait: they stand behind 看标题. */
+  fold?: boolean
   level?: 'warning' | 'info'
   fx?: FactFx
 }
@@ -138,6 +144,8 @@ export interface BriefItem {
   reason: string | null
   run: RunRow | null
   brief: Brief | null
+  /** While the pre-market brief of today or a later day is still to come: its section on the companies as it is known now. */
+  so_far?: Brief | null
   can_run: boolean
   run_refusal: string | null
 }
@@ -156,4 +164,6 @@ export interface BriefDay {
   mode: 'normal' | 'demo' | 'lab_only'
   scheduler_alive: boolean
   items: Record<BriefKind, BriefItem>
+  /** Of how many stocks and trades the block 我的规则 will speak, as far as is known without working the rule out; null without a rule. */
+  rule_block?: { stocks: number; trades: number } | null
 }

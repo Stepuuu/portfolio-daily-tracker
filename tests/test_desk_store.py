@@ -226,6 +226,14 @@ def start_up():
     asyncio.run(run())
 
 
+def before_any_routine(monkeypatch):
+    """A clock at which no routine is due: a routine that is due writes its own row, and that creates the store."""
+    from datetime import datetime
+    from core.market.calendar import SHANGHAI
+    from core.routines import scheduler
+    monkeypatch.setattr(scheduler, "wall_clock", lambda: datetime(2026, 12, 28, 6, 0, tzinfo=SHANGHAI))
+
+
 def test_start_up_migrates_an_existing_store_outside_demo_mode(desk, monkeypatch):
     monkeypatch.setattr(desk_store, "_registered", {})
     monkeypatch.delenv("TRACKER_DEMO_MODE", raising=False)
@@ -235,6 +243,7 @@ def test_start_up_migrates_an_existing_store_outside_demo_mode(desk, monkeypatch
     with pytest.raises(ValueError):
         desk_store.register_schema("notes", NOTES)  # a different history under the same name
 
+    before_any_routine(monkeypatch)
     start_up()
     assert list(desk.iterdir()) == [], "start-up never creates the store"
 

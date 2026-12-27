@@ -1,0 +1,573 @@
+{
+ "zh": {
+  "morning": {
+   "id": "company_events",
+   "title": "财报日与公司大事",
+   "facts": [
+    {
+     "label": "示例电子",
+     "value": 2,
+     "unit": "count",
+     "text": "2 件",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "SHA:600001"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "01-27 19:32",
+       "label": "业绩预告",
+       "title": {
+        "untrusted_text": "2026年度业绩预告"
+       },
+       "published": "2027-01-27 19:32",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012719320001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "01-27 18:05",
+       "label": "增减持",
+       "title": {
+        "untrusted_text": "关于持股5%以上股东减持股份计划的公告"
+       },
+       "published": "2027-01-27 18:05",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012718050001.html"
+      }
+     ]
+    },
+    {
+     "label": "示例控股",
+     "value": 1,
+     "unit": "count",
+     "text": "1 件",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "HKG:00001"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "HKG:00001"
+       },
+       "text": "01-27 17:48",
+       "label": "业绩预告",
+       "title": {
+        "untrusted_text": "盈利警告"
+       },
+       "published": "2027-01-27 17:48",
+       "url": "https://data.eastmoney.com/notices/detail/00001/AN2027012717480001.html"
+      }
+     ]
+    },
+    {
+     "label": "示例软件",
+     "value": 1,
+     "unit": "count",
+     "text": "1 件",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "NASDAQ:EXMP"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "NASDAQ:EXMP"
+       },
+       "text": "01-27 16:21（纽约）",
+       "label": "业绩公布（8-K 2.02）",
+       "title": {
+        "untrusted_text": "Current report, items 2.02 and 9.01"
+       },
+       "published": "2027-01-27 16:21",
+       "url": "https://data.eastmoney.com/notices/detail/EXMP/AN2027012716210001.html"
+      }
+     ]
+    },
+    {
+     "label": "快公布业绩",
+     "value": 2,
+     "unit": "count",
+     "text": "2 只",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "results_soon_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "HKG:00001"
+       },
+       "text": "示例控股　2 月 3 日（公司已公告董事会日期）"
+      },
+      {
+       "ref": {
+        "ticker": "SHA:600002"
+       },
+       "text": "示例银行　2 月 3 日晚上前后（年报，预约披露日 2 月 4 日，可能改期）　没有新公告"
+      },
+      {
+       "text": "美股哪天公布业绩，程序目前查不到。"
+      }
+     ]
+    },
+    {
+     "label": "其余 6 只（1 月 27 日 8:45 到今天 8:15）",
+     "value": 6,
+     "unit": "count",
+     "text": "有公告，但程序看标题没有判断为重要：示例医药 3 条、示例能源 1 条（可能判断错，点开看标题）。另外 4 只没有公告。",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "quiet_company_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600004"
+       },
+       "text": "示例能源 01-27 20:11",
+       "label": "其他",
+       "title": {
+        "untrusted_text": "法律意见书"
+       },
+       "published": "2027-01-27 20:11",
+       "url": "https://data.eastmoney.com/notices/detail/600004/AN2027012720110001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHE:000003"
+       },
+       "text": "示例医药 01-27 18:02",
+       "label": "分红",
+       "title": {
+        "untrusted_text": "示例公告之2"
+       },
+       "published": "2027-01-27 18:02",
+       "url": "https://data.eastmoney.com/notices/detail/000003/AN2027012718020001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHE:000003"
+       },
+       "text": "示例医药 01-27 18:01",
+       "label": "分红",
+       "title": {
+        "untrusted_text": "示例公告之1"
+       },
+       "published": "2027-01-27 18:01",
+       "url": "https://data.eastmoney.com/notices/detail/000003/AN2027012718010001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHE:000003"
+       },
+       "text": "示例医药 01-27 18:00",
+       "label": "分红",
+       "title": {
+        "untrusted_text": "示例公告之0"
+       },
+       "published": "2027-01-27 18:00",
+       "url": "https://data.eastmoney.com/notices/detail/000003/AN2027012718000001.html"
+      }
+     ],
+     "fold": true
+    }
+   ],
+   "note": "标题是公告原文，分类是程序按标题判断的，可能有错。没有列出不代表没有发生。时间是实际发布的时间；沪深公告在来源那里写的公告日期，常常是第二天。美股的内部人买卖和票据募集书这类文件没有收进来（424B、FWP 和表格 3、4、5、144）。沪深公司的定期报告一般在预约披露日的前一天晚上发布。预计亏损、扭亏，或者利润比上年增减一半以上的沪深公司，要在 1 月 31 日前发业绩预告（有例外）；没有发，不等于没有变化。"
+  },
+  "nothing": {
+   "id": "company_events",
+   "title": "财报日与公司大事",
+   "facts": [
+    {
+     "label": "3 只持仓",
+     "value": 3,
+     "unit": "count",
+     "text": "都没有公告，14 天内也没有公布业绩的（1 月 28 日 8:45 到今天 8:15）",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:15:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "quiet_company_count"
+    }
+   ],
+   "note": "标题是公告原文，分类是程序按标题判断的，可能有错。没有列出不代表没有发生。时间是实际发布的时间；沪深公告在来源那里写的公告日期，常常是第二天。预计亏损、扭亏，或者利润比上年增减一半以上的沪深公司，要在 1 月 31 日前发业绩预告（有例外）；没有发，不等于没有变化。"
+  },
+  "silent": {
+   "id": "company_events",
+   "title": "财报日与公司大事",
+   "facts": [
+    {
+     "label": "示例电子",
+     "value": 1,
+     "unit": "count",
+     "text": "1 件",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:20:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "SHA:600001"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "01-28 19:00",
+       "label": "监管、问询",
+       "title": {
+        "untrusted_text": "关于收到监管函的公告"
+       },
+       "published": "2027-01-28 19:00",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012819000001.html"
+      }
+     ]
+    },
+    {
+     "label": "另有其他公告",
+     "value": 1,
+     "unit": "count",
+     "text": "示例电子 1 条",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:20:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "other_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "示例电子 01-28 19:01",
+       "label": "其他",
+       "title": {
+        "untrusted_text": "示例公告"
+       },
+       "published": "2027-01-28 19:01",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012819010001.html"
+      }
+     ],
+     "fold": true
+    },
+    {
+     "label": "示例医药、示例能源",
+     "value": null,
+     "unit": "count",
+     "text": "1 月 29 日 8:15 以后没有取到公告：数据源连接失败",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:45:00+08:00",
+     "status": {
+      "code": "unavailable",
+      "reason": "1 月 29 日 8:15 以后没有取到公告：数据源连接失败",
+      "estimated": false
+     },
+     "ref": null,
+     "metric": "company_notice_count"
+    }
+   ],
+   "note": "标题是公告原文，分类是程序按标题判断的，可能有错。没有列出不代表没有发生。时间是实际发布的时间；沪深公告在来源那里写的公告日期，常常是第二天。预计亏损、扭亏，或者利润比上年增减一半以上的沪深公司，要在 1 月 31 日前发业绩预告（有例外）；没有发，不等于没有变化。"
+  }
+ },
+ "en": {
+  "morning": {
+   "id": "company_events",
+   "title": "Results days and company events",
+   "facts": [
+    {
+     "label": "示例电子",
+     "value": 2,
+     "unit": "count",
+     "text": "2 items",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "SHA:600001"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "01-27 19:32",
+       "label": "Profit forecast",
+       "title": {
+        "untrusted_text": "2026年度业绩预告"
+       },
+       "published": "2027-01-27 19:32",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012719320001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "01-27 18:05",
+       "label": "Insider or major holder trade",
+       "title": {
+        "untrusted_text": "关于持股5%以上股东减持股份计划的公告"
+       },
+       "published": "2027-01-27 18:05",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012718050001.html"
+      }
+     ]
+    },
+    {
+     "label": "示例控股",
+     "value": 1,
+     "unit": "count",
+     "text": "1 item",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "HKG:00001"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "HKG:00001"
+       },
+       "text": "01-27 17:48",
+       "label": "Profit forecast",
+       "title": {
+        "untrusted_text": "盈利警告"
+       },
+       "published": "2027-01-27 17:48",
+       "url": "https://data.eastmoney.com/notices/detail/00001/AN2027012717480001.html"
+      }
+     ]
+    },
+    {
+     "label": "示例软件",
+     "value": 1,
+     "unit": "count",
+     "text": "1 item",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "NASDAQ:EXMP"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "NASDAQ:EXMP"
+       },
+       "text": "01-27 16:21 (New York)",
+       "label": "Results released (8-K 2.02)",
+       "title": {
+        "untrusted_text": "Current report, items 2.02 and 9.01"
+       },
+       "published": "2027-01-27 16:21",
+       "url": "https://data.eastmoney.com/notices/detail/EXMP/AN2027012716210001.html"
+      }
+     ]
+    },
+    {
+     "label": "Results soon",
+     "value": 2,
+     "unit": "count",
+     "text": "2 stocks",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "results_soon_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "HKG:00001"
+       },
+       "text": "示例控股: Feb 3 (board meeting day announced by the company)"
+      },
+      {
+       "ref": {
+        "ticker": "SHA:600002"
+       },
+       "text": "示例银行: around the evening of Feb 3 (annual report, booked for Feb 4, may still be moved). No new announcements"
+      },
+      {
+       "text": "The program cannot find out yet when US stocks report results."
+      }
+     ]
+    },
+    {
+     "label": "The other 6 (Jan 27, 8:45 to today, 8:15)",
+     "value": 6,
+     "unit": "count",
+     "text": "There are announcements, but by their titles the program did not take them for important: 示例医药 3, 示例能源 1 (it can be wrong; open the titles). Another 4 have no announcements.",
+     "source": "eastmoney",
+     "as_of": "2027-01-28T08:15:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "quiet_company_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600004"
+       },
+       "text": "示例能源 01-27 20:11",
+       "label": "Other",
+       "title": {
+        "untrusted_text": "法律意见书"
+       },
+       "published": "2027-01-27 20:11",
+       "url": "https://data.eastmoney.com/notices/detail/600004/AN2027012720110001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHE:000003"
+       },
+       "text": "示例医药 01-27 18:02",
+       "label": "Dividend",
+       "title": {
+        "untrusted_text": "示例公告之2"
+       },
+       "published": "2027-01-27 18:02",
+       "url": "https://data.eastmoney.com/notices/detail/000003/AN2027012718020001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHE:000003"
+       },
+       "text": "示例医药 01-27 18:01",
+       "label": "Dividend",
+       "title": {
+        "untrusted_text": "示例公告之1"
+       },
+       "published": "2027-01-27 18:01",
+       "url": "https://data.eastmoney.com/notices/detail/000003/AN2027012718010001.html"
+      },
+      {
+       "ref": {
+        "ticker": "SHE:000003"
+       },
+       "text": "示例医药 01-27 18:00",
+       "label": "Dividend",
+       "title": {
+        "untrusted_text": "示例公告之0"
+       },
+       "published": "2027-01-27 18:00",
+       "url": "https://data.eastmoney.com/notices/detail/000003/AN2027012718000001.html"
+      }
+     ],
+     "fold": true
+    }
+   ],
+   "note": "Titles are the original words of the announcements. Their kinds are worked out from the titles and can be wrong. What is not listed may still have happened. The time is when it was really published; the date that the source writes on a Shanghai or Shenzhen announcement is often the next day. Of US stocks, papers on trades of insiders and prospectuses of notes are not collected (424B, FWP and the forms 3, 4, 5, 144). Periodic reports of Shanghai and Shenzhen companies mostly come out on the evening before their booked day. Shanghai and Shenzhen companies that expect a loss, a return to profit, or a profit up or down by more than half have to publish a profit forecast by January 31 (with exceptions). No forecast does not mean no change."
+  },
+  "nothing": {
+   "id": "company_events",
+   "title": "Results days and company events",
+   "facts": [
+    {
+     "label": "3 holdings",
+     "value": 3,
+     "unit": "count",
+     "text": "have no announcements, and none has results due within 14 days (Jan 28, 8:45 to today, 8:15)",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:15:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "quiet_company_count"
+    }
+   ],
+   "note": "Titles are the original words of the announcements. Their kinds are worked out from the titles and can be wrong. What is not listed may still have happened. The time is when it was really published; the date that the source writes on a Shanghai or Shenzhen announcement is often the next day. Shanghai and Shenzhen companies that expect a loss, a return to profit, or a profit up or down by more than half have to publish a profit forecast by January 31 (with exceptions). No forecast does not mean no change."
+  },
+  "silent": {
+   "id": "company_events",
+   "title": "Results days and company events",
+   "facts": [
+    {
+     "label": "示例电子",
+     "value": 1,
+     "unit": "count",
+     "text": "1 item",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:20:00+08:00",
+     "status": null,
+     "ref": {
+      "ticker": "SHA:600001"
+     },
+     "metric": "company_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "01-28 19:00",
+       "label": "Regulator or exchange inquiry",
+       "title": {
+        "untrusted_text": "关于收到监管函的公告"
+       },
+       "published": "2027-01-28 19:00",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012819000001.html"
+      }
+     ]
+    },
+    {
+     "label": "Other announcements",
+     "value": 1,
+     "unit": "count",
+     "text": "示例电子 1",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:20:00+08:00",
+     "status": null,
+     "ref": null,
+     "metric": "other_notice_count",
+     "items": [
+      {
+       "ref": {
+        "ticker": "SHA:600001"
+       },
+       "text": "示例电子 01-28 19:01",
+       "label": "Other",
+       "title": {
+        "untrusted_text": "示例公告"
+       },
+       "published": "2027-01-28 19:01",
+       "url": "https://data.eastmoney.com/notices/detail/600001/AN2027012819010001.html"
+      }
+     ],
+     "fold": true
+    },
+    {
+     "label": "示例医药, 示例能源",
+     "value": null,
+     "unit": "count",
+     "text": "no announcements could be read since Jan 29, 8:15: The source cannot be reached",
+     "source": "eastmoney",
+     "as_of": "2027-01-29T08:45:00+08:00",
+     "status": {
+      "code": "unavailable",
+      "reason": "no announcements could be read since Jan 29, 8:15: The source cannot be reached",
+      "reason_original": "1 月 29 日 8:15 以后没有取到公告：数据源连接失败",
+      "estimated": false
+     },
+     "ref": null,
+     "metric": "company_notice_count"
+    }
+   ],
+   "note": "Titles are the original words of the announcements. Their kinds are worked out from the titles and can be wrong. What is not listed may still have happened. The time is when it was really published; the date that the source writes on a Shanghai or Shenzhen announcement is often the next day. Shanghai and Shenzhen companies that expect a loss, a return to profit, or a profit up or down by more than half have to publish a profit forecast by January 31 (with exceptions). No forecast does not mean no change."
+  }
+ }
+}

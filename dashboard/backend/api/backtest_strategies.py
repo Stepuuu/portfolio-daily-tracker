@@ -190,7 +190,21 @@ async def save_file(file_id: str, request: Request):
         base, note = _words(body, "base_sha256", msg("修改前的版本（base_sha256）")), _words(body, "note", msg("备注"), required=False)
     except UserError as exc:
         return _user_error(exc)
-    return await _answer(lambda: _library().open_library().save(file_id, source, base, note))
+    return await _answer(lambda: _library().open_library().save(file_id, _named_by_its_numbers(source, file_id), base, note))
+
+
+def _named_by_its_numbers(source: Dict[str, Any], file_id: str) -> Dict[str, Any]:
+    """A name the program gave goes with the numbers of the rule: 亏 8% 就走 is saved as 亏 12% 就走. One he typed stays."""
+    from backtesting.strategies.spec import check_spec
+    from core.rule_check.words import name_of
+    rule = source.get("rule")
+    kept = rule.get("name") if isinstance(rule, dict) else None
+    spec = check_spec(rule)[0] if isinstance(kept, str) else None
+    name = kept if spec is None else name_of(kept, spec)
+    if name == kept or len(name) > 60:
+        return source
+    others = {item["name"] for item in _library().open_library().items() if item["id"] != file_id}
+    return {**source, "rule": {**rule, "name": _free(english(name) if kept.isascii() else str(name), others)}}
 
 
 @router.delete("/strategies/files/{file_id}", summary="删除自己的策略")

@@ -25,7 +25,7 @@ SHANGHAI = timezone(timedelta(hours=8))
 # would no longer show what this version's demo shows (``make demo`` then rebuilds it). v3.2.1's demo had
 # no marker and no ledger: format 1.
 MARKER = "demo.json"
-DEMO_FORMAT = 2
+DEMO_FORMAT = 3
 CONFIG = {"groups": {"长期账户": {}, "研究账户": {}}}
 DEMO_ACCOUNTS = set(CONFIG["groups"])
 LANGUAGES = ("zh", "en")                       # core.demo_words has the English of every name and note

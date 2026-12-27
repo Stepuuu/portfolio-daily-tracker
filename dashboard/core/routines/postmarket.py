@@ -487,14 +487,17 @@ def _named(found: Sequence[Tuple[str, str]]) -> str:
                          for ticker, name in found)
 
 
-def _levels_at_close(view, subjects, levels, problem: Optional[str], quotes, stamp: str) -> dict:
-    title, label = msg('越过止损或目标的持仓'), msg('越过止损或目标')
+def _levels_at_close(view, subjects, levels, problem: Optional[str], quotes, stamp: str) -> Optional[dict]:
+    """Those of his plans and alerts; the standing rule (core.my_rule) has its own block. None when he has given no holding such a level."""
+    title, label = msg('计划和提醒里的止损、目标'), msg('越过止损或目标')
     if view is None or levels is None:
         return briefs.section('levels', title, [briefs.fact(label, None, msg('不可用：{reason}', reason=problem),
                                                            source=inputs.SOURCE_PLANS, as_of=stamp, unit='count',
                                                            status=briefs.unavailable_status(problem),
                                                            metric='levels_reached_count')],
                               status=briefs.unavailable_status(problem))
+    if not any(inputs.levels_for(levels, ticker, account) for ticker, _, account in subjects):
+        return None
     reached, _ = level_facts(subjects, levels, quotes, only_reached=True)
     missing = [(ticker, name) for ticker, name, account in subjects
                if inputs.levels_for(levels, ticker, account) and not (quotes.get(ticker) and quotes[ticker].usable)]
@@ -590,7 +593,7 @@ def _build(trading_date: str, runtime, ledger) -> tuple:
         _plan_check(view, links, links_problem or ledger_problem, trading_date, stamp, names),
         _pnl(valuation, quotes, rates, value_problem, runtime, view, now, stamp),
         _alerts_today(alerts, alerts_problem, names, stamp),
-        _levels_at_close(view, subjects, levels, levels_problem or ledger_problem, quotes, stamp),
+        *filter(None, [_levels_at_close(view, subjects, levels, levels_problem or ledger_problem, quotes, stamp)]),
         _lessons(pending, pending_problem, stamp),
     ]
     notices = [_snapshot_notice(trading_date)]

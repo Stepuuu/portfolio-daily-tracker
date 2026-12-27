@@ -226,7 +226,7 @@ test('recorded prices keep their digits; averages get three places unless they a
 // ---------------------------------------------------------------------------------------------- the rules for the pages
 
 const files = ['pages/trades', 'components/trades', 'features/trades'].flatMap((folder) =>
-  readdirSync(join(SRC, folder)).map((name) => [`${folder}/${name}`, readFileSync(join(SRC, folder, name), 'utf8')]));
+  readdirSync(join(SRC, folder)).filter((name) => name.includes('.')).map((name) => [`${folder}/${name}`, readFileSync(join(SRC, folder, name), 'utf8')]));
 
 test('no advice about trades, and no binary rounding of a figure', () => {
   for (const [name, source] of files) {

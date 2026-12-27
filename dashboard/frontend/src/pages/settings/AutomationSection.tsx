@@ -134,7 +134,7 @@ function RoutinesPanel({ checklist }: { checklist: SetupItem[] | undefined }) {
   const problems = rows.filter((row) => row.problem)
   const item = itemsOf(checklist, 'routines')[0]
   return (
-    <Panel title={t('每日例行任务')} description={t('交易日按时间自动运行；后端关闭期间不会运行，启动后补做当天的。')} padding="none">
+    <Panel title={t('每日例行任务')} description={t('交易日按时间自动运行，公告每天都读；后端关闭期间不会运行，启动后补做当天的。')} padding="none">
       {status.isError && (
         <div className="px-4 pb-4">
           <InlineAlert tone="warn" title={t('例行任务状态不可用')} action={<Button size="sm" onClick={() => void status.refetch()}>{t('重试')}</Button>}>

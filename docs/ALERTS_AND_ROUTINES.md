@@ -1,7 +1,8 @@
 # Alerts and daily routines / 提醒与每日例行任务
 
-Price alerts (**Market › Alerts**, `/alerts`) and the three daily routines (the close
-snapshot and the pre- and post-market briefs) run **inside the backend process**.
+Price alerts (**Market › Alerts**, `/alerts`) and the daily routines (the close
+snapshot, the pre- and post-market briefs and the evening of **My rule**) run
+**inside the backend process**.
 There is nothing extra to start: `make start`, `make backend` or the Docker
 `backend` service runs them. They do not run while the backend is stopped, and
 nothing is made up afterwards except today's routines. Step by step: the
@@ -102,14 +103,17 @@ research-only mode (`TRACKER_LAB_ONLY=1`) or with `TRACKER_ALERTS_ENABLED=0`.
 
 ## Daily routines
 
-All three run on A-share trading days by the mainland calendar, Asia/Shanghai
-time:
+The briefs and the close snapshot run on A-share trading days by the mainland calendar,
+`my_rule` also on other weekdays, the announcements every day; all times are Asia/Shanghai:
 
 | Routine | Due | What it does |
 |---|---|---|
-| `premarket` (**Pre-market brief**) | 08:45 | overnight indices, distance to stops and targets, plans and notes due for review, news and announcements of A-share holdings, recent alerts, pending proposals |
+| `facts_morning` (**Announcements and results days (morning)**) | 08:15 | reads the announcements and results days of the companies you hold or have traded, for the pre-market brief |
+| `premarket` (**Pre-market brief**) | 08:45 | overnight indices, distance to stops and targets, plans and notes due for review, announcements and results days of the companies held, news of A-share holdings, recent alerts, pending proposals |
 | `close_snapshot` (**Snapshot after the close**) | 15:40 | runs `engine/scripts/portfolio_daily_update.py --action auto-pipeline` for the day: snapshot, `history.csv` row, Markdown report, and the Feishu push when the portfolio's `config.json` names a `feishu_chat_id` |
 | `postmarket` (**Post-market brief**) | 15:45 | the day's trades and their plan check, day profit per position, alerts fired, holdings beyond a stop or target, lesson proposals |
+| `my_rule` (**My rule**) | 17:30 | brings the daily bars of the stocks your rule watches up to date, works out what the rule asks to be sold, and tells you when it asks for something |
+| `facts_evening` (**Announcements and results (evening)**) | 21:40 | reads them again with the published figures, and tells you what should not wait for the morning |
 
 - One run per routine and trading day. The scheduler wakes about once a minute;
   when the backend starts after the due time it runs **today's** routine; a day
@@ -136,6 +140,53 @@ time:
   preview that had expired by the brief's time is not. The ledger page lists at
   most 30 regular proposals and 10 manual previews, so above that the two
   numbers differ.
+
+One notification an evening (`dashboard/core/routines/evening_notice.py`):
+
+- The post-market brief, `my_rule` and `facts_evening` keep at most one unread
+  notification between them for one day. The day is that of the run, also when it ends
+  after midnight.
+- A run that has something to say takes the place of the unread one of that day; the
+  old one is marked as read in the same transaction. What is new gives the title. What
+  the rule asks for, or whose announcements were told, follows in one short line. The
+  post-market brief is announced only while there is nothing else to say.
+- When the earlier one has been read, the later one says what is new, and the sales the
+  rule still asks for in that one line. A run with nothing to say changes nothing.
+- `my_rule` can come after the announcements (a retry, or a computer that slept). When it
+  only repeats what an earlier evening said, unread announcements keep the title.
+- A channel of an extension (`notify.register_deliverer`) receives what is new alone,
+  so nothing is pushed twice.
+- The notice of a routine that failed and that of the pre-market brief are their own.
+- Switching a run off (`TRACKER_POSTMARKET=0`, `TRACKER_MY_RULE=0`, `TRACKER_FACTS=0`)
+  takes away its part and nothing else.
+
+The evening of **My rule** (`dashboard/core/my_rule/evening.py`):
+
+- It is due on every weekday on which a daily bar of the mainland, Hong Kong or
+  New York has become final since the weekday before, also on mainland holidays.
+  At 17:30 the closes of the day in the mainland and Hong Kong and those of last
+  night in New York are final, and none of these markets has opened again.
+- Without a rule in force the run is **Skipped**. When the rule asks for nothing,
+  nothing is sent.
+- The notification names the stocks, the day and the condition; it never contains
+  an amount, a number of shares or an account. An open request is said again with
+  the next close of its stock, and once more on the evening before a market opens
+  after more than three days without a session. The notification of the evening
+  before is then marked as read, so one is waiting, not ten; when announcements
+  stand in it that are still unread, they stay and the line of the rule goes. The
+  same happens when the rule is stopped.
+- A close that is late: the run says what it knows at 17:30 and looks again at
+  18:40 and 19:50 for the stocks that had a bar of the session before and have none
+  of the last one (`pending`, `error_category` `waiting`; no retry is used up). What
+  the rule asks for only because of a late close is told then, in the place of the first
+  notification if that is unread.
+  A stock that had no bar on the evening before either is taken for halted and is
+  not waited for.
+  When the computer sleeps through a later look, the evening ends without a message:
+  the next one says what came late.
+- With scripted quotes (`TRACKER_QUOTE_SOURCE=fake`) nothing is downloaded; in demo
+  mode and with `TRACKER_MY_RULE=0` it does not run.
+- It never sends an order, and it blocks nothing.
 
 The close snapshot reports:
 

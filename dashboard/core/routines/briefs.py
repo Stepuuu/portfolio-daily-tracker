@@ -69,7 +69,10 @@ A run (``produce``) returns ``ok`` when the brief was stored; ``failed`` (the
 scheduler retries after 15 and 30 minutes) when the ledger could not be read
 or no quote at all could be had: the brief is stored anyway, so the page shows
 what is missing, and a later attempt replaces it; ``skipped`` when switched
-off. On ``ok`` one notification without amounts is published per kind and day.
+off. On ``ok`` one notification without amounts is published per kind and day;
+that of the post-market brief shares its evening with the standing rule and the
+company news (``core.routines.evening_notice``) and stays away when one of them
+waits to be read.
 A failed run's summary is a fixed text (no provider's words, no amounts) and
 promises nothing: whether and when it is retried is the run row's
 ``next_attempt_at``, which the page reads.
@@ -385,6 +388,16 @@ def session_day(runtime) -> str:
     return runtime.clock.now().astimezone(SHANGHAI).date().isoformat()
 
 
+def announce(kind: str, trading_date: str) -> Optional[int]:
+    """Publish the notification that the brief is there."""
+    (title, body), href = ready(kind, trading_date), f'/review?date={trading_date}'
+    if kind == POSTMARKET:
+        from core.routines import evening_notice
+        return evening_notice.publish(evening_notice.BRIEF, trading_date, evening_notice.Words('info', title, (body,), href), data={'kind': kind})
+    return notify.publish(f'routine.{kind}', 'info', title, body, data={'kind': kind, 'trading_date': trading_date, 'href': href},
+                          dedupe_key=f'brief:{kind}:{trading_date}')
+
+
 def _alone(commit):
     """Run ``commit`` in a transaction of its own (a run outside the scheduler)."""
     with desk_store.transaction():
@@ -439,11 +452,7 @@ async def produce(kind: str, trading_date: str, build: Builder, *, runtime=None,
         save(brief)
         if outcome.status == 'ok' and publish:
             try:
-                title, body = ready(kind, trading_date)
-                notify.publish(f'routine.{kind}', 'info', title, body,
-                               data={'kind': kind, 'trading_date': trading_date,
-                                     'href': f'/review?date={trading_date}'},
-                               dedupe_key=f'brief:{kind}:{trading_date}')
+                announce(kind, trading_date)
             except Exception as exc:   # the brief is stored; a missing notification must not fail it
                 logger.warning('brief %s %s: notification failed: %s', kind, trading_date, type(exc).__name__)
         return None

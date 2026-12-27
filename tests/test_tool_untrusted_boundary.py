@@ -16,6 +16,7 @@ import pytest
 from core import agent_tools
 from core.agent_tools import market_tools, news_tools
 from core.market.bars import BarError, FakeBarSource, LoaderBarSource, set_bar_source
+from core.my_rule import proposal as _my_rule  # noqa: F401  (registers its kind)
 from providers.market_data.breadth_provider import BreadthProvider, FakeBreadthProvider, set_breadth_provider
 from providers.news.cn_news_provider import CnNewsProvider, FakeCnNewsProvider, set_cn_news_provider
 
@@ -398,6 +399,9 @@ REGISTRY_CALLS = {
     'get_trades': {'date_from': '2026-11-01', 'date_to': '2026-11-17'},
     'get_journal': {},
     'get_routine_report': {'kind': 'postmarket', 'date': '2026-11-17'},
+    'check_trades_by_rule': {'rule': 'template:sma'},
+    'read_my_rule': {},
+    'propose_my_rule': {'rule': {'version': 2, 'entry': {'rule': 'always'}, 'exits': [], 'stop_pct': 8, 'name': HOSTILE}, 'name': INJECTION},
 }
 BUILTIN_CALLS = {
     'get_stock_quote': {'symbol': '600519'},
@@ -631,7 +635,7 @@ def test_no_tool_creates_or_grows_the_ledger_file(hostile_desk, tmp_path, name, 
 
 # ---------------------------------------------------------------- proposals: demo mode, the ledger preview
 
-PROPOSERS = ['propose_watchlist_add', 'propose_alert_rule', 'propose_trade_plan', 'propose_lesson',
+PROPOSERS = ['propose_watchlist_add', 'propose_alert_rule', 'propose_trade_plan', 'propose_lesson', 'propose_my_rule',
              'propose_ledger_events']
 
 

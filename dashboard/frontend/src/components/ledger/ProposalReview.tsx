@@ -29,6 +29,7 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import type { LedgerReviewProps } from '@/components/shell/PendingTray'
 import { ChangesTable } from './ChangesTable'
 import { PlanCheck } from './PlanCheck'
+import { BeforeBuy } from '@/components/myRule/BeforeBuy'
 import { invalidateLedger, useLedger, useLedgerEvents, useProposal } from './useLedger'
 import { t } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
@@ -301,6 +302,7 @@ function ReviewBody({ review, actions = false, onBack, extra, className }: Propo
       )}
 
       <PlanCheck items={proposal.plan_check} error={proposal.plan_check_error} />
+      <BeforeBuy proposal={proposal} />
       {extra}
 
       {review.outdated && (

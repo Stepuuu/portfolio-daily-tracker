@@ -10,6 +10,7 @@ import { Badge, Button, Drawer, EmptyState, cx, focusRing, numeric, toast } from
 import { fmtDateTime, fmtRelative } from '@/lib/format'
 import { getApiErrorMessage } from '@/services/api'
 import { LEDGER_KEY, PROPOSALS_KEY, confirmProposal, rejectProposal } from '@/services/proposals'
+import { TRADES_KEY } from '@/services/trades'
 import {
   GROUP_LABEL, LIST_LABEL, describeLedgerProposal, groupProposals, payloadFields, sourceLabel, trayView,
   type GenericProposal, type LedgerProposal,
@@ -76,7 +77,11 @@ function LedgerItem({
 function GenericItem({ proposal, readOnlyReason }: { proposal: GenericProposal; readOnlyReason: string | undefined }) {
   const [expanded, setExpanded] = useState(false)
   const client = useQueryClient()
-  const done = () => client.invalidateQueries({ queryKey: PROPOSALS_KEY })
+  const done = () => {
+    // A rule that was just confirmed holds at once on every page that shows it.
+    if (proposal.kind === 'my_rule') void client.invalidateQueries({ queryKey: TRADES_KEY })
+    return client.invalidateQueries({ queryKey: PROPOSALS_KEY })
+  }
   const confirm = useMutation({
     mutationFn: () => confirmProposal(proposal.id),
     onSuccess: () => {

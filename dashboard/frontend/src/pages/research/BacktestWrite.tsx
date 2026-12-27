@@ -2,6 +2,7 @@
 // and under the text what is wrong, what it logged and what one can use. The page fills the window; each part scrolls by itself.
 //   ?file=custom:s_…   opens a strategy        &line=12   at a line
 //   ?template=sma      begins with a template
+//   &for=mine          opened from 改规则: after saving it asks whether that is to be his rule
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -23,7 +24,9 @@ import { ResultPane } from '@/components/backtest/write/ResultPane'
 import { Split } from '@/components/backtest/write/Split'
 import { useWriter, type Writer } from '@/components/backtest/write/useWriter'
 import { WriteBar } from '@/components/backtest/write/WriteBar'
+import { EditMine } from '@/components/myRule/EditMine'
 import { codeOf } from '@/features/backtest/bars3'
+import { MINE } from '@/features/myRule/rule'
 import type { Problem, RunSnapshot3 } from '@/features/backtest/contract'
 import { formFromRun, periodText } from '@/features/backtest/form3'
 import { conditionOn, placeKey } from '@/features/backtest/rules3'
@@ -32,12 +35,13 @@ import { t, tc } from '@/lib/i18n'
 
 export default function BacktestWrite() {
   const [address, setAddress] = useSearchParams()
+  const mine = address.get('for') === MINE ? address.get('file') : null
   const onOpen = useCallback((id: string | null) => {
     const work = id ? useWrite.getState().works[id] : null
     // A template nobody has touched is not kept, so its address is the template's.
-    const next = !id ? {} : work && isNew(work) && !work.touched && work.template ? { template: work.template } : { file: id }
+    const next = !id ? {} : work && isNew(work) && !work.touched && work.template ? { template: work.template } : id === mine ? { file: id, for: MINE } : { file: id }
     setAddress(next as Record<string, string>, { replace: true })
-  }, [setAddress])
+  }, [setAddress, mine])
   const writer = useWriter({ file: address.get('file'), template: address.get('template') }, onOpen)
   const { work, run, control } = writer
   const working = control.starting || isWorking(run)
@@ -70,6 +74,7 @@ export default function BacktestWrite() {
   const list = (close?: () => void) => <Strategies writer={writer} onDone={close} onVersions={openVersions} />
   return (
     <BacktestFrame place="write" className="gap-0 pt-0" bar={<Bar writer={writer} working={working} list={list} onVersions={() => openVersions()} />}>
+      {mine && <EditMine key={mine} file={mine} saved={work?.id === mine ? work.base?.sha256 ?? null : null} dirty={work?.id === mine && writer.dirty} />}
       <Workspace writer={writer} working={working} list={list} line={address.get('line')} />
       <VersionsDialog writer={writer} open={versions} onClose={() => setVersions(false)} />
       <ConflictDialog writer={writer} />
@@ -113,6 +118,8 @@ function useRoom() {
     const observer = new ResizeObserver(read)
     observer.observe(main)
     observer.observe(element)
+    // Something over the workspace that comes later moves it down: then what holds both grows.
+    if (element.parentElement) observer.observe(element.parentElement)
     return () => observer.disconnect()
   }, [])
   return { box, ...size }

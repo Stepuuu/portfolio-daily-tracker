@@ -7,11 +7,14 @@ import { EffectPanel } from '@/components/trades/EffectPanel'
 import { RealizedPanel } from '@/components/trades/RealizedPanel'
 import { SellsPanel } from '@/components/trades/SellsPanel'
 import { SummaryFigures } from '@/components/trades/SummaryFigures'
+import { ViewSwitch } from '@/components/trades/rule/ViewSwitch'
 import { RANGES, readView, sentenceText, summaryFacts, summarySentence, writeView, type TradesView } from '@/features/trades/model'
+import { keepView, lastView, pageView, switchView } from '@/features/trades/rule'
 import { t } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
 import { httpStatus } from '@/services/api'
 import { fetchTradeSummary, tradeSummaryKey, type TradeSummaryPayload } from '@/services/trades'
+import RuleCheck from './RuleCheck'
 
 const ALL = ''
 
@@ -37,8 +40,20 @@ function Toolbar({ view, accounts, onChange }: { view: TradesView; accounts: str
 
 const ledgerLink = <Link to="/ledger" className={buttonClass({ size: 'sm' })}>{t('去看流水')}</Link>
 
-/** 交易复盘: did the owner's own buying and selling help, over all stocks. One stock's trades are on its own page. */
+/** 交易复盘: the owner's own trades against not trading at all, or against a rule; without a word in the address the half used last. */
 export default function Trades() {
+  const [params, setParams] = useSearchParams()
+  const view = pageView(params, lastView())
+  useEffect(() => {
+    keepView(view)
+    // Named in the address, or 后退 would open the half used last instead of the one that stood there.
+    if (!params.has('view')) setParams((current) => switchView(current, view), { replace: true })
+  }, [params, view])
+  return view === 'rule' ? <RuleCheck /> : <Compare />
+}
+
+/** 和不动比: did the owner's own buying and selling help, over all stocks. One stock's trades are on its own page. */
+function Compare() {
   const [params, setParams] = useSearchParams()
   const view = useMemo(() => readView(params), [params])
   const change = useCallback((next: Partial<TradesView>) => setParams((current) => writeView(current, next)), [setParams])
@@ -65,6 +80,7 @@ export default function Trades() {
     <Page>
       {/* The bar above and the tabs name the page; this is its heading for screen readers. */}
       <h1 className="sr-only">{t('交易复盘')}</h1>
+      <ViewSwitch view="compare" />
       <Toolbar view={view} accounts={data?.accounts ?? accounts} onChange={change} />
       {busy && fetchStatus === 'paused' && (
         <InlineAlert tone="warn" title={t('网络已断开')}>{t('下面还是之前选的内容，网络恢复后会自动换成新的。')}</InlineAlert>

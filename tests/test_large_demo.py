@@ -17,7 +17,7 @@ from core import portfolio_days
 from core.ledger import read_confirmed
 from core.market.calendar import SessionClock, snapshot_session
 from core.market.instruments import parse
-from create_large_demo import STOCKS, create_large_demo
+from create_large_demo import STOCKS, _on_step, create_large_demo
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = date(2026, 12, 23)
@@ -49,6 +49,17 @@ def test_the_same_day_gives_the_same_demo(made, tmp_path):
     create_large_demo(tmp_path / 'again', today=DAY)
     first, second = content(made[0]), content(tmp_path / 'again')
     assert first.keys() == second.keys() and [name for name in first if first[name] != second[name]] == []
+
+
+def test_an_invented_open_is_one_the_exchange_takes():
+    """The demo is made without the packages of the backtester, so it has the steps itself."""
+    from backtesting.broker.market_rules import tick_size
+    from backtesting.contracts import is_on_tick
+    prices = [Decimal(cent) / 1000 for cent in [*range(101, 1200, 7), *range(1200, 60000, 331), *range(60000, 990000, 7919)]]
+    for day in ('2025-08-04', '2026-08-02', '2026-08-03', '2027-07-05'):
+        for price in (_on_step('HKG:HX0901', price) for price in prices):
+            assert is_on_tick(float(price), tick_size('HKG:HX0901', day, price, market='hk')), (day, price)
+    assert _on_step('SHA:LX6101', Decimal('36.27')) == Decimal('36.27')
 
 
 def test_it_is_large_and_has_the_flaws_it_should_have(made):

@@ -22,7 +22,7 @@ import pandas as pd
 from backtesting.contracts import CorporateAction, DataCheck, InstrumentFacts, MarketData
 from backtesting.data.actions import COMPANY, SOURCE_LABELS, Note, money_of
 from backtesting.data.symbols import ETF, INDEX, Symbol
-from core.texts import msg
+from core.texts import msg, without
 
 TITLES = {
     "sessions": msg("交易日是否齐全"), "moves": msg("涨跌是否合理"), "events": msg("分红和拆合股"), "second_source": msg("和第二来源核对"),
@@ -57,6 +57,11 @@ def _start_after(text: str, days: Iterable[Any]) -> str:
     """``text`` with the way out: a run that starts after the last of the days does not meet them."""
     last = max(day if isinstance(day, str) else pd.Timestamp(day).strftime("%Y-%m-%d") for day in days)
     return msg("{text}从 {day} 之后开始回测，就不会碰到这样的日子；方法要先看前面几十天的价格时，再往后挪同样多的天数。", text=text, day=last)
+
+
+def finding(text: str) -> str:
+    """What a check found, without the way out of ``_start_after``: for pages that lay a rule over trades of the past and have no start to choose."""
+    return without(text, _start_after("", [""]).key)
 
 
 def _check(name: str, status: str, text: str, dates: Iterable = (), count: Optional[int] = None, **detail: Any) -> DataCheck:

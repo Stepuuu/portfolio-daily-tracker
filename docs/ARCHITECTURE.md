@@ -13,6 +13,9 @@ everything else is derived from it or stands beside it.
 | `dashboard/core/{alerts,routines,importers,agent_tools}/` | alert monitor; close snapshot and briefs; broker files; the assistant's tools |
 | `dashboard/core/{plans,proposals,watchlist,notify,desk_store}.py` | the desk: what you plan and watch, stored in `desk.sqlite3` |
 | `dashboard/core/{portfolio_days,performance,trade_review}.py` | reads the daily records; returns and sources; trade review |
+| `dashboard/core/{rule_check,my_rule}/` | 按规则对账: your trades beside one rule for selling; 我的规则: the rule in force, what it asked for and your reasons |
+| `dashboard/core/facts/` | company announcements, results days and figures, each with the time it was published and first seen |
+| `dashboard/core/routines/evening_notice.py` | makes one notification of what the post-market brief, my rule and the announcements say on one day |
 | `dashboard/core/{texts,texts_en}.py`, `core/texts_en_backtest/`, `backend/language.py` | what the backend says, its English (the backtester has a dictionary of its own), and the language of an answer |
 | `dashboard/core/lab_*.py`, `research_agent.py` | research lab: datasets, jobs, agent, MCP bridge |
 | `dashboard/backtesting/` | the backtester; see [How a backtest runs](#how-a-backtest-runs) |
@@ -40,6 +43,9 @@ Record an entry / broker file / assistant / Feishu card
         15:40 close snapshot (engine/scripts, a child process) ─┴──▶ snapshots/, history.csv, reports/
                                                                           │
                                        ledger trades + index closes ──────┴──▶ Returns & drawdown, Trade review
+
+        17:30 my rule (ledger + daily bars, core/my_rule) ───────────┬──▶ desk.sqlite3 ──▶ Daily brief, Today,
+        08:15, 21:40 announcements (public source, core/facts) ──────┘                     one notification an evening
 ```
 
 ## How a backtest runs
@@ -74,6 +80,7 @@ Do not mend one by copying from the other: that they are two is the point.
 - Stored text is Chinese in both languages. Only an answer to a page that asks for English (`X-Tracker-Language: en`) is
   translated, as the last step.
 - A read never writes: no file created, no schema changed (`tests/test_reads_never_write.py`).
+- What was announced or asked for on a day stays as it was known then. A later version stands beside it.
 - Demo mode refuses writes in `backend/main.py`; tests use fictional data and no network.
 - Text from providers or from your notes reaches the model only as fenced, untrusted data.
 

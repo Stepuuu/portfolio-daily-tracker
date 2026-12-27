@@ -1,0 +1,126 @@
+"""English of the brief's section and the evening notice (core/facts)."""
+ENGLISH = {
+    # core/facts/brief.py: the section
+    '财报日与公司大事': 'Results days and company events',
+    '公告和业绩日的记录暂时无法读取': 'the records of announcements and results days cannot be read now',
+    '{count} 件': '{count} {count:item|items}',
+    '{count} 件，列出最新的 {listed} 件': '{count} items, the newest {listed} are listed',
+    '快公布业绩': 'Results soon',
+    '{count} 只': '{count} {count:stock|stocks}',
+    '另有其他公告': 'Other announcements',
+    '{name} {count} 条': '{name} {count}',
+    '共 {total} 条，列出最新的 {listed} 条': '{total} in all, the newest {listed} are listed',
+    '其余 {count} 只（{period}）': 'The other {count} ({period})',
+    '{count} 只持仓（{period}）': '{count} {count:holding|holdings} ({period})',
+    '{count} 只持仓': '{count} {count:holding|holdings}',
+    '{since} 到今天 {time}': '{since} to today, {time}',
+    '{since} 到 {until}': '{since} to {until}',
+    '没有公告。': 'No announcements.',
+    '没有公告（美股的内部人买卖等文件不收）。': 'No announcements (of US stocks, papers such as trades of insiders are not collected).',
+    '有公告，但程序看标题没有判断为重要：{listed}（可能判断错，点开看标题）。':
+        'There are announcements, but by their titles the program did not take them for important: {listed} (it can be wrong; open the titles).',
+    '没有查公告：{reason}': 'its announcements were not looked for: {reason}',
+    '另外 {count} 只没有公告。': 'Another {count} {count:has|have} no announcements.',
+    '另外 {count} 只没有公告（美股的内部人买卖等文件不收）。':
+        'Another {count} {count:has|have} no announcements (of US stocks, papers such as trades of insiders are not collected).',
+    '没有查到 14 天内要公布业绩的。': 'No results due within 14 days were found.',
+    '都没有公告，14 天内也没有公布业绩的（{period}）': 'have no announcements, and none has results due within 14 days ({period})',
+    '没有公告，14 天内也没有公布业绩的（{period}）': 'has no announcements, and no results due within 14 days ({period})',
+    '{time} 以后还没有再看。': 'Nobody has looked again since {time}.',
+    '{day}以前': 'Before {day}',
+    '还有 {counts}，程序这次才看到，没有列在上面': 'there are {counts}, which the program saw only now; they are not listed above',
+    '{count} 件重要的': '{count} important {count:one|ones}',
+    '{count} 条其他的': '{count} other {count:one|ones}',
+    '业绩日': 'Results days',
+    '美股哪天公布业绩，程序目前查不到。': 'The program cannot find out yet when US stocks report results.',
+    '美股的内部人买卖和票据募集书这类文件没有收进来（424B、FWP 和表格 3、4、5、144）。':
+        'Of US stocks, papers on trades of insiders and prospectuses of notes are not collected (424B, FWP and the forms 3, 4, 5, 144).',
+    '港股要等公司公告董事会日期，才知道哪天公布业绩。':
+        'For Hong Kong stocks the day is known only once the company has announced its board meeting.',
+    '标题是公告原文，分类是程序按标题判断的，可能有错。没有列出不代表没有发生。':
+        'Titles are the original words of the announcements. Their kinds are worked out from the titles and can be wrong. '
+        'What is not listed may still have happened.',
+    '有些公告是 {day}以前发布的，程序这次才第一次看到（最多往前看 14 天）。':
+        'Some announcements were published before {day}; the program saw them for the first time now (it looks back 14 days at most).',
+    '时间是实际发布的时间；沪深公告在来源那里写的公告日期，常常是第二天。':
+        'The time is when it was really published; the date that the source writes on a Shanghai or Shenzhen announcement is often the next day.',
+    '沪深公司的定期报告一般在预约披露日的前一天晚上发布。':
+        'Periodic reports of Shanghai and Shenzhen companies mostly come out on the evening before their booked day.',
+    '按代码或名称看是基金的，没有公司公告，不在这里：{names}。':
+        'Funds, going by the code or the name, have no company announcements and are not included: {names}.',
+    '预计亏损、扭亏，或者利润比上年增减一半以上的沪深公司，要在 1 月 31 日前发业绩预告（有例外）；没有发，不等于没有变化。':
+        'Shanghai and Shenzhen companies that expect a loss, a return to profit, or a profit up or down by more than half have to publish a '
+        'profit forecast by January 31 (with exceptions). No forecast does not mean no change.',
+    # what could not be read
+    '做这份简报时公告还在读取，这里还没有': 'announcements were still being read when this brief was made; they are not in it',
+    '还没有取过公告': 'announcements have not been looked up yet',
+    '还没有取到公告：{reason}': 'no announcements could be read yet: {reason}',
+    '{moment} 以后没有取过公告': 'announcements have not been looked up since {moment}',
+    '{moment} 以后没有取到公告：{reason}': 'no announcements could be read since {moment}: {reason}',
+    '公告很多，第一次读取还没有做完': 'there are very many announcements, and the first reading is not finished',
+    '公告很多，{moment} 以后的还没有读': 'there are very many announcements, and those since {moment} have not been read yet',
+    '还没有取过预约的业绩日': 'booked results days have not been looked up yet',
+    '还没有取到预约的业绩日：{reason}': 'no booked results days could be read yet: {reason}',
+    '{moment} 以后没有取过预约的业绩日': 'booked results days have not been looked up since {moment}',
+    '{moment} 以后没有取到预约的业绩日：{reason}': 'no booked results days could be read since {moment}: {reason}',
+    # results days
+    '{name}　{when}（{why}）': '{name}: {when} ({why})',
+    '{name}　公司已发董事会通知，日期没有读到': '{name}: the company has given notice of a board meeting; its day could not be read',
+    '{row}　没有新公告': '{row}. No new announcements',
+    '今天': 'today',
+    '今天晚上前后': 'around this evening',
+    '{day}晚上前后': 'around the evening of {day}',
+    '一季报': 'first-quarter report',
+    '半年报': 'half-year report',
+    '三季报': 'third-quarter report',
+    '年报': 'annual report',
+    '{report}，预约披露日 {day}，可能改期': '{report}, booked for {day}, may still be moved',
+    '{report}，已预约': '{report}, booked',
+    '{report}，改过期：预约披露日 {day}，原来是 {before}': '{report}, moved: booked for {day}, first for {before}',
+    '公司已公告董事会日期': 'board meeting day announced by the company',
+    '公司已公告董事会日期，改过期，原来是 {day}': 'board meeting day announced by the company, moved from {day}',
+    # days and times
+    '1 月': 'Jan', '2 月': 'Feb', '3 月': 'Mar', '4 月': 'Apr', '5 月': 'May', '6 月': 'Jun',
+    '7 月': 'Jul', '8 月': 'Aug', '9 月': 'Sep', '10 月': 'Oct', '11 月': 'Nov', '12 月': 'Dec',
+    '{month} {day} 日': '{month} {day}',
+    '{day} {time}': '{day}, {time}',
+    '{name} {time}': '{name} {time}',
+    '{time}（纽约）': '{time} (New York)',
+    '{label}（{form}）': '{label} ({form})',
+    # what kind S is about
+    '停复牌': 'Suspension or resumption',
+    '退市或退市风险': 'Delisting or delisting risk',
+    '风险警示': 'Risk warning on the stock',
+    '推迟交报告': 'Late report',
+    # core/routines/premarket.py: the wait for the announcements, and what 公告与新闻 leaves to the section before it
+    '公告还在读取，读完就生成': 'announcements are still being read; it is made right after that',
+    '有公告还没有读到，读到后会再生成一次': 'some announcements could not be read yet; it is made again once they are',
+    '港股、美股的新闻没有接上，公告见上一段': 'news on Hong Kong and US stocks is not connected; their announcements are in the section above',
+    'A 股持仓自上一交易日（{date}）收盘以来的新闻标题。标题是第三方网站的原文，仅供查阅。数据源没有返回不代表没有发生相关事件。':
+        'Headlines of news on A-share holdings since the close of the last trading day ({date}). The headlines are the original words of '
+        'other websites, for reference only. That the source sent nothing does not mean that nothing happened.',
+    '公告见「财报日与公司大事」。': 'Announcements are under “Results days and company events”.',
+    '公司的公告见「财报日与公司大事」。': 'The announcements of companies are under “Results days and company events”.',
+    # core/facts/tell.py: the evening notice
+    '盈利警告': 'Profit warning',
+    '监管问询': 'Regulator or exchange inquiry',
+    '减值、差错或非标意见': 'Impairment, error or qualified opinion',
+    '债务兑付': 'Debt repayment',
+    '停牌或退市风险': 'Suspension or delisting risk',
+    '并购、出售或要约': 'Merger, sale or offer',
+    '发股或可转债': 'Share or convertible issue',
+    '{time} {label}': '{time} {label}',
+    '{name}：{label}': '{name}: {label}',
+    '{name}：{listed}': '{name}: {listed}',
+    '{name}（{why}）': '{name} ({why})',
+    '{text}。': '{text}.',
+    '{title}。': '{title}.',
+    '{time} 公布。': 'Published at {time}.',
+    '点开可看标题和原文。': 'Open it for the titles and links.',
+    '{name}：{count} 件重要公告': '{name}: {count} important announcements',
+    '{count} 只股票有重要公告': '{count} stocks have important announcements',
+    '另有 {count} 只': 'and {count} more',
+    '明天公布业绩：{listed}': 'Results due tomorrow: {listed}',
+    '预计明天公布业绩：{listed}': 'Results expected tomorrow: {listed}',
+    '预计明天晚上公布业绩：{listed}': 'Results expected tomorrow evening: {listed}',
+}

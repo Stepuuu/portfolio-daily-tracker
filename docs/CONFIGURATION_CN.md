@@ -73,6 +73,8 @@
 | `TRACKER_CLOSE_SNAPSHOT` | 开 | `0`：不自动生成收盘快照。时间固定为 15:40 |
 | `TRACKER_PREMARKET`、`TRACKER_PREMARKET_TIME` | 开、`08:45` | 盘前简报和它的时间（北京时间） |
 | `TRACKER_POSTMARKET`、`TRACKER_POSTMARKET_TIME` | 开、`15:45` | 盘后简报和它的时间（北京时间） |
+| `TRACKER_MY_RULE` | 开 | `0`：“我的规则”晚上不再自己看，规则要求卖时不发通知；页面上照常能看到。时间固定为北京时间 17:30 |
+| `TRACKER_FACTS` | 开 | `0`：不读取也不显示公司公告和业绩日。时间固定为北京时间 08:15 和 21:40 |
 | `TRACKER_BRIEF_COMMENTARY` | 关 | `1`：简报附上对话模型的点评 |
 
 ## 助手

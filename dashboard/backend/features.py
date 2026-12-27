@@ -31,9 +31,11 @@ def routers() -> List[RouterEntry]:
     entries.append((today.router, "/api", ["今日"]))
 
     # -- performance and the review of the owner's own trades ----------------
-    from backend.api import performance, trades
+    from backend.api import my_rule, performance, rule_check, trades
     entries.append((performance.router, "/api/tracker", ["收益与回撤"]))
     entries.append((trades.router, "/api/trades", ["交易复盘"]))
+    entries.append((rule_check.router, "/api/rule-check", ["按规则对账"]))
+    entries.append((my_rule.router, "/api/my-rule", ["我的规则"]))
 
     # -- notifications and confirmations -----------------------------------
     from backend.api import notifications, proposals

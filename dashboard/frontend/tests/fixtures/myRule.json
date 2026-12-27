@@ -1,0 +1,716 @@
+{
+ "GET /api/my-rule": {
+  "rule": {
+   "id": 1,
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+   "origin": "own",
+   "source": "custom:s_1a2b3c4d",
+   "starts": {
+    "a_share": "2026-03-02",
+    "hk": "2026-03-02",
+    "us": "2026-03-02"
+   },
+   "confirmed_at": "2026-03-01T20:14:05+08:00",
+   "left_out": {
+    "accounts": [],
+    "tickers": []
+   },
+   "judges_entry": true
+  },
+  "next": null,
+  "versions": [
+   {
+    "id": 1,
+    "name": "跌破就走",
+    "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+    "starts": {
+     "a_share": "2026-03-02",
+     "hk": "2026-03-02",
+     "us": "2026-03-02"
+    },
+    "confirmed_at": "2026-03-01T20:14:05+08:00",
+    "stopped": false
+   }
+  ],
+  "spans": [
+   {
+    "from": "2026-03-02",
+    "until": null
+   }
+  ],
+  "holdings": {
+   "under": 2,
+   "left_out": 0
+  },
+  "closes": [
+   {
+    "market": "a_share",
+    "to": "2026-03-13",
+    "expected": "2026-03-13"
+   }
+  ],
+  "requests": [
+   {
+    "id": "ask:29ecd37b093cede1",
+    "ticker": "SHA:609999",
+    "name": "示例银行",
+    "account": "长期账户",
+    "shares": "600",
+    "decided": "2026-03-06",
+    "day": "2026-03-09",
+    "price": "9.35",
+    "wait": null,
+    "due_on": null,
+    "reason": "signal",
+    "because": [
+     "收盘价小于 9.5"
+    ],
+    "seen": [],
+    "level": null,
+    "close": "9.4",
+    "sessions": 4,
+    "in_time": false,
+    "still": true,
+    "parts": [],
+    "now": {
+     "day": "2026-03-13",
+     "close": "9.1",
+     "pct": null
+    },
+    "splits": [],
+    "added": null,
+    "new": false,
+    "bought_by_rule": true,
+    "version": 1,
+    "old_rule": null,
+    "again": null,
+    "woken": null,
+    "problem": null,
+    "later_sale": false,
+    "options": [
+     {
+      "code": "hard",
+      "label": "下不了手"
+     },
+     {
+      "code": "fear",
+      "label": "怕卖完又涨"
+     },
+     {
+      "code": "news",
+      "label": "看到一条消息"
+     },
+     {
+      "code": "blocked",
+      "label": "没法卖"
+     },
+     {
+      "code": "on_purpose",
+      "label": "想好了，这次不按规则"
+     }
+    ],
+    "answers": [
+     {
+      "code": "fear",
+      "label": "怕卖完又涨",
+      "on": "2026-03-12"
+     }
+    ]
+   }
+  ],
+  "quiet": [],
+  "news": [
+   {
+    "id": "buy:903020c452b302a0",
+    "kind": "buy",
+    "ticker": "SHA:609997",
+    "name": "示例能源",
+    "account": "研究账户",
+    "event_id": "d1",
+    "day": "2026-03-13",
+    "shares": "500",
+    "price": "9.1",
+    "code": "no_signal",
+    "rule_day": null,
+    "last_signal": "2026-03-04",
+    "sessions": 7,
+    "asks_sale": true,
+    "options": [
+     {
+      "code": "fear",
+      "label": "怕错过"
+     },
+     {
+      "code": "news",
+      "label": "看到一条消息"
+     },
+     {
+      "code": "forgot",
+      "label": "忘了看规则"
+     },
+     {
+      "code": "on_purpose",
+      "label": "想好了才买"
+     }
+    ],
+    "answers": []
+   }
+  ],
+  "news_more": 0,
+  "notes": [],
+  "unwatched": [],
+  "asks": [
+   "示例能源",
+   "示例银行"
+  ],
+  "checked_at": "2026-03-13T17:30:41+08:00",
+  "update": null
+ },
+ "GET /api/my-rule/preview (first)": {
+  "rule": {
+   "id": "ready:stop_8",
+   "kind": "ready",
+   "name": "亏 8% 就走",
+   "sentence": "亏 8% 止损。",
+   "judges_entry": false,
+   "levels": [
+    "stop"
+   ]
+  },
+  "starts": {
+   "a_share": "2026-03-02",
+   "hk": "2026-03-02",
+   "us": "2026-03-02"
+  },
+  "first": true,
+  "same": false,
+  "old": null,
+  "holdings": [
+   {
+    "ticker": "SHA:609996",
+    "name": "示例医药",
+    "account": "长期账户",
+    "shares": "800",
+    "under": true,
+    "price": "9.9",
+    "day": "2026-02-27",
+    "settled": true,
+    "stop": "9.1",
+    "state": null,
+    "text": null
+   },
+   {
+    "ticker": "SHA:609999",
+    "name": "示例银行",
+    "account": "长期账户",
+    "shares": "1000",
+    "under": true,
+    "price": "9.9",
+    "day": "2026-02-27",
+    "settled": true,
+    "stop": "9.1",
+    "state": null,
+    "text": null
+   }
+  ],
+  "would_ask": {
+   "sessions": 60,
+   "of": 2,
+   "asked": 1
+  },
+  "first_evening": {
+   "names": [],
+   "unknown": 0,
+   "text": "按最近的收盘价，第一个晚上还不会要求卖哪只。"
+  },
+  "warnings": [],
+  "token": "0:9f2c61d07be4a815",
+  "update": null
+ },
+ "GET /api/my-rule/preview (change)": {
+  "rule": {
+   "id": "custom:s_1a2b3c4d",
+   "kind": "own",
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出；亏 8% 止损。",
+   "judges_entry": true,
+   "levels": [
+    "stop"
+   ]
+  },
+  "starts": {
+   "a_share": "2026-03-16",
+   "hk": "2026-03-16",
+   "us": "2026-03-13"
+  },
+  "first": false,
+  "same": false,
+  "old": {
+   "id": 1,
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+   "origin": "own",
+   "source": "custom:s_1a2b3c4d",
+   "starts": {
+    "a_share": "2026-03-02",
+    "hk": "2026-03-02",
+    "us": "2026-03-02"
+   },
+   "confirmed_at": "2026-03-01T20:14:05+08:00",
+   "left_out": {
+    "accounts": [],
+    "tickers": []
+   },
+   "judges_entry": true
+  },
+  "holdings": [
+   {
+    "ticker": "SHA:609997",
+    "name": "示例能源",
+    "account": "研究账户",
+    "shares": "500",
+    "under": true,
+    "price": null,
+    "day": null,
+    "settled": null,
+    "stop": null,
+    "state": null,
+    "text": null
+   },
+   {
+    "ticker": "SHA:609999",
+    "name": "示例银行",
+    "account": "长期账户",
+    "shares": "600",
+    "under": true,
+    "price": null,
+    "day": null,
+    "settled": null,
+    "stop": null,
+    "state": null,
+    "text": null
+   }
+  ],
+  "would_ask": null,
+  "first_evening": {
+   "names": [],
+   "unknown": 0,
+   "text": "按最近的收盘价，第一个晚上不会多要求卖哪只。"
+  },
+  "warnings": [
+   {
+    "code": "asks",
+    "text": "示例能源、示例银行 已经要求卖，换了规则也还在。"
+   },
+   {
+    "code": "few",
+    "text": "照现在这条规则卖过 2 次，都还不到 20 个交易日，看不出好坏。"
+   },
+   {
+    "code": "discipline",
+    "text": "已经有结果的里面，1 次没按规则，少拿了 ¥349.82；这说的不是规则好坏。"
+   }
+  ],
+  "token": "1:51d0c3b97a6e42f8",
+  "update": null
+ },
+ "GET /api/my-rule/purchase": {
+  "lines": [
+   {
+    "ticker": "SHA:609997",
+    "name": "示例能源",
+    "account": "研究账户",
+    "code": "no_signal",
+    "to": "2026-03-12",
+    "text": "按你的规则，现在不会买示例能源：到 3 月 12 日收盘，最近 3 个交易日买入条件都不成立（收盘价大于 10.1）。"
+   }
+  ],
+  "more": 0,
+  "missing": [],
+  "update": null
+ },
+ "GET /api/my-rule/why": {
+  "SHE:309999|b1|1": {
+   "subject": "ask:d0cd15a0d28f2228",
+   "options": [
+    {
+     "code": "hard",
+     "label": "下不了手"
+    },
+    {
+     "code": "fear",
+     "label": "怕卖完又涨"
+    },
+    {
+     "code": "news",
+     "label": "看到一条消息"
+    },
+    {
+     "code": "blocked",
+     "label": "没法卖"
+    },
+    {
+     "code": "forgot",
+     "label": "忘了"
+    },
+    {
+     "code": "on_purpose",
+     "label": "想好了，这次不按规则"
+    }
+   ],
+   "answers": [
+    {
+     "code": "hard",
+     "label": "下不了手",
+     "on": "2026-03-10"
+    }
+   ],
+   "quiet": null,
+   "again": null,
+   "asks": null
+  },
+  "SHE:309999|b2": {
+   "subject": "buy:58ff70fe931cf45a",
+   "options": [
+    {
+     "code": "fear",
+     "label": "怕错过"
+    },
+    {
+     "code": "news",
+     "label": "看到一条消息"
+    },
+    {
+     "code": "forgot",
+     "label": "忘了看规则"
+    },
+    {
+     "code": "on_purpose",
+     "label": "想好了才买"
+    }
+   ],
+   "answers": [
+    {
+     "code": "fear",
+     "label": "怕错过",
+     "on": "2026-03-24"
+    }
+   ],
+   "quiet": null,
+   "again": null,
+   "asks": null
+  },
+  "SHA:609997|d1|1": {
+   "subject": "ask:f755e75e0588b435",
+   "options": [
+    {
+     "code": "hard",
+     "label": "下不了手"
+    },
+    {
+     "code": "fear",
+     "label": "怕卖完又涨"
+    },
+    {
+     "code": "news",
+     "label": "看到一条消息"
+    },
+    {
+     "code": "blocked",
+     "label": "没法卖"
+    },
+    {
+     "code": "on_purpose",
+     "label": "想好了，这次不按规则"
+    }
+   ],
+   "answers": [],
+   "quiet": null,
+   "again": null,
+   "asks": {
+    "reason": "signal",
+    "level": null
+   }
+  },
+  "SHA:609997|d1": {
+   "subject": "buy:903020c452b302a0",
+   "options": [
+    {
+     "code": "fear",
+     "label": "怕错过"
+    },
+    {
+     "code": "news",
+     "label": "看到一条消息"
+    },
+    {
+     "code": "forgot",
+     "label": "忘了看规则"
+    },
+    {
+     "code": "on_purpose",
+     "label": "想好了才买"
+    }
+   ],
+   "answers": [],
+   "quiet": null,
+   "again": null,
+   "asks": null
+  },
+  "SHA:609999|a1|2": {
+   "subject": "ask:29ecd37b093cede1",
+   "options": [
+    {
+     "code": "hard",
+     "label": "下不了手"
+    },
+    {
+     "code": "fear",
+     "label": "怕卖完又涨"
+    },
+    {
+     "code": "news",
+     "label": "看到一条消息"
+    },
+    {
+     "code": "blocked",
+     "label": "没法卖"
+    },
+    {
+     "code": "on_purpose",
+     "label": "想好了，这次不按规则"
+    }
+   ],
+   "answers": [
+    {
+     "code": "fear",
+     "label": "怕卖完又涨",
+     "on": "2026-03-12"
+    }
+   ],
+   "quiet": null,
+   "again": null,
+   "asks": {
+    "reason": "signal",
+    "level": null
+   }
+  },
+  "SHA:609996|e1|1": {
+   "subject": "sale:8c8379ed1a15f6e3",
+   "options": [
+    {
+     "code": "hard",
+     "label": "拿着不踏实"
+    },
+    {
+     "code": "fear",
+     "label": "怕赚的又没了"
+    },
+    {
+     "code": "news",
+     "label": "看到一条消息"
+    },
+    {
+     "code": "on_purpose",
+     "label": "想好了才卖"
+    }
+   ],
+   "answers": [],
+   "quiet": null,
+   "again": null,
+   "asks": null
+  }
+ },
+ "notification (2026-03-10)": {
+  "level": "info",
+  "title": "你的规则要求卖：示例银行、示例电子",
+  "body": "都是之前就要求卖的，还没有卖：示例银行、示例电子。",
+  "dedupe_key": "my_rule:2026-03-10"
+ },
+ "notification (2026-03-13)": {
+  "level": "warning",
+  "title": "你的规则要求卖：示例能源",
+  "body": "示例能源：3 月 13 日收盘价小于 9.5。按规则，下一个交易日开盘卖。\n还有 1 只之前就要求卖：示例银行。",
+  "dedupe_key": "my_rule:2026-03-13"
+ },
+ "GET /api/my-rule/reflection": {
+  "since": "2026-03-02",
+  "to": "2026-03-25",
+  "until": null,
+  "reason": null,
+  "few": 10,
+  "days": 5,
+  "sessions": 20,
+  "followed": {
+   "count": 2,
+   "better": {
+    "count": 0,
+    "cny": "0.00"
+   },
+   "worse": {
+    "count": 0,
+    "cny": "0.00"
+   },
+   "even": 0,
+   "open": {
+    "count": 2,
+    "cny": null
+   }
+  },
+  "departed": {
+   "count": 5,
+   "more": {
+    "count": 1,
+    "cny": "679.65"
+   },
+   "less": {
+    "count": 2,
+    "cny": "-999.83"
+   },
+   "even": 0,
+   "open": {
+    "count": 2,
+    "cny": "-164.30"
+   },
+   "cny": "-484.48"
+  },
+  "say": [
+   {
+    "code": "few",
+    "text": "到现在有结果的 3 次：照做 0 次，没照做 3 次；还有 4 次没定。次数太少，看不出是规则的问题还是纪律的问题，先看下面每一次。"
+   }
+  ],
+  "reasons": [
+   {
+    "kind": "ask",
+    "code": "fear",
+    "label": "怕卖完又涨",
+    "count": 1
+   },
+   {
+    "kind": "ask",
+    "code": "hard",
+    "label": "下不了手",
+    "count": 1
+   },
+   {
+    "kind": "buy",
+    "code": "fear",
+    "label": "怕错过",
+    "count": 1
+   }
+  ],
+  "shadow": {
+   "version": 1,
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+   "since": "2026-03-16",
+   "different": {
+    "sales": 0,
+    "purchases": 0
+   },
+   "text": [
+    "原来那条规则还在旁边跟着算：改了以后到现在，两条规则做的都一样。"
+   ]
+  }
+ },
+ "GET /api/my-rule/compare": {
+  "since": "2026-02-27",
+  "to": "2026-03-25",
+  "stocks": 5,
+  "left": [],
+  "old": {
+   "id": "mine",
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出。",
+   "own_cny": "297.30",
+   "sales": 5,
+   "not_bought": 3
+  },
+  "new": {
+   "id": "custom:s_1a2b3c4d",
+   "name": "跌破就走",
+   "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出；亏 8% 止损。",
+   "own_cny": "411.25",
+   "sales": 7,
+   "not_bought": 3
+  },
+  "more_cny": "113.95",
+  "different": {
+   "sales": 4,
+   "purchases": 0
+  },
+  "days": 1,
+  "clear": false,
+  "tries": 1,
+  "text": [
+   "两条规则做得不一样的只有 4 次（卖出 4 次，买入 0 次），看不出高低。",
+   "这些买卖你改规则的时候已经知道了，在它们上面好看不算数。"
+  ],
+  "earlier": {
+   "kind": "methods",
+   "tickers": [
+    "SHA:609999",
+    "SHE:309999",
+    "SHA:609998",
+    "SHA:609997",
+    "SHA:609996"
+   ],
+   "start": "2023-02-26",
+   "end": "2026-02-26"
+  }
+ },
+ "GET /api/my-rule/earlier": {
+  "start": "2023-05-07",
+  "end": "2026-05-12",
+  "sessions": 120,
+  "stocks": [
+   {
+    "ticker": "HKG:00700",
+    "name": "腾讯控股",
+    "purchases": 36,
+    "reason": null
+   },
+   {
+    "ticker": "NASDAQ:NVDA",
+    "name": "英伟达",
+    "purchases": 36,
+    "reason": null
+   },
+   {
+    "ticker": "SHA:510300",
+    "name": "沪深300ETF",
+    "purchases": 36,
+    "reason": null
+   },
+   {
+    "ticker": "SHA:600519",
+    "name": "贵州茅台",
+    "purchases": 36,
+    "reason": null
+   },
+   {
+    "ticker": "SHA:688981",
+    "name": "中芯国际",
+    "purchases": 36,
+    "reason": null
+   },
+   {
+    "ticker": "SHE:000002",
+    "name": "万科A",
+    "purchases": 36,
+    "reason": null
+   }
+  ],
+  "purchases": 216,
+  "old_pct": "2.46",
+  "new_pct": "3.71",
+  "hold_pct": "7.52",
+  "better": 35,
+  "worse": 108,
+  "same": 73,
+  "reason": null,
+  "update": null
+ }
+}

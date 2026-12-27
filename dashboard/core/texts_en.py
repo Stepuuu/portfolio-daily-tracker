@@ -2558,7 +2558,7 @@ ENGLISH = {
     '换算成人民币用的汇率写在每一行。': 'The exchange rate used for CNY is given in each row.',
     '价格已过期': 'price stale',
     '收盘价尚未最终确定': 'close not final yet',
-    '越过止损或目标的持仓': 'Holdings past a stop or target',
+    '计划和提醒里的止损、目标': 'Stops and targets of plans and alerts',
     '越过止损或目标': 'Past a stop or target',
     '{names} 没有可用行情，无法判断': 'no usable quote for {names}, so it cannot be told',
     '待确认的教训': 'Lessons to confirm',

@@ -20,6 +20,11 @@ then commits or rolls back together with the caller's other writes, which is
 how a background task makes "state changed" and "user was told" one atomic
 step that is safe to repeat after a restart.
 
+A notification can take the place of an older one that says part of the same
+(``core.routines.evening_notice``): ``find`` gives back what was ``kept`` beside
+the older one, and ``new`` is what a channel gets, which has passed on the rest
+before. ``reword`` takes out of an unread one what is over.
+
 Delivery to other channels (a chat push, for example) is optional and never
 part of the write::
 
@@ -64,7 +69,7 @@ import queue
 import re
 import threading
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from core import desk_store
 from core.texts import Msg, packed, unpacked
@@ -76,6 +81,7 @@ MAX_TITLE = 200
 MAX_BODY = 4000
 MAX_DATA = 20000
 TEXTS = "_texts"     # in the stored data only: how a title or body made with core.texts.msg can be translated
+KEPT = "_kept"       # in the stored data only: what the program keeps beside a notification for itself (``find``)
 MAX_LIMIT = 200
 DELIVERY_QUEUE_SIZE = 1000   # per channel
 DELIVERY_TIMEOUT = 30.0      # seconds per delivery, default budget
@@ -106,7 +112,7 @@ Deliverer = Callable[..., None]
 # -- writing ------------------------------------------------------------------
 
 def publish(kind: str, level: str, title: str, body: str, data: Optional[dict] = None,
-            dedupe_key: Optional[str] = None) -> Optional[int]:
+            dedupe_key: Optional[str] = None, *, kept: Optional[dict] = None, new: Optional[Tuple[str, str, str]] = None) -> Optional[int]:
     """Store a notification and return its ``seq``, or ``None`` for a duplicate.
 
     kind        short machine name of the event family, e.g. ``alert`` or
@@ -116,6 +122,10 @@ def publish(kind: str, level: str, title: str, body: str, data: Optional[dict] =
     data        optional JSON object for the UI (ids, tickers, links).
     dedupe_key  optional identity of the event. A second publish with the same
                 key stores nothing and returns ``None``.
+    kept        optional JSON object for the program itself: ``find`` gives it
+                back, no list, page or channel does.
+    new         optional ``(level, title, body)``: what a channel gets instead,
+                when the notification repeats something a channel has passed on.
 
     Raises ``ValueError`` for arguments that are wrong in the code that calls it
     (unknown level, non-JSON data). Storage errors propagate: the caller must
@@ -131,19 +141,20 @@ def publish(kind: str, level: str, title: str, body: str, data: Optional[dict] =
         raise ValueError("notification body must be text")
     if data is not None and not isinstance(data, dict):
         raise ValueError("notification data must be a JSON object")
+    if new is not None and (new[0] not in LEVELS or not all(isinstance(text, str) for text in new[1:]) or not new[1].strip()):
+        raise ValueError("what is new is a level, a title and a text")
+    beside = {} if kept is None else {KEPT: kept}
     try:
         encoded = None if data is None else desk_store.encode(data)
+        both = encoded if not beside else desk_store.encode({**(data or {}), **beside})
     except (TypeError, ValueError):
         raise ValueError("notification data must be JSON serialisable") from None
-    if encoded is not None and len(encoded) > MAX_DATA:
+    if both is not None and len(both) > MAX_DATA:
         raise ValueError("notification data is too large")
     if dedupe_key is not None and (not isinstance(dedupe_key, str) or not 0 < len(dedupe_key) <= 200):
         raise ValueError("dedupe_key must be a non-empty string of at most 200 characters")
 
-    said = {name: packed(text) for name, text in (("title", title), ("body", body)) if isinstance(text, Msg)}
-    stored = encoded if not said else desk_store.encode({**(data or {}), TEXTS: said})
-    if stored is not None and len(stored) > MAX_DATA:
-        stored = encoded      # it is shown in Chinese then
+    stored = _with_texts(data, beside, title, body) or both
     title, body = _cut(title.strip(), MAX_TITLE), _cut(body, MAX_BODY)
     created_at = desk_store.now()
     desk_store.ensure_schema(SCHEMA, MIGRATIONS)
@@ -156,11 +167,36 @@ def publish(kind: str, level: str, title: str, body: str, data: Optional[dict] =
         if cursor.rowcount != 1:
             return None
         seq = cursor.lastrowid
+        level, title, body = (level, title, body) if new is None else (new[0], _cut(new[1].strip(), MAX_TITLE), _cut(new[2], MAX_BODY))
         notification = {"seq": seq, "kind": kind, "level": level, "title": title, "body": body,
                         "data": None if encoded is None else json.loads(encoded),
                         "created_at": created_at, "read_at": None}
         desk_store.after_commit(lambda: _enqueue(notification))
     return seq
+
+
+def _with_texts(data: Optional[dict], beside: dict, title: str, body: str) -> Optional[str]:
+    """The stored data with how title and body are made, for an English page; None when they are plain text, or when that is too much:
+    it is shown in Chinese then."""
+    said = {name: packed(text) for name, text in (("title", title), ("body", body)) if isinstance(text, Msg)}
+    stored = desk_store.encode({**(data or {}), **beside, TEXTS: said}) if said else ""
+    return stored if 0 < len(stored) <= MAX_DATA else None
+
+
+def reword(seq: int, level: str, title: str, body: str, *, kept: Optional[dict] = None) -> bool:
+    """Give an unread notification other words, because part of what it says is over. Its moment and its ``data`` stay, and no channel
+    hears of it. ``False`` when it has been read or does not exist."""
+    if level not in LEVELS or not title.strip():
+        raise ValueError("a notification has a level and a title")
+    with desk_store.transaction() as db:
+        row = db.execute(_COLUMNS + "WHERE seq=? AND read_at IS NULL", (seq,)).fetchone()
+        if row is None:
+            return False
+        data, beside = _decode(row)["data"], {} if kept is None else {KEPT: kept}
+        stored = _with_texts(data, beside, title, body) or (desk_store.encode({**(data or {}), **beside}) if data or beside else None)
+        db.execute("UPDATE notifications SET level=?, title=?, body=?, data=? WHERE seq=?",
+                   (level, _cut(title.strip(), MAX_TITLE), _cut(body, MAX_BODY), stored, seq))
+        return True
 
 
 def mark_read(seq: int) -> bool:
@@ -225,6 +261,18 @@ def list_notifications(after_seq: Optional[int] = None, limit: int = 50,
         return _items(db, after_seq, before_seq, limit)
 
 
+def find(dedupe_keys: Sequence[str] = (), seqs: Sequence[int] = ()) -> List[dict]:
+    """The notifications with one of these keys or numbers, oldest first, each with ``kept``, what ``publish`` was
+    given to keep beside it (``{}`` for nothing). Inside a transaction they stay as they are until it ends."""
+    if not (dedupe_keys or seqs) or not desk_store.ready(SCHEMA, MIGRATIONS):
+        return []
+    marks = lambda values: ",".join("?" * len(values))      # noqa: E731
+    with desk_store.connect() as db:
+        rows = db.execute(f"{_COLUMNS} WHERE dedupe_key IN ({marks(dedupe_keys)}) OR seq IN ({marks(seqs)}) ORDER BY seq",
+                          (*dedupe_keys, *seqs)).fetchall()
+    return [{**_decode(row), "kept": (json.loads(row["data"]) if row["data"] else {}).get(KEPT) or {}} for row in rows]
+
+
 def unread_count() -> int:
     if not desk_store.ready(SCHEMA, MIGRATIONS):
         return 0
@@ -283,10 +331,13 @@ def _items(db, after_seq, before_seq, limit):
 
 def _decode(row) -> dict:
     out = {**dict(row), "data": json.loads(row["data"]) if row["data"] else None}
-    said = out["data"].pop(TEXTS, None) if isinstance(out["data"], dict) else None
+    if not isinstance(out["data"], dict):
+        return out
+    kept, said = out["data"].pop(KEPT, None), out["data"].pop(TEXTS, None)
     if said:
         # The same words as stored (unless cut), but an English page can have them in English.
         out.update({name: unpacked(text) for name, text in said.items() if unpacked(text).strip() == row[name]})
+    if said or kept is not None:
         out["data"] = out["data"] or None
     return out
 

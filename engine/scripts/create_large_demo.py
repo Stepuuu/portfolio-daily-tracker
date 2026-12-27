@@ -35,13 +35,15 @@ import ledger_bridge  # noqa: F401  (puts the dashboard package on sys.path)
 from portfolio_accounting import SHANGHAI_ZONE, atomic_json_dump
 from portfolio_snapshot import HISTORY_HEADER, calculate_snapshot, history_row
 
-from core import desk_store, notify
-from core.demo_seed import _portfolio, _settle, seed_briefs
+from core import desk_store
+from core.demo_seed import _portfolio, _settle, seed_briefs, seed_evening
 from core.demo_words import LANGUAGES, NOTE, words
+from core.facts import demo as company_events
 from core.ledger import Ledger, holdings_of, normalize, opening_events, replay
 from core.market.calendar import CN, SessionClock, snapshot_session
 from core.market.instruments import parse
 from core.market.sources_fake import FILE_NAME
+from core.my_rule import demo as my_rule_demo
 from core.routines import briefs
 
 MARKER, LARGE_FORMAT = "demo.json", 1
@@ -486,6 +488,20 @@ def _write_holdings(directory, holdings):
     atomic_json_dump(legacy, directory / "holdings" / f"{holdings['date']}.json")
 
 
+# Hong Kong's price steps since August 2025: (prices up to, step). The dated rule is ``backtesting.broker.market_rules.tick_size``; its
+# packages need not be there where the demo is made.
+HK_STEPS = tuple((Decimal(top), Decimal(step)) for top, step in (
+    ("0.25", "0.001"), ("0.5", "0.005"), ("20", "0.01"), ("50", "0.02"), ("100", "0.05"), ("200", "0.1"), ("500", "0.2"), ("1000", "0.5")))
+
+
+def _on_step(ticker, price):
+    """A price that is made up lies where the exchange takes one: Hong Kong's steps depend on the price."""
+    if not ticker.startswith("HKG:"):
+        return price
+    step = next(step for top, step in HK_STEPS if price <= top)
+    return ((price / step).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step).normalize()
+
+
 def _quotes(directory, market):
     """One quote per listing: the latest session, against the close of the one before."""
     quotes = {}
@@ -495,7 +511,7 @@ def _quotes(directory, market):
         price, previous = path[sessions[-1]], path[sessions[-2]]
         rng = random.Random(f"{SEED}:quote:{ticker}")
         spread = lambda: 1 + abs(rng.gauss(0, .005))      # noqa: E731
-        opened = _round(float(previous) * (1 + rng.gauss(0, .004)), stock.places)
+        opened = _on_step(ticker, _round(float(previous) * (1 + rng.gauss(0, .004)), stock.places))
         quotes[ticker] = {"name": stock.name, "price": _text(price), "prev_close": _text(previous), "open": _text(opened),
                           "high": _text(_round(float(max(price, opened)) * spread(), stock.places)),
                           "low": _text(_round(float(min(price, opened)) / spread(), stock.places)),
@@ -506,15 +522,16 @@ def _quotes(directory, market):
     (directory / FILE_NAME).write_text(text + "\n", encoding="utf-8")
 
 
-def _notifications(market):
-    """Two unread notices a day for 24 days, as the brief routines publish them."""
+def _notifications(market, told):
+    """Two unread notices a day for 24 days, as the brief routines publish them. On the evening of ``told`` the rule and the company news
+    take the place of the second one."""
     for back in range(24, 0, -1):
         day = market.day(back)
         for kind, moment in (("premarket", _at(day, 8, 45)), ("postmarket", _at(day, 15, 45))):
             with desk_store.pinned_now(moment):
-                notify.publish(f"routine.{kind}", "info", *briefs.ready(kind, day),
-                               data={"kind": kind, "trading_date": day.isoformat(), "href": f"/review?date={day}"},
-                               dedupe_key=f"brief:{kind}:{day}")
+                briefs.announce(kind, day.isoformat())
+        if day == told:
+            seed_evening(day, {ticker: STOCKS[ticker].name for ticker in my_rule_demo.TOUR_KEPT})
 
 
 @contextmanager
@@ -590,7 +607,10 @@ def _create(destination, today, language):
     days.write_history()
     _quotes(destination, market)
     with _portfolio(destination):
-        _notifications(market)
+        told = company_events.seed({1: market.day(1)}, words(language))
+        held = ledger_bridge.ledger_holdings(destination, market.day(1).isoformat(), exact=True)["groups"][LONG]["positions"]
+        my_rule_demo.seed_tour(market.day(12), [SWING], [position["ticker"] for position in held], language)
+        _notifications(market, told)
         seed_briefs(destination, market.day(1))
     _settle(destination)
     atomic_json_dump({"demo": True, "format": LARGE_FORMAT, "large": True, "ledger": True, "history": True,

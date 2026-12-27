@@ -1,6 +1,6 @@
 // 需要处理: what the page asks the owner to look at now, one line each with the place that settles it. Alerts
-// that fired today, plans and notes whose review date has come, entries waiting for confirmation, and prices
-// or rates that are missing or not verified. Pure TypeScript.
+// that fired today, what the owner's own rule asks to sell, plans and notes whose review date has come, entries waiting
+// for confirmation, and prices or rates that are missing or not verified. Pure TypeScript.
 import { identityKey } from '../../lib/instrument.ts'
 import { alertLine, type AlertEventLike } from './alerts.ts'
 import { estimateStatusLabel } from './quoteStatus.ts'
@@ -8,7 +8,7 @@ import type { EstimatedEntry, TodayPayload, UnavailableEntry } from './types.ts'
 import { tickerNames } from './totals.ts'
 import { t } from '../../lib/i18n.ts'
 
-export type AttentionKind = 'alert' | 'due' | 'pending' | 'quote'
+export type AttentionKind = 'rule' | 'alert' | 'due' | 'pending' | 'quote'
 
 export interface AttentionItem {
   key: string
@@ -27,6 +27,8 @@ export interface AttentionInput {
   plans: { id: number; ticker: string; review_on: string | null }[]
   notes: { id: string; ticker: string; review_on: string }[]
   pending: { id: string; text: string }[]
+  /** What the owner's rule asks to sell, as `askLines` (features/myRule/rule.ts) words it, and where it is explained. */
+  rule?: { lines: { key: string; text: string; detail?: string }[]; href: string }
   /** The address of a stock's page. */
   stockHref: (ticker: string) => string
 }
@@ -63,11 +65,13 @@ function quoteItem(
 }
 
 /** The lines, the most pressing first. */
-export function attentionItems({ payload, fired, plans, notes, pending, stockHref }: AttentionInput): AttentionItem[] {
+export function attentionItems({ payload, fired, plans, notes, pending, rule, stockHref }: AttentionInput): AttentionItem[] {
   const names = tickerNames(payload)
   const missing = (payload?.totals.unavailable ?? [])
   const estimated = (payload?.totals.estimated ?? []).filter((entry) => !missing.some((gone) => gone.ticker === entry.ticker && gone.currency === entry.currency))
   return [
+    // At most two, so they never push the others out of sight.
+    ...(rule?.lines ?? []).map((line): AttentionItem => ({ ...line, kind: 'rule', href: rule!.href, warn: true })),
     ...fired.map((event): AttentionItem => {
       const line = alertLine(event)
       return { key: `alert:${event.id}`, kind: 'alert', text: line.text, detail: line.time, href: stockHref(event.ticker), warn: true }

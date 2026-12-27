@@ -57,6 +57,7 @@ def test_reading_on_an_empty_store_says_what_is_missing_and_creates_nothing(port
     assert (pre['state'], pre['state_text'], pre['brief'], pre['run']) == ('due', '尚未生成', None, None)
     assert pre['reason'] == '后台调度器未运行：例行任务只在后端运行期间自动执行。'
     assert (pre['time'], pre['due_at'], pre['can_run']) == ('08:45', '2026-11-17T08:45:00+08:00', False)
+    assert pre['so_far'] is None and 'so_far' not in body['items']['postmarket']
     one = client.get('/api/briefs/postmarket', params={'date': '2026-11-16'}).json()
     assert (one['kind'], one['trading_date'], one['state'], one['next_date']) == ('postmarket', '2026-11-16', 'missing', TUESDAY)
     assert client.get('/api/briefs', params={'date': '2026-11-21'}).json()['items']['premarket']['state'] == 'not_trading_day'
@@ -65,6 +66,28 @@ def test_reading_on_an_empty_store_says_what_is_missing_and_creates_nothing(port
     assert bad.status_code == 422 and bad.json() == {'detail': '日期不存在。'}
     assert client.get('/api/briefs/other').status_code == 422
     assert not (directory / 'desk.sqlite3').exists()
+
+
+def test_the_page_of_a_brief_that_is_to_come_has_what_was_seen_so_far(portfolio, app):
+    """The evening's notice leads to /review?date=<its day>: until that brief is made the announcement stands there already."""
+    from core import desk_store
+    from core.facts import store
+    from core.facts.model import SOURCE_NOTICES, Notice
+    from tests.brief_support import shanghai
+    directory, _ = portfolio
+    with desk_store.pinned_now(shanghai('2026-11-17T21:40')):
+        store.save_notices([Notice(A, SOURCE_NOTICES, 'AN1', '示例公告', (), None, '2026-11-17T19:02:00+08:00', '2026-11-17', None, 'C', 1)])
+        store.save_cover(A, SOURCE_NOTICES, first='2026-01-01', last='2026-11-17', ok=True)
+    write_script(directory, '2026-11-17T21:45:00+08:00', QUOTES)
+    client = TestClient(app, base_url='http://127.0.0.1')
+    item = client.get('/api/briefs', params={'date': '2026-11-18'}).json()['items']['premarket']
+    assert (item['state'], item['brief'], item['so_far']['generated_at']) == ('scheduled', None, '2026-11-17T21:45:00+08:00')
+    [part] = item['so_far']['sections']
+    assert part['id'] == 'company_events' and part['facts'][0]['items'][0]['title'] == {'untrusted_text': '示例公告'}
+    assert client.get('/api/briefs/premarket', params={'date': '2026-11-18'}).json()['so_far'] == item['so_far']
+    assert 'so_far' not in client.get('/api/briefs/postmarket', params={'date': '2026-11-18'}).json()
+    assert client.get('/api/briefs', params={'date': '2026-11-16'}).json()['items']['premarket']['so_far'] is None, 'that day is over'
+    assert 'so_far' not in client.get('/api/briefs', params={'date': '2026-11-21'}).json()['items']['premarket'], 'a Saturday has no brief'
 
 
 def test_storage_trouble_is_503_not_500(portfolio, app, monkeypatch):

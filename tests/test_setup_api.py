@@ -38,7 +38,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv('TRACKER_QUOTE_SOURCE', 'fake')
     for name in ('TRACKER_DEMO_MODE', 'TRACKER_LAB_ONLY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'TRACKER_ALERTS_ENABLED',
                  'TRACKER_CLOSE_SNAPSHOT', 'TRACKER_PREMARKET', 'TRACKER_PREMARKET_TIME', 'TRACKER_POSTMARKET',
-                 'TRACKER_POSTMARKET_TIME', 'TRACKER_ALLOWED_HOSTS'):
+                 'TRACKER_POSTMARKET_TIME', 'TRACKER_FACTS', 'TRACKER_ALLOWED_HOSTS'):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(settings, '_config', None)
     monkeypatch.setattr(legacy_migration, 'portfolio_file', lambda: tmp_path / 'data' / 'portfolio.json')
@@ -97,7 +97,8 @@ def test_fresh_directory_lists_what_to_do_and_creates_nothing(client, env):
     assert '收盘快照 15:40 开' in found['routines']['detail'] and '盘前简报 08:45 开' in found['routines']['detail']
     assert found['routines']['action']['command'].split('\n') == [
         'TRACKER_CLOSE_SNAPSHOT=1', 'TRACKER_PREMARKET=1', 'TRACKER_PREMARKET_TIME=08:45', 'TRACKER_POSTMARKET=1',
-        'TRACKER_POSTMARKET_TIME=15:45']
+        'TRACKER_POSTMARKET_TIME=15:45', 'TRACKER_FACTS=1']
+    assert '公告与财报日（早） 08:15 开 · 公告与业绩（晚） 21:40 开' in found['routines']['detail']
     assert found['notifications']['state'] == 'optional'
     assert found['llm']['state'] == 'optional' and '记账、行情和提醒不需要' in found['llm']['detail']
     assert body['setup_complete'] is False and body['dismissed'] is False and body['ledger_ready'] is False
@@ -109,7 +110,10 @@ def test_routine_switches_and_times_follow_the_environment(client, monkeypatch):
     monkeypatch.setenv('TRACKER_PREMARKET', '0')
     monkeypatch.setenv('TRACKER_POSTMARKET_TIME', '16:05')
     monkeypatch.setenv('TRACKER_CLOSE_SNAPSHOT', '0')
-    detail = items(client.get('/api/setup/status'))['routines']['detail']
+    monkeypatch.setenv('TRACKER_FACTS', 'off')
+    routines = items(client.get('/api/setup/status'))['routines']
+    detail = routines['detail']
+    assert '公告与业绩（晚） 21:40 关' in detail and routines['action']['command'].endswith('\nTRACKER_FACTS=0')
     assert '收盘快照 15:40 关' in detail and '盘前简报 08:45 关' in detail and '盘后简报 16:05 开' in detail
     monkeypatch.setenv('TRACKER_ALERTS_ENABLED', '0')
     alerts = items(client.get('/api/setup/status'))['alerts']

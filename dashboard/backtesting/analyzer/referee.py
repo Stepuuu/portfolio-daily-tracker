@@ -25,6 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
+from functools import lru_cache
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 from backtesting.analyzer import referee_signals
@@ -144,6 +145,13 @@ def _official(action: CorporateAction, close: Decimal) -> Decimal:
     return close * (number(action.reference_factor) if action.reference_factor is not None else _factor_of(action, close))
 
 
+@lru_cache(maxsize=256)
+def _weekdays(first: str, until: str) -> int:
+    """How many there are from ``first`` on, before ``until``: the same two days are asked for on every bar of a stock."""
+    start, end = date.fromisoformat(first), date.fromisoformat(until)
+    return sum((start.toordinal() + step - 1) % 7 < 5 for step in range((end - start).days))
+
+
 class _Stock:
     """Bars, events, sessions and rules of one symbol, in the prices of the run's mode."""
 
@@ -246,9 +254,7 @@ class _Stock:
         first = self.sessions[0]
         if self.listed >= first:
             return sum(self.listed <= other <= day for other in self.sessions[:self.open_days[day] + 1])
-        start, end = date.fromisoformat(self.listed), date.fromisoformat(first)
-        weekdays = sum((start.toordinal() + step - 1) % 7 < 5 for step in range((end - start).days))
-        return weekdays + self.open_days[day] + 1
+        return _weekdays(self.listed, first) + self.open_days[day] + 1
 
 
 # ------------------------------------------------------------------ #

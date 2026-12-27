@@ -4,9 +4,12 @@
 // tests/browser_smoke.py and tests/browser_today_smoke.py look for; other proposals are one line that opens the tray.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Bell, CalendarClock, ChevronRight, FileCheck, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Bell, CalendarClock, ChevronRight, FileCheck, ListChecks, type LucideIcon } from 'lucide-react'
 import { Button, Skeleton, cx, focusRing, numeric } from '@/components/ui'
 import { attentionItems, type AttentionItem, type AttentionKind } from '@/features/today/attention'
+import { BLOCK_HREF, askLines } from '@/features/myRule/rule'
+import { useMyRule } from '@/components/myRule/useMyRule'
+import { beijingToday } from '@/lib/days'
 import { describeLedgerProposal } from '@/features/pending/proposals'
 import { usePending } from '@/components/shell/usePending'
 import { useShell } from '@/components/shell/shellStore'
@@ -15,10 +18,10 @@ import type { TodayPayload } from '@/services/today'
 import type { Agenda } from './TodayAgenda'
 import type { AlertsFeed } from './TodayAlerts'
 import { atLeast, useLastHeight } from './useLastHeight'
-import { t } from '@/lib/i18n'
+import { t, tc } from '@/lib/i18n'
 import { tx } from '@/lib/i18nRich'
 
-const ICON: Record<AttentionKind, LucideIcon> = { alert: Bell, due: CalendarClock, pending: FileCheck, quote: AlertTriangle }
+const ICON: Record<AttentionKind, LucideIcon> = { rule: ListChecks, alert: Bell, due: CalendarClock, pending: FileCheck, quote: AlertTriangle }
 const PENDING_SHOWN = 3
 const SHOWN = 5
 
@@ -65,6 +68,7 @@ export function Attention({ data, today, agenda, alerts }: AttentionProps) {
   const { current, ledger, generic, count } = usePending()
   const openTray = useShell((state) => state.setTrayOpen)
   const [all, setAll] = useState(false)
+  const myRule = useMyRule()
   const fired = alerts.list(today)
   const items = attentionItems({
     payload: data,
@@ -72,23 +76,27 @@ export function Attention({ data, today, agenda, alerts }: AttentionProps) {
     plans: agenda.plans,
     notes: agenda.due,
     pending: current.map((proposal) => ({ id: proposal.id, text: describeLedgerProposal(proposal) })),
+    rule: myRule.state && { lines: askLines(myRule.state, today ?? beijingToday()), href: BLOCK_HREF },
     stockHref,
   })
   const waiting = items.filter((item) => item.kind === 'pending')
   const others = items.filter((item) => item.kind !== 'pending')
   // What the assistant proposed (a rule, a plan, a listing to watch) and outdated previews wait in the same tray.
   const more = count > current.length ? count - current.length : 0
-  const loading = !data || agenda.loading || alerts.loading || ledger.isPending || generic.isPending
+  const loading = !data || agenda.loading || alerts.loading || ledger.isPending || generic.isPending || myRule.isPending
   const unread = [
     ledger.isError || generic.isError ? t('待确认的方案') : '',
+    myRule.failed ? tc('mine', '我的规则') : '',
     alerts.failed ? t('提醒') : '',
     agenda.unavailable !== null ? t('笔记') : '',
     agenda.plansUnavailable !== null ? t('计划') : '',
   ].filter(Boolean)
   const shown = all ? others : others.slice(0, SHOWN)
   const [box, last] = useLastHeight('attention', !loading)
+  // On a phone, one below the other, what waits for him stands above the stocks that moved most.
+  const first = items.length > 0 || more > 0 || unread.length > 0
   return (
-    <section aria-label={t('需要处理')} className="flex min-w-0 flex-col gap-1.5">
+    <section aria-label={t('需要处理')} className={cx('flex min-w-0 flex-col gap-1.5', first && 'max-md:order-first')}>
       <h2 className="text-table font-medium text-fg-2">{t('需要处理')}</h2>
       <div ref={box} style={atLeast(last)} className="flex min-w-0 flex-col text-table">
         {waiting.length > 0 && (

@@ -19,8 +19,8 @@ Items, in order: ``opening`` (the ledger has an opening balance), ``legacy``
 saved once), ``quotes`` (one quote through the market runtime, bounded by
 ``QUOTE_PROBE_SECONDS``; scripted quotes and the demo say so instead),
 ``alerts`` (the alert monitor), ``routines`` (the background scheduler, the
-close snapshot and the briefs with their switches and times), ``notifications``
-(push channels besides the bell) and ``llm`` (the chat model; optional).
+close snapshot, the briefs and the two looks at the announcements with their
+switches and times), ``notifications`` (push channels besides the bell) and ``llm`` (the chat model; optional).
 
 Reading never creates or changes a file: the ledger is opened read-only, the
 desk store only when it exists, the configuration file only when it exists.
@@ -249,7 +249,7 @@ def alerts_item() -> dict:
 
 def routines_item() -> dict:
     from core.routines import briefs, scheduler
-    from core.routines import close_snapshot
+    from core.routines import close_snapshot, facts
     label = msg('每日例行任务')
     snapshot_on = os.environ.get(close_snapshot.DISABLE_ENV, '').strip().lower() not in {'0', 'off', 'false', 'no'}
     times = briefs.settings()
@@ -259,13 +259,17 @@ def routines_item() -> dict:
         entry = times[kind]
         parts.append(msg('{titles} {time} {extra}', titles=briefs.TITLES[kind], time=entry["time"],
                          extra=msg('开') if entry["enabled"] else msg('关')))
+    looks = facts.settings()
+    parts += [msg('{titles} {time} {extra}', titles=facts.TITLES[kind], time=look['time'], extra=msg('开') if look['enabled'] else msg('关'))
+              for kind, look in looks.items()]
     summary = msg(' · ').join(parts)
     problems = [times[kind]['problem'] for kind in briefs.KINDS if times[kind].get('problem')]
     # One variable per line, as they go into .env.
     lines = '\n'.join([f'{close_snapshot.DISABLE_ENV}={"1" if snapshot_on else "0"}']
                       + [line for kind in briefs.KINDS for line in (
                           f'{times[kind]["env"]["enabled"]}={"1" if times[kind]["enabled"] else "0"}',
-                          f'{times[kind]["env"]["time"]}={times[kind]["time"]}')])
+                          f'{times[kind]["env"]["time"]}={times[kind]["time"]}')]
+                      + [f'{facts.DISABLE_ENV}={"1" if looks[facts.EVENING]["enabled"] else "0"}'])       # one switch for both
     current = mode()
     if current == 'demo':
         return item('routines', label, UNAVAILABLE, msg('演示模式不运行例行任务。设置：{summary}。', summary=summary))

@@ -10,6 +10,8 @@ KIND_MODULES = (
     "core.routines.close_snapshot",
     "core.routines.premarket",
     "core.routines.postmarket",
+    "core.my_rule.evening",
+    "core.routines.facts",
 )
 
 

@@ -46,8 +46,10 @@ process privileges, and so do extensions (`TRACKER_EXTENSIONS`, see
 The codes of your holdings and watchlist are sent to Eastmoney, Tencent and Yahoo to
 fetch prices; quantities and amounts are not. A backtest sends the code of its stock to
 these and to Sina. It also downloads the CSI 300 with dividends from China Securities
-Index, and the list of securities from the Hong Kong exchange; neither request names a
-stock.
+Index; that request names no stock. The codes of the stocks you hold or have traded are
+also sent to Eastmoney twice a day to read the companies' announcements;
+`TRACKER_FACTS=0` switches that off. Laying a rule over your trades, and looking at your
+holdings in the evening for the rule you chose, fetch prices in the same way as a backtest.
 
 Research model profiles store environment variable names, never secret values.
 Enabling an external model sends your question, the portfolio context and tool

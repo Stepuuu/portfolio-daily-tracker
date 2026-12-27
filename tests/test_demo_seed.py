@@ -212,7 +212,7 @@ def test_the_seeded_desk_is_one_plain_file_that_readers_leave_alone(demo):
     from core import notify, plans, proposals, watchlist
     from core.alerts import events, rules
     assert (len(watchlist.list_items()), len(rules.list_rules()), len(events.list_events()['items']),
-            len(plans.list_plans()), notify.unread_count(), proposals.pending_count()) == (4, 6, 1, 3, 1, 1)
+            len(plans.list_plans()), notify.unread_count(), proposals.pending_count()) == (4, 6, 1, 3, 2, 1)
     assert fingerprint(demo) == before and sorted(path.name for path in demo.iterdir()) == names
 
 
@@ -289,10 +289,12 @@ def test_every_page_has_data_that_agrees_with_the_scripted_prices_and_nothing_ch
         '2026-11-12T10:42:00+08:00', '2026-11-12', 'live')
     assert datetime.fromisoformat(event['fired_at']).astimezone(SHANGHAI).weekday() < 5
 
-    # The bell: that same alert, unread.
+    # The bell: that same alert, unread, and above it the evening on which a company's news took the place of the rule's request.
     inbox = client.get('/api/notifications').json()
-    [alert] = inbox['items']
-    assert inbox['unread'] == 1 and alert['read_at'] is None and alert['kind'] == 'alert'
+    news, asked, alert = inbox['items']
+    assert (news['title'], news['body']) == ('示例研究标的：业绩公布', '07:12（纽约） 公布。点开可看标题和原文。\n你的规则要求卖：示例宽基。')
+    assert news['data']['replaces'] == [asked['seq']] and asked['title'] == '你的规则要求卖：示例宽基' and asked['read_at'] and not news['read_at']
+    assert inbox['unread'] == 2 and alert['read_at'] is None and alert['kind'] == 'alert'
     assert alert['seq'] == event['notification_seq'] and alert['title'] == event['title']
     assert alert['data']['rule_id'] == 6 and alert['created_at'] == '2026-11-12T02:42:00+00:00'
 
@@ -360,7 +362,7 @@ def test_confirming_the_pending_proposal_is_refused_and_it_still_shows(demo, cli
         assert response.status_code == 403 and response.json() == {'detail': 'Demo mode is read-only'}
     [still] = client.get('/api/proposals').json()['items']
     assert still['id'] == proposal['id'] and still['status'] == 'pending'
-    assert client.get('/api/notifications').json()['unread'] == 1
+    assert client.get('/api/notifications').json()['unread'] == 2
     assert fingerprint(demo) == before
 
 
