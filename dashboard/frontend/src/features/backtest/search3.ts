@@ -3,7 +3,7 @@
 // must never let a lucky setting look like a finding, so these readings are made here, where they can be tested. Pure TypeScript (no `@/`
 // imports, no JSX) so node tests can load it.
 import { t, tc } from '../../lib/i18n.ts'
-import type { LibraryItem, Note, Param, RunBody3, SweepBody3, SweepKept, SweepStock, SweepVerdict, Trust, WalkForward } from './contract.ts'
+import type { CostModel, LibraryItem, Note, Param, RunBody3, SweepBody3, SweepKept, SweepStock, SweepVerdict, Trust, WalkForward } from './contract.ts'
 import { PERIODS3, checkParam, methodOf, plainLabel, type FieldErrors3, type Form3, type Period3 } from './form3.ts'
 import { checkNumber, customPeriod, linkCode } from './model.ts'
 
@@ -263,7 +263,7 @@ export function checkSearch(form: SearchForm, library: LibraryItem[]): SearchChe
   const body: SweepBody3 = {
     tickers: form.tickers, ...(item.kind === 'preset' ? { preset: item.id } : { strategy: item.id }),
     ...(spread ? { grid: {}, ...(Object.keys(tried).length ? { params: Object.fromEntries(Object.entries(tried).map(([key, [value]]) => [key, value])) } : {}) } : { grid: tried }), period: form.period, ...span,
-    train_ratio: SPLITS.find(({ value }) => value === form.trainPercent)!.ratio, metric: form.metric,
+    train_ratio: SPLITS.find(({ value }) => value === form.trainPercent)!.ratio, metric: form.metric, cost_model: 'size',
     ...(money ? { capital: Number(money) } : {}), // exact-ok: typed input to the request's number
   }
   return { body, errors, tried, combos, runs, spread }
@@ -322,6 +322,8 @@ export interface SearchResult {
   sweep_id: string; preset?: string | null; strategy?: string | null; preset_name: string; param_labels: Record<string, string>; grid_keys: string[]
   grid?: Record<string, Value[]>; params?: Record<string, unknown>; metric: SweepMetric; metric_label: string; train_ratio: number
   period: Period3; start_date?: string | null; end_date?: string | null; capital: number | null; combos: number; skipped: number; demo: boolean
+  /** Left out: made with the fixed rate, as every search before there was a choice. */
+  cost_model?: CostModel; cost_times?: number
   tickers: SearchedStock[]; caveats: string[]
   kind?: 'settings' | 'stocks'; summary?: string | null
 }
@@ -506,6 +508,7 @@ export function runOf(result: SearchResult, stock: SearchedStock, row: Pick<Trie
   return {
     ticker: stock.ticker, ...(result.strategy ? { strategy: result.strategy } : { preset: result.preset ?? '' }), period: custom ? 'custom' : result.period, ...custom,
     params: Object.fromEntries(Object.entries(params).filter(([, value]) => value !== null)) as RunBody3['params'], ...(result.capital === null ? {} : { capital: result.capital }), ...(stock.warmup ? { warmup: stock.warmup } : {}),
+    ...(result.cost_model && { cost_model: result.cost_model }), ...(result.cost_times != null && { cost_times: result.cost_times }),
     // Its check 样本外 then says what this search found there.
     sweep_id: result.sweep_id,
   }

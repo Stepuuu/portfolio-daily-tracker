@@ -27,7 +27,7 @@ from backtesting.history import sweeps as kept_sweeps
 from backtesting.history.attempts import fingerprint
 from backtesting.provenance import canonical_json, compare_dependencies, jsonable
 from backtesting.reruns import on_vendor_prices
-from backtesting.run_costs import DEFAULT_SLIPPAGE, MARKET_CODES, check_broker, translate_legacy_fees
+from backtesting.run_costs import DEFAULT_SLIPPAGE, MARKET_CODES, check_broker, loaded_before, model_of, named_model, refuse_slippage, translate_legacy_fees
 from backtesting.run_method import (
     CODE, DEFAULT_WARMUP, Method, class_method, code_method, load_presets, preset_entry_day, preset_method, rule_method,
 )
@@ -254,7 +254,7 @@ class Plan:
             "commission_buy": broker.get("commission_buy"),
             "commission_sell": broker.get("commission_sell"),
             "min_commission": broker.get("min_commission"),
-            "slippage_pct": broker.get("slippage_pct"),
+            "slippage_pct": broker.get("slippage_pct"), **model_of(broker),
             "lot_size": broker.get("lot_size"),
             "sell_rate_includes": broker.get("sell_rate_includes"),
             "dividend_tax": rate if tax == "rule" and rate and self.symbol.market != "CN" else tax,
@@ -264,6 +264,11 @@ class Plan:
             "benchmark": self.benchmark_choice, "warmup": self.warmup, "warmup_auto": self.warmup_auto,
             "legacy": self.legacy, "demo": self.demo, "legacy_fees": self.legacy_fees,
         }
+
+
+def usual_model(broker: Mapping[str, Any]) -> bool:
+    """Whether the costs are those that a run has when nobody chooses: by the size of the order, as estimated, or the older fixed ones."""
+    return broker.get("cost_model") in (None, "size") and broker.get("cost_times", 1) == 1
 
 
 def account_settings(spec: Any, market: str) -> Dict[str, Any]:
@@ -298,6 +303,11 @@ class Planner:
     # ------------------------------------------------------------ #
 
     def _symbol(self, text, demo: bool) -> Tuple[Symbol, Optional[str]]:
+        symbol, name = self.symbol_of(text, demo)
+        return symbol, name or display_names([symbol.ticker])[symbol.ticker]
+
+    def symbol_of(self, text, demo: bool) -> Tuple[Symbol, Optional[str]]:
+        """What can be traded under this name; the name only in the demo: ``display_names`` opens its sources once for many."""
         if demo:
             from backtesting.demo import demo_symbol, demo_tickers
             tickers = demo_tickers()
@@ -313,7 +323,7 @@ class Planner:
         if symbol.kind == INDEX:
             raise UserError(msg("{name} 是指数，不能买卖。可以回测跟踪它的 ETF，例如沪深300 用 510300。",
                                 name=INDEX_NAMES.get(symbol.ticker, symbol.code)), field="ticker")
-        return symbol, display_names([symbol.ticker])[symbol.ticker]
+        return symbol, None
 
     def method(self, *, preset: Optional[str] = None, strategy: Optional[str] = None, code: Optional[str] = None,
                rule: Optional[Mapping[str, Any]] = None, params: Any = None, file_id: Optional[str] = None, legacy: bool = False) -> Method:
@@ -402,24 +412,24 @@ class Planner:
         if demo:
             benchmark = None        # the demo has no index bars and opens no bar cache, whichever index is asked for
         capital = float(spec.capital) if spec.capital is not None else DEFAULT_CAPITAL
-        slippage = spec.slippage_pct if spec.slippage_pct is not None else DEFAULT_SLIPPAGE
+        refuse_slippage(spec.cost_model, spec.slippage_pct)
+        slippage, model = spec.slippage_pct if spec.slippage_pct is not None else DEFAULT_SLIPPAGE, named_model(spec)
         account = account_settings(spec, symbol.market)
         adjust = method.mode if spec.adjust is None else spec.adjust
-        usual = {"capital": capital == DEFAULT_CAPITAL, "slippage_pct": slippage == DEFAULT_SLIPPAGE, "period": spec.period == "3y",
-                 "adjust": adjust == method.mode, "benchmark": spec.benchmark.strip().lower() == "auto",
+        usual = {"capital": capital == DEFAULT_CAPITAL, "slippage_pct": slippage == DEFAULT_SLIPPAGE, "cost_model": usual_model(model),
+                 "period": spec.period == "3y", "adjust": adjust == method.mode, "benchmark": spec.benchmark.strip().lower() == "auto",
                  "dividend_tax": (account["dividend_tax"], account["dividend_tax_rate"]) == ("rule", 0.0),
                  **{key: account[key] == ACCOUNT_DEFAULTS[key] for key in ("reinvest_dividends", "rights", "cash_rate")}}
+        broker = {"commission_buy": commission_buy, "commission_sell": commission_sell, "min_commission": spec.min_commission, "slippage_pct": slippage,
+                  "lot_size": spec.lot_size, "market": MARKET_CODES[symbol.market], **account, **model}
         plan = Plan(
             run_id=run_id or new_run_id(), label=symbol.ticker, symbol=symbol, name=name, method=method,
             period_preset=spec.period, start=start.isoformat(), end=end.isoformat(),
-            requested_end=end.isoformat(), capital=capital,
-            broker={"commission_buy": commission_buy, "commission_sell": commission_sell,
-                    "min_commission": spec.min_commission, "slippage_pct": slippage,
-                    "lot_size": spec.lot_size, "market": MARKET_CODES[symbol.market], **account},
+            requested_end=end.isoformat(), capital=capital, broker=broker,
             commission_defaulted=commission_buy is None and commission_sell is None and spec.min_commission is None,
             adjust=adjust, allow_unadjusted=spec.allow_unadjusted,
             benchmark_choice=spec.benchmark, benchmark=benchmark,
-            warmup=spec.warmup if spec.warmup is not None else method.warmup, warmup_auto=spec.warmup is None,
+            warmup=loaded_before(spec.warmup if spec.warmup is not None else method.warmup, broker), warmup_auto=spec.warmup is None,
             # A demo run completes in memory: it is never saved, whatever the request says. A text nobody saved is not kept unless asked for.
             tags=list(spec.tags), notes=spec.notes, save=not demo and (not method.draft if spec.save is None else spec.save), demo=demo,
             capital_auto=spec.capital is None, open_end=spec.period == "custom" and not spec.end_date, asked=spec.model_dump(mode="json", exclude_unset=True),
@@ -480,7 +490,8 @@ class Planner:
             raise UserError(msg("本金必须是大于 0 的数字"), field="capital")
         broker = {"commission_buy": req.commission_buy, "commission_sell": req.commission_sell,
                   "min_commission": req.min_commission, "slippage_pct": req.slippage_pct,
-                  "lot_size": req.lot_size, "market": MARKET_CODES[symbol.market]}
+                  "lot_size": req.lot_size, "market": MARKET_CODES[symbol.market], **named_model(req)}
+        refuse_slippage(getattr(req, "cost_model", None), req.slippage_pct if "slippage_pct" in getattr(req, "model_fields_set", ()) else None)
         check_broker(broker)
         included, legacy_fees = translate_legacy_fees(req.commission_sell, getattr(req, "fee_basis", None),
                                                       broker["market"], symbol.ticker)
@@ -495,7 +506,7 @@ class Planner:
             and req.min_commission is None,
             adjust=adjust, allow_unadjusted=bool(getattr(req, "allow_unadjusted", False)),
             benchmark_choice=choice, benchmark=None if demo else self._benchmark(choice, symbol),
-            warmup=int(req.warmup), warmup_auto=False, tags=list(req.tags), notes=req.notes, save=not demo,
+            warmup=loaded_before(int(req.warmup), broker), warmup_auto=False, tags=list(req.tags), notes=req.notes, save=not demo,
             demo=demo, legacy=True, legacy_fees=legacy_fees, chosen=frozenset({"period", "capital", "adjust", "benchmark"}),
         )
 
@@ -547,14 +558,15 @@ class Planner:
         if spec.get("sell_rate_includes"):
             broker["sell_rate_includes"] = list(spec["sell_rate_includes"])
         broker["market"] = MARKET_CODES[symbol.market]
-        broker.update(account_settings(spec, symbol.market))
+        broker.update({**account_settings(spec, symbol.market), **named_model(spec)})
         adjust = "real" if prices == "real" else spec.get("adjust", "qfq")
         account = {key: broker[key] for key in ACCOUNT_DEFAULTS}
         period = spec.get("period") or {}
         warmup_auto = bool(spec.get("warmup_auto"))
         warmup = int(spec.get("warmup", DEFAULT_WARMUP))
         # The settings of the saved run, as chosen then: what differs from the usual was chosen.
-        usual = {"capital": float(spec["capital"]) == DEFAULT_CAPITAL or bool(spec.get("capital_auto")), "slippage_pct": broker["slippage_pct"] in (None, DEFAULT_SLIPPAGE),
+        usual = {"capital": float(spec["capital"]) == DEFAULT_CAPITAL or bool(spec.get("capital_auto")),
+                 "slippage_pct": broker["slippage_pct"] in (None, DEFAULT_SLIPPAGE), "cost_model": usual_model(broker),
                  "period": period.get("preset", "custom") == "3y", "adjust": adjust == method.mode,
                  "benchmark": (spec.get("benchmark") or "none").lower() == "auto",
                  "dividend_tax": (account["dividend_tax"], account["dividend_tax_rate"]) == ("rule", 0.0),

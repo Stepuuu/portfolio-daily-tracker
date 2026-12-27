@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from backtesting import summary
 from backtesting.analyzer.trades import FEE_NAMES as FEE_COMPONENT_NAMES  # noqa: F401
@@ -112,6 +112,46 @@ def check_broker(broker: Dict[str, Any]) -> None:
         raise UserError(msg("交易成本的设定不正确")) from None
 
 
+#: Bars before the start that the cost of the first trade needs: trade_costs.WINDOW traded days, and one with a close before them.
+COST_BARS = 21
+
+
+def loaded_before(bars: int, broker: Mapping[str, Any]) -> int:
+    """How many bars are loaded before the start for a method that looks back ``bars``. The model "size" has to know what is usual for the stock on the first
+    trade already, whatever the method reads. The method still begins on the day it began."""
+    return max(bars, COST_BARS) if broker.get("cost_model") == "size" else bars
+
+
+MODEL_TEXT = {"size": msg("按单子大小估（往高里估的）"), "fixed": msg("固定比例"), "none": msg("不计")}
+TIMES_TEXT = {0.5: msg("一半"), 2.0: msg("两倍")}
+
+
+def named_model(spec: Any) -> Dict[str, Any]:
+    """The cost model of a request or of a saved record, as fields of ``broker``. Nothing for "fixed", which is also what a request or a record without
+    one means: kept searches and records are found again by a fingerprint of these fields (run_plan.account_key)."""
+    given = {key: spec.get(key) if isinstance(spec, Mapping) else getattr(spec, key, None) for key in ("cost_model", "cost_times")}
+    if (given["cost_model"] or "fixed") == "fixed":
+        return {}
+    times = {"cost_times": float(1 if given["cost_times"] is None else given["cost_times"])} if given["cost_model"] == "size" else {}
+    return {"cost_model": given["cost_model"], **times, "slippage_pct": 0.0}
+
+
+def model_of(broker: Mapping[str, Any]) -> Dict[str, Any]:
+    """The fields that name the cost model in what is told and kept of a run; nothing for "fixed"."""
+    return {key: broker[key] for key in ("cost_model", "cost_times") if broker.get(key) is not None}
+
+
+def refuse_slippage(model: Optional[str], sent: Any) -> None:
+    if model == "size" and sent is not None:
+        raise UserError(msg("按单子大小估的时候不用填滑点。"), field="slippage_pct")
+
+
+def model_text(broker: Mapping[str, Any]) -> str:
+    """按单子大小估（往高里估的），两倍."""
+    said, times = MODEL_TEXT[broker.get("cost_model") or "fixed"], broker.get("cost_times", 1.0)
+    return said if times == 1 else msg("，").join([said, TIMES_TEXT.get(times) or msg("{times} 倍", times=f"{times:g}")])
+
+
 #: What the account does with dividends, rights and idle cash (BrokerConfig fields of real prices).
 ACCOUNT_SETTINGS = ("dividend_tax", "dividend_tax_rate", "reinvest_dividends", "rights", "cash_rate")
 
@@ -120,7 +160,7 @@ def make_broker_config(broker: Dict[str, Any]) -> BrokerConfig:
     settings = dict(
         commission_buy=broker.get("commission_buy"), commission_sell=broker.get("commission_sell"),
         min_commission=broker.get("min_commission"), slippage_pct=broker.get("slippage_pct", DEFAULT_SLIPPAGE),
-        lot_size=broker.get("lot_size"), market=broker.get("market", "auto"),
+        lot_size=broker.get("lot_size"), market=broker.get("market", "auto"), **model_of(broker),
         **{key: broker[key] for key in ACCOUNT_SETTINGS if broker.get(key) is not None},
     )
     included = broker.get("sell_rate_includes")
@@ -213,9 +253,15 @@ def assumptions_line(plan, start=None, end=None) -> str:
     fees = msg("{market}费率（{fees}）", market=label, fees=msg("，").join([commission] + taxes))
     slippage = float(broker.get("slippage_pct") if broker.get("slippage_pct") is not None else DEFAULT_SLIPPAGE)
     benchmark = getattr(plan, "benchmark", None)
+    compare = msg("对比{index}", index=INDEX_NAMES.get(benchmark, benchmark)) if benchmark else msg("不对比指数")
+    if model_of(broker):
+        return {"hfq": msg("{fees}，买卖的代价{model}，下一个交易日开盘成交，后复权，{compare}"),
+                "real": msg("{fees}，买卖的代价{model}，下一个交易日开盘成交，真实价格，{compare}"),
+                "": msg("{fees}，买卖的代价{model}，下一个交易日开盘成交，不复权，{compare}")}.get(
+            getattr(plan, "adjust", "qfq"), msg("{fees}，买卖的代价{model}，下一个交易日开盘成交，前复权，{compare}")).format(
+            fees=fees, model=model_text(broker), compare=compare)
     line = {"hfq": msg("{fees}，滑点 {slippage}%，下一个交易日开盘成交，后复权，{compare}"),
             "real": msg("{fees}，滑点 {slippage}%，下一个交易日开盘成交，真实价格，{compare}"),
             "": msg("{fees}，滑点 {slippage}%，下一个交易日开盘成交，不复权，{compare}")}.get(
         getattr(plan, "adjust", "qfq"), msg("{fees}，滑点 {slippage}%，下一个交易日开盘成交，前复权，{compare}"))
-    return line.format(fees=fees, slippage=f"{slippage * 100:.3g}", compare=msg(
-        "对比{index}", index=INDEX_NAMES.get(benchmark, benchmark)) if benchmark else msg("不对比指数"))
+    return line.format(fees=fees, slippage=f"{slippage * 100:.3g}", compare=compare)

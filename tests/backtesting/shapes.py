@@ -1,8 +1,10 @@
-"""Compares an answer of the service with the example of its route in the pages' fixture (frontend tests/fixtures/backtest3.json)."""
+"""Compares an answer of the service with the example of its route in the pages' fixtures (frontend tests/fixtures/backtest3.json, and
+backtestPortfolio.json for the routes of several stocks)."""
 import json
 from pathlib import Path
 
-EXAMPLES = json.loads((Path(__file__).resolve().parents[2] / "dashboard" / "frontend" / "tests" / "fixtures" / "backtest3.json").read_text("utf8"))
+_FIXTURES = Path(__file__).resolve().parents[2] / "dashboard" / "frontend" / "tests" / "fixtures"
+EXAMPLES = {route: answer for name in ("backtest3", "backtestPortfolio") for route, answer in json.loads((_FIXTURES / f"{name}.json").read_text("utf8")).items()}
 
 
 def example(route):

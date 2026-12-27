@@ -155,7 +155,7 @@ def _known() -> Tuple[Dict[str, Msg], List[Tuple[str, re.Pattern]]]:
     from backtesting.service import BacktestService
     labels = [text for table in (summary.MARKET_LABELS, summary.EXIT_REASON_ZH, summary.CURRENCY_UNITS, summary.FEE_NAMES,
                                  summary.METRIC_NOTES, summary.DATA_RULES, index_line.INDEX_NAMES, reruns.SETTING_LABELS,
-                                 run_result.UNFILLED_REASON_ZH, caveats.REASON_TEXT) for text in table.values()]
+                                 run_result.UNFILLED_REASON_ZH, caveats.REASON_TEXT, run_costs.MODEL_TEXT, run_costs.TIMES_TEXT) for text in table.values()]
     labels += [text for _, text in fees.NOT_MODELLED.values()] + [fees.HK_PLATFORM_FEES, market_rules.HK_LOT_NOTE]
     labels += [item["name"] for item in getattr(run_method.load_presets(), "PRESETS", {}).values()]
     made_by = [value for module in (summary, caveats) for value in vars(module).values()

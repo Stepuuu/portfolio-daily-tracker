@@ -394,6 +394,7 @@ class BacktestHistoryStore:
         facts = (result or {}).get("facts") or {}
         fees = {key: (broker_config or {}).get(key) for key in
                 ("commission_buy", "commission_sell", "min_commission", "slippage_pct", "lot_size")}
+        fees.update({key: broker_config[key] for key in ("cost_model", "cost_times") if (broker_config or {}).get(key) is not None})
         fees["fee_schedule_version"] = manifest.get("fee_schedule_version")
         listed = _row_columns(result)
 

@@ -103,7 +103,7 @@ Try three simple rules (moving average, rebound after a fall, breakout) on up to
 | Alerts | a stop, a target, a daily move or a position weight, checked while the backend runs ([picture](docs/images/en/alerts.png)) |
 | Ledger | record an entry, all entries, holdings and cost, import |
 | Plans & review | the daily brief, trade plans, notes with a review date |
-| Backtest | one rule on one stock, with eight checks of the result ([picture](docs/images/en/backtest-result.png)); your own rules, or Python; candles and dividends of every stored stock; several rules side by side; a parameter search checked on data the search did not see |
+| Backtest | one rule on one stock, with eight checks of the result ([picture](docs/images/en/backtest-result.png)); several stocks in one account, rotated or rebalanced; your own rules, or Python; candles and dividends of every stored stock; several rules side by side; a parameter search checked on data the search did not see |
 | Trade review | your trades against leaving the shares alone |
 | Research lab | repeatable experiments on daily bars, by hand or with an agent: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | Company reports | only when an [extension](docs/EXTENSIONS.md#optional-pages) provides them |

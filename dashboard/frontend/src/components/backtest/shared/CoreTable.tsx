@@ -8,11 +8,11 @@ import { fmtMoney, fmtNumber, fmtPct, toneOf } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { t, tc } from '@/lib/i18n'
 import type { CoreRow, RunResult3 } from '@/features/backtest/contract'
-import { comparedName, comparedWith } from '@/features/backtest/result3'
+import { comparedWith } from '@/features/backtest/result3'
 import { useSpace } from './space'
 
 export type Core = RunResult3['core']
-type Key = 'total_return' | 'annualized_return' | 'max_drawdown' | 'volatility' | 'sharpe' | 'exposure' | 'closed_trades' | 'costs'
+export type CoreKey = 'total_return' | 'annualized_return' | 'max_drawdown' | 'volatility' | 'sharpe' | 'exposure' | 'closed_trades' | 'costs'
 
 const NONE = '—'
 // exact-ok: two places for reading; the detail tabs and the export keep every digit
@@ -23,8 +23,8 @@ const span = (low: number | null, high: number | null, show: (value: number) => 
 interface Figure { text: string; more?: string | null; tone?: boolean }
 
 /** `slot`: the width kept for what stands behind a value, in every row, so that the values themselves stand under each other. */
-const COLUMNS: { key: Key; head: string; says: string; cell: (row: CoreRow, currency: string) => Figure; narrow?: 'hide'; slot?: string }[] = [
-  { key: 'total_return', head: tc('core', '收益'), says: t('从第一天前的收盘到最后一天的收盘，本金一共变化多少。含分红，扣了费用、税和滑点。最后还拿着的股票按收盘价算，再扣掉卖出要付的费用和税。'), cell: (row) => ({ text: percent(row.total_return, 2, true), tone: true }) },
+const COLUMNS: { key: CoreKey; head: string; says: string; cell: (row: CoreRow, currency: string) => Figure; narrow?: 'hide'; slot?: string }[] = [
+  { key: 'total_return', head: tc('core', '收益'), says: t('从第一天前的收盘到最后一天的收盘，本金一共变化多少。含分红，扣了费用、税和买卖的代价。最后还拿着的股票按收盘价算，再扣掉卖出要付的费用和税。'), cell: (row) => ({ text: percent(row.total_return, 2, true), tone: true }) },
   { key: 'annualized_return', head: tc('core', '年化'), says: t('折成每年的复利。不满一年不算，因为短时间折成一年会夸大。'), cell: (row) => ({ text: percent(row.annualized_return, 2, true) }) },
   { key: 'max_drawdown', head: tc('core', '最大回撤'), says: t('从最高点到之后最低点，最多跌掉多少。'), cell: (row) => ({ text: percent(row.max_drawdown) }) },
   { key: 'volatility', head: tc('core', '波动'), says: t('每天涨跌的起伏，折成一年。越大越颠簸。'), cell: (row) => ({ text: percent(row.volatility, 1) }), narrow: 'hide' },
@@ -37,7 +37,7 @@ const COLUMNS: { key: Key; head: string; says: string; cell: (row: CoreRow, curr
     key: 'closed_trades', head: t('笔数 · 胜率'), says: t('做完了几笔，赚钱的占多少。笔数少的时候，胜率说明不了什么。'),
     cell: (row) => ({ text: row.closed_trades === null ? NONE : String(row.closed_trades), more: row.win_rate === null ? null : percent(row.win_rate, 0) }), slot: 'min-w-[2.25rem]',
   },
-  { key: 'costs', head: tc('core', '成本'), says: t('买卖一共花掉的钱：佣金、印花税等费用，估计的滑点，和分红要交的税。收益里已经扣掉。'), cell: ({ costs }, currency) => ({ text: costs == null ? NONE : fmtMoney(costs, currency, { digits: 0 }) }), narrow: 'hide' }, // exact-ok: whole units for reading
+  { key: 'costs', head: tc('core', '成本'), says: t('买卖一共花掉的钱：佣金、印花税等费用，买卖的代价（估计），和分红要交的税。收益里已经扣掉。'), cell: ({ costs }, currency) => ({ text: costs == null ? NONE : fmtMoney(costs, currency, { digits: 0 }) }), narrow: 'hide' }, // exact-ok: whole units for reading
 ]
 
 /** The rows there are, in their order: the strategy first. */
@@ -52,9 +52,9 @@ const ROW_SAYS: Partial<Record<keyof Core, string>> = {
 }
 
 /** Why values of the strategy are missing, each reason once with the names it is about. The other rows say theirs on the value itself. */
-function reasonsOf({ strategy }: Core): string[] {
+function reasonsOf({ strategy }: Core, columns: Column[]): string[] {
   const reasons = new Map<string, Set<string>>()
-  for (const { key, head } of COLUMNS) {
+  for (const { key, head } of columns) {
     const reason = strategy[key] == null ? strategy.missing[key] : undefined
     if (reason) reasons.set(reason, (reasons.get(reason) ?? new Set()).add(head))
   }
@@ -72,11 +72,18 @@ function Head({ head, says, align = 'end' }: { head: string; says: string; align
   )
 }
 
-function Cell({ row, column, currency, strong, says, slot }: { row: CoreRow; column: (typeof COLUMNS)[number]; currency: string; strong: boolean; says?: string; slot: boolean }) {
+type Column = (typeof COLUMNS)[number]
+/** What the rows and the figures mean, where it is not what it is for one stock. */
+export type CoreSays = Partial<Record<keyof Core | CoreKey, string>>
+/** The figures that are shown, each with what it means here. */
+const columnsFor = (hide: CoreKey[] = [], says: CoreSays = {}): Column[] =>
+  COLUMNS.filter(({ key }) => !hide.includes(key)).map((column) => (says[column.key] ? { ...column, says: says[column.key]! } : column))
+
+function Cell({ row, column, currency, strong, says, slot, gap }: { row: CoreRow; column: Column; currency: string; strong: boolean; says?: string; slot: boolean; gap: string }) {
   const { text, more, tone } = column.cell(row, currency)
   const missing = row[column.key] == null ? row.missing[column.key] : undefined
   return (
-    <td title={missing ?? says} className={cx('pl-4 text-right', text === NONE ? 'text-fg-3' : tone ? pnlTextClass(toneOf(text)) : strong ? 'text-fg' : 'text-fg-2')}>
+    <td title={missing ?? says} className={cx(gap, 'text-right', text === NONE ? 'text-fg-3' : tone ? pnlTextClass(toneOf(text)) : strong ? 'text-fg' : 'text-fg-2')}>
       {text}
       {missing && <span className="sr-only">{missing}</span>}
       {slot && <span className={cx('ml-1.5 inline-block text-table font-normal text-fg-3', column.slot)}>{more}</span>}
@@ -91,14 +98,21 @@ export interface CoreTableProps {
   spent?: string
   /** What one has to know to read the figures: in full under them. */
   notes?: string[]
+  /** Figures that say nothing here: closed trades, for several stocks in one account. */
+  hide?: CoreKey[]
+  says?: CoreSays
 }
 
-export function CoreTable({ core, currency, spent, notes = [] }: CoreTableProps) {
+export function CoreTable({ core, currency, spent, notes = [], hide, says }: CoreTableProps) {
   const space = useSpace()
-  if (space === 'phone') return <CoreCards core={core} currency={currency} notes={notes} />
-  const columns = space === 'slim' ? COLUMNS.filter(({ narrow }) => narrow !== 'hide') : COLUMNS
-  const reasons = reasonsOf(core)
+  const all = columnsFor(hide, says)
+  const meant = { ...ROW_SAYS, ...says }
+  if (space === 'phone') return <CoreCards core={core} currency={currency} notes={notes} columns={all} says={meant} />
+  const columns = space === 'slim' ? all.filter(({ narrow }) => narrow !== 'hide') : all
+  const reasons = reasonsOf(core, all)
   const rows = coreRows(core)
+  // All eight beside the verdict: a cost of five digits needs the room.
+  const gap = columns.length > 7 ? 'pl-3' : 'pl-4'
   const slots = new Set(columns.filter(({ cell }) => rows.some(({ row }) => cell(row, currency).more)).map(({ key }) => key))
   return (
     <div className="min-w-0">
@@ -107,7 +121,7 @@ export function CoreTable({ core, currency, spent, notes = [] }: CoreTableProps)
         <thead>
           <tr className="h-[26px] text-caption text-fg-3">
             <th scope="col" className="text-left font-normal"><span className="sr-only">{t('比较的对象')}</span></th>
-            {columns.map(({ key, head, says }) => <th key={key} scope="col" className="pl-4 text-right font-normal"><Head head={head} says={says} /></th>)}
+            {columns.map(({ key, head, says }) => <th key={key} scope="col" className={cx(gap, 'text-right font-normal')}><Head head={head} says={says} /></th>)}
           </tr>
         </thead>
         <tbody>
@@ -115,8 +129,8 @@ export function CoreTable({ core, currency, spent, notes = [] }: CoreTableProps)
             const strong = id === 'strategy'
             return (
               <tr key={id} data-core={id} className={cx('border-t border-line', strong ? 'h-10 text-title' : 'h-[26px]')}>
-                <th scope="row" className={cx('max-w-[11rem] truncate text-left', strong ? 'text-fg' : 'font-normal text-fg-2')}>{ROW_SAYS[id] ? <Head head={row.label} says={ROW_SAYS[id]} align="start" /> : row.label}</th>
-                {columns.map((column) => <Cell key={column.key} row={row} column={column} currency={currency} strong={strong} slot={slots.has(column.key)} says={strong && column.key === 'costs' ? spent : undefined} />)}
+                <th scope="row" className={cx('max-w-[11rem] truncate text-left', strong ? 'text-fg' : 'font-normal text-fg-2')}>{meant[id] ? <Head head={row.label} says={meant[id]!} align="start" /> : row.label}</th>
+                {columns.map((column) => <Cell key={column.key} row={row} column={column} currency={currency} strong={strong} slot={slots.has(column.key)} gap={gap} says={strong && column.key === 'costs' ? spent : undefined} />)}
               </tr>
             )
           })}
@@ -132,23 +146,24 @@ const Notes = ({ notes }: { notes: string[] }) => (
   <>{notes.map((note) => <p key={note} data-note="" className="mt-1 flex gap-1.5 text-caption text-fg-2"><AlertTriangle size={12} aria-hidden className="mt-0.5 shrink-0 text-warn" />{note}</p>)}</>
 )
 
-const CARDS: Key[] = ['total_return', 'max_drawdown', 'sharpe', 'closed_trades']
+const CARDS: CoreKey[] = ['total_return', 'max_drawdown', 'sharpe', 'closed_trades']
 
 /** Four figures, two by two, each with holding beside it. */
-function CoreCards({ core, currency, notes }: { core: Core; currency: string; notes: string[] }) {
+function CoreCards({ core, currency, notes, columns, says }: { core: Core; currency: string; notes: string[]; columns: Column[]; says: CoreSays }) {
   const [open, setOpen] = useState(false)
-  const reasons = reasonsOf(core).slice(0, 1)
-  const beside = (key: Key): ReactNode => {
+  const reasons = reasonsOf(core, columns).slice(0, 1)
+  const shown = (key: CoreKey) => columns.some((column) => column.key === key)
+  const beside = (key: CoreKey): ReactNode => {
     if (key === 'closed_trades') return core.strategy.win_rate === null ? null : t('胜率 {rate}', { rate: percent(core.strategy.win_rate, 0) })
     if (key === 'sharpe') return span(core.strategy.sharpe_low, core.strategy.sharpe_high, plain)
     const column = COLUMNS.find((item) => item.key === key)!
     const other = comparedWith(core)
-    return other ? <>{comparedName(core)} <span className="whitespace-nowrap">{column.cell(other, currency).text}</span></> : null
+    return other ? <>{other.label} <span className="whitespace-nowrap">{column.cell(other, currency).text}</span></> : null
   }
   return (
     <section aria-label={t('结果')} data-core-table="">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-        {CARDS.map((key) => {
+        {[...CARDS.filter(shown), ...(CARDS.every(shown) ? [] : ['costs' as const])].map((key) => {
           const column = COLUMNS.find((item) => item.key === key)!
           const { text, tone } = column.cell(core.strategy, currency)
           return (
@@ -165,13 +180,13 @@ function CoreCards({ core, currency, notes }: { core: Core; currency: string; no
       {reasons.map((reason) => <p key={reason} className="mt-1 text-caption text-fg-3">{reason}</p>)}
       <Notes notes={notes} />
       <button type="button" onClick={() => setOpen(true)} className={cx('mt-1.5 block rounded-sm text-table text-accent hover:underline', touchArea, focusRing)}>{t('全部数字')}</button>
-      <Dialog open={open} onClose={() => setOpen(false)} title={t('全部数字')} size="lg"><CoreSheet core={core} currency={currency} /></Dialog>
+      <Dialog open={open} onClose={() => setOpen(false)} title={t('全部数字')} size="lg"><CoreSheet core={core} currency={currency} columns={columns} says={says} /></Dialog>
     </section>
   )
 }
 
 /** The whole table turned round for a narrow screen: a line for each figure, a column for each way of holding. */
-function CoreSheet({ core, currency }: { core: Core; currency: string }) {
+function CoreSheet({ core, currency, columns, says }: { core: Core; currency: string; columns: Column[]; says: CoreSays }) {
   const rows = coreRows(core)
   return (
     <>
@@ -183,7 +198,7 @@ function CoreSheet({ core, currency }: { core: Core; currency: string }) {
           </tr>
         </thead>
         <tbody>
-          {COLUMNS.map((column) => (
+          {columns.map((column) => (
             <tr key={column.key} className="border-t border-line align-top">
               <th scope="row" className="py-2 text-left font-normal text-fg-2">
                 {column.head.split(' · ').map((part) => <span key={part} className="block whitespace-nowrap">{part}</span>)}
@@ -204,8 +219,8 @@ function CoreSheet({ core, currency }: { core: Core; currency: string }) {
         </tbody>
       </table>
       <dl className="mt-4 flex flex-col gap-2 text-table text-fg-2">
-        {rows.map(({ id, row }) => ROW_SAYS[id] && <div key={id}><dt className="inline font-medium text-fg">{row.label}{t('：')}</dt><dd className="inline">{ROW_SAYS[id]}</dd></div>)}
-        {COLUMNS.map(({ key, head, says }) => <div key={key}><dt className="inline font-medium text-fg">{head}{t('：')}</dt><dd className="inline">{says}</dd></div>)}
+        {rows.map(({ id, row }) => says[id] && <div key={id}><dt className="inline font-medium text-fg">{row.label}{t('：')}</dt><dd className="inline">{says[id]}</dd></div>)}
+        {columns.map(({ key, head, says }) => <div key={key}><dt className="inline font-medium text-fg">{head}{t('：')}</dt><dd className="inline">{says}</dd></div>)}
       </dl>
     </>
   )

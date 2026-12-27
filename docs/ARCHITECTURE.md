@@ -67,9 +67,10 @@ POST /api/backtest/runs ─▶ run_plan.py: what is asked for, every default fil
 | `sandbox.py`, `sandbox_child.py` | own code runs in a child process |
 | `analyzer/` | figures, the second program, the look-ahead test, statistics of luck |
 | `sweep*.py` | searches |
+| `portfolio/` | several stocks in one account: `service.py` runs, `plan.py` and `spec.py` check what is asked, `account.py` and `engine.py` trade, `methods.py` decides, `rates.py` exchanges, `referee.py` is its second program, `compare.py` and `trust.py` judge, `now.py` answers what to hold now |
 | `golden_ledgers.json`, `selfcheck.py` | accounts worked out by hand; the program checks itself against them after an update |
 
-The second program (`analyzer/referee*.py`) imports nothing from the engine or the broker, and a test keeps it that way.
+The second programs (`analyzer/referee*.py`, `portfolio/referee.py`) import nothing from the engines or the broker, and a test keeps it that way.
 Do not mend one by copying from the other: that they are two is the point.
 
 ## Rules that hold everywhere

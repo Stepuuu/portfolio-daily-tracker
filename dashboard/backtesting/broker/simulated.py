@@ -9,7 +9,7 @@
   - 指定日期的买单: 不过期, 等到那一天或之后第一个买得进的开盘; 按总资产比例买又不带止损止盈的 (HoldEntry), 当天买不完的以后几天接着买
   - 交易成本: 佣金 (用户设置, 最低佣金只作用于佣金) + 按市场与日期的税费
     (印花税、过户费、港股交易费与征费、美股 SEC 费, 见 fees.py / fee_schedules.json)
-  - 滑点模拟
+  - 滑点模拟; 或按单子大小估的点差和冲击 (cost_model, trade_costs.py): 另外记账, 成交价就是开盘价或触发价
   - 持仓管理; 现金和股数的每一次变化都记在 ledger.py
 
 成交价在哪种价格模式下都不超出当天的最高最低价 (复权价格用当天复权后的 K 线).
@@ -18,16 +18,17 @@
 """
 import logging
 import math
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
-from backtesting.contracts import CorporateAction, InstrumentFacts, grow_shares, order_level, round_to_tick
+from backtesting.contracts import CorporateAction, InstrumentFacts, MarketData, grow_shares, order_level, round_to_tick
 from backtesting.strategies.base import Order, Trade, Position
 from backtesting.broker import market_rules
 from backtesting.broker.cash_rates import cash_rate
 from backtesting.broker.fees import FeeBreakdown, FeeSchedule, compute_fees, default_schedule  # noqa: F401
 from backtesting.broker.ledger import Ledger
+from backtesting.broker.trade_costs import MODELS, Cost, Usual, UsualDays, amounts, cost as size_cost, number
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,16 @@ logger = logging.getLogger(__name__)
 # when it rises to it.
 STOP_TYPES = ("stop", "trailing")
 EXIT_TYPES = (*STOP_TYPES, "target")
+# Orders that take whatever price there is: they pay slippage, or the spread and their own push. The others name their price.
+AT_ANY_PRICE = ("market", "reinvest", *STOP_TYPES)
 # Participation cap: all fills on one symbol in one bar together stay within this
 # share of the bar's volume (limit_queue_fill_ratio near a price limit).
 VOLUME_CAP = 0.10
 # A purchase cut by the cash is no news when it lost at most one lot or this share of the order: the open is above the close
 # it was sized with on half of all days.
 SMALL_CUT = 0.02
+CENTS = Decimal("0.01")
+FREE = Cost(Decimal(0), Decimal(0), Decimal(0), Decimal(0))
 
 
 def _day(value) -> Optional[str]:
@@ -83,6 +88,10 @@ class BrokerConfig:
     rights: str = "subscribe"           # "subscribe" (as far as the cash reaches) | "skip"
     cash_rate: Union[float, str] = 0.0  # interest on idle cash: a yearly rate as a fraction, or "market" (the dated table)
     fee_schedule: Optional[FeeSchedule] = None        # None: fee_schedules.json; another one for tests
+    #: How a market order is charged for the spread and its own size (trade_costs.py). fixed: ``slippage_pct``. size: worked out from the order and
+    #: the days before, ``cost_times`` times; ``slippage_pct`` does not count. none: nothing, neither this nor slippage.
+    cost_model: str = "fixed"
+    cost_times: float = 1.0
     #: The part of a day's volume that can be traded. No setting: only the test with another price level lifts it (lookahead.PLAIN).
     volume_cap: ClassVar[float] = VOLUME_CAP
     #: Sales are cut to whole lots instead of being refused. No setting either, for the same test: a third of the shares is there a third of the lots.
@@ -112,6 +121,16 @@ class BrokerConfig:
             raise ValueError("dividend_tax must be none or rule")
         if self.rights not in ("subscribe", "skip"):
             raise ValueError("rights must be subscribe or skip")
+        if self.cost_model not in MODELS:
+            raise ValueError(f"cost_model must be one of {', '.join(MODELS)}")
+        if isinstance(self.cost_times, (str, bool)) or not math.isfinite(self.cost_times) or self.cost_times < 0:
+            raise ValueError("cost_times must be finite and nonnegative")
+
+    def settings(self) -> Dict[str, Any]:
+        """The settings as a record, a manifest and a child process have them, without a fee table of its own. With the cost model ``fixed``
+        its two fields are left out: what is written then is what was written before there were others."""
+        left_out = ("fee_schedule", "cost_model", "cost_times") if self.cost_model == "fixed" else ("fee_schedule",)
+        return {item.name: getattr(self, item.name) for item in fields(self) if item.name not in left_out}
 
     def know(self, symbol: str, facts: Optional[InstrumentFacts]) -> None:
         """Use these facts for the lots, limits, resale and fees of ``symbol`` from now on."""
@@ -187,6 +206,20 @@ class Terms:
     def cash_rate(self, day: str) -> float:
         """The yearly rate of the market's currency on ``day``, from the dated table."""
         return cash_rate({"a_share": "CNY", "hk": "HKD", "us": "USD"}[self.market], day)
+
+    def size_cost(self, side: str, quantity, price: float, day: Optional[str], usual: Optional[Usual], *, scale: float = 1.0, already=0,
+                  limit: Optional[float] = None) -> Cost:
+        """What an order pays in the model ``size`` (trade_costs.cost), as often as the account says.
+
+        ``scale``: this series' price / traded price of the day. The tick, the limit and the usual turnover belong to the traded price; the
+        order is worth what the account pays for it, so at the traded price it has ``scale`` times as many shares. Only the rate goes over."""
+        times = self.config.cost_times
+        if scale == 1.0:
+            return size_cost(side, number(quantity), price, self.tick(day, price), usual, already=already, limit=limit, times=times)
+        traded, shares = Decimal(f"{price / scale:.10g}"), number(scale)         # ten digits: 16.000000000000004 is 16
+        found = size_cost(side, number(quantity) * shares, traded, self.tick(day, float(traded)), usual, already=number(already) * shares,
+                          limit=limit, times=times)
+        return Cost(found.spread, found.impact, found.rate, (number(quantity) * number(price) * found.rate).quantize(CENTS, ROUND_HALF_UP))
 
 
 @dataclass
@@ -319,6 +352,13 @@ class SimulatedBroker:
         self._entries: Dict[int, dict] = {}         # id(working order) -> its unfilled entry
         self._halted: Dict[str, List[dict]] = {}    # symbol -> unfilled entries of the halt it is in
         self._volume_taken: Dict[str, Tuple[str, float]] = {}   # listing -> (bar day, shares filled)
+        # The cost model ``size``: what the days before were like, and what is known while a session is matched
+        self._known_markets: Dict[str, MarketData] = {}
+        self._usual: Dict[str, UsualDays] = {}
+        self._filled_on: Dict[Tuple[str, str], Tuple[str, Any]] = {}       # (listing, side) -> (day, shares): one order more of that day pushes on
+        self._matching: Dict[str, object] = {}                             # symbol -> its bar; empty between the sessions
+        self._limits_today: Dict[str, Optional["_LimitState"]] = {}
+        self._scales: Dict[str, float] = {}                                # symbol -> price of the series / traded price, on its last bar
         self.book: List[Order] = []                # every order that was sent, in that order (contracts.OrderRow)
         self._reinvest: Dict[str, Any] = {}         # symbol -> dividend money not reinvested yet
         self._reinvested = 0
@@ -371,6 +411,11 @@ class SimulatedBroker:
         self.ledger.be_exact()
         self._terms[symbol] = Terms(symbol, self.config, real=True)
         self._price_basis[symbol] = "raw"
+
+    def know_market(self, symbol: str, market: MarketData) -> None:
+        """The traded bars of ``symbol``. The cost model ``size`` reads from them what is usual for the stock; without them it cannot charge."""
+        self._known_markets[symbol] = market
+        self._usual.pop(symbol, None)
 
     def terms(self, symbol: str) -> Terms:
         found = self._terms.get(symbol)
@@ -496,9 +541,17 @@ class SimulatedBroker:
 
         Returns {symbol: (trades, orders whose state changed)} for every symbol in `bars`.
         """
+        self._matching, self._limits_today = bars, {}
+        try:
+            return self._match(bars)
+        finally:
+            self._matching = {}
+
+    def _match(self, bars: Dict[str, object]) -> Dict[str, Tuple[List[Trade], List[Order]]]:
         session = _Session(bars)
         for symbol in bars:
             self._halted.pop(symbol, None)
+            self._scales[symbol] = getattr(bars[symbol], "scale", None) or 1.0
         candidates = []
         for order in self._pending_orders:
             if order.symbol in bars:
@@ -551,6 +604,8 @@ class SimulatedBroker:
     #                         that the high reaches
     #   8     inside the bar  buy limits below the open the low reaches   limit
     #   9                     anything else (not reached: waits / ages)
+    #
+    # "- slippage" is the cost model ``fixed``. With ``size`` and ``none`` the fill price is the open or the level itself (_fill_price).
     #
     # So all sales at an open come before all purchases, in every price mode: what they bring in pays for the purchases, and a sale of everything
     # never sells what the same open has just bought (DECISIONS 43).
@@ -832,7 +887,7 @@ class SimulatedBroker:
             price = self.ledger.marks.get(order.symbol)
             if price is None:
                 continue
-            quantity = self.affordable_quantity(order.symbol, price, self.budget(order.pct_cash, order.weight), last_close_day)
+            quantity = self.affordable_quantity(order.symbol, price, self.budget(order.pct_cash, order.weight), last_close_day, order.order_type)
             if quantity <= 0:
                 self.log_unaffordable(order, price, last_close_day)
             if quantity != order.quantity:
@@ -846,7 +901,7 @@ class SimulatedBroker:
         entry = self._entry(order, day, reason, lot) if order.not_before is not None else self.log_unfilled(
             symbol=order.symbol, direction="buy", order_type=order.order_type, quantity=lot, reason=reason, signal_date=day,
             outcome="not_submitted")
-        entry.update(lot=lot, price=round(price, 4), lot_cost=round(self.lot_cost(order.symbol, price, day), 2),
+        entry.update(lot=lot, price=round(price, 4), lot_cost=round(self.lot_cost(order.symbol, price, day, order.order_type), 2),
                      budget=round(available, 2))
 
     def accrue(self, symbol: str, since, until) -> None:
@@ -1042,7 +1097,8 @@ class SimulatedBroker:
             self._end(order, "expired", reason or "not_filled", changed)
             return False
         self._add_fill(order, trade, new_trades, changed)
-        self._reinvest[order.symbol] -= self.ledger.amount(trade.price, trade.quantity) + self.ledger.money(trade.commission)
+        beside = sum(self.ledger.money(part) for part in (trade.spread_cost, trade.impact_cost) if part)
+        self._reinvest[order.symbol] -= self.ledger.amount(trade.price, trade.quantity) + self.ledger.money(trade.commission) + beside
         order.status = "filled"
         self._filled_orders.append(order)
         return False
@@ -1211,13 +1267,52 @@ class SimulatedBroker:
                 self._fee_assumed.append(key)
         return fees
 
-    def affordable_quantity(self, symbol: str, price: float, cash, when) -> int:
-        """Largest buy quantity allowed by the lot rule whose cost plus fees fits in `cash`."""
+    def _cost(self, symbol: str, side: str, quantity, price: float, when, order_type: str = "market") -> Cost:
+        """What a fill pays beside its fees: nothing but in the model ``size``, and there only what takes any price (AT_ANY_PRICE). While a
+        session is matched the fills before it on the same side and the day's price limit count; a purchase that is only planned in the
+        evening knows neither. ValueError when nobody said what is usual for the stock."""
+        if self.config.cost_model != "size" or order_type not in AT_ANY_PRICE:
+            return FREE
+        usual = self._usual.get(symbol)
+        if usual is None:
+            if symbol not in self._known_markets:
+                raise ValueError(f"the cost model size needs the traded bars of {symbol} (know_market)")
+            usual = self._usual[symbol] = UsualDays(self._known_markets[symbol])
+        day, bar, already, limit = _day(when), self._matching.get(symbol), 0, None
+        if bar is not None:
+            filled = self._filled_on.get((self._listing_key(symbol), side))
+            already = filled[1] if filled is not None and filled[0] == day else 0
+            limits = self._limits_of(symbol, bar)
+            if limits is not None:
+                limit = limits.up_price if side == "buy" else limits.down_price
+        return self.terms(symbol).size_cost(side, quantity, price, day, usual.on(day), scale=self._scales.get(symbol, 1.0), already=already, limit=limit)
+
+    def _limits_of(self, symbol: str, bar) -> Optional["_LimitState"]:
+        """The limits of the session that is matched, worked out once; None when the account does not ask for any."""
+        if not self.config.enforce_price_limits:
+            return None
+        if symbol not in self._limits_today:
+            self._limits_today[symbol] = self._limit_state(symbol, bar)
+        return self._limits_today[symbol]
+
+    def _with_cost(self, fees: float, cost: Cost) -> float:
+        """Fees and cost in one amount, as the account books them."""
+        return float(number(fees) + cost.money) if cost.money else fees
+
+    def _amounts(self, cost: Cost, quantity, price: float) -> Dict[str, float]:
+        """The two fields of a Trade; none of them unless the model is ``size``."""
+        if self.config.cost_model != "size":
+            return {}
+        spread, impact = amounts(cost, number(quantity), price) if cost.money else (0, 0)
+        return {"spread_cost": float(spread), "impact_cost": float(impact)}
+
+    def affordable_quantity(self, symbol: str, price: float, cash, when, order_type: str = "market") -> int:
+        """Largest buy quantity allowed by the lot rule whose price, fees and cost fit in `cash`."""
         rule = self.config.lot_rule_for(symbol)
         if price <= 0 or cash <= 0:
             return 0
-        if self.ledger.exact:
-            return self._most_affordable(rule, symbol, price, self.ledger.money(cash), when)
+        if self.ledger.exact or self.config.cost_model == "size":
+            return self._most_affordable(rule, symbol, price, self.ledger.money(cash), when, order_type)
         qty = rule.round_buy(cash / price)
         while qty > 0:
             over = price * qty + self._peek_fees(symbol, "buy", qty, price, when) - cash
@@ -1227,10 +1322,12 @@ class SimulatedBroker:
             qty = rule.round_buy(qty - max(rule.step, int(over / price) // rule.step * rule.step))
         return max(qty, 0)
 
-    def _most_affordable(self, rule, symbol: str, price: float, cash: Decimal, when) -> int:
+    def _most_affordable(self, rule, symbol: str, price: float, cash, when, order_type: str = "market") -> int:
         """To the cent. The cost only grows with the quantity, so the answer is searched by halves."""
+        cash = cash if self.ledger.exact else cash + 1e-9
+
         def fits(quantity: int) -> bool:
-            return self.ledger.amount(price, quantity) + self.ledger.money(self._peek_fees(symbol, "buy", quantity, price, when)) <= cash
+            return self.ledger.amount(price, quantity) + self.ledger.money(self._charge(symbol, quantity, price, when, order_type)) <= cash
 
         if not fits(rule.minimum):
             return 0
@@ -1243,10 +1340,14 @@ class SimulatedBroker:
                 most = middle - 1
         return rule.minimum + fewest * rule.step
 
-    def lot_cost(self, symbol: str, price: float, when) -> float:
+    def lot_cost(self, symbol: str, price: float, when, order_type: str = "market") -> float:
         """Cost of the smallest allowed buy, fees included."""
         qty = self.config.lot_for(symbol)
-        return price * qty + self._peek_fees(symbol, "buy", qty, price, when)
+        return price * qty + self._charge(symbol, qty, price, when, order_type)
+
+    def _charge(self, symbol: str, qty, price, when, order_type: str = "market") -> float:
+        """What a candidate purchase pays besides its price: fees, and the cost of the model ``size``."""
+        return self._with_cost(self._peek_fees(symbol, "buy", qty, price, when), self._cost(symbol, "buy", qty, price, when, order_type))
 
     def _peek_fees(self, symbol: str, side: str, qty, price, when) -> float:
         """Fees of a candidate fill without recording schedule assumptions."""
@@ -1346,7 +1447,7 @@ class SimulatedBroker:
             if blocked:
                 return None, blocked
 
-        limits = self._limit_state(order.symbol, bar) if cfg.enforce_price_limits else None
+        limits = self._limits_of(order.symbol, bar)
         if limits is not None and cfg.block_one_word_limit and (
                 (order.is_buy and limits.one_word_up(bar)) or (order.is_sell and limits.one_word_down(bar))):
             logger.debug(f"[Broker] 一字涨跌停无法成交: {order.symbol} {order.direction}")
@@ -1356,12 +1457,12 @@ class SimulatedBroker:
         if basis is None:
             return None, "price_not_reached"
         fill_price = self._fill_price(order, bar, basis)
-        if limits is not None:
+        if limits is not None and cfg.cost_model == "fixed":
             # A fill at the board is a fill at the limit price (and queued: limit_queue below), not beyond it.
             fill_price = limits.within(fill_price, bar, order.is_buy)
         if order.order_type == "reinvest":
             budget = min(self._reinvest[order.symbol], self.ledger.cash)
-            order.quantity = target = self.affordable_quantity(order.symbol, fill_price, budget, bar.date)
+            order.quantity = target = self.affordable_quantity(order.symbol, fill_price, budget, bar.date, order.order_type)
             if target <= 0:
                 return None, "below_min_lot"
         elif isinstance(order, HoldEntry):
@@ -1435,11 +1536,11 @@ class SimulatedBroker:
             limited_by = "lot_rounding"
         if rounded <= 0:
             return 0, "below_min_lot"
-        cost = self.ledger.amount(price, rounded) + self.ledger.money(self._peek_fees(order.symbol, "buy", rounded, price, when))
+        cost = self.ledger.amount(price, rounded) + self.ledger.money(self._charge(order.symbol, rounded, price, when, order.order_type))
         if cost <= self.ledger.cash:
             return rounded, limited_by
         # 按可用资金调整数量 (含全部费用)
-        affordable = min(rounded, self.affordable_quantity(order.symbol, price, self.ledger.cash, when))
+        affordable = min(rounded, self.affordable_quantity(order.symbol, price, self.ledger.cash, when, order.order_type))
         if affordable <= 0:
             logger.warning(f"[Broker] 资金不足, 买单未成交: cash={self.cash:.0f}")
         return affordable, "insufficient_cash"
@@ -1471,8 +1572,11 @@ class SimulatedBroker:
 
     def _fill_price(self, order: Order, bar, basis: float) -> float:
         """What is paid or received: market orders and stops with slippage, and never a price the bar did not trade at, adjusted
-        prices (inside the adjusted bar) included. Real prices are on a tick, rounded against the trader."""
-        slips = order.order_type in ("market", "reinvest", *STOP_TYPES)
+        prices (inside the adjusted bar) included. Real prices are on a tick, rounded against the trader. In the other cost models
+        it is ``basis``, a price that was traded."""
+        if self.config.cost_model != "fixed":
+            return basis
+        slips = order.order_type in AT_ANY_PRICE
         price = basis * (1 + self.config.slippage_pct * (1 if order.is_buy else -1)) if slips else basis
         terms = self.terms(order.symbol)
         if slips and terms.real:
@@ -1484,26 +1588,38 @@ class SimulatedBroker:
         reason = order.order_type if order.order_type in (*EXIT_TYPES, "reinvest") else order.exit_reason or "signal"
         if self.ledger.exact:
             qty = int(qty)
-        if order.is_sell:
-            qty = min(qty, self._positions[order.symbol].quantity)
-            return self._book_sale(order.symbol, qty, fill_price, when, order_id=order.order_id, reason=reason, basis=basis, phase=phase)
         symbol, day = order.symbol, _day(when) or ""
-        fees = self._fees(symbol, "buy", qty, fill_price, when)
-        self.ledger.buy(symbol, day, qty, fill_price, fees.total)
+        if order.is_sell:
+            qty = min(qty, self._positions[symbol].quantity)
+            trade = self._book_sale(symbol, qty, fill_price, when, order_id=order.order_id, reason=reason, basis=basis, phase=phase,
+                                    cost=self._cost(symbol, "sell", qty, fill_price, when, order.order_type))
+            self._note_filled(symbol, "sell", day, qty)
+            return trade
+        fees, cost = self._fees(symbol, "buy", qty, fill_price, when), self._cost(symbol, "buy", qty, fill_price, when, order.order_type)
+        self.ledger.buy(symbol, day, qty, fill_price, self._with_cost(fees.total, cost))
+        self._note_filled(symbol, "buy", day, qty)
         # 记录T+1: 今天买入, 今天不能卖
         before = self._bought_quantity.get(symbol, 0.0) if self._buy_today.get(symbol) == day else 0.0
         self._buy_today[symbol], self._bought_quantity[symbol] = day, before + qty
         logger.debug(f"[Broker] 成交: {symbol} buy {qty}@{fill_price:.2f}")
         return Trade(trade_id=self.new_id("t"), order_id=order.order_id, symbol=symbol, direction="buy", quantity=qty,
-                     price=fill_price, commission=fees.total, timestamp=when, fees=fees.parts(), reason=reason, basis=basis, phase=phase)
+                     price=fill_price, commission=fees.total, timestamp=when, fees=fees.parts(), reason=reason, basis=basis, phase=phase,
+                     **self._amounts(cost, qty, fill_price))
 
-    def _book_sale(self, symbol: str, qty, price: float, when, *, order_id: str, reason: str, basis: float, phase: str) -> Trade:
-        """A sale in the account: fees, dividend tax, profit."""
+    def _note_filled(self, symbol: str, side: str, day: str, qty) -> None:
+        """Several fills of one stock and side on a day push the price like one order."""
+        if self.config.cost_model == "size":
+            key = self._listing_key(symbol), side
+            before = self._filled_on.get(key)
+            self._filled_on[key] = (day, (before[1] if before is not None and before[0] == day else 0) + qty)
+
+    def _book_sale(self, symbol: str, qty, price: float, when, *, order_id: str, reason: str, basis: float, phase: str, cost: Cost = FREE) -> Trade:
+        """A sale in the account: fees, dividend tax, profit. ``cost``: of the model ``size``; the end valuation has none."""
         terms, fees = self.terms(symbol), self._fees(symbol, "sell", qty, price, when)
-        pnl, tax = self.ledger.sell(symbol, _day(when) or "", qty, price, fees.total, taxed=terms.taxed, marked=phase == "end")
+        pnl, tax = self.ledger.sell(symbol, _day(when) or "", qty, price, self._with_cost(fees.total, cost), taxed=terms.taxed, marked=phase == "end")
         if symbol not in self._positions:
             self._reinvest.pop(symbol, None)
         logger.debug(f"[Broker] 成交: {symbol} sell {qty}@{price:.2f}")
         return Trade(trade_id=self.new_id("t"), order_id=order_id, symbol=symbol, direction="sell", quantity=qty, price=price,
                      commission=fees.total, timestamp=when, pnl=pnl, fees=fees.parts(), reason=reason, basis=basis, phase=phase,
-                     dividend_tax=tax)
+                     dividend_tax=tax, **self._amounts(cost, qty, price))

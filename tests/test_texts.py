@@ -69,7 +69,8 @@ def test_the_backtester_has_a_file_of_texts_for_each_of_its_parts():
     folder = DASHBOARD / 'core' / 'texts_en_backtest'
     assert {path.stem for path in folder.glob('*.py')} == {*PARTS, '__init__'} == {
         'data', 'rules', 'engine', 'author', 'proof', 'service', 'library', 'rule_check',
-        'my_rule', 'my_rule_evening', 'facts_model', 'facts_store', 'facts_fetch', 'facts_brief', 'evening_notice', '__init__'}
+        'my_rule', 'my_rule_evening', 'facts_model', 'facts_store', 'facts_fetch', 'facts_brief', 'evening_notice',
+        'cost', 'portfolio_account', 'portfolio_proof', 'portfolio_service', '__init__'}
     said = {}
     for path in [DASHBOARD / 'core' / 'texts_en.py', *(folder / f'{part}.py' for part in PARTS)]:
         pairs = written(path)

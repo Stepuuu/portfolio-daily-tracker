@@ -117,7 +117,8 @@ boundary for a public deployment.
   context to the chosen provider. Exports are not automatically redacted.
 - **The quote sources** (Eastmoney, Tencent, Yahoo) receive the codes of your holdings
   and watchlist, because prices are asked for by code; for backtests Sina receives the
-  code of the stock too. Quantities and amounts are not sent.
+  code of the stock too. Quantities and amounts are not sent. For a backtest with stocks of several
+  currencies the European Central Bank is asked for its exchange rates; it learns no stock.
 - **Feishu** stores the cards and messages it delivers; see
   [FEISHU_WORKBENCH.md](FEISHU_WORKBENCH.md).
 - **Your own Python strategies** (`TRACKER_ALLOW_CUSTOM_STRATEGIES=1`, off by default)

@@ -44,6 +44,12 @@ read the first entry: their results were wrong whenever the stock paid dividends
 
 ### Added
 
+- **几只股票 (several stocks)** in 研究 › 回测 › 测策略 (research › backtest): up to 50 stocks of the mainland, Hong Kong and New
+  York in one account, with one purse, dated fees and taxes, and exchange rates. The money is shared out equally, by shares you set, to the
+  few that rose most, or to those above their average; the account is put right every week, month or quarter, or when it drifts. The result is
+  compared with the same stocks bought and left alone, and says what the choice of today's stocks already explains. A second program works
+  out every trade again. **现在该拿什么 (what to hold now)** takes your holdings and says what the method would buy and sell today; they are
+  used for that one answer and are not stored.
 - **按规则对账 (against a rule)** in 研究 › 交易复盘 (research › trade review): what your trades would have brought if you had
   kept to one rule for selling, stock by stock, with the days and prices behind every figure. There are ready-made
   rules, such as selling at a loss of 8%, and you can write your own.
@@ -87,6 +93,12 @@ read the first entry: their results were wrong whenever the stock paid dividends
 
 ### Changed
 
+- **New backtests estimate the cost of a trade from its size.** Orders fill at the open, and half the spread and the push of the order itself
+  are booked beside the fees: little for a small order in a large stock, a lot for a large order in a small one. Until now every trade paid the
+  same 0.05% inside the price. A new run of the same method can therefore differ a little from an old one. To get the old costs choose
+  固定比例 (a fixed rate) under 设定 (setup). Results that were saved, links to them and scripts that name no cost model keep the
+  fixed rate, and their figures do not change. Searches and comparisons of methods take the new costs too; one that was made before opens its
+  runs with the old ones.
 - The backtest pages are drawn with TradingView Lightweight Charts, and the code is edited in CodeMirror.
 - The Sharpe ratio is the daily return of the whole account less the risk-free rate of the time, cash included, as most tools
   show it. Bollinger bands divide by the number of days, as their author does.

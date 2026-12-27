@@ -19,6 +19,9 @@ export const STATUS_WORD: Record<Status, string> = {
   ok: t('没有发现问题'), warn: t('有疑问'), bad: t('不能用'), unknown: t('没有结论'), skipped: t('没有检查'), running: t('正在检查'),
 }
 
+/** What the costs that know the size of an order are, beside their setting and on the tab 成本. */
+export const SIZE_SAYS = t('点差是买价和卖价之间的差，冲击是单子把价格推开的部分：股票越小、单子越大，付得越多。这是往高里估的；一笔超过 300 万时可能反而估低了。')
+
 /** For a list of runs, where there is no room for the sentence; null: a record from before the checks. */
 export const verdictWord = (verdict: Trust['verdict'] | null): string => (verdict === null ? t('没有检查过') : STATUS_WORD[verdict])
 
@@ -39,5 +42,5 @@ export const EMPTY_WORDS: Record<EmptyId, string> = {
   compare: t('在记录里勾选 2 到 5 次回测。'),
   log: t('策略没有写日志。用 print("…") 可以写一行。'),
   fewTrades: t('交易少于 10 笔，不做随机对照。'),
-  slippageRunning: t('正在按不同滑点重跑。'),
+  slippageRunning: t('正在按不同的代价重跑。'),
 }

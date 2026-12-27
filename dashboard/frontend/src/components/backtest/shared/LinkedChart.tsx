@@ -326,7 +326,7 @@ export function LinkedChart({
         )}
       </div>
 
-      <div className="relative flex h-5 items-center justify-between gap-3 text-caption text-fg-3">
+      <div className="relative flex min-h-5 flex-wrap items-center justify-between gap-x-3 text-caption text-fg-3">
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className={cx('shrink-0 rounded-sm hover:text-fg-2 hover:underline', focusRing)}>
           {t('图表由 {library} 绘制', { library: CHART_LIBRARY })}
         </a>

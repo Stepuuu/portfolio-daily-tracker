@@ -69,7 +69,7 @@ from backtesting.page_result import page_view
 from backtesting.run_plan import display_names
 from backtesting.saved_texts import strategy_text, told
 from backtesting.service import BacktestService, UserError
-from backend.api import backtest_data, backtest_selfcheck, backtest_strategies, backtest_sweeps
+from backend.api import backtest_data, backtest_portfolios, backtest_selfcheck, backtest_strategies, backtest_sweeps
 from backend.api.backtest_shared import PlainBodies, _json_body, _user_error
 from backend.language import Answer
 from core.texts import current, msg
@@ -116,6 +116,8 @@ class BacktestRequest(BaseModel):
     fee_basis: Optional[Literal["commission_only", "legacy_inclusive"]] = Field(
         None, description="commission_only: 三个佣金字段只是佣金; legacy_inclusive 或不传: 旧客户端的卖出佣金率含印花税")
     slippage_pct: float = Field(0.0002, description="滑点比例 (0.0002 = 0.02%)")
+    cost_model: Optional[Literal["fixed", "size", "none"]] = Field(None, description="买卖的代价: 不传为 fixed (按 slippage_pct); size: 点差和冲击, 按单子大小估; none: 不计")
+    cost_times: Optional[float] = Field(None, ge=0, le=10, allow_inf_nan=False, description="size 的倍数, 默认 1")
     lot_size: Optional[int] = Field(
         None, gt=0,
         description="最小交易单位 (股, 正整数). null 与不传完全相同: 按市场取值 (A股/港股 100, 美股 1); "
@@ -577,5 +579,5 @@ def quick_test():
 
 
 # The routes around the runs have files of their own. None of their paths can be taken for one with an {id} above.
-for _part in (backtest_data, backtest_strategies, backtest_sweeps, backtest_selfcheck):
+for _part in (backtest_data, backtest_strategies, backtest_sweeps, backtest_portfolios, backtest_selfcheck):
     router.include_router(_part.router)

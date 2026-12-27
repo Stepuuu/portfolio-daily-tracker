@@ -5,7 +5,7 @@
 import { fmtMoney } from '../../lib/format.ts'
 import { t, tc } from '../../lib/i18n.ts'
 import { currencyOf } from '../market/format.ts'
-import type { LibraryItem, Param, PriceMode, RunBody3, RunResult3, Setting } from './contract.ts'
+import type { CostModel, LibraryItem, Param, PriceMode, RunBody3, RunResult3, Setting } from './contract.ts'
 import { draftId, textOfRequest } from './own3.ts'
 import {
   EMPTY_FORM, NUMBER, accountFields, checkNumber, customPeriod, formFromSpec, fractionToPercentText, linkSource, percentToFraction,
@@ -28,11 +28,22 @@ export interface Form3 extends FormState {
   /** '': none. 'rate': the yearly percentage in `cashYearly`. */
   cashRate: '' | 'market' | 'rate'
   cashYearly: string
+  /** What a trade costs beside its fees, always sent. A new form takes 'size'; what names no model was made with 'fixed', the only one that `slippage` counts for. */
+  costModel: CostModel
+  /** 'size' only: all of it so many times ("0.5", "1", "2"). */
+  costTimes: string
 }
 
 export const EMPTY_FORM3: Form3 = {
   ...EMPTY_FORM, name: null, adjust: '', dividendTax: '', dividendRate: '', reinvest: false, rights: 'subscribe', cashRate: '', cashYearly: '',
+  costModel: 'size', costTimes: '1',
 }
+
+/** 买卖的代价, in the words of its field and of the bars on the tab 成本. */
+export const COST_WORDS: Record<CostModel, string> = { size: t('按单子大小估（往高里估的）'), fixed: t('固定比例'), none: tc('cost', '不计') }
+export const COST_TIMES: { value: string; label: string }[] = [{ value: '0.5', label: t('一半') }, { value: '1', label: t('照估计') }, { value: '2', label: t('两倍') }]
+export const timesWord = (times: number | string): string =>
+  (String(times) === '0' ? COST_WORDS.none : COST_TIMES.find(({ value }) => value === String(times))?.label ?? t('{count} 倍', { count: times }))
 
 export const PERIODS3: { value: Period3; label: string }[] = [
   { value: '1y', label: t('近1年') },
@@ -163,7 +174,8 @@ export function buildBody3(form: Form3, library: LibraryItem[]): BuildResult3 {
   }
   if (form.period === 'custom') Object.assign(body, { period: 'custom' }, customPeriod(form, errors))
   else body.period = form.period
-  Object.assign(body, accountFields(form, errors))
+  Object.assign(body, accountFields({ ...form, slippage: form.costModel === 'fixed' ? form.slippage : '' }, errors), { cost_model: form.costModel })
+  if (form.costModel === 'size' && form.costTimes !== '1') body.cost_times = Number(form.costTimes) // exact-ok: one of the choices as the request's number
   if (form.adjust) body.adjust = form.adjust
   if (form.adjust === 'none') body.allow_unadjusted = true
   const rate = (key: 'dividendRate' | 'cashYearly', label: string, most: number) => {
@@ -212,7 +224,9 @@ export function changedSettings3(form: Form3): string[] {
   said(form.commissionBuy, t('买入佣金'), '%')
   said(form.commissionSell, t('卖出佣金'), '%')
   said(form.minCommission, t('每笔最低佣金'))
-  said(form.slippage, t('滑点'), '%')
+  if (form.costModel !== EMPTY_FORM3.costModel) out.push(`${t('买卖的代价')} ${COST_WORDS[form.costModel]}`)
+  else if (form.costTimes !== '1') out.push(`${t('买卖的代价')} ${timesWord(form.costTimes)}`)
+  if (form.costModel === 'fixed') said(form.slippage, t('滑点'), '%')
   said(form.lotSize, t('每手股数'))
   if (form.dividendTax === 'none') out.push(t('不算股息税'))
   if (form.dividendTax === 'rate') said(form.dividendRate, t('股息税率'), '%')
@@ -263,10 +277,15 @@ export function prefill3(link: EntryLink, library: LibraryItem[], base: Form3 = 
   else if (link.period) form.period = link.period
   if (link.warmup) form.warmup = link.warmup
   if (link.capital) form.capital = link.capital
+  Object.assign(form, { ...costsFrom({ cost_model: link.slippage ? 'fixed' : link.costModel ?? undefined }), slippage: link.slippage ?? '', ...(link.costTimes && { costTimes: link.costTimes }) })
   return { form, notes: linkSource(link), conversions, blocked }
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+/** The costs of a record, a request or a link. One that names no model is from before there was a choice, or from a script: the fixed rate. */
+const costsFrom = ({ cost_model: model, cost_times: times }: Pick<RunBody3, 'cost_model' | 'cost_times'>): Pick<Form3, 'costModel' | 'costTimes'> =>
+  ({ costModel: model && model in COST_WORDS ? model : 'fixed', costTimes: finite(times) ? String(times) : '1' })
 
 /**
  * The form a finished run was made with: what was left to the service then (`settings[].default`) is left to it again, so running it
@@ -275,7 +294,7 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
  */
 export function formFromRun(result: Pick<RunResult3, 'facts' | 'manifest' | 'settings' | 'price_mode' | 'file_id' | 'source' | 'source_sha256' | 'run_id'>): Form3 {
   const spec = result.manifest?.spec
-  const base: Form3 = { ...EMPTY_FORM3, ticker: result.facts.ticker, name: result.facts.name ?? null }
+  const base: Form3 = { ...EMPTY_FORM3, ticker: result.facts.ticker, name: result.facts.name ?? null, ...costsFrom(spec ?? {}) }
   if (!spec) return base
   const read = formFromSpec(spec)
   const draft = draftId(result)
@@ -289,6 +308,7 @@ export function formFromRun(result: Pick<RunResult3, 'facts' | 'manifest' | 'set
   else if (finite(spec.cash_rate) && spec.cash_rate !== 0) Object.assign(form, { cashRate: 'rate', cashYearly: fractionToPercentText(spec.cash_rate) })
   const left = new Set(result.settings.filter((setting) => setting.default).map(({ key }) => key))
   for (const [key, field] of LEFT) if (left.has(key)) Object.assign(form, { [field]: EMPTY_FORM3[field] })
+  if (form.costModel !== 'fixed') form.slippage = ''
   for (const { key, group } of result.settings) if (group === 'strategy' && left.has(key)) delete form.params[key]
   return form
 }
@@ -308,7 +328,7 @@ export function formFromRequest(body: RunBody3, runId = ''): Form3 {
     params: Object.fromEntries(Object.entries(body.params ?? {}).map(([key, value]) => [key, String(value)])),
     period: body.period ?? EMPTY_FORM3.period, start: body.start_date ?? '', end: body.end_date ?? '', capital: plain(body.capital),
     commissionBuy: percent(body.commission_buy), commissionSell: percent(body.commission_sell), minCommission: plain(body.min_commission), slippage: percent(body.slippage_pct),
-    lotSize: plain(body.lot_size), warmup: plain(body.warmup), adjust: body.adjust ?? '', reinvest: body.reinvest_dividends === true, rights: body.rights ?? 'subscribe',
+    lotSize: plain(body.lot_size), warmup: plain(body.warmup), adjust: body.adjust ?? '', reinvest: body.reinvest_dividends === true, rights: body.rights ?? 'subscribe', ...costsFrom(body),
     ...(tax === 'none' ? { dividendTax: 'none' } : finite(tax) ? { dividendTax: 'rate', dividendRate: percent(tax) } : {}),
     ...(cash === 'market' ? { cashRate: 'market' } : finite(cash) && cash ? { cashRate: 'rate', cashYearly: percent(cash) } : {}),
     ...(benchmark === 'auto' || benchmark === 'none' ? { benchmark } : { benchmark: 'custom', benchmarkCode: benchmark }),
@@ -324,7 +344,9 @@ export function withFix(form: Form3, set: Partial<RunBody3>): Form3 | null {
   for (const [key, value] of Object.entries(set)) {
     if (key === 'params' && value && typeof value === 'object') {
       for (const [name, chosen] of Object.entries(value)) next.params[name] = String(chosen)
-    } else if (key === 'slippage_pct' && finite(value)) next.slippage = fractionToPercentText(value)
+    } else if (key === 'slippage_pct' && finite(value)) Object.assign(next, { costModel: 'fixed', slippage: fractionToPercentText(value) })
+    else if (key === 'cost_model' && typeof value === 'string' && value in COST_WORDS) next.costModel = value as CostModel
+    else if (key === 'cost_times' && finite(value)) next.costTimes = String(value)
     else if ((key === 'capital' || key === 'lot_size' || key === 'warmup') && finite(value)) next[key === 'lot_size' ? 'lotSize' : key] = String(value)
     else if (key === 'adjust' && typeof value === 'string' && value in PRICE_WORDS) next.adjust = value as PriceMode
     else if (key === 'period' && PERIODS3.some((item) => item.value === value)) next.period = value as Period3

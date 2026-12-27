@@ -167,9 +167,10 @@ def a_stopped_update(page, url, service, shot):
     left = len(service.stocks) - service.jobs[service.latest]["until"]
     expect(strip).to_contain_text(f"还有 {left} 只没有更新")
     service.slow = 1
-    strip.get_by_role("button", name="接着更新").click()
-    expect(strip).to_contain_text("更新了", timeout=20000)
+    with page.expect_response(lambda answer: answer.request.method == "POST" and "update" in answer.url):
+        strip.get_by_role("button", name="接着更新").click()
     assert len(service.updates[-1]["tickers"]) == left, service.updates[-1]
+    expect(strip).to_contain_text("更新了", timeout=20000)
     strip.get_by_role("button", name="收起").click()
     expect(strip).to_have_count(0)
     page.reload()
@@ -503,7 +504,7 @@ def search(page, url, service, shot):
     found = page.locator("[data-finding]")
     expect(found).to_be_visible(timeout=20000)
     assert service.sweeps == [{"tickers": ["SHA:600519"], "preset": "sma_cross", "grid": {"fast": [5, 10, 15, 20, 25, 30], "slow": [30, 45, 60, 75, 90, 105, 120]},
-                               "period": "5y", "train_ratio": 0.7, "metric": "sharpe_ratio"}], service.sweeps
+                               "period": "5y", "train_ratio": 0.7, "metric": "sharpe_ratio", "cost_model": "size"}], service.sweeps
     result = service.searches["s1"]["result"]["tickers"][0]
     best = result["rows"][0]
     # The sentence stands above every map, and no word of the page calls the setting good.
@@ -596,7 +597,7 @@ def methods(page, url, service, shot):
     core = service.run["result"]["core"]
     expect(table).to_contain_text(percent(core["strategy"]["total_return"]), timeout=20000)
     expect(table).to_contain_text(percent(core["same_exposure"]["total_return"]))
-    assert service.bodies[before:] == [{"ticker": "SHA:600519", "preset": "sma_cross", "period": "3y", "warmup": 120, "benchmark": "none", "save": False}], service.bodies[before:]
+    assert service.bodies[before:] == [{"ticker": "SHA:600519", "preset": "sma_cross", "period": "3y", "warmup": 120, "benchmark": "none", "save": False, "cost_model": "size"}], service.bodies[before:]
     chart(page)
     shot("methods")
 

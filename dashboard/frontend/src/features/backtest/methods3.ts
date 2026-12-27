@@ -70,7 +70,7 @@ export function checkMethods(form: MethodsForm, library: LibraryItem[]): { jobs:
   const jobs = form.tickers.flatMap((ticker) => (items as LibraryItem[]).map((item): Job => ({
     key: cellKey(ticker, item.id), ticker, method: item.id,
     body: {
-      ticker, ...(item.kind === 'preset' ? { preset: item.id } : { strategy: item.id }), period: form.period, ...span, warmup: WARMUP, benchmark: 'none', save: false,
+      ticker, ...(item.kind === 'preset' ? { preset: item.id } : { strategy: item.id }), period: form.period, ...span, warmup: WARMUP, benchmark: 'none', save: false, cost_model: 'size',
       ...(capital ? { capital: Number(capital) } : {}), // exact-ok: typed input to the request's number
     },
   })))

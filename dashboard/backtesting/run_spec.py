@@ -46,7 +46,8 @@ FIELD_LABELS = {
     "ticker": msg("股票代码"), "preset": msg("方法"), "strategy": msg("策略"), "params": msg("参数"), "period": msg("区间"),
     "start_date": msg("开始日期"), "end_date": msg("结束日期"), "capital": msg("本金"), "commission_rate": msg("佣金率"),
     "commission_buy": msg("买入佣金率"), "commission_sell": msg("卖出佣金率"), "min_commission": msg("最低佣金"),
-    "slippage_pct": msg("滑点"), "lot_size": msg("每手股数"), "adjust": msg("复权方式"), "allow_unadjusted": msg("允许不复权"),
+    "slippage_pct": msg("滑点"), "cost_model": msg("买卖的代价"), "cost_times": msg("买卖的代价"), "lot_size": msg("每手股数"),
+    "adjust": msg("复权方式"), "allow_unadjusted": msg("允许不复权"),
     "benchmark": msg("对比指数"), "warmup": msg("提前读的天数"), "tags": msg("标签"), "notes": msg("备注"), "save": msg("存进记录"),
     "symbol": msg("股票代码"), "initial_cash": msg("本金"), "with_reflection": msg("生成解读"),
     "code": msg("代码"), "rule": msg("规则"), "file_id": msg("策略文件"), "dividend_tax": msg("股息税"), "reinvest_dividends": msg("分红再买入"),
@@ -79,7 +80,10 @@ class RunSpec(BaseModel):
     commission_sell: Optional[float] = Field(None, ge=0, lt=0.01, allow_inf_nan=False)
     min_commission: Optional[float] = Field(None, ge=0, le=1000, allow_inf_nan=False)
     slippage_pct: Optional[float] = Field(None, ge=0, lt=0.05, allow_inf_nan=False,
-                                          description="每边滑点, 默认 0.0005 (0.05%)")
+                                          description="每边滑点, 默认 0.0005 (0.05%); 只用于 cost_model fixed")
+    cost_model: Optional[Literal["fixed", "size", "none"]] = Field(None, description="买卖的代价: fixed (默认, 按 slippage_pct) / "
+                                                                                     "size (点差和冲击, 按单子大小估) / none (不计)")
+    cost_times: Optional[float] = Field(None, ge=0, le=10, allow_inf_nan=False, description="size 的倍数, 默认 1")
     lot_size: Optional[int] = Field(None, ge=1, le=1_000_000, description="每手股数, null 为按市场规则")
     adjust: Optional[str] = Field(None, description="real (真实价格, 默认) / qfq / hfq / none (不复权, 需要 allow_unadjusted 才能在疑似除权时运行); "
                                                     "自己记住价格的策略默认 qfq")
@@ -144,10 +148,10 @@ def parse_day(value) -> date:
     return day
 
 
-def _error_text(error: Dict[str, Any]) -> Tuple[str, str]:
+def _error_text(error: Dict[str, Any], labels: Dict[str, str] = FIELD_LABELS) -> Tuple[str, str]:
     loc = [str(part) for part in error.get("loc", ())]
     name = loc[0] if loc else ""
-    label = FIELD_LABELS.get(name, name or msg("请求"))
+    label = labels.get(name, name or msg("请求"))
     if len(loc) > 1:
         label += "." + ".".join(loc[1:])
     kind, ctx = error.get("type", ""), error.get("ctx") or {}
@@ -186,6 +190,11 @@ def _error_text(error: Dict[str, Any]) -> Tuple[str, str]:
     else:
         text = msg("{label}格式不正确", label=label)
     return name, text
+
+
+def error_text(error: Dict[str, Any], labels: Dict[str, str]) -> str:
+    """One error of pydantic as a sentence, with the names of ``labels`` for the fields."""
+    return _error_text(error, labels)[1]
 
 
 def validation_error(exc: ValidationError) -> UserError:

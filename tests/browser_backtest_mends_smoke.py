@@ -187,7 +187,8 @@ def real_prices(desk, what, body):
     assert not lookahead(now).get("fix"), lookahead(now)
     expect(page.locator("[data-linked-chart=ready]")).to_be_visible(timeout=60000)
     expect(page.get_by_role("region", name="检查结果").get_by_role("button", name="改用真实价格")).to_have_count(0)
-    expect(page.locator("[data-chip=settings]")).to_contain_text("1")
+    # The prices, and the fixed rate of a run whose request named no cost model.
+    expect(page.locator("[data-chip=settings]")).to_contain_text("2 项改过")
     desk.shot(f"{what}-after")
 
 

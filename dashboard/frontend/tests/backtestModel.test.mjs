@@ -48,7 +48,7 @@ test('a parameter named like a key of the link travels as p.<key>; a custom peri
   assert.deepEqual([form.params, form.period], [{ period: '60' }, '5y'], 'the days of the average, not the period of the run; a parameter the method has not is left out');
   const part = prefill3(parseLink('?ticker=SHA:DEMO&preset=ma_trend&start=2025-01-02&end=2026-11-18&warmup=149&p.period=120'), LIBRARY).form;
   assert.deepEqual(buildBody3(part, LIBRARY).body, {
-    ticker: 'SHA:DEMO', preset: 'ma_trend', params: { period: 120 }, period: 'custom', start_date: '2025-01-02', end_date: '2026-11-18', warmup: 149,
+    ticker: 'SHA:DEMO', preset: 'ma_trend', params: { period: 120 }, period: 'custom', start_date: '2025-01-02', end_date: '2026-11-18', warmup: 149, cost_model: 'fixed',
   });
   assert.equal(parseLink('?start=2025-13-40').start, null, 'a date that does not exist is dropped');
   // The keys of the other places are never taken for parameters.
@@ -56,9 +56,9 @@ test('a parameter named like a key of the link travels as p.<key>; a custom peri
 });
 
 test('holding, watch and plan links; a plan’s absolute stop and target become % of its entry price, shown', () => {
-  assert.equal(holdingLink('SHA:DEMO', '50000'), '/backtest?ticker=SHA%3ADEMO&preset=ma_trend&from=holding&capital=50000');
-  for (const none of [null, '0']) assert.equal(holdingLink('SHA:DEMO', none), '/backtest?ticker=SHA%3ADEMO&preset=ma_trend&from=holding');
-  assert.equal(watchLink('HKG:00700'), '/backtest?ticker=HKG%3A00700&preset=ma_trend&from=watch');
+  assert.equal(holdingLink('SHA:DEMO', '50000'), '/backtest?ticker=SHA%3ADEMO&preset=ma_trend&from=holding&capital=50000&cost_model=size');
+  for (const none of [null, '0']) assert.equal(holdingLink('SHA:DEMO', none), '/backtest?ticker=SHA%3ADEMO&preset=ma_trend&from=holding&cost_model=size');
+  assert.equal(watchLink('HKG:00700'), '/backtest?ticker=HKG%3A00700&preset=ma_trend&from=watch&cost_model=size');
   assert.equal(backtestHref({ preset: 'x', ticker: '' }), '/backtest?preset=x');
   const href = planLink({ id: 7, ticker: 'SHA:DEMO', entry_low: '58', entry_high: '61', stop_price: '54', target_price: '66', entry_day: '2026-11-17' });
   const link = parseLink(href.split('?')[1]);
@@ -68,6 +68,7 @@ test('holding, watch and plan links; a plan’s absolute stop and target become 
   assert.match(conversions.stop_pct, /止损价 54 相对计划买入价 59.5 为 9.24%/);
   assert.match(conversions.target_pct, /10.92%/);
   assert.match(notes[0], /交易计划（计划 #7）/);
+  assert.equal(form.costModel, 'size', 'begun in the app: the costs of a new run');
   // A stop above the entry is not converted, and the reason is shown.
   const odd = prefill3(parseLink(planLink({ id: 1, ticker: 'SHA:DEMO', entry_low: '50', entry_high: null, stop_price: '55', target_price: null, entry_day: null }).split('?')[1]), LIBRARY);
   assert.equal(odd.form.params.stop_pct, undefined);

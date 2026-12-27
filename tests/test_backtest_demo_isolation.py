@@ -158,6 +158,13 @@ def test_the_real_application_lets_the_demo_run_backtests_and_nothing_else(demo,
     rule = {"kind": "rule", "rule": {"version": 2, "name": "x", "entry": {"rule": "always"}, "exits": [], "position_pct": 100}}
     assert client.post("/api/backtest/strategies/check", json=rule).json()["ok"] is True, "a rule can be looked at in the demo"
     assert client.post("/api/backtest/runs/preflight", json={}).status_code != 403
+    several = {"stocks": [{"ticker": "SHA:DEMO"}, {"ticker": "NASDAQ:DEMO"}], "method": {"kind": "fixed"}, "period": "1y"}
+    assert client.post("/api/backtest/portfolios/preflight", json=several).json()["ready"] is True
+    begun = client.post("/api/backtest/portfolios/runs", json=several)
+    assert begun.status_code == 202 and backtest.SERVICE.registry.get(begun.json()["id"], portfolio=True).done_event.wait(60)
+    where = f"/api/backtest/portfolios/runs/{begun.json()['id']}"
+    assert client.post(f"{where}/now", json={"held": {"SHA:DEMO": 100}}).status_code == 200 and client.post(f"{where}/cancel").status_code == 409
+    assert client.delete(where).status_code == 403
     for path in ("/api/backtest/run-sync", "/api/backtest/run", f"/api/backtest/history/{run_id}/star",
                  f"/api/backtest/history/{run_id}/rerun", "/api/backtest/data/download", "/api/backtest/quick-test", "/api/backtest/data/update",
                  "/api/backtest/data/update/x/cancel", "/api/backtest/data/import-csv", "/api/backtest/strategies/files", "/api/backtest/strategies/upload",

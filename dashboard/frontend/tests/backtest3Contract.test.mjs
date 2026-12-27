@@ -90,7 +90,10 @@ function addsUp(run, name) {
     // The prices hold the slippage already, so they and the fees are the whole of it.
     const bought = trade.buy_price * trade.buy_quantity;
     const sold = trade.sell_price * trade.sell_quantity;
-    near(trade.pnl, sold - bought - trade.fees + trade.dividends - trade.dividend_tax, 0.02 + 1e-4 * trade.sell_quantity, `${label}: profit`);
+    // The costs that know the size of the order stand beside the prices.
+    const beside = (trade.spread_cost ?? 0) + (trade.impact_cost ?? 0);
+    if (trade.spread_cost !== undefined) near(trade.slippage, beside, 0.005, `${label}: the two costs`);
+    near(trade.pnl, sold - bought - trade.fees - beside + trade.dividends - trade.dividend_tax, 0.02 + 1e-4 * trade.sell_quantity, `${label}: profit`);
   });
   // The last day still holds the shares of an open trade; the result takes off what selling them would cost.
   const left = trades.filter(({ open }) => open);
@@ -153,6 +156,17 @@ test('generated runs of 1, 3 and 10 years add up, whatever the seed', () => {
     for (const seed of [1, 7, 16, 53, 90]) addsUp(makeRun({ years, seed }), `${years} years, seed ${seed}`);
   }
   addsUp(makeRun({ years: 3, seed: 5, rsi: true, capital: 1_000_000, fast: 20, slow: 60 }), 'other settings');
+  for (const seed of [7, 53]) {
+    for (const costTimes of [1, 2]) {
+      const run = makeRun({ years: 3, seed, capital: 80_000_000, costModel: 'size', costTimes });
+      addsUp(run, `size x ${costTimes}, seed ${seed}`);
+      assert.equal(run.costs.by_slippage.find(({ times }) => times === costTimes).total_return, run.core.strategy.total_return, 'the run itself is one of its bars');
+    }
+    addsUp(makeRun({ years: 3, seed, costModel: 'none' }), `none, seed ${seed}`);
+  }
+  const { trades, series } = makeRun({ years: 3, seed: 53, costModel: 'size' });
+  const open = (day) => series.open[series.dates.indexOf(day)];
+  for (const trade of trades) assert.deepEqual([trade.buy_price, trade.sell_price], [open(trade.buy_date), open(trade.sell_date)], 'filled at a price that was traded');
 });
 
 test('the same seed gives the same run, another one another', () => {

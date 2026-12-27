@@ -20,7 +20,6 @@ A ``Simulation`` holds ``record`` (contracts.RunRecord) and ``market``, and from
 asked for it."""
 from __future__ import annotations
 
-import dataclasses
 import logging
 import math
 import types
@@ -95,7 +94,7 @@ class Simulation:
 
     @cached_property
     def costs(self) -> Dict[str, Any]:
-        return trade_rows.costs(self.record, currency=self.currency)
+        return trade_rows.costs(self.record, currency=self.currency, market=self.market)
 
     @cached_property
     def _held(self) -> Tuple[Optional["Simulation"], Optional[str]]:
@@ -222,7 +221,7 @@ def rows_before(market: MarketData, day: str) -> int:
 
 def account_settings(config) -> Dict[str, Any]:
     """The fields of a BrokerConfig as the run record and a child process know them, without a fee table of its own."""
-    return {item.name: getattr(config, item.name) for item in dataclasses.fields(config) if item.name != "fee_schedule"}
+    return config.settings()
 
 
 def in_process(strategy_cls, kwargs: Mapping[str, Any], market: MarketData, *, start: str, end: str, capital: float, config, mode: str,
@@ -326,18 +325,20 @@ def _trades(record: RunRecord) -> List[Trade]:
                 position[:] = [float(row["shares_after"]), position[1] + row["rights_paid"]] if row["shares_after"] else [0.0, 0.0]
             continue
         fees, amount, profit = sum(row["fees"].values()), row["quantity"] * row["price"], 0.0
+        beside = {name: row[name] for name in ("spread_cost", "impact_cost") if name in row}          # of the cost model "size"
+        paid = fees + sum(beside.values())
         if row["side"] == "buy":
             position[0] += row["quantity"]
-            position[1] += amount + fees
+            position[1] += amount + paid
         else:
             cost = position[1] * min(row["quantity"] / position[0], 1.0) if position[0] else 0.0
-            profit = amount - fees - row["dividend_tax"] - cost
+            profit = amount - paid - row["dividend_tax"] - cost
             position[0] = max(position[0] - row["quantity"], 0.0)
             position[1] = position[1] - cost if position[0] else 0.0
         out.append(Trade(
             trade_id=f"t{row['no']:05d}", order_id=row["order_id"] or "", symbol=row["symbol"], direction=row["side"], quantity=row["quantity"],
             price=row["price"], commission=round(fees, 2), timestamp=pd.Timestamp(row["date"]), pnl=profit, fees=dict(row["fees"]), reason=row["reason"],
-            basis=row["basis"], phase=row["phase"], dividend_tax=row["dividend_tax"], ambiguous=row["ambiguous"]))
+            basis=row["basis"], phase=row["phase"], dividend_tax=row["dividend_tax"], ambiguous=row["ambiguous"], **beside))
     return out
 
 

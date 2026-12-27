@@ -477,12 +477,22 @@ function refuse(raw: string, reason: string): NumberInputResult {
  * - digits are ASCII or full-width (Chinese input methods); the decimal point is "." (or "．", "。");
  * - "," (or "，") and spaces are thousands separators only, between groups of exactly three digits after a
  *   first group of one to three that does not start with 0 ("1,234.5", "1 000"); one kind per number;
- * - a leading "-" (or "－", "−", "—") only with `allowNegative`; no "+", exponents, symbols or units.
+ * - a leading "-" (or "－", "−", "—") only with `allowNegative`; no "+", exponents, symbols or units;
+ * - with `wan`, "10万" and "10w" are 100000: an amount that is only said, not entered into the ledger.
  * Everything else, in particular a decimal comma ("1,23", "1.234,56"), is refused with a reason for the
  * field to show; the field keeps its previous value, so nothing is silently read as another number.
  * Accepted text loses only its separators and becomes ASCII; typing states ("12.", ".", "-") pass.
  */
-export function parseNumberInput(raw: string, options: { allowNegative?: boolean } = {}): NumberInputResult {
+export function parseNumberInput(raw: string, options: { allowNegative?: boolean; wan?: boolean } = {}): NumberInputResult {
+  const many = options.wan ? /^(.*\d.*?)\s*[万wW]\s*$/.exec(raw) : null // zh-ok: what may be typed
+  if (many) {
+    const count = parseNumberInput(many[1], { allowNegative: options.allowNegative })
+    if (!count.ok) return refuse(raw, t('只能输入数字和小数点'))
+    const [int, frac = ''] = count.value.split('.')
+    const places = frac.padEnd(4, '0')
+    const rest = places.slice(4).replace(/0+$/, '')
+    return { ok: true, value: `${`${int}${places.slice(0, 4)}`.replace(/^(-?)0+(?=\d)/, '$1')}${rest && `.${rest}`}` }
+  }
   const text = raw
     .replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
     .replace(/[．。]/g, '.')

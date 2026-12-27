@@ -51,7 +51,7 @@ from backtesting.provenance import (  # noqa: F401  (this and other names of the
 )
 from backtesting.reruns import DATA_HASH_VERSION, SETTING_LABELS, resolved_settings, settings_caveats  # noqa: F401
 from backtesting.run_costs import (  # noqa: F401
-    DEFAULT_SLIPPAGE, FEE_COMPONENT_NAMES, FEE_RATES, MARKET_CODES, SIDE_NAMES, assumptions_line, dated_rate_text, identity_line, make_broker_config,
+    DEFAULT_SLIPPAGE, FEE_COMPONENT_NAMES, FEE_RATES, MARKET_CODES, SIDE_NAMES, assumptions_line, dated_rate_text, identity_line, make_broker_config, model_of,
 )
 from backtesting.run_method import DEFAULT_WARMUP, PRESETS_MISSING, auto_warmup, load_presets  # noqa: F401
 from backtesting.run_plan import (  # noqa: F401
@@ -343,15 +343,14 @@ class BacktestService(Planner):
 
     def _run_child(self, plan: Plan, market: MarketData, start: str, end: str, task: Optional[RunTask], *, verify: bool = False,
              on_record: Callable[[Dict[str, Any]], None] = lambda row: None, on_check: Callable[[Dict[str, Any]], None] = lambda row: None,
-             slippage: Optional[float] = None, stop: Optional[Callable[[], bool]] = None) -> Simulation:
+             stop: Optional[Callable[[], bool]] = None) -> Simulation:
         """A run of own Python in a process of its own. ``on_record`` gets its first answer at once, ``on_check`` each later one."""
         from backtesting import sandbox
         method = plan.method
         if method.problem is not None:
             raise StrategyError.from_problem(method.problem)
-        broker = plan.broker if slippage is None else {**plan.broker, "slippage_pct": slippage}
         payload = simulation.child_payload(method.code, method.class_name, method.info.get("all_params") or _own_params(method), market, start=start, end=end,
-                                           capital=plan.capital, config=make_broker_config(broker), mode=plan.adjust, label=plan.label,
+                                           capital=plan.capital, config=make_broker_config(plan.broker), mode=plan.adjust, label=plan.label,
                                            warmup=simulation.rows_before(market, start), verify=verify)
 
         def progress(stage: str, share: float) -> None:
@@ -488,8 +487,8 @@ class BacktestService(Planner):
                 reflection=None,
                 equity_curve=None,                       # it is in the result, once
                 trades=result["fills"],
-                broker_config={key: plan.broker.get(key) for key in
-                               ("commission_buy", "commission_sell", "min_commission", "slippage_pct", "lot_size")},
+                broker_config={**{key: plan.broker.get(key) for key in
+                                  ("commission_buy", "commission_sell", "min_commission", "slippage_pct", "lot_size")}, **model_of(plan.broker)},
                 tags=plan.tags,
                 notes=plan.notes,
                 manifest=result["manifest"],
@@ -553,15 +552,15 @@ class BacktestService(Planner):
             state.state = "running"
             task.told(done=state.done, state="running")
 
-            def rerun(slippage: float) -> Optional[float]:
+            def rerun(changes: Dict[str, Any], capital: Optional[float] = None) -> Optional[Simulation]:
+                other = dataclasses.replace(plan, broker={**plan.broker, **changes}, capital=plan.capital if capital is None else capital)
                 try:
                     if plan.method.code is not None:
-                        return self._run_child(plan, state.found.market, plan.start, plan.end, None, slippage=slippage, stop=stopped).total
-                    other = dataclasses.replace(plan, broker={**plan.broker, "slippage_pct": slippage})
-                    return self._simulated(other, state.found.market, plan.start, plan.end, None)[0].total
+                        return self._run_child(other, state.found.market, plan.start, plan.end, None, stop=stopped)
+                    return self._simulated(other, state.found.market, plan.start, plan.end, None)[0]
                 except Exception:
                     if not stopped():
-                        logger.exception("[Backtest] run %s with another slippage failed", plan.run_id)
+                        logger.exception("[Backtest] run %s with other costs failed", plan.run_id)
                     return None
 
             whole = run_checks.slippage_steps(state, rerun, stopped, lambda: task.told(done=state.done, state="running", **state.parts()))

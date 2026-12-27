@@ -365,7 +365,7 @@ def test_the_record_is_plain_json_with_the_settings_and_the_facts():
                   facts=InstrumentFacts(name="Test", limit_class="main"))
     record = json.loads(json.dumps(result.record()))
     validate_record(record)
-    assert record == result.record() and record["engine_version"] == ENGINE_VERSION == "3.0.1"
+    assert record == result.record() and record["engine_version"] == ENGINE_VERSION == "3.1.0"
     assert record["config"]["cash_rate"] == 0.02 and record["config"]["dividend_tax"] == "rule" and record["config"]["fee_schedule"] is None
     assert record["facts"]["limit_class"] == "main" and record["strategy"]["class"] == "RuleStrategy" and record["parameters"]["spec"]["entry"]["op"] == ">"
     line, = record["indicators"]

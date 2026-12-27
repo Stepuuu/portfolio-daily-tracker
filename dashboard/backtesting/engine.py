@@ -46,7 +46,7 @@ from core.texts import msg
 logger = logging.getLogger(__name__)
 
 # Recorded in every run manifest; bump when a change can alter results on the same bars.
-ENGINE_VERSION = "3.0.1"
+ENGINE_VERSION = "3.1.0"
 
 
 #: No exchange stays closed for longer between two sessions: a longer time without a bar is a halt.
@@ -378,6 +378,7 @@ class BacktestEngine:
         if traded is not None and traded.raw.index.equals(whole.index):
             feed = self._adjusted_feed(symbol, df, warmup, traded)
             self._sessions[symbol] = traded.sessions
+            self.broker.know_market(symbol, traded)
             self._know(symbol, facts or traded.facts)
         else:
             feed = DataFeed(symbol, self.with_features(df), warmup=warmup)
@@ -484,6 +485,7 @@ class BacktestEngine:
         if coverage is None:
             coverage = self._frame_coverage(symbol, market.raw if real else frame, start_date, end_date, adjust, info, provisional)
         self._sessions[symbol], self._markets[symbol] = market.sessions, market
+        self.broker.know_market(symbol, market)
         self._take(symbol, feed, coverage, adjust, info, ticker if ticker is not None else market.ticker, start_date, is_primary)
 
     @staticmethod
@@ -801,7 +803,7 @@ class BacktestEngine:
             # Whole lots whose cost plus commission, taxes and levies fit in the budget, at the symbol's last close
             # (on a day it has no bar, the close before).
             last_price = self.broker.ledger.marks.get(symbol, feed.current_bar.close)
-            quantity = self.broker.affordable_quantity(symbol, last_price, self.broker.budget(pct_cash, weight), signal_day)
+            quantity = self.broker.affordable_quantity(symbol, last_price, self.broker.budget(pct_cash, weight), signal_day, order_type)
             if quantity <= 0 and order.not_before is None:
                 self.broker.log_unaffordable(order, last_price, signal_day)
                 return None
@@ -1423,7 +1425,7 @@ class BacktestResult:
                                                         kind=self.kinds.get(symbol, "stock"))
                           if item["code"] != "unadjusted_prices"]
                 extra += self._loading_caveats(symbol, coverage)
-            extra += self._stale_caveats() + self._event_caveats() + self._st_caveats() + self._first_value_caveats()
+            extra += self._stale_caveats() + self._event_caveats() + self._st_caveats() + self._first_value_caveats() + self._currency_caveats()
             self._caveats = build_caveats(
                 unfilled=self.unfilled,
                 symbols=list(self._data_feeds),
@@ -1525,6 +1527,12 @@ class BacktestResult:
             out.append(caveat("stale_levels", WARNING, msg(
                 "策略里自己记住的价格在 {date} 除权后没有跟着调整，请用 stop_pct，或写 on_corporate_action。", date=msg("、").join(moved[:3]))))
         return out
+
+    def _currency_caveats(self) -> List[Dict[str, str]]:
+        """This account knows no exchange rates: it adds the amounts of all its symbols (portfolio/ has accounts that do)."""
+        if len({self._broker.terms(symbol).market for symbol in self._data_feeds if self.kinds.get(symbol) != "index"}) < 2:
+            return []
+        return [caveat("mixed_currencies", WARNING, msg("这些股票的货币不一样，金额是直接加在一起的，结果不能用。"))]
 
     def _first_value_caveats(self) -> List[Dict[str, str]]:
         """warmup_short with a base day: an indicator had no value yet on the first day asked for. no_day_before: there was no bar before
@@ -1661,7 +1669,8 @@ class BacktestResult:
                 "trade_statistics": TRADE_STATS_NOTE,
                 "fees": fees_assumption_text(schedule),
                 "fee_schedule_version": schedule.version,
-                "order_lifecycle": (f"market orders fill at the next open +/- slippage; an unfilled buy expires after "
+                "order_lifecycle": (f"market orders fill at the next open{' +/- slippage' if config.cost_model == 'fixed' else ''}; "
+                                    "an unfilled buy expires after "
                                     f"{config.buy_expiry_bars} bar(s) or on the first halted session, a sell retries for up to "
                                     f"{config.sell_retry_bars} bars, halted sessions not counted; an entry with a date waits as "
                                     "long as it takes, and when it is a share of the account without exits of its own it goes on buying at "

@@ -9,7 +9,12 @@ import { CELL, Missing, Part, ROW, Table, Th } from './parts'
 
 type Fall = RunResult3['drawdowns'][number]
 
-export function Drawdowns({ result, jump }: { result: RunResult3; jump: Jump }) {
+export interface DrawdownsProps {
+  result: Pick<RunResult3, 'drawdowns' | 'era'> & { series: Pick<RunResult3['series'], 'dates'>; trades: { length: number } }
+  jump: Jump
+}
+
+export function Drawdowns({ result, jump }: DrawdownsProps) {
   const { drawdowns } = result
   const space = useSpace()
   const phone = space === 'phone'

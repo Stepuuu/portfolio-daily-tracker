@@ -112,6 +112,8 @@ async def protect_demo_data(request, call_next):
                      or request.url.path in ("/api/backtest/runs", "/api/backtest/runs/preflight", "/api/backtest/sweeps",
                                              "/api/backtest/strategies/check")
                      or request.url.path.startswith("/api/backtest/sweeps/") and request.url.path.endswith("/cancel")
+                     or request.url.path in ("/api/backtest/portfolios/runs", "/api/backtest/portfolios/preflight")
+                     or request.url.path.startswith("/api/backtest/portfolios/runs/") and request.url.path.endswith(("/cancel", "/now"))
                      or request.url.path.startswith("/api/backtest/runs/") and request.url.path.endswith(("/cancel", "/reflect", "/checks"))
                      or request.url.path.startswith("/api/lab/runs/") and request.url.path.endswith(("/cancel", "/retry"))))):
         from fastapi.responses import JSONResponse

@@ -22,7 +22,10 @@ import { RunFailed, RunLine } from '@/components/backtest/shared/RunState'
 import { SpaceBox } from '@/components/backtest/shared/space'
 import { TrustPanel } from '@/components/backtest/shared/TrustPanel'
 import type { RunControl } from '@/components/backtest/shared/useRunControl'
+import { Costs } from '@/components/backtest/result/Costs'
 import { Details } from '@/components/backtest/result/Details'
+import { TradeTable } from '@/components/backtest/result/TradeTable'
+import { AccountFields } from '@/components/backtest/shared/RunFields'
 import { examples } from './backtest3Examples'
 import { legacyRun, makeRun, snapshotOf, stillChecking, withoutTrades } from './backtest3Run'
 
@@ -43,6 +46,8 @@ const runs = {
   three: () => makeRun({ years: 3, seed: 53 }),
   ten: () => makeRun({ years: 10, seed: 16 }),
   rsi: () => makeRun({ years: 1, seed: 16, rsi: true, runId: 'demo-rsi' }),
+  size: () => makeRun({ years: 3, seed: 53, capital: 80_000_000, costModel: 'size', runId: 'demo-size' }),
+  free: () => makeRun({ years: 3, seed: 53, costModel: 'none', runId: 'demo-free' }),
 }
 const made = new Map<keyof typeof runs, RunResult3>()
 const run = (id: keyof typeof runs): RunResult3 => {
@@ -137,6 +142,24 @@ function Bar({ start, shown = FORM, more, running: busy, snapshot, first }: { st
   )
 }
 
+/** 买卖的代价 with each model: the setting, the tab 成本, and what stands with a trade. */
+function CostModels() {
+  const control = useFakeControl({ costModel: 'size' })
+  const fixed = useFakeControl({ costModel: 'fixed', slippage: '0.1' })
+  const [selected, setSelected] = useState<number | null>(3)
+  const { trades } = run('size')
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="grid gap-6 lg:grid-cols-2">{[control, fixed].map((one, index) => <AccountFields key={index} {...one} />)}</div>
+      <Costs result={run('size')} checking={false} />
+      <TradeTable result={run('size')} rows={trades} order={{ key: 'no', down: false }} onOrder={nothing} filter={{ kind: 'all' }} onFilter={nothing} chosen={null} selected={selected} onPick={setSelected} />
+      <Costs result={{ ...run('size'), costs: { ...run('size').costs, by_slippage: null } }} checking />
+      <Costs result={run('three')} checking={false} />
+      <Costs result={run('free')} checking={false} />
+    </div>
+  )
+}
+
 /** The whole page of a result, as it stands in the shell. */
 function WholePage({ of }: { of: RunResult3 }) {
   return <BacktestFrame place="run" bar={<Bar />}><Result of={of} previous={undefined} /></BacktestFrame>
@@ -156,7 +179,7 @@ const PARTS: Part[] = [
     id: 'bar', title: '设定栏', about: '没有结果时；改过一项；买不起一手；填错；参数很多；停在链接里的坏方法', draw: () => (
       <div className="flex flex-col gap-6">
         <Bar first shown={null} />
-        <Bar start={{ params: { fast: '20' }, slippage: '0.1', reinvest: true }} />
+        <Bar start={{ params: { fast: '20' }, costModel: 'fixed', slippage: '0.1', reinvest: true }} />
         <Bar start={{ capital: '100000' }} more={{ before: lotNote, blocked: lotNote.notes[0].text }} />
         <Bar start={{ params: { fast: '1' } }} more={{ errors: { 'param:fast': '快线应在 2 到 60 日之间' } }} />
 
@@ -173,6 +196,7 @@ const PARTS: Part[] = [
     ),
   },
   { id: 'core', title: '四行数字', about: '同一张表，几种宽度', draw: () => <CoreTable core={run('three').core} currency="CNY" /> },
+  { id: 'costs', title: '买卖的代价', about: '按单子大小估、固定比例、不计', draw: () => <CostModels /> },
   { id: 'data', title: '看数据的图', about: '只有价格和成交量', draw: () => <LinkedChart input={{ ...run('three').series, equity: undefined, hold: undefined, index: undefined, indicators: undefined, window: undefined }} layout="data" name="贵州茅台 600519" currency="CNY" events={run('three').events} /> },
   {
     id: 'running', title: '正在跑', about: '第一次；有上一次的结果时只有一行；排队', draw: () => (

@@ -14,7 +14,7 @@ import { parseLink } from '../src/features/backtest/model.ts';
 import { askedKey, leadsBack } from '../src/features/backtest/run3.ts';
 import {
   changesSince, codeLines, formFromLink, less, levelsFor, levelsOf, linesFor, logsWith, monthsOf, nextOrder, periodStart, sameMarket, settingGroups, sortTrades, spanOf, tradesIn, unfilledRows,
-  yearsLong,
+  costInOneLine, costSentence, yearsLong,
 } from '../src/features/backtest/result3.ts';
 
 register('./renderHooks.mjs', import.meta.url);
@@ -23,12 +23,14 @@ const { SpaceFixed } = await import('../src/components/backtest/shared/space.tsx
 const { RunFailed } = await import('../src/components/backtest/shared/RunState.tsx');
 const { useDraft } = await import('../src/features/backtest/draft.ts');
 const { Details } = await part('Details');
+const { Costs } = await part('Costs');
 const { LastRun, TradeSteps } = await part('LastRun');
 const { ReadingPart } = await part('Reading');
 const { StockStrip, seenStocks } = await part('StockStrip');
 
 const run = makeRun({ years: 3, seed: 53 });
 const ten = makeRun({ years: 10, seed: 7 });
+const sized = makeRun({ years: 3, seed: 53, capital: 80_000_000, costModel: 'size' });
 const few = examples['GET /runs/{id}?view=page'].result;
 const draw = (element, { space = 'wide', at = '/' } = {}) => renderToStaticMarkup(
   h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: [at] }, h(SpaceFixed, { value: space }, element))));
@@ -231,7 +233,7 @@ test('a stock held and the same stock in the backtest are one', () => {
 });
 
 const VIEWS = ['overview', 'trades', 'costs', 'robust', 'data', 'code', 'log'];
-const STATES = { finished: run, long: ten, checking: stillChecking(run, 3, 12), none: withoutTrades(run), legacy: legacyRun(run), few };
+const STATES = { finished: run, long: ten, checking: stillChecking(run, 3, 12), none: withoutTrades(run), legacy: legacyRun(run), few, sized, free: makeRun({ years: 3, seed: 53, costModel: 'none' }) };
 
 test('every tab of every kind of result is drawn, in every room, without a broken figure', () => {
   for (const [state, result] of Object.entries(STATES)) {
@@ -300,6 +302,58 @@ test('costs: the break-even is said only where there is one', () => {
   const only = { ...run, core: { ...run.core, hold: { ...run.core.hold, total_return: run.core.strategy.total_return } }, costs: { ...run.costs, break_even_text } };
   assert.doesNotMatch(tab(only, 'costs'), /打平/, 'a method that only holds has nothing to be level with');
   assert.match(costs({}), new RegExp(`${run.costs.parts.map(({ label }) => `${label.replace(/[（）]/g, '.')} ¥[\\d,.]+`).join(' ')} 一共 ¥12,663\\.32`), 'every part as the service names it, the largest first, and one total');
+});
+
+test('costs that know the size of the order: two rows beside the fees, the run again without, with half and with twice of them', () => {
+  const text = tab(sized, 'costs');
+  assert.match(text, /冲击（估计） ¥[\d,.]+ .*点差（估计） ¥[\d,.]+/);
+  assert.match(text, /点差和冲击是估计，另外记在费用旁边，成交价就是当天真的有过的价格。/);
+  assert.match(text, /不计 \S+% 一半 \S+% 照估计 \S+% 两倍 \S+% 一直持有/);
+  assert.match(text, /最大的一笔占平时一天成交额的 \d\.\d%。超过 1% 的单子，真实成交可能差得多，最好分几天买卖。/);
+  assert.doesNotMatch(text, /滑点/);
+  // The bars go by the estimate, and the run itself is the one that stands out.
+  const twice = makeRun({ years: 3, seed: 53, capital: 80_000_000, costModel: 'size', costTimes: 2 });
+  const own = (result) => /font-medium text-fg [^"]*">([^<]+)</.exec(draw(h(Costs, { result, checking: false })).split('role="group"')[1])[1];
+  assert.match(tab(twice, 'costs'), /不计 \S+% 一半 \S+% 照估计 \S+% 两倍 \S+%/);
+  assert.deepEqual([sized, twice, run].map(own), ['照估计', '两倍', '这次的滑点']);
+  const early = { ...sized, costs: { ...sized.costs, by_slippage: null } };
+  assert.match(tab(early, 'costs', { checking: true }), /正在按不同的代价重跑。/);
+  assert.match(tab(early, 'costs'), /没有按别的代价重跑过。/);
+  const said = '按这段时间估算，本金到 ¥3,000 万 左右，比一直持有多赚的部分就被成本吃光了。只能看个大概。';
+  assert.ok(tab({ ...sized, costs: { ...sized.costs, break_even_text: said } }, 'costs').includes(said));
+  const free = tab(STATES.free, 'costs');
+  assert.match(free, /这次没有算点差和冲击/);
+  assert.doesNotMatch(free, /成交得更差会怎样|滑点/, 'nothing to have more or less of');
+  assert.match(tab(run, 'costs'), /滑点是估计：成交价会比开盘价差多少。.*没有滑点 \S+% 这次的滑点/, 'a run from before keeps its words');
+});
+
+test('a trade says what 点差 and 冲击 came to, in the money of its stock', () => {
+  assert.equal(costSentence(50, 63.2, 100000, 'CNY'), '点差 50.00 元 + 冲击 63.20 元 = 113.20 元（0.11%）');
+  assert.equal(costSentence(1234.5, 0.1, 1000000, 'HKD'), '点差 1,234.50 港元 + 冲击 0.10 港元 = 1,234.60 港元（0.12%）');
+  assert.equal(costSentence(0, 0, 0, 'USD'), '点差 0.00 美元 + 冲击 0.00 美元 = 0.00 美元（—）');
+  assert.match(tab(sized, 'trades'), /分红 费用 点差和冲击 为什么卖/);
+  assert.doesNotMatch(tab(run, 'trades'), /点差/, 'no column without them');
+  const sentence = /点差 [\d,.]+ 元 \+ 冲击 [\d,.]+ 元 = [\d,.]+ 元（0\.\d\d%）/g;
+  assert.equal(tab(sized, 'trades').match(sentence), null, 'in the table on the value itself, and under the chosen row');
+  assert.equal(tab(sized, 'trades', { selected: 3 }, { space: 'slim' }).match(sentence).length, 1);
+  assert.equal(tab(sized, 'trades', {}, { space: 'phone' }).match(sentence).length, sized.trades.length);
+});
+
+test('the setting is one line, whatever the run was made with', () => {
+  const lines = (settings, paid, spec = {}) => costInOneLine({ settings, manifest: { spec } }, paid).filter(({ group }) => group === 'cost').map(({ label, text, default: usual }) => `${label} ${text} ${usual}`);
+  const row = (key, value, text, usual = false) => ({ key, label: key, value, text, default: usual, group: 'cost' });
+  const slip = row('slippage_pct', 0.0005, '每边 0.05%', true);
+  assert.deepEqual(lines([slip]), ['买卖的代价 固定比例，每边 0.05% true']);
+  assert.deepEqual(lines([row('cost_model', 'fixed', '固定比例'), slip]), ['买卖的代价 固定比例，每边 0.05% true'], 'said once');
+  assert.deepEqual(lines([slip], '每边 0.05%；这次实际平均 0.06%'), ['买卖的代价 固定比例，每边 0.05%；这次实际平均 0.06% true']);
+  assert.deepEqual(lines([row('cost_model', 'size', '按单子大小估'), slip]), ['cost_model 按单子大小估 true'], 'the page sent it by itself');
+  assert.deepEqual(lines([row('cost_model', 'size', '按单子大小估，两倍')], null, { cost_model: 'size', cost_times: 2 }), ['cost_model 按单子大小估，两倍 false'], 'that was chosen');
+  assert.deepEqual(lines([row('cost_model', 'none', '不计')]), ['cost_model 不计 false']);
+  assert.match(tab(run, 'data'), /买卖的代价 固定比例，每边 0\.05% 默认/);
+  assert.match(tab(sized, 'data'), /买卖的代价 按单子大小估（往高里估的） 默认/);
+  // An older run beside a new one: nobody chose the costs either time, and they are why the figures differ.
+  assert.deepEqual(changesSince(sized, { ...run, settings: run.settings.map((item) => (item.key === 'capital' ? sized.settings.find(({ key }) => key === 'capital') : item)) }).map(({ label, from, to }) => `${label}：${from} → ${to}`),
+    ['买卖的代价：固定比例，每边 0.05% → 按单子大小估（往高里估的）']);
 });
 
 test('a setting nobody chose is marked, a chosen one stands out, and evidence can be opened', () => {

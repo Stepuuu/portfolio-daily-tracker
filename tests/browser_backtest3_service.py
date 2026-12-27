@@ -57,6 +57,12 @@ class BacktestService:
             strategy = {"kind": "strategy" if body.get("strategy") else "preset", "id": body.get("strategy") or body.get("preset"), "params": params}
             result["manifest"]["spec"].update(capital=body.get("capital", USUAL), period={"preset": body.get("period", "3y")}, strategy=strategy)
             result["facts"]["strategy"]["params"].update(params)
+            # A record says what its costs were worked out with; a body without it asked for the fixed rate.
+            model = body.get("cost_model", "fixed")
+            result["manifest"]["spec"].update(cost_model=model, cost_times=body.get("cost_times", 1))
+            if model != "fixed":
+                named = {"key": "cost_model", "label": "买卖的代价", "value": model, "text": "按单子大小估（往高里估的）" if model == "size" else "不计", "default": False, "group": "cost"}
+                result["settings"] = [named if setting["key"] == "slippage_pct" else setting for setting in result["settings"]]
             for setting in result["settings"]:
                 if setting["key"] == "capital":
                     setting.update(value=body.get("capital", USUAL), text=f"¥{body.get('capital', USUAL):,.0f}", default="capital" not in body)

@@ -1,0 +1,88 @@
+"""English of several stocks in one account: the second program, the comparison and the verdict."""
+ENGLISH = {
+    # backtesting/portfolio/compare.py
+    '这个方法': 'This method',
+    '买入后不动': 'Bought and left alone',
+    '这些股票本身': 'The stocks themselves',
+    '每天同样仓位': 'The same exposure every day',
+    '人民币': 'yuan',
+    '{name}（按{money}算）': '{name} (in {money})',
+    '{name}（含分红，按{money}算）': '{name} (with dividends, in {money})',
+    '{name}（不含分红，按{money}算）': '{name} (without dividends, in {money})',
+    '几只股票放在一起，不一笔一笔地算。': 'With several stocks in one account single trades are not counted.',
+    '每天最多买当天成交量的 10%': "at most 10% of a day's volume can be bought",
+    '一手比分到的钱贵': 'one lot costs more than the part of the money',
+    '开头那些天停牌或者涨停，没有买到': 'trading was halted or at the upper limit on the first days',
+    '按整手买，剩下的零钱不够再买一手': 'only whole lots are bought, and what is left of a part does not pay another one',
+    '{why}，20 个交易日后只有 {share} 的钱买成了股票，所以不和它比，改和这些股票本身比。':
+        'Not compared with this line but with the stocks themselves: {why}, so that after 20 trading days only {share} of the money was in '
+        'stocks.',
+    '这些股票是今天挑的，里面已经有涨起来的，没有当年退市和跌没的。':
+        'These stocks were picked today: those that rose are among them, those that were delisted or collapsed are not. ',
+    '这些股票是今天挑的，里面已经有涨起来的。': 'These stocks were picked today: those that rose are among them. ',
+    '这些股票是今天挑的，里面没有当年退市和跌没的。': 'These stocks were picked today: those that were delisted or collapsed are not among them. ',
+    '这些股票是今天挑的，不是当年挑的。': 'These stocks were picked today, not back then. ',
+    '赚 {share}': 'returned {share}',
+    '亏 {share}': 'lost {share}',
+    '同样的股票买入后不动{made}': 'The same stocks, bought and left alone, {made}',
+    '这些股票本身{made}': 'The stocks themselves {made}',
+    '{earned}。': '{earned}.',
+    '{earned}，{index_label}{made}。': '{earned}, {index_label} {made}.',
+    '{earned}，{index_label}{made}。这个差距不能算方法的功劳。':
+        '{earned}, {index_label} {made}. That difference is no merit of the method.',
+    '{names} 等 {count} 只': '{names} and others ({count} stocks)',
+    '{name} 一只就赚了全部利润的 {share}。': '{name} alone made {share} of the whole profit.',
+    '全部利润都来自 {name}，其余的加起来没有赚钱。': 'The whole profit comes from {name}; the others together earned nothing.',
+    '同样的日子随便挑，1,000 次里有 {share} 不如它。': 'Of 1,000 random choices on the same days {share} did worse.',
+    # backtesting/portfolio/trust.py, the checks
+    '{count} 只股票的行情都核对过，没有发现问题。': 'The prices of all {count} stocks were checked and nothing was found.',
+    '{count} 只股票的行情有疑问。': 'There are doubts about the prices of {count} stocks. ',
+    '{name} 从 {day} 起没有行情（停牌或退市），按最后的价格算，真实的可能低得多。':
+        '{name} has had no prices since {day} (suspended or delisted). It is counted at its last price; the true one may be much lower.',
+    '点差和冲击': 'spread and impact',
+    '换汇的代价': 'cost of the exchange',
+    '赚了多少': 'money earned',
+    '行情': 'prices',
+    '买成股票的钱': 'the money spent on stocks',
+    '成交股数': 'shares traded',
+    '成交的先后': 'order of the fills',
+    '调仓的日子': 'days of rebalancing',
+    '目标股数': 'target in shares',
+    '委托股数': 'shares ordered',
+    '不用动的股票': 'stocks that are left alone',
+    '委托的结果': 'outcome of the order',
+    '没有成交的原因': 'why it did not fill',
+    '{name}的{what}': '{name}, {what}',
+    '有这一天': 'this day is one',
+    '没有这一天': 'this day is none',
+    '另一个程序从比例重新算了一遍，{fills} 笔成交和每天的净值一分不差。':
+        'Another program worked everything out again from the weights: {fills} {fills:fill|fills} and the net value of every day agree to the cent.',
+    '另一个程序从比例重新算了一遍，{fills} 笔成交的日子、股数和价格都一样。':
+        'Another program worked everything out again from the weights: days, shares and prices of {fills} {fills:fill|fills} agree.',
+    '这些股票的这段时间，第 {count} 次试。': 'Try no. {count} on this period of these stocks.',
+    '这些股票的这段时间，已经试过 {count} 次（换设定、换起止日期、换掉几只股票都算）。':
+        'This period of these stocks was tried {count} times (other settings, other dates and a few other stocks all count).',
+    '这些股票在别的时间段还试过 {count} 次。': ' On other periods these stocks were tried {count} more {count:time|times}.',
+    # backtesting/portfolio/trust.py, the verdict
+    '就是买入后不动': 'This is buying and leaving alone',
+    '只在开始时买了一次，和对照的“买入后不动”是同一回事。': 'It bought once, at the beginning: the same thing as “Bought and left alone”.',
+    '只在开始时买了一次': 'It bought only once, at the beginning',
+    '{halves}。': '{halves}.',
+    '{names}那天没有买到，后来没有再买，对照的“买入后不动”后来买了':
+        '{names} could not be bought that day and was not tried again, while “Bought and left alone” bought it later',
+    '{names}那天没有买够，后来没有再买，对照的“买入后不动”买得更多':
+        '{names} could not be bought in full that day and was not tried again, while “Bought and left alone” bought more',
+    '买的股数和日子不完全一样': 'the shares bought and the days are not quite the same',
+    '一直没有偏离超过 {band} 个百分点，只在开始时买了一次。': 'No stock was ever more than {band} points away, so it bought once, at the beginning.',
+    '只调过 {count} 次仓：{halves}。': 'It rebalanced only {count} {count:time|times}: {halves}.',
+    '比{line}多 {points} 个百分点': '{points} points ahead of “{line}”',
+    '比{line}少 {points} 个百分点': '{points} points behind “{line}”',
+    '和{line}一样': 'the same as “{line}”',
+    '还是亏了 {points}%，不能算好': 'it still lost {points}%, which is not good',
+    '调仓没有多赚': 'Rebalancing earned nothing more',
+    '调仓多赚了': 'Rebalancing earned more',
+    '没有跑赢{line}': 'Behind “{line}”',
+    '没有跑赢{line}，但比同样仓位好': 'Behind “{line}”, but ahead of the same exposure',
+    '亏得比{line}少': 'Lost less than “{line}”',
+    '多赚的不是靠挑股票': 'The gain is not from choosing stocks',
+}

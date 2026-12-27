@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.10', '3.11', '3.12']
+        part: [0, 1, 2]     # every third test file: together all of them
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -29,7 +30,7 @@ jobs:
           cache-dependency-path: dashboard/requirements*
       - run: python -m pip install -r dashboard/requirements-dev.txt
       - run: python scripts/check_public_artifacts.py
-      - run: python -m pytest -q -n auto
+      - run: python -m pytest -q -n auto $(git ls-files tests | grep -E '/test_[^/]*[.]py$' | awk 'NR % 3 == ${{ matrix.part }}')
       - run: python -c 'import backend.main'
         working-directory: dashboard
   # What a new installation without the lock file would get. akshare renames its functions now and then; this
@@ -37,7 +38,7 @@ jobs:
   newest:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -88,6 +89,10 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -106,7 +111,7 @@ jobs:
         working-directory: dashboard/frontend
       - run: |
           failed=""
-          for smoke in tests/browser_*smoke.py; do
+          for smoke in $(ls tests/browser_*smoke.py | awk 'NR % 3 == ${{ matrix.part }}'); do
             echo "== $smoke"
             python "$smoke" || failed="$failed $smoke"
           done

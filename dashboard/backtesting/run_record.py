@@ -1,6 +1,5 @@
 """A finished run as one plain record (``contracts.RunRecord``): what the referee, the trust checks, the statistics and the
 service read. Nothing is worked out here; everything is what the broker, the feed and the strategy wrote down during the run."""
-import dataclasses
 import math
 from typing import Any, Dict, List, Mapping, Optional, get_args
 
@@ -91,19 +90,19 @@ def order_row(order: Order, lot: int, at_end: bool) -> Dict[str, Any]:
 def fill_row(number: int, trade: Trade, last_day: str) -> Dict[str, Any]:
     """contracts.FillRow. The end valuation belongs to the last session of the run, whatever day the price is of."""
     end = trade.phase == "end"
+    costs = {} if trade.spread_cost is None else {"spread_cost": float(trade.spread_cost), "impact_cost": float(trade.impact_cost)}
     return {
         "no": number, "order_id": None if end else trade.order_id, "date": last_day if end else as_day(trade.timestamp),
         "symbol": trade.symbol, "side": trade.direction, "phase": trade.phase, "quantity": _count(trade.quantity),
         "basis": float(trade.basis), "price": float(trade.price), "fees": {name: float(cost) for name, cost in trade.fees.items()},
         "dividend_tax": float(trade.dividend_tax),
         "reason": "end_mark" if end else trade.reason if trade.reason in FILL_REASONS and trade.reason != "end_mark" else "signal",
-        "ambiguous": bool(trade.ambiguous)}
+        "ambiguous": bool(trade.ambiguous), **costs}
 
 
 def _config(config) -> Dict[str, Any]:
-    out = {item.name: plain(getattr(config, item.name)) for item in dataclasses.fields(config) if item.name != "fee_schedule"}
     schedule = config.fee_schedule
-    return {**out, "fee_schedule": None if schedule is None else plain(getattr(schedule, "data", str(schedule)))}
+    return {**plain(config.settings()), "fee_schedule": None if schedule is None else plain(getattr(schedule, "data", str(schedule)))}
 
 
 def _rows_of(strategy, name: str) -> Optional[List[Any]]:

@@ -241,8 +241,8 @@ def _rule(dice: random.Random) -> Dict[str, Any]:
             "max_hold_days": some([3, 12], 0.3), "cooldown_days": some([2, 5], 0.3)}
 
 
-def comparison(seed: int):
-    """(market, record, report of the referee) of one random run."""
+def comparison(seed: int, model: Optional[str] = None):
+    """(market, record, report of the referee) of one random run. ``model``: how it pays for its orders; every second run by their size."""
     from backtesting.analyzer import referee
     from backtesting.broker.simulated import BrokerConfig
     from backtesting.strategies.rules import RuleStrategy
@@ -252,7 +252,10 @@ def comparison(seed: int):
     spec, mode = _rule(dice), dice.choice(["real", "real", "real", "qfq"])
     config = BrokerConfig(slippage_pct=dice.choice([0.0, 0.0005]), cash_rate=dice.choice([0.0, "market"]) if mode == "real" else 0.0,
                           dividend_tax=dice.choice(["rule", "none"]), reinvest_dividends=dice.random() < 0.2, rights=dice.choice(["subscribe", "skip"]))
-    record = _play(market, RuleStrategy, capital=dice.choice([50_000.0, 1_000_000.0]), config=config, start=str(market.raw.index[40].date()), warmup=40,
+    capital, config.cost_model = dice.choice([50_000.0, 1_000_000.0]), model or ("size" if seed % 2 else "fixed")
+    if config.cost_model == "size":
+        capital, config.cost_times = capital * dice.choice([1, 1, 10]), dice.choice([1.0, 1.0, 0.5, 2.0])
+    record = _play(market, RuleStrategy, capital=capital, config=config, start=str(market.raw.index[40].date()), warmup=40,
                    mode=mode, first_decision="before_start", spec=spec)
     return market, record, referee.check(record, market)
 

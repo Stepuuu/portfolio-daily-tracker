@@ -123,7 +123,8 @@ def round_trips(trades, events: Sequence[Mapping[str, Any]] = ()) -> List[Dict[s
             trip["adjusted_price"] = (trip["adjusted_price"] * held[symbol] + qty * float(trade.price)) / (held[symbol] + qty)
             trip["bought"] += qty
             trip["buy_value"] += qty * float(trade.price)
-            trip["buy_cost"] += qty * float(trade.price) + float(trade.commission)
+            beside = sum(getattr(trade, name, None) or 0.0 for name in ("spread_cost", "impact_cost"))
+            trip["buy_cost"] += qty * float(trade.price) + float(trade.commission) + beside
             held[symbol] += qty
             trip["max_quantity"] = max(trip["max_quantity"], held[symbol])
         elif trade.direction == "sell":

@@ -121,6 +121,10 @@ class Trade:
     phase: str = "open"      # open / inside (the bar) / end
     dividend_tax: float = 0.0    # taken with a sale; not part of commission
     ambiguous: bool = False      # a purchase inside the bar whose target only the high reached: the bar does not tell the order
+    # Cost model "size" only (broker/trade_costs.py), else None: half the spread and the push of the order's own size, in cents. Not in ``price``
+    # and not in ``commission`` and ``fees``; the money of the fill and ``pnl`` have them in.
+    spread_cost: Optional[float] = None
+    impact_cost: Optional[float] = None
 
 
 @dataclass

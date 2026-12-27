@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Seque
 
 from backtesting.analyzer import measures, referee
 from backtesting.broker.simulated import Terms
+from backtesting.broker.trade_costs import UsualDays
 from backtesting.contracts import MarketData, round_to_tick
 from backtesting.data.symbols import Symbol
 from backtesting.engine import RunCancelled
@@ -59,7 +60,7 @@ def kept_of(found, config=None, capital: Optional[float] = None) -> Dict[str, An
     dates     the base day and every session; ``returns`` of the run and ``same`` of the same exposure have one value for each session. Without a
               trade both are those of the cash; ``same`` is None when it cannot be worked out
     leaving   the part of the account at the end that really selling everything at the last close would have taken from it besides: the
-              slippage. The fees and the tax of that sale are in the last value already, as in every total return (measures.curve_of)
+              slippage, or its cost by size. The fees and the tax of that sale are in the last value already, as in every total return (measures.curve_of)
     books     None, or where the second program (analyzer/referee.py) worked out another account
     held      of a run that holds all the time: whether it really held the stock (measures.holding_state), and with ``total_return`` and
               ``max_drawdown`` of the stock by itself, which counts when it did not. None for every other run"""
@@ -79,7 +80,7 @@ def kept_of(found, config=None, capital: Optional[float] = None) -> Dict[str, An
             "fees_total": round(sum(sum(fill["fees"].values()) for fill in fills), 2) + 0.0, "exposure": _six(found.share),
             "same_exposure_return": None if same is None else _six(same.total)},
         "dates": list(curve.dates), "returns": curve.returns.tolist(), "same": None if same is None else same.returns.tolist(),
-        "leaving": leaving(record, found.market.facts, config),
+        "leaving": leaving(record, found.market.facts, config, found.market),
         "books": None if report.ok else {key: report.problems[0].get(key) for key in ("date", "code")},
         "unfilled": record["unfilled"][:3] if not fills else [], "held": _held(found)}
 
@@ -91,18 +92,24 @@ def _held(found) -> Optional[Dict[str, Any]]:
     return {**measures.holding_state(found.record, found.price_label), "total_return": row["total_return"], "max_drawdown": row["max_drawdown"]}
 
 
-def leaving(record, facts, config) -> float:
+def leaving(record, facts, config, market=None) -> float:
     """What a real sale of everything at the last close would have brought less than the end valuation counts, as a part of ``final_value``; 0
     without ``config``. The end valuation has taken off the fees of that sale: what is left are the slippage, on the tick against the seller as in
-    every fill, and the little less that the fees of the lower price are."""
+    every fill, and the little less that the fees of the lower price are. Where orders pay by their size (``market``: the bars this needs) it is that
+    cost, and nothing where they pay nothing."""
     last = record["equity"][-1] if record["equity"] else None
-    if config is None or last is None or record["final_value"] <= 0:
+    if config is None or last is None or record["final_value"] <= 0 or config.cost_model == "none":
         return 0.0
     cost = 0.0
     for symbol, shares in last["shares"].items():
         if shares > 0:
             config.know(symbol, facts)
             terms, mark, day = Terms(symbol, config, record["price_mode"] == "real"), last["mark"][symbol], last["date"]
+            if config.cost_model == "size":
+                closes = market.frame(record["price_mode"])["close"][:day], market.raw["close"][:day]
+                cost += float(terms.size_cost("sell", shares, mark, day, UsualDays(market).on(day),
+                                              scale=1.0 if terms.real else float(closes[0].iloc[-1] / closes[1].iloc[-1])).money)
+                continue
             price = mark * (1 - config.slippage_pct)
             if terms.real:
                 price = round_to_tick(price, terms.tick(day, price), "sell")

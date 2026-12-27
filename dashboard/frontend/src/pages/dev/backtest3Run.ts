@@ -1,12 +1,13 @@
 // A whole run of the backtest, made from invented prices: for the gallery (/__ui/backtest), its tests and its pictures. Too large to
 // keep as a file (ten years are half a megabyte), so it is made where it is needed, the same for the same seed.
 //
-// The method is a crossing of two averages, filled at the next open with slippage, whole lots, dated fees, dividends, a bonus
+// The method is a crossing of two averages, filled at the next open with slippage (or with the costs that know the size of an order:
+// a plain version of broker/trade_costs.py, without the price limit), whole lots, dated fees, dividends, a bonus
 // issue and the holding-period tax. Every figure of the result comes from that one simulation, so what the contract promises holds:
 // the trades add up to the final value, the lines start at the capital, the statistics are those of the lines. It is a stand-in for
 // the engine in pictures and tests of the pages, never a source of results.
 import type {
-  CoreRow, Costs, LogLine, RunEvent, RunResult3, RunSnapshot3, Series, Setting, Status, Trade, Trust,
+  CoreRow, CostModel, Costs, LogLine, RunEvent, RunResult3, RunSnapshot3, Series, Setting, Status, Trade, Trust,
 } from '../../features/backtest/contract.ts'
 import type { Unfilled } from '../../features/backtest/types.ts'
 
@@ -21,6 +22,8 @@ export interface RunOptions {
   /** Adds an RSI in a pane of its own. */
   rsi?: boolean
   runId?: string
+  costModel?: CostModel
+  costTimes?: number
 }
 
 const LAST_DAY = '2026-12-24'
@@ -165,8 +168,15 @@ interface Ledger {
   unfilled: Unfilled[]
   logs: LogLine[]
   received: Map<number, { held: number; cash: number; added: number }>
-  costs: { commission: number; stamp: number; other: number; tax: number; slippage: number; dividends: number }
+  /** `slippage` holds `spread` and `impact` too. */
+  costs: { commission: number; stamp: number; other: number; tax: number; slippage: number; spread: number; impact: number; dividends: number }
+  /** The largest order as a share of what is usually traded in a day. */
+  largest: number
 }
+
+interface Charge { model: CostModel; times: number }
+/** Per side, with the model 'fixed'. */
+const SLIPPAGE = 0.0005
 
 const stampRate = (day: string) => (day < '2023-08-28' ? 0.001 : 0.0005)
 const transferRate = (day: string) => (day < '2022-04-29' ? 0.00002 : 0.00001)
@@ -187,7 +197,7 @@ const monthsLater = (day: string, months: number) => {
 type OpenTrade = Trade & { from: number; growthAtBuy: number; perShare: { quantity: number; cash: number } }
 
 /** The account of the method (`wants`), or of the holder who buys at the first open and never sells. */
-function account(data: Market, capital: number, slippage: number, hold = false): Ledger {
+function account(data: Market, capital: number, { model, times }: Charge, hold = false): Ledger {
   const { dates, bars, actions, growth, window } = data
   const base = window - 1
   let cash = capital
@@ -195,12 +205,30 @@ function account(data: Market, capital: number, slippage: number, hold = false):
   let open: OpenTrade | null = null
   const out: Ledger = {
     equity: [], final: 0, position: [], trades: [], unfilled: [], logs: [], received: new Map(),
-    costs: { commission: 0, stamp: 0, other: 0, tax: 0, slippage: 0, dividends: 0 },
+    costs: { commission: 0, stamp: 0, other: 0, tax: 0, slippage: 0, spread: 0, impact: 0, dividends: 0 }, largest: 0,
+  }
+  const slippage = model === 'fixed' ? SLIPPAGE * times : 0
+  /** 点差 and 冲击 of an order, from the 20 traded days before it. */
+  const extra = (quantity: number, price: number, index: number): { spread: number; impact: number; share: number } => {
+    if (model !== 'size') return { spread: 0, impact: 0, share: 0 }
+    const seen: number[] = []
+    for (let at = index - 1; at >= 0 && seen.length < 21; at -= 1) if (bars[at]) seen.push(at)
+    const moves = seen.slice(0, -1).map((at, place) => (bars[at]!.close * growth[at]) / (bars[seen[place + 1]]!.close * growth[seen[place + 1]]) - 1)
+    const usual = median(seen.slice(0, 20).map((at) => bars[at]!.close * bars[at]!.volume))
+    const share = (quantity * price) / usual
+    const [half, push] = [Math.max(0.01 / price / 2, 0.0001), Math.sqrt(mean(moves.map((move) => move ** 2))) * Math.sqrt(share)].map((rate) => ratio6(rate * times))
+    const spread = cents(quantity * price * half)
+    return { spread, impact: cents(cents(quantity * price * (half + push)) - spread), share }
   }
   let running = 0
   let mark = bars[base]?.close ?? 0
   let order: { side: 'buy' | 'sell'; signal: string } | null = null
-  const book = (fees: ReturnType<typeof feesOf>, slip: number) => {
+  const book = (fees: ReturnType<typeof feesOf>, slip: number, paid?: ReturnType<typeof extra>) => {
+    if (paid) {
+      out.costs.spread += paid.spread
+      out.costs.impact += paid.impact
+      out.largest = Math.max(out.largest, paid.share)
+    }
     out.costs.commission += fees.commission
     out.costs.stamp += fees.stamp
     out.costs.other += fees.other
@@ -253,36 +281,41 @@ function account(data: Market, capital: number, slippage: number, hold = false):
         const fill = cents(Math.min(bar.high, Math.max(bar.low, tick)))
         if (side === 'buy') {
           let quantity = Math.floor(cash / fill / LOT) * LOT
-          while (quantity > 0 && cents(quantity * fill) + feesOf(quantity * fill, day, 'buy').total > cash) quantity -= LOT
+          const paidFor = (count: number) => { const { spread, impact } = extra(count, fill, index); return cents(count * fill) + feesOf(count * fill, day, 'buy').total + spread + impact }
+          while (quantity > 0 && paidFor(quantity) > cash) quantity -= LOT
           if (quantity > 0) {
             const value = cents(quantity * fill)
             const fees = feesOf(value, day, 'buy')
-            const slip = cents(Math.abs(fill - bar.open) * quantity)
-            cash = cents(cash - value - fees.total)
+            const paid = extra(quantity, fill, index)
+            const more = cents(paid.spread + paid.impact)
+            const slip = cents(Math.abs(fill - bar.open) * quantity + more)
+            cash = cents(cash - value - fees.total - more)
             held = quantity
-            book(fees, slip)
+            book(fees, slip, paid)
             open = {
               no: out.trades.length + 1, signal_date: signal, buy_date: day, buy_price: fill, buy_quantity: quantity, sell_date: null, sell_price: fill,
-              sell_quantity: quantity, open: true, fills: 1, days: 0, cost: cents(value + fees.total), pnl: 0, return: 0, dividends: 0, dividend_tax: 0,
-              fees: fees.total, slippage: slip, mae: 0, mfe: 0, ambiguous: false, exit_reason: 'end_mark', exit_reason_zh: '还拿着', running_total: null,
+              sell_quantity: quantity, open: true, fills: 1, days: 0, cost: cents(value + fees.total + more), pnl: 0, return: 0, dividends: 0, dividend_tax: 0,
+              fees: fees.total, slippage: slip, ...(model === 'size' && { spread_cost: paid.spread, impact_cost: paid.impact }), mae: 0, mfe: 0, ambiguous: false, exit_reason: 'end_mark', exit_reason_zh: '还拿着', running_total: null,
               from: index, growthAtBuy: growth[index], perShare: { quantity, cash: 0 },
             }
           }
         } else if (open) {
           const value = cents(held * fill)
           const fees = feesOf(value, day, 'sell')
-          const slip = cents(Math.abs(fill - bar.open) * held)
+          const paid = extra(held, fill, index)
+          const more = cents(paid.spread + paid.impact)
+          const slip = cents(Math.abs(fill - bar.open) * held + more)
           const tax = taxOf(open, day)
-          cash = cents(cash + value - fees.total - tax)
-          book(fees, slip)
+          cash = cents(cash + value - fees.total - more - tax)
+          book(fees, slip, paid)
           out.costs.tax += tax
           reach(open, index, bar, bar.open)
-          const pnl = cents(value - fees.total + open.dividends - tax - open.cost)
+          const pnl = cents(value - fees.total - more + open.dividends - tax - open.cost)
           running = cents(running + pnl)
           Object.assign(open, {
             sell_date: day, sell_price: fill, sell_quantity: held, open: false, fills: 2, days: index - open.from, pnl, return: ratio6(pnl / open.cost),
             dividend_tax: tax, fees: cents(open.fees + fees.total), slippage: cents(open.slippage + slip), exit_reason: 'signal', exit_reason_zh: '信号',
-            running_total: running,
+            running_total: running, ...(model === 'size' && { spread_cost: cents(open.spread_cost! + paid.spread), impact_cost: cents(open.impact_cost! + paid.impact) }),
           })
           out.trades.push(finish(open))
           open = null
@@ -334,11 +367,11 @@ function account(data: Market, capital: number, slippage: number, hold = false):
   return out
 }
 
-const PART_NAMES = { commission: '佣金', stamp_duty: '印花税', other_fees: '过户费等', slippage: '滑点（估计）', dividend_tax: '股息税' }
+const PART_NAMES = { commission: '佣金', stamp_duty: '印花税', other_fees: '过户费等', slippage: '滑点（估计）', spread: '点差（估计）', impact: '冲击（估计）', dividend_tax: '股息税' }
 
 /** What a cost is made of, largest first, and the same in one sentence. */
-function partsOf(amounts: Record<keyof typeof PART_NAMES, number>): Pick<Costs, 'parts' | 'text'> {
-  const parts = (Object.keys(PART_NAMES) as (keyof typeof PART_NAMES)[]).map((key) => ({ key, label: PART_NAMES[key], amount: cents(amounts[key]) }))
+function partsOf(amounts: Partial<Record<keyof typeof PART_NAMES, number>>): Pick<Costs, 'parts' | 'text'> {
+  const parts = (Object.keys(PART_NAMES) as (keyof typeof PART_NAMES)[]).map((key) => ({ key, label: PART_NAMES[key], amount: cents(amounts[key] ?? 0) }))
     .filter(({ amount }) => amount > 0).sort((a, b) => b.amount - a.amount)
   return { parts, text: parts.length ? `${parts.map(({ label, amount }) => `${label} ¥${amount.toLocaleString('en-US')}`).join('，')}。` : '没有买卖，没有成本。' }
 }
@@ -435,16 +468,27 @@ export function trustOf(core: RunResult3['core'], facts: { days: number; events:
   }
 }
 
+/** From which capital on the method only equals holding, as the service works it out (trade_costs.py, `largest`) and says it. */
+function sizeText(capital: number, free: number, usual: number, goal: number, { spread, impact }: Ledger['costs']): string | null {
+  const [aim, high, low] = [goal, free, usual].map((value) => Math.log(1 + value))
+  if (high <= aim) return '不算点差和冲击，它也没有跑赢一直持有。'
+  if (high <= low || impact <= 0) return null
+  const pushed = ((high - low) * impact) / (spread + impact)
+  const left = high - aim - (high - low - pushed)
+  return left > 0 ? `按这段时间估算，本金到 ${MONEY(Number((capital * (left / pushed) ** 2).toPrecision(2)))} 左右，比一直持有多赚的部分就被成本吃光了。只能看个大概。` : '不算点差和冲击，它也没有跑赢一直持有。'
+}
+
 const MONEY = (value: number) => `¥${value.toLocaleString('en-US')}`
 
 /** One complete, consistent result; about 70 ms for ten years. */
 export function makeRun(options: RunOptions): RunResult3 {
-  const { years, seed = 7, capital = 500_000, fast = 10, slow = 30, drift = 0.03, rsi = false, runId = `demo${years}y${seed}` } = options
+  const { years, seed = 7, capital = 500_000, fast = 10, slow = 30, drift = 0.03, rsi = false, runId = `demo${years}y${seed}`, costModel: model = 'fixed', costTimes = 1 } = options
+  const charge: Charge = { model, times: costTimes }
   const data = market({ years, seed, fast, slow, drift })
   const { dates, bars, actions, growth, shares, window } = data
   const base = window - 1
-  const method = account(data, capital, 0.0005)
-  const holder = account(data, capital, 0.0005, true)
+  const method = account(data, capital, charge)
+  const holder = account(data, capital, charge, true)
   const lined = dates.slice(base)
   const days = lined.length - 1
 
@@ -560,13 +604,18 @@ export function makeRun(options: RunOptions): RunResult3 {
 
   const total = sum([commission, stamp, other, tax, slippage])
   const gross = final - capital + total
-  const bySlippage = ([0, 1, 2, 3] as const).map((times) => {
-    return { times, total_return: ratio6(account(data, capital, 0.0005 * times).final / capital - 1) }
+  const bySlippage = model === 'none' ? null : (model === 'size' ? [0, 0.5, 1, 2] : [0, 1, 2, 3]).map((times) => {
+    return { times, total_return: ratio6(account(data, capital, { model, times }).final / capital - 1) }
   })
+  const goal = core.hold!.total_return ?? 0
   const costs: Costs = {
     commission: cents(commission), stamp_duty: cents(stamp), other_fees: cents(other), dividend_tax: cents(tax), slippage: cents(slippage), total,
     dividends: cents(dividends), interest: 0, share_of_gross: gross > 0 ? ratio6(total / gross) : null, by_slippage: bySlippage, break_even_slippage: null,
-    ...partsOf({ commission, stamp_duty: stamp, other_fees: other, slippage, dividend_tax: tax }),
+    ...partsOf({ commission, stamp_duty: stamp, other_fees: other, dividend_tax: tax, ...(model === 'size' ? { spread: method.costs.spread, impact: method.costs.impact } : { slippage }) }),
+    ...(model === 'size' && {
+      break_even_text: sizeText(capital, bySlippage![0].total_return, core.strategy.total_return!, goal, method.costs),
+      notes: method.largest > 0.01 ? [`最大的一笔占平时一天成交额的 ${(method.largest * 100).toFixed(1)}%。超过 1% 的单子，真实成交可能差得多，最好分几天买卖。`] : [],
+    }),
   }
   const settings: Setting[] = [
     { key: 'fast', label: '快线', value: fast, text: `${fast} 日`, default: fast === 10, group: 'strategy' },
@@ -577,7 +626,8 @@ export function makeRun(options: RunOptions): RunResult3 {
     { key: 'cash_rate', label: '闲置现金利息', value: 0, text: '不计息', default: true, group: 'account' },
     { key: 'commission_buy', label: '买入佣金', value: 0.00025, text: '0.025%，每笔最低 ¥5', default: true, group: 'cost' },
     { key: 'commission_sell', label: '卖出佣金', value: 0.00025, text: '0.025%，每笔最低 ¥5', default: true, group: 'cost' },
-    { key: 'slippage_pct', label: '滑点', value: 0.0005, text: '每边 0.05%', default: true, group: 'cost' },
+    model === 'fixed' ? { key: 'slippage_pct', label: '滑点', value: SLIPPAGE, text: '每边 0.05%', default: true, group: 'cost' }
+      : { key: 'cost_model', label: '买卖的代价', value: model, text: model === 'size' ? `按单子大小估（往高里估的）${costTimes === 1 ? '' : costTimes === 2 ? '，两倍' : costTimes === 0.5 ? '，一半' : `，${costTimes} 倍`}` : '不计', default: model === 'size' && costTimes === 1, group: 'cost' },
     { key: 'dividend_tax', label: '股息税', value: 'rule', text: '按持有时间', default: true, group: 'cost' },
     { key: 'adjust', label: '价格', value: 'real', text: '真实价格', default: true, group: 'price' },
   ]
@@ -591,7 +641,7 @@ export function makeRun(options: RunOptions): RunResult3 {
       period: { preset: `${years}y`, first_date: lined[1], last_date: lined[days] },
     },
     headline_zh: '', caveats: [], metrics: {}, round_trips: [], fills: [], unfilled: method.unfilled,
-    manifest: { engine_version: '3.0.0', spec: { ticker: 'SHA:600519', strategy: { kind: 'strategy', id: 'sma_cross', params: { fast, slow } }, period: { preset: `${years}y` }, capital } },
+    manifest: { engine_version: model === 'fixed' ? '3.0.0' : '3.1.0', spec: { ticker: 'SHA:600519', strategy: { kind: 'strategy', id: 'sma_cross', params: { fast, slow } }, period: { preset: `${years}y` }, capital, ...(model !== 'fixed' && { cost_model: model, cost_times: costTimes }) } },
     settings, trust, core, series, events, trades: method.trades,
     trade_stats: {
       average: returns.length ? ratio6(mean(returns)) : null, median: returns.length ? ratio6(median(returns)) : null,

@@ -151,9 +151,10 @@ def _listed(dates: Sequence[str]) -> str:
     return msg("{days} 等 {count} 天", days=shown, count=len(dates)) if len(dates) > 5 else shown
 
 
-def _refused(name: str, coverage, index_market: str, symbol: Symbol, days: Sequence[str], gaps, contradicted) -> Optional[str]:
+def _refused(name: str, coverage, index_market: str, abroad: bool, days: Sequence[str], gaps, contradicted) -> Optional[str]:
     """Why the bars of an index are no comparison: they must be as trustworthy as those of the run. A splice of two downloads (a false jump
-    at the seam) or provisional bars dropped inside the run is none, nor is a session of the run without a bar."""
+    at the seam) or provisional bars dropped inside the run is none, nor is a session of the run without a bar. ``abroad``: the days of the
+    run are not simply those of the index's exchange."""
     if coverage.unverified or coverage.splice_seams:
         seams = list(coverage.splice_seams or coverage.unverified)
         return msg("{name} 的行情在 {days} 处由本地缓存里两次下载拼接而成，无法核对复权锚点，拼接处可能有假的涨跌；"
@@ -164,7 +165,7 @@ def _refused(name: str, coverage, index_market: str, symbol: Symbol, days: Seque
                    "这些天没有指数的最终行情，没有和指数比较。指数一栏显示为不可用，不是 0。", name=name, days=_listed(dropped))
     if gaps:
         unknown = sorted({pd.Timestamp(day).year for day in gaps
-                          if index_market != symbol.market and index_market_closed(day, index_market) is None})
+                          if abroad and index_market_closed(day, index_market) is None})
         why = msg("（这些是回测期间的交易日；{years} 年没有{name}所在市场的休市表，无法确认这些天休市）",
                   years=msg("、").join(map(str, unknown)), name=name) if unknown \
             else msg("（这些是回测期间的交易日，不是{name}所在市场的休市日）", name=name)
@@ -178,7 +179,7 @@ def _refused(name: str, coverage, index_market: str, symbol: Symbol, days: Seque
 
 
 
-def _read(repository, ticker: str, series: str, symbol: Symbol, days: Sequence[str], capital: float, rate: Callable[[str], float]) -> IndexLine:
+def _read(repository, ticker: str, series: str, symbol: Symbol, days: Sequence[str], capital: float, rate: Callable[[str], float], foreign: bool) -> IndexLine:
     """The line of one series; BarsUnavailableError or ValueError when it cannot be loaded."""
     name, dividends = INDEX_NAMES.get(ticker, ticker), series != ticker or ticker.split(":", 1)[-1] in BENCHMARK_SERIES
     since = (pd.Timestamp(days[0]) - pd.Timedelta(days=15)).strftime("%Y-%m-%d")
@@ -186,12 +187,13 @@ def _read(repository, ticker: str, series: str, symbol: Symbol, days: Sequence[s
     closes = bars["close"].astype(float)
     closes.index = pd.DatetimeIndex(closes.index).normalize()
     market = resolve(series).market
+    abroad = foreign or market != symbol.market
     closes = closes[~closes.index.duplicated(keep="last")].dropna()
     known = [day.strftime("%Y-%m-%d") for day in closes.index]
-    gaps, closed, contradicted = index_session_gaps(days, known, same_calendar=market == symbol.market, index_market=market)
+    gaps, closed, contradicted = index_session_gaps(days, known, same_calendar=not abroad, index_market=market)
     line = IndexLine(ticker=ticker, name=name, label=index_label(ticker, dividends), series=series, closed=closed, coverage=coverage.to_dict(),
                      source=coverage.source, offline=coverage.offline, dividends=dividends,
-                     reason=_refused(name, coverage, market, symbol, days, gaps, contradicted))
+                     reason=_refused(name, coverage, market, abroad, days, gaps, contradicted))
     if line.reason is None:
         line.curve = measures.index_curve(days, known, closes.tolist(), capital, rate)
     return line
@@ -204,8 +206,10 @@ class IndexReader:
         self._failed: Dict[str, float] = {}
 
     def line(self, repository, ticker: str, symbol: Symbol, days: Sequence[str], capital: float, rate: Callable[[str], float],
-             series: Optional[str] = None) -> IndexLine:
-        """``series``: the one to read (a rerun reads what the saved run read); None: with dividends first, then the price index."""
+             series: Optional[str] = None, foreign: bool = False) -> IndexLine:
+        """``series``: the one to read (a rerun reads what the saved run read); None: with dividends first, then the price index.
+        ``foreign``: treat it as the index of another market, also when it is the one of ``symbol``: a list of stocks in several markets has days on
+        which only one of them was open."""
         name = INDEX_NAMES.get(ticker, ticker)
         first: Optional[IndexLine] = None
         for wanted in dict.fromkeys([series] if series else [TOTAL_RETURN.get(ticker, ticker), ticker]):
@@ -213,7 +217,7 @@ class IndexReader:
             if twin and time.monotonic() < self._failed.get(wanted, 0.0):
                 continue
             try:
-                line = _read(repository, ticker, wanted, symbol, days, capital, rate)
+                line = _read(repository, ticker, wanted, symbol, days, capital, rate, foreign)
             except (BarsUnavailableError, ValueError) as error:
                 logger.info("[Backtest] index %s unavailable (%s)", wanted, type(error).__name__)
                 if twin:

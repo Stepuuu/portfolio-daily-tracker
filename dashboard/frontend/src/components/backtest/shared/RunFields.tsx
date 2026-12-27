@@ -7,8 +7,9 @@ import { TickerInput } from '@/components/inputs/TickerInput'
 import { useSelectOnFocus } from '@/components/inputs/useSelectOnFocus'
 import { fmtMoney } from '@/lib/format'
 import { inferredResults, usableResult } from '@/lib/instrument'
-import type { LibraryItem, Param } from '@/features/backtest/contract'
-import { PERIODS3, PRICE_WORDS, methodRef, paramHint3, paramText, sameStock, usualText, withStock, type FieldErrors3, type Form3, type Period3 } from '@/features/backtest/form3'
+import type { CostModel, LibraryItem, Param } from '@/features/backtest/contract'
+import { COST_TIMES, COST_WORDS, PERIODS3, PRICE_WORDS, methodRef, paramHint3, paramText, sameStock, timesWord, usualText, withStock, type FieldErrors3, type Form3, type Period3 } from '@/features/backtest/form3'
+import { SIZE_SAYS } from '@/features/backtest/words3'
 import { t, tc } from '@/lib/i18n'
 import type { RunControl } from './useRunControl'
 
@@ -199,9 +200,16 @@ export function AccountFields({ form, set, errors, usual: settings }: Fields) {
         {number('commissionBuy', t('买入佣金'), 'commission_buy', '%')}
         {number('commissionSell', t('卖出佣金'), 'commission_sell', '%')}
         {number('minCommission', t('每笔最低佣金'), 'min_commission')}
-        {number('slippage', t('滑点'), 'slippage_pct', '%')}
-        {number('lotSize', t('每手股数'), 'lot_size', t('股'))}
         <p className="self-end text-table text-fg-3">{t('印花税和过户费按成交那天的规定自动算。')}</p>
+        {select('costModel', t('买卖的代价'), (['size', 'fixed', 'none'] as CostModel[]).map((value) => ({ value, label: COST_WORDS[value] })))}
+        {form.costModel === 'size' && (
+          <Field label={t('估多少')}>
+            <SegmentedControl value={form.costTimes} onChange={(costTimes) => set({ costTimes })} options={COST_TIMES.some(({ value }) => value === form.costTimes) ? COST_TIMES : [...COST_TIMES, { value: form.costTimes, label: timesWord(form.costTimes) }]} />
+          </Field>
+        )}
+        {form.costModel === 'fixed' && number('slippage', t('滑点'), 'slippage_pct', '%')}
+        {form.costModel === 'size' && <p className="text-table text-fg-3 sm:col-span-2">{SIZE_SAYS}</p>}
+        {number('lotSize', t('每手股数'), 'lot_size', t('股'))}
       </Group>
       <Group title={t('分红和利息')}>
         {select('dividendTax', t('股息税'), [

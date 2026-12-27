@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, cx, focusRing } from '@/components/ui'
+import { OneOrSeveral } from '@/components/backtest/portfolio/OneOrSeveral'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useDraft } from '@/features/backtest/draft'
 import { sameStock, withStock } from '@/features/backtest/form3'
@@ -71,6 +72,7 @@ export function Start({ control, waiting }: {
   )
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <OneOrSeveral value="one" />
       <Started />
       {demo && <p className="text-table text-fg-3">{t('演示：行情是程序编的，只能选演示持仓里的股票，结果不保存。')}</p>}
       <StockStrip holdings={holdings.usable} seen={seen} chosen={ticker} onPick={pick} />

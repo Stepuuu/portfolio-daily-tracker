@@ -39,6 +39,8 @@ FILL_COLUMNS = ("date", "symbol", "direction", "quantity", "price", "commission"
 #: The trades of the page (analyzer.trades). A split between the purchase and the sale changes the number of shares, so both stand here.
 TRIP_COLUMNS = ("no", "signal_date", "buy_date", "buy_price", "buy_quantity", "sell_date", "sell_price", "sell_quantity", "open", "fills", "days",
                 "cost", "pnl", "return", "dividends", "dividend_tax", "fees", "slippage", "mae", "mfe", "exit_reason", "exit_reason_zh")
+#: Of the cost model "size", beside the others where the run has them; ``slippage`` is their sum there.
+SIZE_COLUMNS = ("spread_cost", "impact_cost")
 UNFILLED_COLUMNS = ("signal_date", "symbol", "direction", "order_type", "quantity", "reason", "reason_zh",
                     "outcome")
 EQUITY_COLUMNS = ("date", "total_value", "cash", "market_value", "net_value", "drawdown",
@@ -109,6 +111,7 @@ def manifest_rows(result: Dict[str, Any]) -> List[Row]:
         ["commission_sell", fee("commission_sell")],
         ["min_commission", fee("min_commission")],
         ["slippage_pct", fee("slippage_pct")],
+        *([name, spec[name]] for name in ("cost_model", "cost_times") if spec.get(name) is not None),
         ["lot_size", fee("lot_size")],
         *([name, used[name]] for name in ("dividend_tax", "reinvest_dividends", "rights", "cash_rate") if name in used),
         ["benchmark", spec.get("benchmark")],
@@ -154,11 +157,15 @@ def part_table(result: Dict[str, Any], part: str) -> List[Row]:
     if part == "manifest":
         return [["key", "value"]] + [[_cell(key), _cell(value)] for key, value in manifest_rows(result)]
     if part == "round_trips":
-        return _table(result.get("trades") or [], TRIP_COLUMNS)
+        return _table(result.get("trades") or [], _with_size(TRIP_COLUMNS, result.get("trades")))
     if part == "equity":
         return _table(equity_rows(result), EQUITY_COLUMNS)
     columns = {"settings": SETTING_COLUMNS, "fills": FILL_COLUMNS, "unfilled": UNFILLED_COLUMNS, "events": EVENT_COLUMNS}[part]
-    return _table(result.get(part) or [], columns)
+    return _table(result.get(part) or [], _with_size(columns, result.get("fills")) if part == "fills" else columns)
+
+
+def _with_size(columns: Tuple[str, ...], rows: Optional[Sequence[Mapping[str, Any]]]) -> Tuple[str, ...]:
+    return columns + SIZE_COLUMNS if rows and SIZE_COLUMNS[0] in rows[0] else columns
 
 
 # ------------------------------------------------------------------ #
@@ -227,14 +234,17 @@ def _result(result: Mapping[str, Any]) -> List[Row]:
 def _trades(result: Mapping[str, Any]) -> List[Row]:
     trades = result.get("trades") or []
     names, parts = fees_by_trade(trades, result.get("fills") or [])
+    size = SIZE_COLUMNS if trades and SIZE_COLUMNS[0] in trades[0] else ()
+    slippage = [msg("点差"), msg("冲击"), msg("滑点")] if size else [msg("滑点（已在成交价里）")]
     rows: List[Row] = [[msg("第几笔"), msg("买入日"), msg("买入价"), msg("买入股数"), msg("卖出日"), msg("卖出价"), msg("卖出股数"), msg("还拿着"), msg("交易日数"), msg("成本"),
-                        msg("收益 %"), msg("盈亏"), msg("分红"), msg("股息税"), *_fee_heads(names), msg("费用合计"), msg("滑点（已在成交价里）"), msg("最差 %"), msg("最好 %"),
+                        msg("收益 %"), msg("盈亏"), msg("分红"), msg("股息税"), *_fee_heads(names), msg("费用合计"), *slippage, msg("最差 %"), msg("最好 %"),
                         msg("为什么卖")]]
     for trade, fees in zip(trades, parts):
         rows.append([trade.get("no"), trade.get("buy_date"), trade.get("buy_price"), trade.get("buy_quantity"), trade.get("sell_date"), trade.get("sell_price"),
                      trade.get("sell_quantity"), _yes(trade.get("open")), trade.get("days"), trade.get("cost"), _percent(trade.get("return")), trade.get("pnl"),
                      trade.get("dividends"), trade.get("dividend_tax"), *(round(fees.get(name, 0.0), 2) if fees else None for name in names), trade.get("fees"),
-                     trade.get("slippage"), _percent(trade.get("mae")), _percent(trade.get("mfe")), trade.get("exit_reason_zh")])
+                     *(trade.get(name) for name in size), trade.get("slippage"), _percent(trade.get("mae")), _percent(trade.get("mfe")),
+                     trade.get("exit_reason_zh")])
     return rows
 
 
@@ -245,13 +255,16 @@ BOUGHT_FOR = {"signal": msg("条件买入"), "reinvest": msg("分红再买入")}
 def _fills(result: Mapping[str, Any]) -> List[Row]:
     fills = result.get("fills") or []
     names = [name for name in ("commission", *FEE_NAMES) if any((fill.get("fees") or {}).get(name) for fill in fills)]
-    rows: List[Row] = [[msg("日期"), msg("买卖"), msg("股数"), msg("成交价"), msg("成交额"), *_fee_heads(names), msg("费用合计"), msg("说明")]]
+    size = SIZE_COLUMNS if fills and SIZE_COLUMNS[0] in fills[0] else ()
+    rows: List[Row] = [[msg("日期"), msg("买卖"), msg("股数"), msg("成交价"), msg("成交额"), *_fee_heads(names), msg("费用合计"),
+                        *([msg("点差"), msg("冲击")] if size else []), msg("说明")]]
     for fill in fills:
         fees, amount = fill.get("fees") or {}, (fill.get("quantity") or 0) * (fill.get("price") or 0)
         ended = bool(fill.get("end_mark"))
         why = msg("期末按收盘价算，没有真的卖出") if ended else fill.get("reason_zh") or BOUGHT_FOR.get(fill.get("reason"), fill.get("reason"))
         rows.append([fill.get("date"), msg("期末估值") if ended else SIDES.get(fill.get("direction"), fill.get("direction")), fill.get("quantity"), fill.get("price"),
-                     round(amount, 2), *(round(fees.get(name, 0.0), 2) for name in names), round(sum(fees.values()), 2) if fees else fill.get("commission"), why])
+                     round(amount, 2), *(round(fees.get(name, 0.0), 2) for name in names), round(sum(fees.values()), 2) if fees else fill.get("commission"),
+                     *(fill.get(name) for name in size), why])
     return rows
 
 
