@@ -1,0 +1,8 @@
+{
+"about": "Shares of another company that a company listed in Hong Kong gave to all its holders, from the notices of the companies. Values are Hong Kong dollars per old share. It is far from complete.",
+"read": "2026-12-26",
+"rows": [
+{"ticker":"02378","ex_date":"2019-10-17","child":"M&G","child_ticker":"MNG (London)","new":"1","old":"1","price":22.23,"price_basis":"closing price of 2019-10-21, the day of the demerger, London: 2.18 pounds (the company's sheet, which puts Prudential at 13.66 pounds and so M&G at 13.7626 % of both), at 10.198 Hong Kong dollars (reference rates of the European Central Bank of that day)","value":22.23,"part":0.137626,"basis":"notice","source":"https://www.prudentialplc.com/~/media/Files/P/Prudential-V3/content-pdf/demerger-of-mandgplc-base-cost-apportionment-uk-shareholders.pdf"},
+{"ticker":"02378","ex_date":"2021-09-01","child":"Jackson Financial","child_ticker":"JXN","new":"1","old":"40","price":210.59,"price_basis":"27.07 dollars, the middle of the high and the low of 2021-09-13, the day of the demerger, when issued, New York (the company's sheet), at 7.7794 Hong Kong dollars (reference rates of the European Central Bank of that day)","value":5.2647,"basis":"notice","source":"https://www.prudentialplc.com/content/dam/prudential-plc/investor/Shareholder-centre/shareholder-information-and-corporate-actions/corporate-actions-governance/historical-information/demerger-of-jackson/demerger-of-jackson-guidance-on-market-value-for-tax-purposes-uk.pdf"}
+]
+}

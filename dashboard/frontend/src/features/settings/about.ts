@@ -25,6 +25,11 @@ export const ABOUT_TIPS: string[] = [
   t('助手的回答只供参考，不构成投资建议。'),
 ]
 
+/** Work of others that asks to be named where it is used (NOTICE in the repository). */
+export const CREDITS: { label: string; href: string; description: string }[] = [
+  { label: 'TradingView Lightweight Charts\u2122', href: 'https://www.tradingview.com/', description: t('回测页面的走势图用它绘制（Copyright (c) 2026 TradingView, Inc.，Apache License 2.0）') },
+]
+
 /** A document that exists in both languages opens in that of the page. */
 const inLanguage = (chinese: string, english: string): string => `${REPO}/${language() === 'en' ? english : chinese}`
 

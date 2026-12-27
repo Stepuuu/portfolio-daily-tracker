@@ -95,8 +95,8 @@ def test_a_morning_csv_does_not_import_todays_row_as_final(env, monkeypatch):
     body = response.json()
     assert body["rows_imported"] == len(january(11.0)) - 1
     assert body["provisional_dates"] == ["2024-01-31"]
-    assert [(s, e) for s, e, _ in store.get_coverage("600000", "")] == [("2024-01-02", "2024-01-30")]
-    assert store.load_daily("600000", "2024-01-01", "2024-12-31", "")["close"].tolist()[-1] == 10.0
+    assert [(s, e) for s, e, _ in store.get_coverage("SHA:600000", "")] == [("2024-01-02", "2024-01-30")]
+    assert store.load_daily("SHA:600000", "2024-01-01", "2024-12-31", "")["close"].tolist()[-1] == 10.0
 
     # After the close (the real clock is long past it): Jan 31 is not in the cache as
     # final; the download fails offline, so the run says it used Jan 2-30 only.
@@ -113,7 +113,7 @@ def test_a_csv_uploaded_after_the_close_keeps_todays_row(env, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["rows_imported"] == len(january(15.0))
     assert response.json()["provisional_dates"] == []
-    assert [(s, e) for s, e, _ in store.get_coverage("600000", "")] == [("2024-01-02", "2024-01-31")]
+    assert [(s, e) for s, e, _ in store.get_coverage("SHA:600000", "")] == [("2024-01-02", "2024-01-31")]
 
 
 def datetime_at(text):

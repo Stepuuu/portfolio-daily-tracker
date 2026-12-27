@@ -171,10 +171,23 @@ def test_loader_source_maps_hk_and_us_to_the_symbols_the_loader_routes():
     source = loader_source(loader)
     hk = run(source.get_daily('HKG:700', 10))
     assert loader.calls[-1][0] == '0700.HK' and hk.adjust == 'qfq' and hk.currency == 'HKD'
-    assert hk.provider == 'akshare.stock_hk_hist' and hk.market == 'HK'
+    assert hk.provider == 'akshare.stock_hk_hist' and hk.market == 'HK'        # the frame names nobody: the routing table does
     us = run(source.get_daily('NASDAQ:AAPL', 10))
     assert loader.calls[-1][0] == 'AAPL' and us.currency == 'USD'
-    assert us.provider == 'yfinance' and us.adjust == 'yahoo_auto_adjust'
+    assert us.provider == 'yfinance' and us.adjust == 'qfq'        # was 'yahoo_auto_adjust': the loader works it out for every market
+
+
+def test_traded_prices_stand_in_when_the_dividends_do_not_come():
+    from backtesting.contracts import ActionsUnavailable
+
+    class WithoutDividends(FakeLoader):
+        def get_daily(self, symbol, start, end, adjust='qfq'):
+            if adjust:
+                raise ActionsUnavailable('没有取到分红')
+            return super().get_daily(symbol, start, end, adjust)
+
+    result = run(loader_source(WithoutDividends(frame_of(make_bars(40)))).get_daily('SHA:600519', 10))
+    assert result.adjust == 'none' and result.unadjusted and any('不复权' in note for note in result.notes)
 
 
 def test_loader_source_failures_become_bar_errors_without_internals():

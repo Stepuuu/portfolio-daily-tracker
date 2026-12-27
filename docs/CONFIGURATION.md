@@ -34,7 +34,7 @@ variable already set in the shell wins over the file.
 | `PORTFOLIO_DIR` | `engine/portfolio` (`/app/portfolio` in Docker) | the ledger, the desk store, snapshots and older holdings files |
 | `TRACKER_REPORTS_DIR` | `engine/reports` | the daily Markdown reports (`portfolio-YYYYMMDD.md`). Use an absolute path. Inside `PORTFOLIO_DIR` they are backed up with the data |
 | `TRACKER_CONFIG_FILE` | `config.json` in `dashboard/` (in Docker: `/app/data/config.json`, in the `dashboard-data` volume) | the model settings and keys that the wizard saves |
-| `TRACKER_BACKTEST_DIR` | `dashboard/data` | cached daily bars and the history of backtests |
+| `TRACKER_BACKTEST_DIR` | `dashboard/data` | for backtests: stored prices, records, and the versions of your strategies |
 | `TRACKER_LAB_DIR` | `dashboard/data/lab` | data of the research lab |
 | `TRACKER_DEMO_MODE` | off | `1`: fictional data, read-only. Set by `make tour` and `make demo` |
 | `TRACKER_LAB_ONLY` | off | `1`: research and settings only. Set by `make lab` |
@@ -89,7 +89,8 @@ The close snapshot uses the `proxy` setting in the portfolio's `config.json` for
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | off | `1`: allow uploading Python strategies. They run with all rights of the backend |
+| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | off | `1`: allow writing and running Python strategies in the backtester. Each runs in a process of its own that ends when it takes too long; this guards against accidents and is not a security boundary, so run only code you trust. Strategies made as rules need no switch |
+| `TRACKER_STRATEGY_DIR` | `dashboard/backtesting/strategies/custom` | where your own strategies are kept, one file each. `docker-compose.yml` sets `/app/data/strategies`: the default would be inside the image and lost when it is built again |
 | `TRACKER_LAB_PLUGINS` | none | research plugins to load ([RESEARCH_EXTENSIONS.md](RESEARCH_EXTENSIONS.md)) |
 | `TRACKER_LAB_URL` | `http://127.0.0.1:8000` | the backend used by `scripts/research.py` |
 | `TRACKER_URL` | `http://127.0.0.1:8000` | the backend used by the MCP bridge of the research lab |

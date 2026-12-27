@@ -231,4 +231,6 @@ export default {
   '推送和卡片': 'messages and cards',
   '安全说明': 'Security',
   '密钥、访问和数据': 'keys, access and data',
+  '用到的开源作品': 'Open source works used',
+  '回测页面的走势图用它绘制（Copyright (c) 2026 TradingView, Inc.，Apache License 2.0）': 'Draws the charts of the backtest pages (Copyright (c) 2026 TradingView, Inc., Apache License 2.0)',
 } as Record<string, string>

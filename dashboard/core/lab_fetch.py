@@ -35,10 +35,7 @@ def main():
     records = []
     try:
         for symbol in request["symbols"]:
-            normalized = provider_symbol(symbol)
-            if request["adjustment"] == "hfq" and (not normalized[0].isdigit() or normalized.endswith(".HK")):
-                raise ValueError("The market provider does not supply backward-adjusted prices for this symbol")
-            frame = loader.get_daily(normalized, request["start"], request["end"],
+            frame = loader.get_daily(provider_symbol(symbol), request["start"], request["end"],
                                      adjust="" if request["adjustment"] == "none" else request["adjustment"])
             for day, row in frame.iterrows():
                 records.append({"symbol": symbol, "date": day.strftime("%Y-%m-%d"),

@@ -5,7 +5,7 @@ import pytest
 
 from backtesting.data.symbols import (
     ETF, INDEX, STOCK,
-    PROVIDER_A_INDEX, PROVIDER_A_STOCK, PROVIDER_ETF, PROVIDER_HK, PROVIDER_YAHOO,
+    PROVIDER_A_INDEX, PROVIDER_A_STOCK, PROVIDER_ETF, PROVIDER_HK, PROVIDER_TENCENT, PROVIDER_YAHOO,
     Symbol, SymbolError, resolve,
 )
 
@@ -33,9 +33,9 @@ from backtesting.data.symbols import (
     ("IDX:000300", "IDX:000300", "CN", INDEX, PROVIDER_A_INDEX, "000300"),
     ("IDX:000001", "IDX:000001", "CN", INDEX, PROVIDER_A_INDEX, "000001"),
     ("idx:399001", "IDX:399001", "CN", INDEX, PROVIDER_A_INDEX, "399001"),
-    ("IDX:HSI", "IDX:HSI", "HK", INDEX, PROVIDER_YAHOO, "^HSI"),
-    ("IDX:SPX", "IDX:SPX", "US", INDEX, PROVIDER_YAHOO, "^GSPC"),
-    ("^GSPC", "IDX:SPX", "US", INDEX, PROVIDER_YAHOO, "^GSPC"),
+    ("IDX:HSI", "IDX:HSI", "HK", INDEX, PROVIDER_TENCENT, "hkHSI"),
+    ("IDX:SPX", "IDX:SPX", "US", INDEX, PROVIDER_TENCENT, "us.INX"),
+    ("^GSPC", "IDX:SPX", "US", INDEX, PROVIDER_TENCENT, "us.INX"),
     # Hong Kong: always the 5-digit exchange code
     ("0700.HK", "HKG:00700", "HK", STOCK, PROVIDER_HK, "00700"),
     ("700.HK", "HKG:00700", "HK", STOCK, PROVIDER_HK, "00700"),
@@ -43,6 +43,9 @@ from backtesting.data.symbols import (
     ("HKG:0700", "HKG:00700", "HK", STOCK, PROVIDER_HK, "00700"),
     ("00700", "HKG:00700", "HK", STOCK, PROVIDER_HK, "00700"),
     ("9988.HK", "HKG:09988", "HK", STOCK, PROVIDER_HK, "09988"),
+    ("700", "HKG:00700", "HK", STOCK, PROVIDER_HK, "00700"),              # 1 to 5 digits are no mainland code
+    ("5", "HKG:00005", "HK", STOCK, PROVIDER_HK, "00005"),
+    ("9988", "HKG:09988", "HK", STOCK, PROVIDER_HK, "09988"),
     # United States: one key whatever exchange prefix was typed
     ("AAPL", "US:AAPL", "US", STOCK, PROVIDER_YAHOO, "AAPL"),
     ("aapl", "US:AAPL", "US", STOCK, PROVIDER_YAHOO, "AAPL"),
@@ -78,21 +81,21 @@ def test_currency_follows_the_market():
 
 @pytest.mark.parametrize("text,hint", [
     ("", "代码"),
-    ("399001", "IDX:399001"),          # bare Shenzhen index code
-    ("SHA:000001", "IDX:000001"),      # Shanghai has no 000 stocks; that is the index
-    ("000001.SH", "IDX:000001"),
-    ("SHE:399006", "IDX:399006"),
+    ("399001", "是指数"),               # bare Shenzhen index code
+    ("SHA:000001", "直接写 000001"),    # Shanghai has no 000 stocks; that is the index
+    ("000001.SH", "上海的指数"),
+    ("SHE:399006", "是指数"),
     ("IDX:999999", "指数"),             # not a known index
-    ("XYZ:123", "前缀"),
+    ("XYZ:123", "没有认出 XYZ:123。写全代码，例如 00700、600519、AAPL。"),
     ("830799", "北交所"),
     ("920001", "北交所"),
     ("900901", "B 股"),
     ("ETF:600519", "ETF"),
     ("SHE:600519", "上交所"),           # a Shanghai code under the Shenzhen prefix
-    ("12345678", "无法识别"),
-    ("600519.HK", "无法识别"),
-    ("7", "无法识别"),
-    ("VOD.LSE", "暂不支持"),
+    ("12345678", "没有认出"),
+    ("600519.HK", "没有认出"),
+    ("0", "港股"),
+    ("VOD.LSE", "还不能回测"),
     ("HKG:0", "港股"),
 ])
 def test_unsupported_or_ambiguous_forms_raise_a_chinese_error(text, hint):
@@ -103,6 +106,14 @@ def test_unsupported_or_ambiguous_forms_raise_a_chinese_error(text, hint):
     assert re.search(r"[一-鿿]", message), message
     assert hint in message
     assert isinstance(excinfo.value, ValueError)
+
+
+def test_a_refusal_has_no_inner_forms():
+    for text in ("", "7x", "XYZ:123", "1234567", "399001", "SHE:600519", "ETF:600519", "830799", "腾讯", "x" * 300):
+        with pytest.raises(SymbolError) as excinfo:
+            resolve(text)
+        said = str(excinfo.value).replace(text, "") if text else str(excinfo.value)
+        assert not re.search(r"SHA:|SHE:|HKG:|ETF:|IDX:|NASDAQ:|\['\"]", said) and len(said) < 80, said
 
 
 def test_non_string_input_is_rejected():
@@ -139,3 +150,10 @@ def test_symbol_is_hashable_and_immutable():
     with pytest.raises(Exception):
         symbol.ticker = "x"
     assert isinstance(symbol, Symbol)
+
+
+def test_the_indices_abroad_have_the_symbols_of_their_quotes():
+    from backtesting.data.symbols import ABROAD
+    from core.market.instruments import INDICES, TENCENT_INDICES
+    assert set(ABROAD) == {code for code, (market, *_) in INDICES.items() if market != "CN"}
+    assert all(dict(asked)[PROVIDER_TENCENT] == TENCENT_INDICES[code] for code, asked in ABROAD.items())

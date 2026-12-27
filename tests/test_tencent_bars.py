@@ -23,16 +23,17 @@ def row(day, **other):
 
 
 class Server:
-    """Answers as Tencent does: the last ``count`` rows up to ``to``, whatever ``from`` says, and an error above its limit."""
+    """Answers as Tencent does: the last ``count`` rows up to ``to``, whatever ``from`` says, and an error above its limit.
+    ``asked`` has the requests to the first address, ``again`` those to the second one."""
 
     def __init__(self, rows, limit=2000, cap=None):
-        self.rows, self.limit, self.cap, self.asked = rows, limit, cap, []
+        self.rows, self.limit, self.cap, self.asked, self.again = rows, limit, cap, [], []
         self.transport = httpx.MockTransport(self.answer)
 
     def answer(self, request):
         symbol, period, first, last, count, _ = request.url.params['param'].split(',')
-        assert request.url.host == 'web.ifzq.gtimg.cn' and period == 'day'
-        self.asked.append((symbol, first, last, int(count)))
+        assert request.url.host in ('web.ifzq.gtimg.cn', 'proxy.finance.qq.com') and period == 'day'
+        (self.asked if request.url.host == 'web.ifzq.gtimg.cn' else self.again).append((symbol, first, last, int(count)))
         if int(count) > self.limit:
             return httpx.Response(200, json={'code': 0, 'msg': 'param error', 'data': []})
         found = [entry for entry in self.rows if entry[0] <= last][-min(int(count), self.cap or self.limit):]
@@ -122,3 +123,115 @@ def test_it_is_reached_directly_unless_the_proxy_is_asked_for(monkeypatch, varia
         monkeypatch.setenv('TRACKER_TENCENT_PROXY', variable)
     read(Server([row('2026-12-22')]))
     assert seen == [through]
+
+
+# -- stocks and funds, Hong Kong and the US -------------------------------------------------------------
+
+class Hosts:
+    """Both addresses of Tencent: ``answers[host]`` is a function of (symbol, last day, count, adjust) or a status."""
+
+    def __init__(self, first, second=None):
+        self.answers, self.asked = {'web.ifzq.gtimg.cn': first, 'proxy.finance.qq.com': second if second is not None else first}, []
+        self.transport = httpx.MockTransport(self.answer)
+
+    def answer(self, request):
+        symbol, _, _, last, count, adjust = request.url.params['param'].split(',')
+        self.asked.append((request.url.host, symbol, last, int(count or 0), adjust))
+        found = self.answers[request.url.host]
+        return httpx.Response(found) if isinstance(found, int) else httpx.Response(200, json={'code': 0, 'data': {symbol: found(symbol, last, int(count or 0), adjust)}})
+
+
+def stock(*days, key='day', name='某股票'):
+    return lambda symbol, last, count, adjust: {key: [entry for entry in days if not last or entry[0] <= last][-count:],
+                                                'qt': {symbol: ['1', name, symbol[2:]]}}
+
+
+def test_a_row_of_a_stock_has_its_event_and_its_units():
+    entry = row('2026-06-19', volume='300.50')
+    entry[6] = {'cqr': '2026-06-19', 'djr': '2026-06-18', 'FHcontent': '10派308.76元'}
+    server = Hosts(stock(row('2026-06-18'), entry))
+    found = tencent_bars.daily_rows('sh600519', '2026-06-18', '2026-06-19', lot=100, unit=10_000, transport=server.transport)
+    assert [bar.day for bar in found.rows] == ['2026-06-18', '2026-06-19'] and found.name == '某股票' and found.skipped == ()
+    assert found.rows[1].volume == 30_050 and found.rows[1].amount == 205_000 and found.rows[1].turnover == 0.44
+    assert found.rows[1].event['FHcontent'] == '10派308.76元' and found.rows[0].event == {}
+    assert found.whole is False, 'the first row lies on the first day asked for: there may be more before it'
+
+
+def test_a_listing_inside_the_range_is_known_because_both_addresses_have_nothing_before_it():
+    server = Hosts(stock(row('2026-06-18')))
+    found = tencent_bars.daily_rows('sh600519', '2020-01-01', '2026-06-19', transport=server.transport)
+    assert found.whole is True and [host for host, *_ in server.asked] == ['web.ifzq.gtimg.cn', 'web.ifzq.gtimg.cn', 'proxy.finance.qq.com']
+
+
+def test_one_wrong_empty_page_does_not_cut_years_off():
+    """The first address answers nothing for the older page; the second one has it."""
+    older, newer = row('2020-01-02'), row('2026-06-18')
+    first = lambda symbol, last, count, adjust: {'day': [newer] if last >= '2026-06-18' else [], 'qt': {}}        # noqa: E731
+    server = Hosts(first, stock(older, newer))
+    found = tencent_bars.daily_rows('sh600519', '2020-01-02', '2026-06-19', transport=server.transport)
+    assert [bar.day for bar in found.rows] == ['2020-01-02', '2026-06-18']
+
+
+def test_the_second_address_answers_when_the_first_refuses():
+    server = Hosts(503, stock(row('2026-06-18')))
+    found = tencent_bars.daily_rows('hk00700', '2026-06-18', '2026-06-18', transport=server.transport)
+    assert len(found.rows) == 1 and [host for host, *_ in server.asked] == ['web.ifzq.gtimg.cn', 'proxy.finance.qq.com']
+    with pytest.raises(httpx.HTTPError):
+        tencent_bars.daily_rows('hk00700', '2026-06-18', '2026-06-18', transport=Hosts(503, 502).transport)
+
+
+def test_raw_prices_that_come_instead_of_adjusted_ones_are_refused():
+    server = Hosts(stock(row('2026-06-18')))                     # asked for qfq, answered under "day"
+    with pytest.raises(ValueError, match='no qfq prices'):
+        tencent_bars.daily_rows('hk00700', '2026-06-18', '2026-06-18', adjust='qfq', transport=server.transport)
+    adjusted = Hosts(stock(row('2026-06-18'), key='qfqday'))
+    assert len(tencent_bars.daily_rows('sh510300', '2010-06-18', '2026-06-18', adjust='qfq', transport=adjusted.transport).rows) == 1
+    assert max(count for *_, count, _ in adjusted.asked) == tencent_bars.QFQ_ROWS
+
+
+def test_an_amount_or_a_turnover_of_zero_is_not_known():
+    entry = row('2026-06-18')
+    entry[7], entry[8] = '0.00', '0.0000'
+    found = tencent_bars.daily_rows('usAAPL.OQ', '2026-06-18', '2026-06-18', transport=Hosts(stock(entry)).transport).rows[0]
+    assert found.amount is None and found.turnover is None
+
+
+def test_a_us_row_that_contradicts_itself_or_comes_twice_is_left_out_but_spoils_a_mainland_answer():
+    days = [row('2017-06-15'), row('2017-06-16', high='99.00'), row('2017-06-19'), row('2017-06-19', close='100.90')]
+    asked = dict(start='2017-06-15', end='2017-06-20', transport=Hosts(stock(*days)).transport)
+    found = tencent_bars.daily_rows('usAAPL.OQ', **asked, lenient=True)
+    assert [(bar.day, bar.close) for bar in found.rows] == [('2017-06-15', 100.5), ('2017-06-19', 100.9)] and found.skipped == ('2017-06-16',)
+    with pytest.raises(ValueError):
+        tencent_bars.daily_rows('sh600519', **asked)
+
+
+def test_a_level_outside_its_high_and_low_widens_the_bar_of_an_index_and_a_number_that_is_none_does_not():
+    """The Hang Seng on 2008-01-15 and 2000-10-16: the open above the high, the close under the low."""
+    server = Server([row('2026-12-21', open='27019.131', close='25837.779', high='26800.520', low='25823.500'),
+                     row('2026-12-22', open='15185.680', close='14973.400', high='15284.650', low='15185.680'), row('2026-12-23', close='0')])
+    asked = dict(symbol='hkHSI', start='2026-12-01', end='2026-12-23', lenient=True, transport=server.transport)
+    found = tencent_bars.daily_rows(**asked, widen=True)
+    assert [entry[:5] for entry in found.rows] == [('2026-12-21', 27019.131, 27019.131, 25823.5, 25837.779), ('2026-12-22', 15185.68, 15284.65, 14973.4, 14973.4)]
+    assert found.skipped == ('2026-12-23',) and tencent_bars.daily_rows(**asked).rows == []
+
+
+def test_the_exchange_of_a_us_code_is_asked_once():
+    tencent_bars.forget()
+    server = Hosts(lambda symbol, *_: {'day': [row('2011-01-03')], 'qt': {symbol: ['200', '苹果', 'AAPL.OQ']}})
+    assert [tencent_bars.us_symbol('AAPL', transport=server.transport) for _ in range(2)] == ['usAAPL.OQ'] * 2 and len(server.asked) == 1
+    other = Hosts(lambda symbol, *_: {'day': [], 'qt': {symbol: ['200', '别的公司', 'OTHER.N']}})
+    for transport in (other.transport, Hosts(lambda symbol, *_: {'day': [], 'qt': {}}).transport):
+        with pytest.raises(ValueError, match='does not know'):
+            tencent_bars.us_symbol('NOTHING', transport=transport)
+    tencent_bars.forget()
+
+
+# -- names ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('given, shown', [('万  科Ａ', '万科A'), ('五 粮 液', '五粮液'), ('ＴＣＬ科技', 'TCL科技'), ('*ST 天龙', '*ST天龙'), ('华宝添益', '华宝添益'),
+                                          ('Apple Inc.', 'Apple Inc.'), ('  Berkshire  Hathaway ', 'Berkshire Hathaway'), ('', '')])
+def test_a_name_is_written_as_people_write_it(given, shown):
+    """The exchanges pad names of two and three characters and use wide letters."""
+    assert tencent_bars.plain_name(given) == shown
+    server = Hosts(stock(row('2026-12-22'), row('2026-12-23'), name=given))
+    assert tencent_bars.daily_rows('sz000002', '2026-12-22', '2026-12-23', lot=100, unit=10_000, transport=server.transport).name == shown

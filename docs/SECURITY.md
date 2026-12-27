@@ -116,13 +116,16 @@ boundary for a public deployment.
   Today valuation, tool results and images. Agent research sends the research
   context to the chosen provider. Exports are not automatically redacted.
 - **The quote sources** (Eastmoney, Tencent, Yahoo) receive the codes of your holdings
-  and watchlist, because prices are asked for by code. Quantities and amounts are not sent.
+  and watchlist, because prices are asked for by code; for backtests Sina receives the
+  code of the stock too. Quantities and amounts are not sent.
 - **Feishu** stores the cards and messages it delivers; see
   [FEISHU_WORKBENCH.md](FEISHU_WORKBENCH.md).
-- **Custom strategy upload** (`TRACKER_ALLOW_CUSTOM_STRATEGIES=1`, off by default)
-  runs Python with the backend's privileges, and so do research plugins
-  (`TRACKER_LAB_PLUGINS`). Neither is a sandbox; enable them only for code you
-  trust.
+- **Your own Python strategies** (`TRACKER_ALLOW_CUSTOM_STRATEGIES=1`, off by default)
+  run in a separate process with a limit on time and memory, and opening files or
+  connections is refused while they run. That guards against accidents, not against
+  malice: the process has the rights of the user the backend runs as, and code that
+  wants to get round the refusal can. Research plugins (`TRACKER_LAB_PLUGINS`) run inside the backend. Enable
+  either only for code you trust.
 - **Extensions** (`TRACKER_EXTENSIONS`, none by default) run inside the backend
   with all of its privileges: they can read and change everything, and their
   routes have no protection beyond the host allow-list. Only their author keeps

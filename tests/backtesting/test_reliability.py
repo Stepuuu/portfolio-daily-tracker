@@ -13,6 +13,7 @@ from tests.backtesting.test_engine import make_df, BuyOnceStrategy
 from tests.backtesting.test_broker import make_bar, make_order
 from backtesting.data.loader import DataLoader
 from backtesting.data.feed import DataFeed
+from tests.fake_market import only_bars
 
 
 @pytest.mark.parametrize("problem", ["missing", "infinite", "negative_volume", "ohlc"])
@@ -27,7 +28,7 @@ def test_raw_download_rejected_before_cache_write(monkeypatch, problem):
     else:
         frame.iloc[3, frame.columns.get_loc("high")] = 1.0
     engine = BacktestEngine(use_cache=False)
-    monkeypatch.setattr(engine._loader, "get_daily", lambda *args: frame)
+    only_bars(monkeypatch, engine, lambda *args: frame)
     writes = []
     monkeypatch.setattr(engine._store, "save_daily", lambda *args: writes.append(args))
     with pytest.raises(ValueError, match="数据质量"):

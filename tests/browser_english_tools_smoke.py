@@ -1,6 +1,6 @@
 """The English interface in a real browser, continued from browser_english_smoke.py: returns and trade review, the daily
-brief, notes, the import of broker files, settings, backtests,
-the research lab and the company reports.
+brief, notes, the import of broker files, settings, backtests with their prices and searches (the real service on the
+invented bars of browser_backtest_app), the research lab and the company reports.
 
 Each width has an application of its own, on the demo with English names (Tuesday 2026-11-17, 15:50, after the A-share
 close), so every step may write. Names of parts as arguments (``settings lab``) run only these. Set TRACKER_SCREENSHOT_DIR
@@ -274,103 +274,172 @@ def settings(look):
     assert links and not [link for link in links if "_CN" in link], links
 
 
+STOCKS = {"贵州茅台", "腾讯控股", "苹果", "沪深300ETF"}          # names of listed stocks, as the source of the prices calls them
+
+
+def finished(look):
+    """The result of the run that is on its way, with its chart."""
+    expect(look.page.locator("[data-core=strategy], [data-core-table]").first).to_be_visible(timeout=90000)
+    expect(look.page.locator("[data-linked-chart=ready]")).to_be_visible(timeout=60000)
+    look.page.wait_for_load_state("networkidle")
+
+
+def written(page):
+    """Every piece of the code on the page: its words are the writer's."""
+    return set(page.evaluate("""() => { const out = [], area = document.createTreeWalker(document.getElementById('main'), NodeFilter.SHOW_TEXT)
+      for (let text; (text = area.nextNode());) if (text.data.trim() && text.parentElement.closest('pre, .cm-content, code, [data-code]')) out.push(text.data.trim())
+      return out }"""))
+
+
 def backtests(look):
-    """回测: the form and what it refuses, a run with its result and its reading, one without a trade, history, data, methods."""
+    """测策略 and 记录: the start page and its controls, a stock nobody knows, a run with every tab and its reading, one without a trade, one
+    that fails, the records and what can be done with them, a run that is gone."""
     page = look.page
-    form = page.get_by_role("form", name="Quick backtest")
-    result = page.get_by_role("article", name="Backtest result")
+    look.theirs |= STOCKS
 
-    def fill(query):
+    def start(query):
         look.open(f"/backtest?{query}")
-        expect(form).to_be_visible(timeout=60000)
-        page.wait_for_timeout(500)          # the form asks what is known of the stock
-
-    def start(done=True):
-        button = form.get_by_role("button", name="Start the backtest")
-        if not button.count():              # on a phone the form is folded once there is something to read
-            form.get_by_role("button", expanded=False).first.click()
-        button.click()
-        if done:
-            expect(result).to_be_visible(timeout=60000)
-            page.wait_for_load_state("networkidle")
+        page.get_by_role("button", name="Run", exact=True).first.click()
+        page.wait_for_url(re.compile("/backtest/runs/[0-9a-f]+"))
     look.open("/backtest")
     look.look("backtest")
-    start(done=False)
-    look.look("backtest-nothing-chosen")
-    for preset in ("stop_target", "rsi_rebound", "breakout", "ma_trend", "buy_and_hold"):
-        fill(f"ticker=NASDAQ:AAPL&preset={preset}&from=watch")
+    for preset in ("stop_target", "rsi_rebound", "breakout", "buy_and_hold", "dual_ma"):
+        look.open(f"/backtest?ticker=NASDAQ:AAPL&{'strategy' if preset == 'dual_ma' else 'preset'}={preset}&from=watch")
         look.look(f"backtest-{preset}")
-    form.get_by_role("button", name="Advanced settings", exact=True).click()
-    look.look("backtest-advanced")
-    form.get_by_label("Capital", exact=True).first.fill("0")
-    form.get_by_label("Lot size", exact=True).first.fill("1.5")
-    start(done=False)
-    look.look("backtest-refused")
-    fill("ticker=NASDAQ:AAPL&preset=rsi_rebound&buy_below=35&max_hold_days=30")
-    start()
-    look.look("backtest-result")
-    more = result.get_by_text(re.compile(r"^More figures \(\d+\)"))
-    if more.count():
-        more.first.click()
-    result.get_by_role("button", name="Generate an AI reading").click()
-    expect(result.get_by_text("Made by rules (no model used)")).to_be_visible(timeout=30000)
-    look.look("backtest-reading")
-    fill("ticker=HKG:00700&preset=ma_trend&capital=100")
-    start()
-    look.look("backtest-without-a-trade")
-    look.open("/backtest?tab=history")
-    look.look("backtest-history")
-    remove = page.get_by_role("button", name=re.compile("^Delete the backtest of ")).first
-    remove.hover()
-    remove.click()
-    look.look("backtest-delete")
+    look.open("/backtest?ticker=NOBODY:1&preset=ma_trend")
+    page.wait_for_timeout(1200)
+    look.look("backtest-unknown-code")
+    look.open("/backtest?ticker=SHA:600519&preset=ma_trend&capital=0")
+    if look.phone:
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.get_by_role("dialog").get_by_text(re.compile("^More settings")).click()
+    else:
+        for chip in ("method", "param:period", "period", "capital"):
+            page.locator(f"[data-chip='{chip}']").click()
+            look.look(f"backtest-chip-{chip.replace(':', '-')}")
+            page.keyboard.press("Escape")
+        page.locator("[data-chip=settings]").click()
+    page.get_by_role("dialog").get_by_label(re.compile("^Lot size")).first.fill("1.5")
+    look.look("backtest-settings-refused")
     page.keyboard.press("Escape")
-    look.open("/backtest?tab=data")
-    form = page.get_by_role("region", name="Import CSV")
-    send = form.get_by_role("button", name="Import", exact=True)
-    form.get_by_label("Code", exact=True).fill("SHA:600000")
-    for name, content in {"refused": "day,price\n2025-03-01,10\n",
-                          "done": "date,open,high,low,close,volume\n" + "\n".join(f"2025-03-{day:02d},10,11,9,10.2,1000" for day in range(1, 29))}.items():
-        form.locator("input[type=file]").set_input_files({"name": f"{name}.csv", "mimeType": "text/csv", "buffer": content.encode()})
-        with page.expect_response(re.compile("/api/backtest/data/")):
-            send.click()
-        look.look(f"backtest-data-{name}")
-    look.open("/backtest?tab=strategies")
-    look.look("backtest-strategies")
-    page.get_by_role("button", name=re.compile("^Source code of ")).first.click()
-    look.theirs.add(page.get_by_role("dialog").locator("pre").text_content().strip())     # the code itself, with its comments
-    look.look("backtest-source")
-    look.open("/backtest?run=0123456789ab")
+    start("ticker=NASDAQ:AAPL&preset=rsi_rebound&buy_below=35&max_hold_days=30&period=5y")
+    finished(look)
+    look.look("backtest-result")
+    page.get_by_role("tabpanel").get_by_role("button", name="Generate an AI reading").click()
+    expect(page.get_by_text("Made by rules (no model used)")).to_be_visible(timeout=30000)
+    address = page.url.split("?")[0].removeprefix(look.url)
+    for view in ("overview", "trades", "costs", "robust", "data", "code", "log"):
+        look.open(f"{address}?view={view}")
+        finished(look)
+        if view == "code":
+            look.theirs |= written(page)
+        unfold(page)
+        look.look(f"backtest-{view}")
+    for button in ("Export this result", "Show as a table"):
+        page.get_by_role("button", name=button).first.click()
+        look.look(f"backtest-{button.split()[0].lower()}")
+        page.keyboard.press("Escape")
+    # The next one, with what changed; no trade; no money; no prices.
+    if not look.phone:
+        page.locator("[data-chip='param:buy_below']").click()
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.type("30")
+        page.keyboard.press("Enter")
+        expect(page.locator("[data-last-run]")).to_be_visible(timeout=60000)
+        look.look("backtest-second-run")
+    start("ticker=SHA:600519&preset=rsi_rebound&buy_below=5&period=1y")
+    finished(look)
+    look.look("backtest-without-a-trade")
+    for where, query in {"no-prices": "ticker=SHA:600999&preset=ma_trend", "no-money": "ticker=NASDAQ:AAPL&preset=ma_trend&capital=5"}.items():
+        look.open(f"/backtest?{query}")
+        page.wait_for_timeout(800)
+        go = page.get_by_role("button", name="Run", exact=True).first
+        if go.get_attribute("aria-disabled") != "true":
+            go.click()
+            expect(page.locator("[data-run-failed]")).to_be_visible(timeout=60000)
+        look.look(f"backtest-{where}")
+    look.open("/backtest/runs")
+    expect(page.locator("[data-run]").first).to_be_visible(timeout=60000)
+    look.look("backtest-records")
+    first = page.locator("[data-run]").first
+    if look.phone:
+        first.get_by_role("button").last.click()
+        look.look("backtest-record-menu")
+        page.keyboard.press("Escape")
+    for index in range(2):
+        page.locator("[data-run]").nth(index).get_by_role("checkbox").click()
+    look.look("backtest-records-chosen")
+    ids = [page.locator("[data-run]").nth(index).get_attribute("data-run") for index in range(2)]
+    page.get_by_role("searchbox").first.fill("nothing like this")
+    page.wait_for_timeout(600)
+    look.look("backtest-records-none")
+    for where, path in {"compare": f"/backtest/compare?ids={','.join(ids)}", "compare-with": f"/backtest/compare?ids={ids[0]}", "compare-gone": f"/backtest/compare?ids={ids[0]},0123456789ab"}.items():
+        look.open(path)
+        page.wait_for_timeout(800)
+        unfold(page)
+        look.theirs |= written(page)
+        look.look(f"backtest-{where}")
+    look.open("/backtest/runs/0123456789ab")
     page.wait_for_timeout(1000)
     look.look("backtest-gone")
 
 
-def comparisons(look):
-    """回测, the two other ways to ask: the methods against each other, and a search of parameters, with a refusal of each."""
+def prices(look):
+    """看数据: the list, a file that is refused, one that is taken, and its stock."""
     page = look.page
+    look.theirs |= STOCKS
+    look.open("/backtest/data")
+    look.look("prices")
+    page.get_by_role("button", name="Import CSV").first.click()
+    form = page.get_by_role("dialog")
+    form.get_by_role("textbox").first.fill("SHA:600000")
+    for name, content in {"refused": "day,price\n2025-03-01,10\n",
+                          "done": "date,open,high,low,close,volume\n" + "\n".join(f"2025-03-{day:02d},10,11,9,10.2,1000" for day in range(3, 29) if date(2025, 3, day).weekday() < 5)}.items():
+        form.locator("input[type=file]").set_input_files({"name": f"{name}.csv", "mimeType": "text/csv", "buffer": content.encode()})
+        if name == "done":
+            form.get_by_role("button", name="Import", exact=True).click()
+            expect(form).to_have_count(0)
+        else:                                    # the service has looked into the file: what is wrong stands there before anything is imported
+            expect(form).to_contain_text("This file cannot be imported yet")
+            expect(form.get_by_role("button", name="Import", exact=True)).to_have_attribute("aria-disabled", "true")
 
-    def ask(query, form, button):
-        look.open(f"/backtest?{query}")
-        page.get_by_role("form", name=form).get_by_role("button", name=button).click()
+        look.look(f"prices-import-{name}")
+    look.open("/backtest/data?ticker=SHA:600000")
+    look.look("prices-of-a-stock")
 
-    def compare(query):
-        ask(f"tab=quick&methods=1&{query}", "Compare methods", "Start the comparison")
 
-    def search(query):
-        ask(f"tab=sweep&{query}", "Parameter search", "Start the search")
-    compare("tickers=SHA:600519&capital=0")
-    look.look("comparison-refused")
-    compare("tickers=SHA:600519,HKG:00700&period=1y&capital=500000")
-    expect(page.get_by_role("article", name="Result of the comparison").locator("[data-compare-reading]")).to_be_visible(timeout=120000)
-    look.look("comparison")
-    search("tickers=SHA:600519&preset=breakout&grid.high_days=abc&grid.low_days=1-2-3/0")
+def searches(look):
+    """找参数: what it is, what it refuses, one and two numbers, several stocks with one that has no prices, methods beside each other, the list."""
+    page = look.page
+    look.theirs |= STOCKS
+
+    def ask(query, button="Search"):
+        look.open(f"/backtest/search?{query}")
+        go = page.get_by_role("button", name=button, exact=True).last
+        if go.get_attribute("aria-disabled") != "true":
+            go.click()
+    look.open("/backtest/search")
+    look.look("search")
+    ask("tickers=SHA:600519&preset=breakout&grid.high_days=abc&grid.low_days=1-2-3/0")
     look.look("search-refused")
     for where, query in {"map": "tickers=US:AAPL&preset=breakout&period=3y&metric=total_return",
-                         "lines": "tickers=SHA:600519,HKG:00700&preset=ma_trend&period=3y&metric=sharpe_ratio&capital=500000"}.items():
-        search(query)
-        expect(page.get_by_role("article", name="Result of the search")).to_be_visible(timeout=120000)
+                         "line": "tickers=SHA:600519&preset=ma_trend&period=3y&grid.period=20-60/20",
+                         "stocks": "tickers=SHA:600519,HKG:00700,SHA:600999&preset=ma_trend&period=3y&metric=sharpe_ratio&grid.period=20,60",
+                         "no-money": "tickers=SHA:600519&preset=ma_trend&period=1y&grid.period=20,60&capital=2000"}.items():
+        ask(query)
+        expect(page.locator("[data-search]")).to_be_visible(timeout=120000)
         page.wait_for_load_state("networkidle")
+        unfold(page)
         look.look(f"search-{where}")
+    ask("tickers=SHA:600519,HKG:00700&preset=ma_trend&period=3y&grid.period=20", "Start")
+    expect(page.locator("[data-spread]")).to_be_visible(timeout=120000)
+    look.look("search-one-setting")
+    look.open("/backtest/search")
+    expect(page.locator("[data-earlier] a").first).to_be_visible(timeout=20000)
+    look.look("search-earlier")
+    ask("mode=methods&tickers=SHA:600519,HKG:00700&with=ma_trend,rsi_rebound&period=1y", "Compare")
+    expect(page.locator("[data-methods]").get_by_role("link", name=re.compile("^Open")).nth(3)).to_be_visible(timeout=120000)
+    look.look("search-methods")
 
 
 def bars(days, *symbols):
@@ -496,6 +565,7 @@ with ExitStack() as stack:
         held = out / f"demo-{width}"
         demo(held, now=NOW)
         url = serve(stack, held, app="browser_english_app:app", PYTHONPATH=f"{ROOT / 'dashboard'}:{ROOT / 'tests'}",
-                    SETTINGS_SMOKE_MEMORY=str(out / f"memory-{width}.json"), TRACKER_BACKTEST_DIR=str(out / f"backtests-{width}"), TRACKER_BRIEF_COMMENTARY="1")
-        jobs += [(part, width, url) for part in (returns, trades, briefs, notes, imports, settings, backtests, comparisons, lab, reports)]
+                    SETTINGS_SMOKE_MEMORY=str(out / f"memory-{width}.json"), TRACKER_BACKTEST_DIR=str(out / f"backtests-{width}"),
+                    TRACKER_STRATEGY_DIR=str(out / f"strategies-{width}"), TRACKER_ALLOW_CUSTOM_STRATEGIES="1", BACKTEST_FIXTURE_REFLECT_SECONDS="1", TRACKER_BRIEF_COMMENTARY="1")
+        jobs += [(part, width, url) for part in (returns, trades, briefs, notes, imports, settings, backtests, prices, searches, lab, reports)]
     run(jobs)

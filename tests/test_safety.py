@@ -33,17 +33,14 @@ def test_mixed_currency_clause_is_rejected():
 
 
 def test_custom_strategy_upload_requires_opt_in(monkeypatch):
-    from backend.api import backtest
-    from fastapi import HTTPException
+    from backend.api import backtest_strategies as backtest
     monkeypatch.delenv('TRACKER_ALLOW_CUSTOM_STRATEGIES', raising=False)
     request = backtest.StrategyUploadModel(filename='example.py', code='class Strategy: pass')
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(backtest.upload_strategy(request))
-    assert error.value.status_code == 403
+    assert asyncio.run(backtest.upload_strategy(request)).status_code == 403
 
 
 def test_custom_strategy_filename_cannot_escape_directory(monkeypatch):
-    from backend.api import backtest
+    from backend.api import backtest_strategies as backtest
     from fastapi import HTTPException
     monkeypatch.setenv('TRACKER_ALLOW_CUSTOM_STRATEGIES', '1')
     request = backtest.StrategyUploadModel(filename='../outside.py', code='class Strategy: pass')

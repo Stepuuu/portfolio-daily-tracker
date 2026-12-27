@@ -29,11 +29,15 @@ legacy_fees_translated info  a legacy request's sell rate includes stamp duty (v
                              a sale is charged that rate and no stamp duty on top, plus
                              the fees v3.2 did not know (see service.translate_legacy_fees)
 in_sample            info    always: the parameters were judged on this same history
-short_period         info    fewer than 365 days measured: no annualised return in the
-                             headline
+written_twice        warning own code: a function or class that never ran, because the same
+                             name stands in the file again
+short_period         info    fewer than 360 days measured: no annualised return and nothing
+                             that is made of it (measures.YEAR_FROM)
 same_stock_unavailable info  no buy-and-hold comparison: holding the stock under the run's
-                             own capital, lots, fees and execution never bought (the
-                             reason is facts.same_stock_reason), or there were no bars
+                             own capital, lots, fees and execution never bought, bought
+                             too late or too little (measures.holding_state; the reason is
+                             facts.same_stock_reason), or there were no bars. The price by
+                             itself takes its place
 index_unavailable    info    the market index could not be loaded, does not cover the run's
                              dates, misses sessions it cannot stand in for (a closure is
                              accepted only where the holiday table lists it), or has bars
@@ -59,6 +63,8 @@ settings_unverified  warning a rerun of a record saved without manifest.resolved
                              "auto" index is not recorded): those settings were resolved
                              as today and could not be compared
 runtime_changed      info    a rerun ran on other python / pandas / numpy versions
+not_comparable       warning a rerun of a run of an engine before 3 on prices the data vendor
+                             had adjusted: its numbers and these are no comparison
 ==================== ======= ===========================================================
 """
 from __future__ import annotations
@@ -67,6 +73,7 @@ import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
+from backtesting.analyzer.measures import YEAR_FROM
 from core.texts import msg
 
 INFO, WARNING = "info", "warning"
@@ -77,9 +84,10 @@ CURRENCY_UNITS = {"CNY": msg("元"), "HKD": msg("港元"), "USD": msg("美元")}
 MARKET_LABELS = {"CN": msg("A股"), "HK": msg("港股"), "US": msg("美股")}
 ADJUST_LABELS = {"qfq": msg("前复权"), "hfq": msg("后复权"), "": msg("不复权")}
 
+#: Why shares were sold (the last: they were not).
 EXIT_REASON_ZH = {
-    "signal": msg("信号"), "stop": msg("止损"), "target": msg("止盈"), "trailing": msg("回落"),
-    "max_hold": msg("到期"), "end_mark": msg("期末估值"),
+    "signal": msg("条件卖出"), "stop": msg("止损"), "target": msg("止盈"), "trailing": msg("从高点回落"),
+    "max_hold": msg("拿满天数"), "end_mark": msg("还拿着"),
 }
 
 # The hypothetical end-of-data liquidation (end_mark): a valuation, never a real sale.
@@ -110,13 +118,13 @@ def end_mark_blocked_text(blocked: Optional[str], quantity, blocked_quantity) ->
 # 更多指标: one line each, for the page.
 METRIC_NOTES = {
     "total_return": msg("期末资产相对本金的涨跌，已扣除全部费用和滑点。"),
-    "annualized_return": msg("把总收益按实际日历天数折算成每年的复合收益；不足一年时偶然性很大。"),
+    "annualized_return": msg("把总收益按实际日历天数折算成每年的复合收益；不到 360 天不计算。"),
     "max_drawdown": msg("净值从此前最高点下跌的最大幅度。"),
     "max_drawdown_duration": msg("净值低于此前最高点的最长连续交易日数。"),
     "volatility": msg("日收益的标准差乘以 √252，衡量净值波动有多大。"),
-    "sharpe_ratio": msg("每承担一份波动换来多少超额收益（无风险利率按 3%）；少于 60 个交易日不计算。"),
+    "sharpe_ratio": msg("整个账户每天的收益减去当时的无风险利率，平均值除以波动，折算成一年；没投出去的现金也算在内。少于 60 个交易日不计算。"),
     "sortino_ratio": msg("与夏普相同，但只把下跌的波动算作风险；少于 60 个交易日不计算。"),
-    "calmar_ratio": msg("年化收益除以最大回撤的绝对值。"),
+    "calmar_ratio": msg("年化收益除以最大回撤的绝对值；不到 360 天不计算。"),
     "var_95": msg("历史上最差的 5% 交易日里，单日亏损至少有这么多（日收益的 5% 分位数）。"),
     "win_rate": msg("完整交易（买入到全部卖出）中盈利的比例；持平和期末仍持有的不计。"),
     "payoff_ratio": msg("平均每笔盈利除以平均每笔亏损（盈亏比）。"),
@@ -124,13 +132,11 @@ METRIC_NOTES = {
     "avg_holding_days": msg("每股从买入到卖出平均持有的日历天数。"),
     "closed_trades": msg("已经完成的交易笔数（从空仓买入到全部卖出算一笔）。"),
     "total_trades": msg("交易笔数，含期末仍持有、按收盘价估值的一笔。"),
-    "benchmark_return": msg("同一只股票按同样的本金、费用、滑点、整手和次日开盘成交一直持有的收益；买不进时不可用。"),
-    "alpha": msg("这个方法的总收益减去一直持有的收益。"),
+    "benchmark_return": msg("同一只股票按同样的本金、费用、滑点、整手一直持有的收益，从第一个能买的开盘买起，一天买不完的接着买；没买够时换成这只股票价格本身的涨跌。"),
+    "alpha": msg("这个方法的总收益减去一直持有的收益；一直持有没买够时，减去这只股票价格本身的涨跌。"),
 }
 
 SHORTFALL_DAYS = 10
-SHORT_PERIOD_DAYS = 365
-
 
 def caveat(code: str, level: str, text: str) -> Dict[str, str]:
     return {"code": code, "level": level, "text": text}
@@ -187,36 +193,37 @@ def headline(facts: Dict[str, Any]) -> Tuple[str, List[Dict[str, str]]]:
 
     Facts read (all optional except the period): first_date, last_date,
     total_return, annualized_return, same_stock_return (holding the stock under the
-    run's own assumptions), same_stock_reason, index_name,
+    run's own assumptions; None when that account could not really hold it),
+    same_stock_reason, stock_return (the price alone, dividends in it unless
+    dividends_known is False), index_name,
     index_return, index_reason, max_drawdown, max_drawdown_peak,
     max_drawdown_trough, closed_trades, winning_trades, open_at_end, fills,
-    fees_total, currency.
+    fees_total or costs_total, currency.
     """
     first, last = facts.get("first_date"), facts.get("last_date")
     if not first or not last:
         return msg("所选区间内没有可以交易的日子，策略没有运行，没有结果。"), []
     missing: List[Dict[str, str]] = []
-    days = (pd.Timestamp(last) - pd.Timestamp(first)).days
+    days = (pd.Timestamp(last) - pd.Timestamp(facts.get("base_date") or first)).days                # from the day on which the account began, as measures.annualized
 
     # Every further part is a template around what is said so far: the saved sentence can be told apart again
     # (backtesting/saved_texts.py), which the history list needs.
     result = msg("{first} 至 {last}（{span}），这个方法收益 {total}", first=first, last=last,
                  span=span_label(first, last), total=pct(facts.get("total_return", 0.0)))
     annual = facts.get("annualized_return")
-    if _finite(annual) and days >= SHORT_PERIOD_DAYS:
+    if _finite(annual) and days >= YEAR_FROM:
         result = msg("{said}（年化 {annual}）", said=result, annual=pct(annual, signed=False))
-    elif _finite(annual):
-        missing.append(caveat(
-            "short_period", INFO,
-            msg("回测区间只有 {days} 天，不足一年；折算成年化会放大偶然性，摘要里没有给出年化收益（指标表里仍有）。",
-                days=days),
-        ))
+    elif days < YEAR_FROM:
+        missing.append(caveat("short_period", INFO, msg("回测区间只有 {days} 天，不到一年：折算成每年的收益会夸大，所以年化收益和收益回撤比没有算。", days=days)))
 
     compared = None
     same = facts.get("same_stock_return")
     if _finite(same):
         compared = msg("一直持有 {hold}", hold=pct(same))
     else:
+        change = pct(facts["stock_return"]) if _finite(facts.get("stock_return")) else None
+        compared = None if change is None else msg("价格（含分红）{change}", change=change) if facts.get("dividends_known", True) else \
+            msg("价格（不含分红）{change}", change=change)
         missing.append(caveat(
             "same_stock_unavailable", INFO,
             facts.get("same_stock_reason") or msg("这段区间不足两个交易日的收盘价，算不出“一直持有”的对照收益。"),
@@ -258,8 +265,10 @@ def headline(facts: Dict[str, Any]) -> Tuple[str, List[Dict[str, str]]]:
             trades = msg("{said}，期末仍持有 {held} 笔（按最后收盘价估值，其中 {blocked} 笔最后一天实际卖不出）", said=trades,
                          held=open_at_end, blocked=len(blocked)) if blocked \
                 else msg("{said}，期末仍持有 {held} 笔（按最后收盘价估值）", said=trades, held=open_at_end)
-        fees = facts.get("fees_total")
-        if _finite(fees):
+        fees, costs = facts.get("fees_total"), facts.get("costs_total")
+        if _finite(costs):                       # one total everywhere: with slippage and the tax on dividends, as under 成本
+            trades = msg("{said}，成本一共 {costs}", said=trades, costs=money(costs, facts.get("currency", "CNY")))
+        elif _finite(fees):
             trades = msg("{said}，费用合计 {fees}", said=trades, fees=money(fees, facts.get("currency", "CNY")))
         sentences.append(trades + msg("。"))
     return msg("").join(sentences), missing
@@ -271,6 +280,8 @@ def headline(facts: Dict[str, Any]) -> Tuple[str, List[Dict[str, str]]]:
 
 def _offline_reason(warnings: Iterable[str]) -> str:
     text = " ".join(warnings)
+    if "没有采用" in text:                       # it came, and what is stored is worth more (data/repository.py)
+        return msg("下载到的没有通过核对，没有采用")
     if "下载失败" in text:
         return msg("下载失败")
     if "未允许下载" in text:
@@ -322,7 +333,7 @@ def data_caveats(coverage: Optional[Dict[str, Any]], *, adjust: str, kind: str =
                 shown = msg("{days} 等 {count} 天", days=shown, count=len(gaps))
             out.append(caveat(
                 "unadjusted_gaps", WARNING,
-                msg("不复权价格在 {days} 出现疑似除权或拆合股的跳空，回测把它当成了真实涨跌，结果可能严重失真；建议改用前复权。",
+                msg("不复权价格在 {days} 出现疑似除权或拆合股的跳空，回测把它当成了真实涨跌，结果可能严重失真；请把价格改成“真实价格”。",
                     days=shown),
             ))
         if from_repository or gaps:
@@ -358,18 +369,17 @@ def shortfall(coverage: Dict[str, Any]) -> Optional[str]:
 def in_sample_caveat() -> Dict[str, str]:
     return caveat(
         "in_sample", INFO,
-        msg("参数是在这同一段历史上看的结果，没有在别的时间段或别的股票上检验；"
-            "在同一段历史上反复调参，结果会越来越好看，但不代表未来。"),
+        msg("这个结果只来自一段历史、一只股票。在同一段历史上反复改数字，结果会越来越好看，但不代表以后。"),
     )
 
 
 def commission_caveat(market: str, rate: float, minimum: float, currency: str) -> Dict[str, str]:
     label = MARKET_LABELS.get(market, market)
     if rate == 0 and minimum == 0:
-        text = msg("佣金按{market}默认 0 估算（多数美股券商零佣金），与你券商的实际收费可能不同，可在高级设置里修改。",
+        text = msg("佣金按{market}默认 0 估算（多数美股券商零佣金），与你券商的实际收费可能不同，可以在“设定”里改成你自己的。",
                    market=label)
     else:
-        text = msg("佣金按{market}默认 {rate}%（每笔最低 {least} {unit}）估算，与你券商的实际费率可能不同，可在高级设置里修改。",
+        text = msg("佣金按{market}默认 {rate}%（每笔最低 {least} {unit}）估算，与你券商的实际费率可能不同，可以在“设定”里改成你自己的。",
                    market=label, rate=f"{rate * 100:.3g}", least=f"{minimum:g}",
                    unit=CURRENCY_UNITS.get(currency, currency))
     return caveat("commission_assumed", INFO, text)
@@ -428,7 +438,8 @@ def data_changed_caveat(changes: List[Dict[str, Any]]) -> Dict[str, str]:
 
 
 DATA_RULES = {1: msg("只含开高低收、成交量和成交额，不含涨跌幅、换手率和引擎算出的指标列"),
-              2: msg("含全部 K 线列，但不含引擎由 K 线算出的指标列（均线、RSI 等）")}
+              2: msg("含全部 K 线列，但不含引擎由 K 线算出的指标列（均线、RSI 等）"),
+              3: msg("按数据商调整过的 K 线计算，不含当天的真实价格、分红和拆股")}
 
 
 def data_unverified_caveat(before_rule, after_rule) -> Dict[str, str]:
@@ -482,7 +493,7 @@ def settings_changed_caveat(changed: List[str]) -> Dict[str, str]:
 def settings_unverified_caveat(items: List[str]) -> Dict[str, str]:
     return caveat(
         "settings_unverified", WARNING,
-        msg("这条记录保存时没有记下设置的解析结果，这次按现在的规则解析：{settings}无法与保存时核对，"
+        msg("这条记录保存时没有记下全部设定，这次按现在的规则来定：{settings}无法与保存时核对，"
             "即使行情相同，结果也可能不同。", settings=msg("、").join(items)),
     )
 
@@ -501,6 +512,13 @@ def engine_changed_caveat(before: str, after: str) -> Dict[str, str]:
         "engine_changed", INFO,
         msg("回测引擎版本不同（保存时 {before}，现在 {after}），即使行情相同，结果也可能不同。",
             before=before or msg("未记录"), after=after),
+    )
+
+
+def vendor_prices_caveat() -> Dict[str, str]:
+    return caveat(
+        "not_comparable", WARNING,
+        msg("原来的记录是旧版本按数据商调整过的价格算的，分红没有算对；这次按现在的算法重算，两次的数字不能比较，以这次为准。"),
     )
 
 

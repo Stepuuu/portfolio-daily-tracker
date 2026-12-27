@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from backtesting.contracts import CorporateAction
 from backtesting.data.store import DataStore
+from tests.fake_market import FakeMarket, yahoo_answer
 
 
 def bars(start, end, scale=1.0, base=10.0):
@@ -161,19 +163,21 @@ def test_adjacent_unadjusted_downloads_still_merge(store):
 # ------------------------------------------------------------------ #
 
 from backtesting.data.repository import (  # noqa: E402
-    BarRepository, BarsUnavailableError, Coverage, bars_sha256, union_calendar,
+    BarRepository, BarsUnavailableError, Coverage, bars_sha256, market_sha256, union_calendar,
 )
 
 NOW = pd.Timestamp("2025-01-10 10:00")
 
 
 class FakeLoader:
-    """Stands in for DataLoader: serves slices of `universe`, counts calls."""
+    """Stands in for DataLoader: serves slices of `universe`, counts calls. Without `actions` it knows of no events."""
 
-    def __init__(self, universe=None, error=None):
+    def __init__(self, universe=None, error=None, actions=None):
         self.universe = universe
         self.error = error
         self.calls = []
+        if actions is not None:
+            self.get_actions = lambda symbol, start, end: [action for action in actions if start < action.ex_date <= end]
 
     def get_daily(self, symbol, start_date, end_date, adjust="qfq"):
         self.calls.append((symbol, start_date, end_date, adjust))
@@ -196,7 +200,7 @@ def test_download_once_then_serve_from_the_cache(store):
     frame, cov = repo.load("600519", "2024-01-01", "2024-12-31")
     again, cov2 = repo.load("SHA:600519", "2024-01-01", "2024-12-31")
 
-    assert loader.calls == [("SHA:600519", "2024-01-01", "2024-12-31", "qfq")]
+    assert loader.calls == [("SHA:600519", "2024-01-01", "2024-12-31", "")]      # traded prices; qfq is worked out
     assert isinstance(cov, Coverage)
     assert (cov.ticker, cov.adjust, cov.requested_start, cov.requested_end) == (
         "SHA:600519", "qfq", "2024-01-01", "2024-12-31")
@@ -231,7 +235,7 @@ def test_offline_with_a_partial_cache_returns_what_exists(store):
     assert cov.offline and not cov.complete and cov.cached
     assert (cov.first, cov.last) == ("2024-01-01", "2024-06-28")
     assert len(frame) == cov.rows == len(bars("2024-01-01", "2024-06-28"))
-    assert any("下载失败 (数据源连接失败)" in w for w in cov.warnings) and "unreachable" not in str(cov.warnings)
+    assert any("下载失败（数据源连接失败）" in w for w in cov.warnings) and "unreachable" not in str(cov.warnings)
     assert any("2024-01-01~2024-06-28" in w for w in cov.warnings)
 
 
@@ -253,7 +257,7 @@ def test_offline_with_nothing_cached_raises_a_clear_error(store):
     with pytest.raises(BarsUnavailableError) as excinfo:
         repo_with(store, FakeLoader(error=ConnectionError("down"))).load("600519", "2024-01-01", "2024-12-31")
     message = str(excinfo.value)
-    assert "SHA:600519" in message and "下载失败 (数据源连接失败)" in message and "本地" in message
+    assert "SHA:600519" in message and "下载失败（数据源连接失败）" in message and "还没有存下" in message
 
 
 @pytest.mark.parametrize("error, shown", [
@@ -266,24 +270,29 @@ def test_offline_with_nothing_cached_raises_a_clear_error(store):
 def test_what_a_library_raised_goes_to_the_log_and_not_into_the_message(store, caplog, error, shown):
     with pytest.raises(BarsUnavailableError) as excinfo:
         repo_with(store, FakeLoader(error=error)).load("600519", "2024-01-01", "2024-12-31")
-    assert f"且下载失败 ({shown}). 请联网重试" in str(excinfo.value)
+    # An answer nobody can read is how some sources say that they do not know the code (ZZZZQ).
+    advice = "看看代码有没有写错" if "无法解析" in shown else "请联网重试"
+    assert f"下载失败（{shown}）。{advice}" in str(excinfo.value) and str(error) not in str(excinfo.value)
     assert str(error) in caplog.text or repr(str(error))[1:-1] in caplog.text
 
 
 @pytest.mark.parametrize("ticker, adjust, akshare, shown", [
-    ("SHA:600519", "qfq", {"stock_zh_a_hist": lambda **_: None}, "stock_zh_a_hist 没有返回 600519 在 2024-01-01~2024-01-31 的数据"),
-    ("SHA:600519", "qfq", {}, "当前安装的 akshare 没有 stock_zh_a_hist 接口, 无法下载 600519; 请升级 akshare"),
-    ("NASDAQ:BRK.B", "qfq", {}, "yfinance 没拉取到数据: BRK-B"),
-    ("NASDAQ:AAPL", "hfq", {}, "yfinance 不提供后复权 (hfq) 数据; 美股请用前复权 (qfq) 或不复权"),
+    ("SHA:600519", "qfq", {}, "腾讯财经在 2024-01-01 到 2024-01-31 没有 SHA:600519 的行情"),
+    ("IDX:000300", "", {"index_zh_a_hist": lambda **_: None}, "index_zh_a_hist 没有返回 000300 在 2024-01-01~2024-01-31 的数据"),
+    ("IDX:SPX", "", {}, "腾讯财经在 2024-01-01 到 2024-01-31 没有 IDX:SPX 的行情"),
+    ("NASDAQ:AAPL", "hfq", {}, "雅虎财经在 2024-01-01 到 2024-01-31 没有 US:AAPL 的行情"),
 ])
 def test_what_the_loader_itself_says_is_kept(store, monkeypatch, ticker, adjust, akshare, shown):
     """The real loader's sentences: whoever words one of them anew there sees it here."""
     from backtesting.data.loader import DataLoader
     monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(**akshare))
     monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(download=lambda *_, **__: None))
+    market = FakeMarket(monkeypatch)                          # Tencent has nothing of the stock and the index either
+    market.exchanges["AAPL"], market.yahoo["AAPL"] = "OQ", yahoo_answer("AAPL", [])
     with pytest.raises(BarsUnavailableError) as excinfo:
         repo_with(store, DataLoader()).load(ticker, "2024-01-01", "2024-01-31", adjust)
-    assert f"下载失败 ({shown})" in str(excinfo.value)
+    said = str(excinfo.value)
+    assert said == f"{shown}。看看代码有没有写错，或者换一段日期。" if "的行情" in shown else f"下载失败（{shown}）" in said
 
 
 def test_bars_that_fail_the_quality_check_say_which_check(store):
@@ -327,18 +336,20 @@ def test_canonical_key_wins_over_an_alias(store):
     assert frame["close"].tolist() == bars("2024-03-01", "2024-03-29")["close"].tolist()
 
 
-def test_anchor_drift_through_the_repository_leaves_no_seam(store):
-    repo_with(store, FakeLoader(bars("2024-01-01", "2024-06-28"))).load("600519", "2024-01-01", "2024-06-30")
-    reanchored = FakeLoader(bars("2024-01-01", "2024-12-31", scale=0.5))
+def test_a_split_between_two_downloads_leaves_no_seam(store):
+    """Traded prices have no anchor: a split after the first download is one event, not another scale of the old bars."""
+    raw = bars("2024-01-01", "2024-12-31")
+    raw.loc["2024-08-01":, ["open", "high", "low", "close", "amount"]] /= 2
+    split = [CorporateAction("2024-08-01", share_ratio=1.0, kinds=("split",), sources=("tencent", "sina"))]
+    repo_with(store, FakeLoader(raw.loc[:"2024-06-28"])).load("600519", "2024-01-01", "2024-06-30")
+    later = FakeLoader(raw, actions=split)
 
-    frame, cov = repo_with(store, reanchored).load("600519", "2024-04-01", "2024-09-30")
-
-    assert max_daily_move(frame) < 0.05
-    assert any("锚点" in w for w in cov.warnings)
-    assert [(s, e) for s, e, _ in store.get_coverage("SHA:600519", "qfq")] == [("2024-04-01", "2024-09-30")]
-    # The old first half is gone, so asking for it downloads again.
-    repo_with(store, reanchored).load("600519", "2024-01-01", "2024-06-30")
-    assert len(reanchored.calls) == 2
+    frame, cov = repo_with(store, later).load("600519", "2024-04-01", "2024-09-30")
+    assert max_daily_move(frame) < 0.05 and cov.actions["count"] == 1 and cov.complete
+    assert [(s, e) for s, e, _ in store.get_coverage("SHA:600519", "")] == [("2024-01-01", "2024-09-30")]
+    whole, cov = repo_with(store, later).load("600519", "2024-01-01", "2024-09-30")
+    assert max_daily_move(whole) < 0.05 and cov.cached and len(later.calls) == 1, "the older bars were not asked for again"
+    assert whole["close"].iloc[0] == pytest.approx(raw["close"].iloc[0] / 2)
 
 
 def test_warmup_bars_are_loaded_before_the_start(store):
@@ -366,7 +377,10 @@ def test_warmup_is_best_effort_and_reported_when_short(store):
 
     assert cov.warmup_rows == len(bars("2023-12-01", "2023-12-31")) < 60
     assert any("预热" in w for w in cov.warnings)
-    assert len(loader.calls) == 1  # the data starts well after the extended start: no retry
+    # The data starts well after the extended start. That may be a listing or a long halt: a good year further back is asked for, once.
+    assert len(loader.calls) == 2
+    repo_with(store, loader).load("600519", "2024-01-01", "2024-03-29", warmup_bars=60)
+    assert len(loader.calls) == 2
 
 
 def test_hash_is_stable_across_download_and_cache_and_sensitive_to_prices(store):
@@ -375,14 +389,15 @@ def test_hash_is_stable_across_download_and_cache_and_sensitive_to_prices(store)
     first, cov1 = repo.load("600519", "2024-01-01", "2024-12-31")
     second, cov2 = repo.load("600519", "2024-01-01", "2024-12-31")
 
-    assert cov1.sha256 == cov2.sha256 == bars_sha256(first) == bars_sha256(second)
+    of = lambda frame: market_sha256(frame, tick=0.01, mode="qfq")        # noqa: E731
+    assert cov1.sha256 == cov2.sha256 == of(first) == of(second)
     assert re.fullmatch(r"[0-9a-f]{64}", cov1.sha256)
     # Column and row order do not matter; a price does.
     shuffled = first[list(reversed(first.columns))].iloc[::-1]
-    assert bars_sha256(shuffled) == cov1.sha256
+    assert of(shuffled) == cov1.sha256 and bars_sha256(shuffled) == bars_sha256(first)
     changed = first.copy()
     changed.iloc[5, changed.columns.get_loc("close")] += 0.01
-    assert bars_sha256(changed) != cov1.sha256
+    assert of(changed) != cov1.sha256 and bars_sha256(changed) != bars_sha256(first)
 
 
 def test_hash_covers_every_column_a_strategy_or_the_broker_can_read():
@@ -467,48 +482,75 @@ def import_raw(store, symbol="600519", start="2024-01-01", end="2024-12-31"):
     return raw
 
 
+def import_adjusted(store, symbol="600519", start="2024-01-01", end="2024-12-31"):
+    """A CSV import of forward-adjusted prices, at half the traded level."""
+    adjusted = bars(start, end, scale=0.5)
+    store.save_daily(symbol, adjusted, "qfq")
+    store.record_coverage(symbol, "qfq", start, end)
+    return adjusted
+
+
 def test_list_available_reports_the_adjustments_that_have_data(store):
-    import_raw(store)
-    repo_with(store, FakeLoader(bars("2024-01-01", "2024-12-31"))).load("600519", "2024-01-01", "2024-06-30")
+    import_adjusted(store)
+    repo_with(store, FakeLoader(bars("2024-01-01", "2024-12-31"))).load("600519", "2024-01-01", "2024-06-30", adjust="")
 
     listed = {item["symbol"]: item for item in store.list_available()}
 
     assert set(listed) == {"600519", "SHA:600519"}
-    (raw,) = listed["600519"]["adjustments"]
-    assert (raw["adjust"], raw["first"], raw["last"], raw["sources"]) == ("", "2024-01-01", "2024-12-31", ["import"])
-    assert raw["rows"] == len(bars("2024-01-01", "2024-12-31"))
-    assert raw["coverage"] == [["2024-01-01", "2024-12-31"]]
-    (qfq,) = listed["SHA:600519"]["adjustments"]
-    assert (qfq["adjust"], qfq["sources"]) == ("qfq", ["akshare.stock_zh_a_hist"])
+    (qfq,) = listed["600519"]["adjustments"]
+    assert (qfq["adjust"], qfq["first"], qfq["last"], qfq["sources"]) == ("qfq", "2024-01-01", "2024-12-31", ["import"])
+    assert qfq["rows"] == len(bars("2024-01-01", "2024-12-31"))
+    assert qfq["coverage"] == [["2024-01-01", "2024-12-31"]]
+    (raw,) = listed["SHA:600519"]["adjustments"]
+    assert (raw["adjust"], raw["sources"]) == ("", ["akshare.stock_zh_a_hist"])
 
 
 def test_available_merges_legacy_keys_per_adjustment(store):
-    import_raw(store)
+    import_adjusted(store)
     repo = repo_with(store, FakeLoader(bars("2024-01-01", "2024-12-31")))
-    repo.load("SHA:600519", "2024-01-01", "2024-06-30")
+    repo.load("SHA:600519", "2024-01-01", "2024-06-30", adjust="")
 
     available = repo.available("600519.SH")
 
     assert set(available) == {"", "qfq"}
-    assert available[""]["store_key"] == "600519" and available[""]["sources"] == ["import"]
-    assert available["qfq"]["store_key"] == "SHA:600519"
+    assert available["qfq"]["store_key"] == "600519" and available["qfq"]["sources"] == ["import"]
+    assert available[""]["store_key"] == "SHA:600519"
     assert repo.available("SHE:000001") == {}
 
 
 def test_import_under_another_adjustment_is_not_ignored_silently(store):
-    import_raw(store)
+    imported = import_adjusted(store)
     loader = FakeLoader(bars("2024-01-01", "2024-12-31"))
     repo = repo_with(store, loader)
 
-    _, raw = repo.load("SHA:600519", "2024-01-01", "2024-12-31", adjust="")
-    assert loader.calls == [] and raw.source == "import" and raw.store_key == "600519"
+    frame, qfq = repo.load("SHA:600519", "2024-01-01", "2024-12-31", adjust="qfq")
+    assert loader.calls == [] and qfq.source == "import" and qfq.store_key == "600519"
+    assert frame["close"].tolist() == imported["close"].tolist() and any("无法核对" in w for w in qfq.warnings)
 
-    _, qfq = repo.load("SHA:600519", "2024-01-01", "2024-12-31", adjust="qfq")
+    _, raw = repo.load("SHA:600519", "2024-01-01", "2024-12-31", adjust="")
     assert len(loader.calls) == 1
-    assert any("不复权" in w and "import" in w for w in qfq.warnings)
+    assert any("前复权" in w and "import" in w for w in raw.warnings)
+
+
+def test_imported_traded_prices_are_what_the_adjusted_ones_are_worked_out_from(store):
+    import_raw(store)
+    split = [CorporateAction("2024-07-01", cash=1.0, kinds=("cash",), sources=("tencent", "sina"))]
+    loader = FakeLoader(bars("2024-01-01", "2024-12-31"), actions=split)
+    frame, cov = repo_with(store, loader).load("SHA:600519", "2024-01-01", "2024-12-31", adjust="qfq")
+    assert loader.calls == [] and cov.source == "import" and cov.actions["count"] == 1
+    raw = bars("2024-01-01", "2024-12-31")["close"]
+    before = float(raw[:"2024-06-28"].iloc[-1])
+    assert frame["close"].iloc[-1] == raw.iloc[-1] and frame["close"].iloc[0] == pytest.approx(raw.iloc[0] * (before - 1) / before)
 
 
 def test_offline_error_points_to_data_under_another_adjustment(store):
-    import_raw(store)
-    with pytest.raises(BarsUnavailableError, match="不复权"):
-        repo_with(store, FakeLoader(error=ConnectionError("down"))).load("600519", "2024-01-01", "2024-12-31")
+    import_adjusted(store)
+    with pytest.raises(BarsUnavailableError, match="前复权"):
+        repo_with(store, FakeLoader(error=ConnectionError("down"))).load("600519", "2024-01-01", "2024-12-31", adjust="")
+
+
+def test_an_answer_nobody_can_read_says_nothing_about_the_code_when_prices_are_stored(store):
+    repo_with(store, FakeLoader(bars("2024-01-02", "2024-01-31"))).load("600519", "2024-01-02", "2024-01-31")
+    with pytest.raises(BarsUnavailableError) as excinfo:
+        repo_with(store, FakeLoader(error=ValueError("Length mismatch"))).load("600519", "2020-01-01", "2020-12-31")
+    assert "看看代码" not in str(excinfo.value) and "请联网重试" in str(excinfo.value)

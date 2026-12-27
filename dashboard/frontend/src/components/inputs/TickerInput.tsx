@@ -2,6 +2,7 @@
 // becomes the ledger ticker (SHA:600519) and `onSelect` receives the whole result (name, exchange,
 // currency, kind). Behaviour:
 // - the list opens on focus when the field is empty (holdings first, then the watchlist) and as you type;
+//   what is typed replaces the stock that is there;
 //   ↑ ↓ move, Enter picks, Esc closes the list (not the dialog around it), Tab leaves;
 // - nothing is searched while an input method is composing;
 // - codes the ledger cannot hold are listed disabled with their reason; a letter symbol on both NASDAQ
@@ -13,7 +14,7 @@
 //   only put in upper case. Anything else typed (a name, a bare code such as 600519 or 60) stays text and
 //   nothing is selected: the form decides what to say.
 import { forwardRef, useState } from 'react'
-import type { InstrumentResult } from '@/services/instruments'
+import type { InstrumentResult, SearchPlace } from '@/services/instruments'
 import { InstrumentCombobox } from './InstrumentCombobox'
 import { t } from '@/lib/i18n'
 
@@ -34,21 +35,26 @@ export interface TickerInputProps {
   autoFocus?: boolean
   /** Show the picked instrument's name inside the field, after the ticker. Default false. */
   showName?: boolean
+  /** The name of the instrument in `value` when it is known already, before anything is picked here. */
+  name?: string | null
   /** Accessible name when the field has no visible label (outside a Field). */
   'aria-label'?: string
   size?: 'sm' | 'md'
   className?: string
+  /** Where the pick is used: a backtest takes the stored stocks first. */
+  place?: SearchPlace
 }
 
 export const TickerInput = forwardRef<HTMLInputElement, TickerInputProps>(function TickerInput(
   {
     value, onChange, onSelect, filter, resolveOnBlur = true, placeholder = t('代码或名称，如 600519 / 茅台'), id, disabled, invalid,
-    autoFocus, showName = false, 'aria-label': ariaLabel, size, className,
+    autoFocus, showName = false, name: known, 'aria-label': ariaLabel, size, className, place,
   },
   ref,
 ) {
   const [chosen, setChosen] = useState<{ ticker: string; name: string | null } | null>(null)
-  const name = showName && chosen && chosen.ticker === value && chosen.name && chosen.name !== value ? chosen.name : null
+  const own = chosen?.ticker === value ? chosen.name : known
+  const name = showName && own && own !== value ? own : null
   return (
     <InstrumentCombobox
       inputRef={ref}
@@ -69,9 +75,10 @@ export const TickerInput = forwardRef<HTMLInputElement, TickerInputProps>(functi
       ariaLabel={ariaLabel}
       size={size}
       className={className}
+      place={place}
       listMinWidth={320}
       // Always a suffix element when names are shown, so the field is not remounted (and blurred) when one appears.
-      suffix={showName ? <span className="max-w-[10rem] truncate text-table">{name}</span> : undefined}
+      suffix={showName ? <span className="block max-w-[10rem] truncate text-table">{name}</span> : undefined}
     />
   )
 })

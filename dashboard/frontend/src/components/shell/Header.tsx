@@ -1,5 +1,5 @@
-// The 48 px bar above every page: the page's name (the section's below 1280 px, where the tab row under the
-// header names the page), market session, compact totals (not on 今日), search,
+// The 48 px bar above every page: the page's name (the section's below 1280 px where the tab row under the
+// header names the page; a page with a row of its own is named at every width), market session, compact totals (not on 今日), search,
 // 记一笔, 待确认, notifications and the assistant. Research-only mode keeps the title and search only.
 import { useLocation } from 'react-router-dom'
 import { MessageSquare, Plus } from 'lucide-react'
@@ -80,11 +80,11 @@ export function Header() {
   const toggleAssistant = useShell((state) => state.toggleAssistant)
   const desk = mode !== undefined && !lab
   const home = pathname === '/'
-  const title = current ? (wide ? pageTitle ?? current.page.label : current.section.label) : ''
+  const title = current ? (wide || current.page.ownTabs ? pageTitle ?? current.page.label : current.section.label) : ''
   return (
     <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-bg px-4 text-body text-fg md:px-6">
       <div className="flex h-12 min-w-0 flex-1 flex-wrap items-center gap-x-4 overflow-hidden">
-        <p className="min-w-0 max-w-64 truncate text-title leading-[3rem] text-fg" title={title}>{title}</p>
+        <p className={cx('min-w-0 truncate text-title leading-[3rem] text-fg', !current?.page.ownTabs && 'max-w-64')} title={title}>{title}</p>
         {desk && !home && <SessionChip />}
         {desk && !home && <HeaderTotals />}
       </div>

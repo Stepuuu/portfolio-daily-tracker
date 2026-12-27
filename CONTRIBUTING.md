@@ -57,6 +57,9 @@ The last command finds common private files and tokens. It cannot judge pictures
   checked it.
 - Add a test that fails without your change. For a figure, give a fictional example: currency, quantity, price, cash
   movement, date and the expected result.
+- A change to the backtester that can move a figure needs an example worked out by hand, in
+  `dashboard/backtesting/golden_ledgers.json` or a test. If results that people have saved will change, raise
+  `ENGINE_VERSION` in `dashboard/backtesting/engine.py` and say in the changelog which results change and why.
 - Keep the [rules that hold everywhere](docs/ARCHITECTURE.md#rules-that-hold-everywhere). In short: only a confirmed
   proposal changes the ledger, money is never a float, and an unknown figure is never 0.
 - For a larger change, open an issue first.
@@ -69,7 +72,8 @@ The last command finds common private files and tokens. It cannot judge pictures
 **Text on the pages** is written in Chinese in the code and has its English in a dictionary. On a page, wrap it in `t('…')`
 (`tx` for a sentence with elements in it, `tc('where', '…')` for a word that needs another English word there) and add
 the English in `dashboard/frontend/src/i18n/en/`. In the backend use `msg('… {name} …', name=…)` and add the English in
-`dashboard/core/texts_en.py`. Write whole sentences with named values; do not put sentences together from pieces. The
+`dashboard/core/texts_en.py` (for the backtester in
+`dashboard/core/texts_en_backtest/`). Write whole sentences with named values; do not put sentences together from pieces. The
 tests name every text without its English. If you know only one of the languages, write both as well as you can and say
 so in the pull request.
 

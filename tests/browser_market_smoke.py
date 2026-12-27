@@ -346,7 +346,9 @@ with ExitStack() as stack:
             page.go_back()
             expect(page).to_have_url(f"{url}/stock?ticker=SHA:600519")
             main.get_by_role("button", name="回测").click()
-            expect(page).to_have_url(re.compile(r"/backtest\?.*SHA(:|%3A)600519"))
+            # The bar takes the stock over, and the address is that of the page again.
+            expect(page.locator("[data-chip=ticker]")).to_contain_text("600519", timeout=20000)
+            expect(page).to_have_url(f"{url}/backtest")
             page.go_back()
             expect(chart).to_be_visible(timeout=20000)
             main.get_by_role("button", name="设提醒").click()

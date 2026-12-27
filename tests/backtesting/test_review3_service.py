@@ -78,20 +78,21 @@ def source_sha(module_name):
 
 def test_the_definition_fingerprints_the_code_the_strategy_imports(svc, monkeypatch):
     monkeypatch.setitem(sys.modules, "backtesting.presets", real_presets)
-    first = run(svc).result                                   # ma_trend: RuleStrategy, TechnicalFactors
+    first = run(svc).result                                   # ma_trend: RuleStrategy and its indicators
     definition = first["manifest"]["spec"]["strategy_definition"]
     dependencies = definition["dependencies"]
-    assert dependencies["backtesting.factors.technical"] == source_sha("backtesting.factors.technical")
+    # The formulas of a rule are in strategies/indicators.py since spec version 2 (before: factors/technical.py).
+    assert dependencies["backtesting.strategies.indicators"] == source_sha("backtesting.strategies.indicators")
     assert dependencies["backtesting.strategies.base"] == source_sha("backtesting.strategies.base")
     assert len(definition["dependencies_sha256"]) == 64
 
-    # Saved with another version of the RSI/SMA helpers: the replay cannot be the same strategy.
+    # Saved with another version of the RSI/SMA formulas: the replay cannot be the same strategy.
     saved = svc.history_factory().get_run(first["run_id"])
-    saved["manifest"]["spec"]["strategy_definition"]["dependencies"]["backtesting.factors.technical"] = "0" * 64
+    saved["manifest"]["spec"]["strategy_definition"]["dependencies"]["backtesting.strategies.indicators"] = "0" * 64
     task = svc.start(svc.plan_rerun(saved), kind="rerun")
     assert task.done_event.wait(30) and task.status == "completed", task.error
     caveat = codes_of(task.result)["strategy_changed"]
-    assert caveat["level"] == "warning" and "factors/technical" in caveat["text"]
+    assert caveat["level"] == "warning" and "strategies/indicators" in caveat["text"]
     assert task.result["rerun"]["same_strategy"] is False
 
 
@@ -168,7 +169,7 @@ class ScribblesOnItsBars(DoNothing):
     name = "ScribblesOnItsBars"
 
     def on_stop(self):
-        index = self.data._df.index
+        index = self.data.get_series("close").index
         self.data.add_factor("volume", pd.Series(0.0, index=index))
         self.data.add_factor("close", pd.Series(1.0, index=index))
 
@@ -207,9 +208,8 @@ def test_a_comparison_whose_statistics_overflow_leaves_the_main_result(svc, fram
     assert task.status == "completed", task.error
     facts = task.result["facts"]
     assert facts["total_return"] == 0 and facts["fills"] == 0
-    # The comparison's statistics no longer overflow (analyzer/stats.py reports its
-    # annualised return as unavailable), so holding is reported: +899% in one day.
-    assert facts["same_stock_return"] == pytest.approx(8.995, abs=0.01)
+    # Holding is reported all the same: +890% in one day (bought at 1.01, the open with its slippage in whole cents).
+    assert facts["same_stock_return"] == pytest.approx(8.9008, abs=0.001)
     assert task.result["metrics"]["benchmark_return"] == pytest.approx(facts["same_stock_return"])
 
 
@@ -340,7 +340,7 @@ def test_index_sessions_while_the_stocks_market_was_closed_are_checked_too(svc, 
     index = result["benchmark"]["index"]
     by_day = dict(zip([str(d.date()) for d in days], closes))
     assert index is not None and index["closed_dates"] == []
-    assert index["total_return"] == pytest.approx(by_day["2026-02-27"] / by_day["2026-02-09"] - 1, abs=1e-6)
+    assert index["total_return"] == pytest.approx(by_day["2026-02-27"] / by_day["2026-02-06"] - 1, abs=1e-6)
 
     # A bar on Presidents' Day (2026-02-16), which the US table lists as closed, contradicts the
     # index's own calendar: its data cannot be trusted for the comparison. (Another US index:
@@ -392,7 +392,7 @@ class BuysOnTheLastBar(Strategy):
     name = "BuysOnTheLastBar"
 
     def on_bar(self):
-        if self.data.current_index == self.data.total_bars - 2:
+        if str(self.data.current_bar.date)[:10] == "2024-01-30":
             self.buy(quantity=100)
 
 
@@ -406,7 +406,7 @@ def test_a_blocked_end_mark_is_never_shown_as_an_ordinary_sale(svc):
 
     (mark,) = [fill for fill in result["fills"] if fill["reason"] == "end_mark"]
     assert mark["end_mark"] is True and mark["blocked"] == "t_plus_one" and mark["blocked_quantity"] == 100
-    assert "T+1" in mark["blocked_zh"] and "期末估值" in mark["reason_zh"]
+    assert "T+1" in mark["blocked_zh"] and mark["reason_zh"] == "还拿着"
     assert all(fill["end_mark"] is False and fill["blocked"] is None for fill in result["fills"] if fill is not mark)
     (trip,) = [trip for trip in result["round_trips"] if trip["end_mark"]]
     assert trip["blocked"] == "t_plus_one" and trip["blocked_quantity"] == 100 and "T+1" in trip["blocked_zh"]
@@ -434,17 +434,17 @@ def test_each_blocked_end_mark_has_its_own_chinese_reason(blocked, quantity, blo
     assert service_module.summary.end_mark_blocked_text(None, quantity, 0) is None
 
 
-def test_the_engines_loading_flags_reach_the_result_unchanged(svc, monkeypatch):
-    from backtesting.engine import BacktestEngine
-    real = BacktestEngine.add_data
+def test_the_flags_of_the_loading_reach_the_result_unchanged(svc, monkeypatch):
+    from backtesting.data.repository import BarRepository
+    real = BarRepository.load_market
 
     def flagged(self, symbol, *args, **kwargs):
-        real(self, symbol, *args, **kwargs)
-        self._coverage[symbol] = dataclasses.replace(
-            self._coverage[symbol], unverified=["2024-01-03"], splice_seams=["2024-01-04"],
-            dropped_provisional=["2024-01-05"])
+        market = real(self, symbol, *args, **kwargs)
+        market.coverage = dataclasses.replace(market.coverage, unverified=["2024-01-03"], splice_seams=["2024-01-04"],
+                                              dropped_provisional=["2024-01-05"])
+        return market
 
-    monkeypatch.setattr(BacktestEngine, "add_data", flagged)
+    monkeypatch.setattr(BarRepository, "load_market", flagged)
     result = run_strategy(svc, DoNothing, period="custom", start_date="2024-01-02", end_date="2024-01-31",
                           warmup=0).result
 
@@ -456,28 +456,17 @@ def test_the_engines_loading_flags_reach_the_result_unchanged(svc, monkeypatch):
     assert codes["provisional_dropped"]["level"] == "warning" and "2024-01-05" in codes["provisional_dropped"]["text"]
 
 
-def test_the_comparison_runs_on_the_engines_frozen_frame_and_its_statistics_stay_inside(svc, monkeypatch):
-    from backtesting.engine import BacktestEngine, BacktestResult
-    handed = []
-    real_frame = BacktestEngine.loaded_frame
-
-    def loaded_frame(self, symbol):
-        handed.append(symbol)
-        return real_frame(self, symbol)
-
-    monkeypatch.setattr(BacktestEngine, "loaded_frame", loaded_frame)
+def test_a_failure_in_the_comparison_leaves_the_runs_own_result(svc, monkeypatch):
     clean = run_strategy(svc, DoNothing).result
-    assert handed and clean["facts"]["same_stock_return"] is not None
+    assert clean["facts"]["same_stock_return"] is not None
 
-    # A failure in the comparison's lazily computed statistics leaves the run's own result.
-    real_stats = BacktestResult.stats
+    from backtesting import simulation
 
-    def stats(self):
-        if str(self.run_id).endswith("-hold"):
-            raise OverflowError("annualising")
-        return real_stats.fget(self)
+    def overflow(*args, **kwargs):
+        raise OverflowError("annualising")
 
-    monkeypatch.setattr(BacktestResult, "stats", property(stats))
+    monkeypatch.setattr(simulation, "holding", overflow)
+    svc._holds.clear()
     task = run_strategy(svc, DoNothing)
     assert task.status == "completed", task.error
     assert task.result["facts"]["same_stock_return"] is None

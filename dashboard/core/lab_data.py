@@ -1,10 +1,8 @@
 """Explicit, immutable research datasets. No portfolio or account access."""
 from __future__ import annotations
 
-import contextlib
 import io
 import re
-import sqlite3
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -109,37 +107,79 @@ def _listing(symbol):
     return found.ticker, found.store_keys, found.adjustable
 
 
-def _stored_key(db, keys, adjustment, start, end):
-    """The key with most of the range, the current spelling on a tie. Series are never mixed: two stored at
+def _stored_bars(store, keys, adjust, start, end):
+    """The bars of the key with most of the range, the current spelling on a tie. Series are never mixed: two stored at
     different times may be adjusted to different days."""
-    marks = ",".join("?" * len(keys))
-    held = dict(db.execute(f"SELECT symbol, COUNT(*) FROM daily_bars WHERE symbol IN ({marks}) AND adjust=?"
-                           " AND date>=? AND date<=? GROUP BY symbol", (*keys, adjustment, start, end)))
-    return max(keys, key=lambda key: held.get(key, 0)) if held else None
+    frames = [store.load_daily(key, start, end, adjust) for key in keys]
+    return max(frames, key=len)
 
 
 def cached_records(symbols, start, end, adjustment, database):
-    """Open the existing bar cache read-only; never migrate or mutate it.
+    """Read the existing bar cache; never migrate or change it.
 
-    Codes are read in any spelling the backtest takes; the records carry the listing's own ticker.
+    Codes are read in any spelling the backtest takes; the records carry the listing's own ticker. An adjusted series that the
+    user imported is read as it is; otherwise ``qfq`` and ``hfq`` are worked out from the traded prices and the stored
+    dividends and splits, which must reach the last bar. Prices on which the backtest refuses to run are refused here
+    with its words.
     """
-    path = Path(database)
-    if not path.is_file():
+    from backtesting.data.store import DataStore
+    from backtesting.storage import for_reading
+    if not Path(database).is_file():
         raise ValueError(msg("本地尚无行情缓存，请导入 CSV 或下载所选股票行情"))
+    with for_reading():
+        store = DataStore(str(database))
     records, typed = [], {}
-    with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        for symbol in symbols:
-            ticker, keys, adjustable = _listing(symbol)
-            if ticker in typed:
-                raise ValueError(msg("{first} 和 {second} 是同一只股票，请只填一个", first=typed[ticker], second=symbol))
-            typed[ticker] = symbol
-            # An index has no dividends or splits: it is stored once, unadjusted.
-            adjust = adjustment if adjustable else ""
-            key = _stored_key(db, keys, adjust, start, end)
-            rows = db.execute("""SELECT date,open,high,low,close,volume FROM daily_bars
-                WHERE symbol=? AND adjust=? AND date>=? AND date<=? ORDER BY date LIMIT ?""",
-                (key, adjust, start, end, MAX_ROWS + 1)).fetchall() if key else []
-            if not rows:
-                raise ValueError(msg("所选区间缺少 {symbol} 的本地数据", symbol=symbol))
-            records.extend({"symbol": ticker, **dict(zip(["date", *COLUMNS], row))} for row in rows)
+    for symbol in symbols:
+        ticker, keys, adjustable = _listing(symbol)
+        if ticker in typed:
+            raise ValueError(msg("{first} 和 {second} 是同一只股票，请只填一个", first=typed[ticker], second=symbol))
+        typed[ticker] = symbol
+        # An index has no dividends or splits: it is stored once, unadjusted.
+        adjust = adjustment if adjustable else ""
+        bars = _stored_bars(store, keys, adjust, start, end)
+        if adjust and bars.empty:
+            bars = _worked_out(store, ticker, _stored_bars(store, keys, "", start, end), adjust, symbol)
+            _refuse_wrong(store, ticker, "", start, end)
+        elif not bars.empty:
+            _refuse_wrong(store, ticker, adjust, start, end)
+        if bars.empty:
+            if store.old_series(keys):
+                raise ValueError(msg("{symbol} 的行情是旧版本存的，价格口径不同，不能用；请在“看数据”里重新下载", symbol=symbol))
+            raise ValueError(msg("所选区间缺少 {symbol} 的本地数据", symbol=symbol))
+        records.extend({"date": day.strftime("%Y-%m-%d"), "symbol": ticker, **dict(zip(COLUMNS, row))}
+                       for day, *row in bars[COLUMNS].itertuples())
     return validate_records(records)
+
+
+def _refuse_wrong(store, ticker, adjust, start, end):
+    """ValueError when a check of these days says that they are wrong, as for a run: a day without a price, an ex-date nobody can explain."""
+    from backtesting.data.repository import BarRepository
+    from backtesting.data.symbols import SymbolError, resolve
+    from backtesting.service import UserError, refuse_wrong_data
+    try:
+        resolve(ticker)
+    except SymbolError:                                          # a name of the user's own: nothing is known of it
+        return
+    repository = BarRepository(store=store)
+    market = repository.imported_market(ticker, start, end, adjust) if adjust else repository.stored_market(ticker, None, start, end)
+    try:
+        if market is not None:
+            refuse_wrong_data(market)
+    except UserError as exc:
+        raise ValueError(exc.message) from None
+
+
+def _worked_out(store, ticker, raw, adjust, symbol):
+    """The traded prices with their dividends and splits in them."""
+    from backtesting.data.actions import adjusted, read_by
+    from backtesting.data.symbols import resolve
+    if raw.empty:
+        return raw
+    stored = store.load_actions(ticker)
+    first, last = (day.strftime("%Y-%m-%d") for day in (raw.index[0], raw.index[-1]))
+    if stored is None or stored["start"] > first or stored["end"] < last:
+        raise ValueError(msg("{symbol} 的本地数据没有这段时间的分红和拆合股，不能复权；请重新下载，或选择不复权", symbol=symbol))
+    found = resolve(ticker)
+    if stored["rules"] != read_by(found.market, found.code):
+        raise ValueError(msg("{symbol} 的分红和拆合股是按以前的规则整理的，不能复权；请重新下载，或选择不复权", symbol=symbol))
+    return adjusted(raw, stored["actions"], adjust)

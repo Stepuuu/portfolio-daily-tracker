@@ -27,6 +27,11 @@ class RsiMeanReversionStrategy(Strategy):
     def on_init(self):
         self._entry_price = None
 
+    def on_corporate_action(self, event, price_factor):
+        # 除权除息后, 自己记住的买入价跟着换算, 否则分红和送股会被当成亏损.
+        if self._entry_price is not None:
+            self._entry_price *= price_factor
+
     def on_bar(self):
         params = self.parameters
         ma_period = params["ma_filter_period"]

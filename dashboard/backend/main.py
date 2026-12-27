@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from backend.api import chat, portfolio, market, memory, suggestions, settings
 from backend.api import backtest, portfolio_tracker, ledger, lab
 from backend import extensions, features
+from backend.compressed import Compressed
 from backend.language import Answer, LanguageOfRequest
 from backend.services.agent_service import AgentService
 from backend.trusted_hosts import HostAllowList, SameSiteWrites, allowed_hosts
@@ -53,7 +54,8 @@ async def lifespan(app: FastAPI):
     await app.state.lab_service.start()
     try:
         if os.environ.get("TRACKER_LAB_ONLY") == "1":
-            yield
+            async with features.background(app, features.research_tasks):
+                yield
         elif os.environ.get("TRACKER_DEMO_MODE") == "1":
             async with features.background(app):
                 yield
@@ -92,18 +94,25 @@ async def validated_request_error(request, exc):
         return Answer(status_code=422, content={"detail": [
             {"loc": list(error["loc"]), "msg": lab.problem(error), "type": error["type"]}
             for error in exc.errors()]})
-    return await request_validation_exception_handler(request, exc)
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except (ValueError, UnicodeEncodeError, OverflowError):      # what was sent cannot be sent back: a NaN, half a character
+        return Answer(status_code=422, content={"detail": [{"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]} for error in exc.errors()]})
 
 
-# 配置 CORS
+# Closest to the routes: an answer has its length there, and a short one stays as it is.
+app.add_middleware(Compressed, prefix="/api/backtest/")
+
+
 @app.middleware("http")
 async def protect_demo_data(request, call_next):
     if (os.environ.get("TRACKER_DEMO_MODE") == "1"
             and request.method not in {"GET", "HEAD", "OPTIONS"}
             and not (request.method == "POST" and (request.url.path == "/api/lab/runs"
-                     or request.url.path in ("/api/backtest/runs", "/api/backtest/sweeps")
+                     or request.url.path in ("/api/backtest/runs", "/api/backtest/runs/preflight", "/api/backtest/sweeps",
+                                             "/api/backtest/strategies/check")
                      or request.url.path.startswith("/api/backtest/sweeps/") and request.url.path.endswith("/cancel")
-                     or request.url.path.startswith("/api/backtest/runs/") and request.url.path.endswith(("/cancel", "/reflect"))
+                     or request.url.path.startswith("/api/backtest/runs/") and request.url.path.endswith(("/cancel", "/reflect", "/checks"))
                      or request.url.path.startswith("/api/lab/runs/") and request.url.path.endswith(("/cancel", "/retry"))))):
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=403, content={"detail": "Demo mode is read-only"})

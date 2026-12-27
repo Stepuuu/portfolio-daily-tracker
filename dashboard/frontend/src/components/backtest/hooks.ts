@@ -1,18 +1,15 @@
-// Data hooks of the backtest page: presets, strategies, an instrument's defaults (debounced), the person's own
-// holdings and which of them can be backtested, a run that is polled until it finishes, and the AI reading
-// polled until it is written; and how tall a column next to the page's scrolling may be.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+// Hooks of the backtest pages: the person's own holdings and which of them can be backtested, a model's reading of a run, asked for and
+// followed until it is written, and a value once it has settled.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { useLatest } from '@/components/ui/hooks'
 import { fmtDate } from '@/lib/format'
 import { todayQuery } from '@/services/today'
 import { requestQueue } from '@/features/market/queue'
 import { holdingsOf, splitSupport, type HoldingChoice, type Support } from '@/features/backtest/holdings'
-import { isFinished } from '@/features/backtest/result'
-import { freshestReflection, pollReflection, type ReflectionState } from '@/features/backtest/reflection'
-import {
-  PRESETS_KEY, STRATEGIES_KEY, defaultsKey, fetchDefaults, fetchPresets, fetchRun, fetchStrategies, reflectRun, refusal, runKey,
-  type ReflectionSnapshot, type RunSnapshot,
-} from '@/services/backtest'
+import { pollReflection, type ReflectionState } from '@/features/backtest/reflection'
+import type { ReflectionSnapshot } from '@/features/backtest/types'
+import { defaultsKey, fetchDefaults, fetchRunState, reflectRun, refusal } from '@/services/backtest'
 
 /**
  * For what takes a moment to start: `const still = here()` before the request; `still()` after it says whether the
@@ -23,18 +20,29 @@ export function here(): () => boolean {
   return () => window.location.href === href
 }
 
+/**
+ * A button that needs something the page is still reading (the list of methods). A press before it is there is kept, `waiting` until it can be
+ * done, and then done with what the page holds by then: it is never dropped without a word.
+ */
+export function useKeptPress(ready: boolean, act: () => void): { press: () => void; waiting: boolean } {
+  const [waiting, setWaiting] = useState(false)
+  const latest = useLatest(act)
+  useEffect(() => {
+    if (!waiting || !ready) return
+    // What has come fills the form first, in effects of its own.
+    const timer = window.setTimeout(() => {
+      setWaiting(false)
+      latest.current()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [waiting, ready, latest])
+  return { waiting, press: () => (ready ? act() : setWaiting(true)) }
+}
+
 /** Today in Beijing time (the service counts periods back from its own today). */
 export function useToday(): string {
   const [today] = useState(() => fmtDate(new Date(), { timeZone: 'Asia/Shanghai' }))
   return today
-}
-
-export function usePresets() {
-  return useQuery({ queryKey: PRESETS_KEY, queryFn: fetchPresets, staleTime: Infinity })
-}
-
-export function useStrategies(enabled = true) {
-  return useQuery({ queryKey: STRATEGIES_KEY, queryFn: fetchStrategies, staleTime: 60_000, enabled })
 }
 
 /** `value`, once it has not changed for `ms`. */
@@ -45,27 +53,6 @@ export function useDebounced<T>(value: T, ms: number): T {
     return () => window.clearTimeout(timer)
   }, [value, ms])
   return settled
-}
-
-const LOOKS_COMPLETE = /^([A-Z]+:[A-Z0-9.]+|\d{4,6}|\d{1,5}\.HK|[A-Z]{1,5}(\.US)?)$/i
-
-/** GET /defaults for the typed instrument, once typing pauses; the refusal (unknown code) as `error`. */
-export function useDefaults(ticker: string) {
-  const settled = useDebounced(ticker.trim().toUpperCase(), 400)
-  const enabled = LOOKS_COMPLETE.test(settled)
-  const query = useQuery({
-    queryKey: defaultsKey(settled),
-    queryFn: ({ signal }) => fetchDefaults(settled, signal),
-    enabled,
-    staleTime: 5 * 60_000,
-    retry: false,
-  })
-  return {
-    data: enabled ? query.data : undefined,
-    loading: enabled && query.isFetching,
-    error: enabled && query.isError ? refusal(query.error).message : null,
-    settled,
-  }
 }
 
 export interface Holdings {
@@ -84,8 +71,8 @@ export interface Holdings {
 const ask = requestQueue(2)
 
 /**
- * The person's own stocks as things to backtest. The service says which it takes (GET /defaults, the same answer
- * the form shows under a code). `desk` false (research-only mode, or the mode is not known): nothing is asked.
+ * The person's own stocks as things to backtest. The service says which it takes (GET /defaults answers or refuses).
+ * `desk` false (research-only mode, or the mode is not known): nothing is asked.
  */
 export function useHoldings(desk: boolean): Holdings {
   const today = useQuery({ ...todayQuery, enabled: desk })
@@ -97,11 +84,11 @@ export function useHoldings(desk: boolean): Holdings {
   })
   const support: Record<string, Support> = {}
   answers.forEach((answer, index) => {
-    if (answer.data) support[holdings[index].ticker] = { lot: answer.data.lot.minimum, refused: null }
+    if (answer.data) support[holdings[index].ticker] = { refused: null }
     else if (answer.isError) {
       const { status, message } = refusal(answer.error)
       // Only the service's own refusal makes a stock unusable; after a failed request the run itself will tell.
-      support[holdings[index].ticker] = { lot: null, refused: status !== undefined && status >= 400 && status < 500 ? message : null }
+      support[holdings[index].ticker] = { refused: status !== undefined && status >= 400 && status < 500 ? message : null }
     }
   })
   const { usable, refused, pending } = splitSupport(holdings, support)
@@ -109,70 +96,6 @@ export function useHoldings(desk: boolean): Holdings {
     usable, refused, loading: desk && (today.isPending || pending > 0),
     problem: today.isError && !today.data ? refusal(today.error).message : null,
     names: new Map(holdings.map((item) => [item.ticker, item.name])),
-  }
-}
-
-/**
- * The height left for a column that stays in view while the page scrolls: from its place (or `gap` below the top)
- * down to `gap` above the end of the page's scroll box.
- */
-export function useColumnHeight(column: RefObject<HTMLElement>, gap = 24): number | undefined {
-  const [height, setHeight] = useState<number>()
-  useLayoutEffect(() => {
-    const element = column.current
-    const page = element?.closest<HTMLElement>('#main')
-    if (!element || !page) return
-    const measure = () => {
-      const top = element.getBoundingClientRect().top - page.getBoundingClientRect().top
-      setHeight(Math.round(page.clientHeight - Math.max(top, gap) - gap)) // exact-ok: pixels
-    }
-    measure()
-    page.addEventListener('scroll', measure, { passive: true })
-    const observer = new ResizeObserver(measure)
-    observer.observe(page)
-    if (element.parentElement?.parentElement) observer.observe(element.parentElement.parentElement)
-    return () => {
-      page.removeEventListener('scroll', measure)
-      observer.disconnect()
-    }
-  }, [column, gap])
-  return height
-}
-
-/**
- * A run: its state polled every second until it finishes, then the full result once. The state is read
- * again whenever the run is shown (its AI reading may have been written since); the reading comes from
- * the newer of the two reads, never from the full result cached when the run finished.
- */
-export function useRun(runId: string | null) {
-  const state = useQuery({
-    queryKey: runKey(runId ?? '', false),
-    queryFn: ({ signal }) => fetchRun(runId!, false, signal),
-    enabled: Boolean(runId),
-    staleTime: 0,
-    refetchOnMount: 'always',
-    retry: (count, error) => count < 2 && refusal(error).status !== 404,
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data.status) ? false : 1000),
-    refetchIntervalInBackground: true,
-  })
-  const finished = state.data?.status === 'completed'
-  const full = useQuery({
-    queryKey: runKey(runId ?? '', true),
-    queryFn: ({ signal }) => fetchRun(runId!, true, signal),
-    enabled: Boolean(runId) && finished,
-    staleTime: Infinity,
-  })
-  const snapshot: RunSnapshot | undefined = full.data ?? state.data
-  return {
-    snapshot,
-    reflection: freshestReflection({ data: state.data, updatedAt: state.dataUpdatedAt }, { data: full.data, updatedAt: full.dataUpdatedAt }),
-    result: full.data?.result ?? null,
-    loading: Boolean(runId) && (state.isPending || (finished && full.isPending)),
-    error: state.isError ? refusal(state.error) : full.isError ? refusal(full.error) : null,
-    refetch: () => {
-      void state.refetch()
-      if (finished) void full.refetch()
-    },
   }
 }
 
@@ -187,27 +110,18 @@ export interface ReflectionView {
  * (bounded) until it is written. Polling stops when the page is left or another run is shown.
  */
 export function useReflection(runId: string | null, initial: ReflectionSnapshot | undefined) {
-  const client = useQueryClient()
   const [view, setView] = useState<ReflectionView>({ status: 'none', result: null, message: null })
   const [starting, setStarting] = useState(false)
   const token = useRef(0)
 
-  // A finished reading goes into both cached reads of the run, so reopening it shows the reading.
-  const keep = (id: string, reflection: ReflectionSnapshot) => {
-    for (const withResult of [false, true]) {
-      client.setQueryData<RunSnapshot>(runKey(id, withResult), (old) => (old ? { ...old, reflection } : old))
-    }
-  }
-
   const poll = (id: string) => {
     const mine = ++token.current
     setView((current) => ({ ...current, status: 'pending', message: null }))
-    void pollReflection(id, (run) => fetchRun(run, false), {
+    void pollReflection(id, (run) => fetchRunState(run), {
       isCancelled: () => token.current !== mine,
       onUpdate: (state: ReflectionState) => {
         if (token.current !== mine) return
         setView({ status: state.status === 'cancelled' ? 'none' : state.status, result: state.result, message: state.message })
-        if (state.status === 'completed' || state.status === 'failed') keep(id, { status: state.status, result: state.result, message: state.message })
       },
     }).then((state) => {
       if (token.current === mine && state.status === 'timeout') setView({ status: 'timeout', result: null, message: state.message })
@@ -237,10 +151,8 @@ export function useReflection(runId: string | null, initial: ReflectionSnapshot 
     setStarting(true)
     try {
       const answer = await reflectRun(runId)
-      if (answer.reflection?.status === 'completed') {
-        setView({ status: 'completed', result: answer.reflection.result, message: null })
-        keep(runId, answer.reflection)
-      } else poll(runId)
+      if (answer.reflection?.status === 'completed') setView({ status: 'completed', result: answer.reflection.result, message: null })
+      else poll(runId)
     } catch (exc) {
       setView({ status: 'failed', result: null, message: refusal(exc).message })
     } finally {

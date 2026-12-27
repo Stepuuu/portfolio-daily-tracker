@@ -2,9 +2,10 @@
 import pandas as pd
 import pytest
 
-from backtesting.data.repository import bars_sha256
+from backtesting.data.repository import market_sha256
 from backtesting.engine import BacktestEngine, MarketDataUnavailableError, RunCancelled
 from backtesting.strategies.base import Strategy
+from tests.fake_market import only_bars
 
 
 class BuyOnce(Strategy):
@@ -24,7 +25,7 @@ def bars(start, end, price=10.0, step=0.01):
     close = [round(price + step * i, 2) for i in range(len(dates))]
     df = pd.DataFrame({"open": close, "high": [round(c * 1.01, 2) for c in close],
                        "low": [round(c * 0.99, 2) for c in close], "close": close,
-                       "volume": 1_000_000.0, "amount": 10_000_000.0}, index=dates)
+                       "volume": 1_000_000.0, "amount": [c * 1_000_000.0 for c in close]}, index=dates)
     df.index.name = "date"
     return df
 
@@ -50,7 +51,7 @@ def test_a_legacy_cache_key_is_read_as_an_alias_without_downloading(monkeypatch)
     engine._store.save_daily("600000", window, "qfq")
     engine._store.record_coverage("600000", "qfq", "2024-01-01", "2024-06-28")
     loader = Loader(error=AssertionError("no download expected"))
-    monkeypatch.setattr(engine._loader, "get_daily", loader)
+    only_bars(monkeypatch, engine, loader)
 
     engine.add_data("600000", "2024-01-01", "2024-06-28", warmup=0)
     engine.add_strategy(BuyOnce)
@@ -60,8 +61,8 @@ def test_a_legacy_cache_key_is_read_as_an_alias_without_downloading(monkeypatch)
     assert loader.calls == []
     assert coverage["ticker"] == "SHA:600000" and coverage["store_key"] == "600000"
     assert coverage["cached"] is True and coverage["complete"] is True and coverage["offline"] is False
-    # The cache stores 0 for the change and turnover columns this frame does not have.
-    assert coverage["sha256"] == bars_sha256(window.assign(pct_change=0.0, turnover=0.0))
+    # The prices and volumes of the imported series, and that they are 前复权 ones.
+    assert coverage["sha256"] == market_sha256(window, mode="qfq")
     # Adjusted prices are always stated, and so is the untaxed dividend.
     assert {"adjusted_prices", "dividend_tax_ignored"} <= set(codes(result))
     assert "offline_cache" not in codes(result) and "coverage_short" not in codes(result)
@@ -70,10 +71,10 @@ def test_a_legacy_cache_key_is_read_as_an_alias_without_downloading(monkeypatch)
 def test_a_partial_cache_runs_offline_only_when_allowed_and_says_so(monkeypatch):
     def engine_with_fragment():
         engine = BacktestEngine(initial_cash=100_000)
-        engine._store.save_daily("SHA:600000", bars("2024-01-01", "2024-06-28"), "qfq")
-        engine._store.record_download("SHA:600000", "qfq", "2024-01-01", "2024-06-30",
+        engine._store.save_daily("SHA:600000", bars("2024-01-01", "2024-06-28"), "")
+        engine._store.record_download("SHA:600000", "", "2024-01-01", "2024-06-30",
                                       fetched_at="2024-07-01T09:00:00")
-        monkeypatch.setattr(engine._loader, "get_daily", Loader(error=ConnectionError("offline")))
+        only_bars(monkeypatch, engine, Loader(error=ConnectionError("offline")))
         return engine
 
     with pytest.raises(MarketDataUnavailableError, match="数据源连接失败"):
@@ -95,13 +96,13 @@ def test_a_partial_cache_runs_offline_only_when_allowed_and_says_so(monkeypatch)
 
 def split_series():
     frame = bars("2024-01-01", "2024-04-30", price=20.0, step=0.0)
-    frame.loc["2024-03-01":, ["open", "high", "low", "close"]] /= 2   # an unadjusted 10送10
+    frame.loc["2024-03-01":, ["open", "high", "low", "close", "amount"]] /= 2   # an unadjusted 10送10
     return frame
 
 
 def test_unadjusted_bars_with_a_split_carry_the_gap_dates(monkeypatch):
     engine = BacktestEngine(initial_cash=100_000)
-    monkeypatch.setattr(engine._loader, "get_daily", Loader(split_series()))
+    only_bars(monkeypatch, engine, Loader(split_series()))
 
     engine.add_data("600000", "2024-01-02", "2024-04-30", adjust="none", warmup=0)
     engine.add_strategy(BuyOnce)
@@ -128,7 +129,7 @@ def test_a_dataframe_with_a_split_is_scanned_too():
 def test_progress_is_reported_and_a_stop_request_cancels_the_run(monkeypatch):
     seen = []
     engine = BacktestEngine(initial_cash=100_000, progress=lambda stage, detail: seen.append((stage, detail)))
-    monkeypatch.setattr(engine._loader, "get_daily", Loader(bars("2023-06-01", "2024-06-28")))
+    only_bars(monkeypatch, engine, Loader(bars("2023-06-01", "2024-06-28")))
     engine.add_data("600000", "2024-01-01", "2024-06-28", warmup=5)
     engine.add_strategy(BuyOnce)
     engine.run()

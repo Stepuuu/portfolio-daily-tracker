@@ -2,15 +2,102 @@
 
 ## Unreleased
 
+The backtester is new from the ground up. **If you ran backtests of A shares or Hong Kong stocks with an earlier version,
+read the first entry: their results were wrong whenever the stock paid dividends.**
+
 ### Fixed
 
+- **Backtests of stocks that pay dividends showed wrong returns.** 4.2.0 and earlier used forward-adjusted prices of
+  Tencent and Eastmoney. These have every later dividend *subtracted* from the old prices, so old prices are too low and
+  every percentage is too large. The more dividends and the longer the period, the worse. An example you can check:
+  Agricultural Bank of China (601288) was at 2.94 on 2021-12-27 and at 7.69 on 2026-12-25, and paid 1.28 a share in
+  between. Holding it made (7.69 + 1.28) ÷ 2.94 − 1 = 205%. 4.2.0 put the purchase at 1.66 (2.94 − 1.28) and showed
+  +362.0%. It now shows +204.8%, after fees.
+
+  | Same dates, same capital | 4.2.0 | now |
+  |---|---:|---:|
+  | 601288, held from 2021-12-27 to 2026-12-25 | +362.0% | +204.8% |
+  | 601288, 20-day average, same period | +96.0% | +35.1% |
+  | 601088, held over the same period | +390.5% | +183.0% |
+  | 000651, held from 2016-12-26 to 2026-12-25 | +1,464.6% | +156.2% |
+  | 510300, held from 2016-12-26 to 2026-12-25 | +49.5% | +39.6% |
+
+  Not every method was flattered, but signals, stops and limit days were all worked out on the wrong prices. Hong Kong
+  stocks were wrong in the same way when Eastmoney supplied the prices. US stocks, and stocks without dividends, were not
+  affected. Prices are now stored as they were traded, and dividends, bonus shares, splits and rights issues are booked in
+  the account on their day.
+- The same adjusted prices were behind the daily chart on a stock's page, the indicators the assistant works out and the
+  data of the research lab. All of them now use traded prices and dividends. A chart can differ a little from your quote
+  program, which subtracts the dividends. A research dataset stays as it was made: make those of mainland and Hong Kong stocks again.
+- Ten years of a stock such as 600519 could not be run at all, because subtracting the dividends made old prices negative.
+- A purchase that could not fill because of a halt is no longer made weeks later when trading resumes.
+- Moving averages that are equal no longer make a signal out of rounding noise.
+- The index beside a result of a mainland stock includes dividends (CSI 300). It used to leave out about two points a year.
+  The S&P 500 and the Hang Seng Index are without them, and the page says so.
+- Hong Kong lots come from Tencent's quote instead of an assumed 100. Funds that can be sold on the day they were
+  bought (bonds, money market, gold, cross-border, commodities) are treated that way. Price steps, price limits and fees
+  follow their dated rules.
 - The English interface named the fee rates behind an estimated fee, and the source of a price taken from a quote, in
   Chinese. A price or rate taken on an English page also stored the English name of its source in the note of the entry;
   notes are now stored in Chinese on every page and shown in the language of the page.
 
+### Added
+
+- **Eight checks on every result**, among them a second program that works out every day of the account again, and, for
+  your own code, a test whether it used prices of later days: the days after a date are exchanged for a large rise, a large
+  fall, and removed, and the orders before it must stay the same. The page says what each one found, and what was not checked.
+- **Four lines to compare with**: always holding with the same money and fees, the price alone with its dividends, the same
+  average exposure held every day, and the index. The third shows whether the timing helped, which holding alone cannot
+  show. When one lot is too dear to hold the stock with the money there is, the result says so and compares with the price.
+  When nobody knows the dividends, that line is called the price without dividends, and the conclusion says what is missing.
+- **Ahead is said rarely.** A strategy is called ahead only when it made money, beat both holding and the same exposure, and
+  is still better with 95% confidence after every try on that stock and period is counted in.
+- **Data**: candles, dividends, indicators and measuring for every stored stock, with what the checks of its prices found
+  and where two sources differ. Where the checks refuse a backtest, the page shows no return either, but the reason. Prices you imported are never overwritten by a download: where they differ, you choose.
+  A CSV with Chinese column names, in GBK or with volumes in lots is read too, and shown before it is stored.
+- **Write**: strategies as conditions without code, or as Python with completion, help and errors that name the line and
+  what to write instead, also for a strategy pasted from JoinQuant or backtrader. Every saved version is kept. Rules
+  need no switch; code still needs `TRACKER_ALLOW_CUSTOM_STRATEGIES=1`, and now runs in a process of its own with limits
+  on time and memory.
+- **Search** tells a find from luck: it counts how many settings and stocks were tried and compares with the same exposure
+  in a part of the history that was not used to choose. One setting can be run on up to 30 stocks. The last 50 searches are kept.
+- **Records**: search, stars, notes, and up to five results in one chart with their differences. The CSV of a run opens in
+  Excel as tables: every trade with its prices, dividends, tax, fees and slippage, the days, and the settings that were used.
+- **Tomorrow's order**: when the last close asks for a purchase or a sale, the trades of a run say so in one line.
+- **US spin-offs**, which no quote source names, are booked as cash from a table of 171 companies, made from their own
+  notices. A spin-off that is not in the table still counts as a fall.
+- Dividend tax by holding period for A shares, rights issues, interest on idle cash, reinvested dividends, and a
+  commission for each side.
+- `TRACKER_STRATEGY_DIR`: where your own strategies are kept.
+
 ### Changed
 
+- The backtest pages are drawn with TradingView Lightweight Charts, and the code is edited in CodeMirror.
+- The Sharpe ratio is the daily return of the whole account less the risk-free rate of the time, cash included, as most tools
+  show it. Bollinger bands divide by the number of days, as their author does.
+- What an ordinary holder got when a mainland company was reorganised is booked from a table of 104 cases made from the
+  companies' notices. A case that is not in it gives the holder nothing, or is refused when the price was lowered by more than 10%.
+
+- Dividends stay in the account as cash unless you choose to reinvest them, so results of US stocks differ a little too.
+- Runs of ready-made methods, examples and saved strategies are kept in the records, one for the same method, numbers,
+  stock, period and settings. Capital left empty becomes an amount that pays for one lot.
+- Old addresses of the backtest pages (`/backtest?tab=history`, `?run=…`, `?sweep=…`) lead to the new places.
 - The pictures of the English README and guides show the English interface.
+
+### Upgrading from 4.2
+
+Update the code, run `make setup` and start again; with Docker run `docker compose up -d --build`.
+
+- **Old backtests** stay in the records, marked 旧算法，收益不可靠 (old method, returns unreliable). One button runs them
+  again with the present program. Those of v3.2.1 and earlier hold no settings and cannot be run again.
+- **Old prices** are kept under another name inside `backtesting.db` and not used any more. A line above the list under
+  **Data** says how many stocks that concerns, with one button that downloads them again and one that deletes the old
+  prices. The first run of a stock downloads its prices too. Prices you imported from a file stay as they are.
+- **Your strategy files** still run. One that remembers a price from one day to the next runs on forward-adjusted prices
+  until it says what happens on an ex-date ([the guide](docs/FULL_GUIDE.md#in-a-class)).
+- **With Docker**, take the new `docker-compose.yml`: it keeps your strategies in the data folder
+  (`TRACKER_STRATEGY_DIR=/app/data/strategies`). Before, they were inside the image and gone when it was built again.
+- **Going back to 4.2.0** works: it opens the new records, and downloads its own prices again.
 
 ## 4.2.0 — 2026-12-25
 

@@ -12,6 +12,7 @@ import pytest
 
 import backtesting.presets as real_presets
 from backtesting import service as service_module
+from backtesting.analyzer import measures
 from backtesting.data.store import DataStore
 from backtesting.engine import ENGINE_VERSION
 from backtesting.export import EQUITY_COLUMNS, FILL_COLUMNS, to_csv
@@ -69,6 +70,10 @@ class FakeLoader:
     def __init__(self, frames):
         self.frames = frames
         self.calls = []
+
+    def get_actions(self, symbol, start_date, end_date):
+        """It was asked, and there were none. A loader without this knows nothing of dividends, and every figure must say so."""
+        return []
 
     def get_daily(self, symbol, start_date, end_date, adjust="qfq"):
         self.calls.append((symbol, start_date, end_date, adjust))
@@ -150,7 +155,7 @@ def test_defaults_resolve_from_today_and_the_market(svc):
     assert plan.capital == 100_000 and plan.symbol.currency == "CNY"
     assert plan.broker["slippage_pct"] == 0.0005 and plan.broker["market"] == "a_share"
     assert plan.broker["commission_buy"] is None and plan.commission_defaulted is True
-    assert plan.benchmark == "IDX:000300" and plan.adjust == "qfq" and plan.warmup == 60
+    assert plan.benchmark == "IDX:000300" and plan.adjust == "real" and plan.warmup == 60
 
     hk = svc.plan(parse_spec({"ticker": "0700.HK", "preset": "ma_trend", "period": "1y",
                               "params": {"period": 120}}))
@@ -181,11 +186,11 @@ def test_a_holding_entry_date_moves_the_start_back(svc):
     ({"ticker": "600519", "strategy": "buy_once", "params": {"bogus": 1}}, 422, "没有参数 bogus"),
     ({"ticker": "600519", "strategy": "buy_once", "params": {"position_pct": "half"}}, 422, "有限的数字"),
     ({"ticker": "IDX:000300", "preset": "ma_trend"}, 422, "指数"),
-    ({"ticker": "XYZ.QQ", "preset": "ma_trend"}, 422, "暂不支持"),
+    ({"ticker": "XYZ.QQ", "preset": "ma_trend"}, 422, "还不能回测"),
     ({"ticker": "600519", "preset": "ma_trend", "period": "custom"}, 422, "开始日期"),
     ({"ticker": "600519", "preset": "ma_trend", "period": "custom", "start_date": "2026-11-17"}, 422, "必须早于"),
     ({"ticker": "600519", "preset": "ma_trend", "start_date": "2024-01-02"}, 422, "custom"),
-    ({"ticker": "600519", "preset": "ma_trend", "benchmark": "600519"}, 422, "对比基准"),
+    ({"ticker": "600519", "preset": "ma_trend", "benchmark": "600519"}, 422, "对比指数"),
 ])
 def test_bad_specs_are_user_errors_in_chinese(svc, body, status, text):
     with pytest.raises(UserError) as excinfo:
@@ -199,10 +204,10 @@ def test_bad_specs_are_user_errors_in_chinese(svc, body, status, text):
     ({"ticker": "600519", "preset": "ma_trend", "lot_size": 1.5}, "每手股数必须是整数"),
     ({"ticker": "600519", "preset": "ma_trend", "slippage_pct": 0.5}, "滑点必须小于 0.05"),
     ({"ticker": "600519", "preset": "ma_trend", "adjust": "forward"}, "不支持的复权方式"),
-    ({"ticker": "600519", "preset": "ma_trend", "period": "2y"}, "区间只能是 '1y', '3y', '5y' 或 'custom'"),
+    ({"ticker": "600519", "preset": "ma_trend", "period": "2y"}, "区间只能是 '1y', '3y', '5y', '10y' 或 'custom'"),
     ({"ticker": "600519", "preset": "ma_trend", "period": "custom", "start_date": "2024-13-01"}, "不存在的日期"),
     ({"ticker": "600519", "preset": "ma_trend", "colour": "red"}, "不认识的字段 colour"),
-    ({"preset": "ma_trend"}, "标的代码不能为空"),
+    ({"preset": "ma_trend"}, "股票代码不能为空"),
     ({"ticker": "600519", "preset": "ma_trend", "params": [1, 2]}, "参数必须是对象"),
     ({"ticker": "600519", "preset": "ma_trend", "capital": float("inf")}, "本金必须是有限的数字"),
 ])
@@ -239,29 +244,33 @@ def test_a_run_produces_the_documented_result(svc, loader, frames):
     facts = result["facts"]
     assert facts["first_date"] == str(window.index[0].date()) and facts["last_date"] == "2026-11-16"
     assert len(result["equity"]) == len(window)                   # one point per day, not thinned
-    assert facts["closed_trades"] >= 3 and facts["fills"] == len(result["fills"])
+    assert facts["closed_trades"] >= 3 and facts["fills"] == sum(not fill["end_mark"] for fill in result["fills"])
     assert facts["fees_total"] == pytest.approx(sum(f["commission"] for f in result["fills"]), abs=0.05)
     # Headline: code-generated, with both comparisons.
     assert result["headline_zh"].startswith(f"{facts['first_date']} 至 2026-11-16（3 年），这个方法收益 ")
     assert "同期一直持有" in result["headline_zh"] and "沪深300" in result["headline_zh"]
     assert f"完成 {facts['closed_trades']} 笔交易" in result["headline_zh"]
+    assert result["headline_zh"].endswith(f"成本一共 {service_module.summary.money(result['costs']['total'], 'CNY')}。")
     # Both benchmarks, measured over the run's dates.
     index = result["benchmark"]["index"]
     closes = frames["IDX:000300"]["close"]
     assert index["ticker"] == "IDX:000300" and index["name"] == "沪深300"
-    assert index["total_return"] == pytest.approx(closes.loc["2026-11-16"] / closes.loc[facts["first_date"]] - 1,
+    # Everything starts at the close before the first day: what is decided there is bought at the first open.
+    assert facts["base_date"] == "2023-11-16"
+    assert index["total_return"] == pytest.approx(closes.loc["2026-11-16"] / closes.loc[facts["base_date"]] - 1,
                                                   abs=1e-6)
+    assert index["label"] == "沪深300（不含分红）"                    # the series with dividends could not be read
     same = result["benchmark"]["same_stock"]
     # Holding the stock is simulated like the run (next-open buy, lots, fees, slippage): close to,
     # but below, the plain ratio of the closes it was once computed as.
-    close_ratio = window["close"].iloc[-1] / window["close"].iloc[0] - 1
-    assert same["basis"] == "executable" and same["entry"]["date"] == str(window.index[1].date())
+    close_ratio = window["close"].iloc[-1] / window["open"].iloc[0] - 1
+    assert same["basis"] == "executable" and same["entry"]["date"] == str(window.index[0].date())
     assert close_ratio - 0.02 < same["total_return"] < close_ratio
     assert same["total_return"] == pytest.approx(same["curve"][-1]["value"] - 1, abs=1e-6)
     assert len(same["curve"]) == len(index["curve"]) == len(result["equity"])
     # Caveats.
     codes = [c["code"] for c in result["caveats"]]
-    assert {"in_sample", "commission_assumed", "adjusted_prices", "dividend_tax_ignored"} <= set(codes)
+    assert {"in_sample", "commission_assumed"} <= set(codes) and not {"adjusted_prices", "dividend_tax_ignored"} & set(codes)
     assert "index_unavailable" not in codes
     levels = [c["level"] for c in result["caveats"]]
     assert levels == sorted(levels, key=lambda level: level != "warning")
@@ -272,7 +281,7 @@ def test_a_run_produces_the_documented_result(svc, loader, frames):
     assert manifest["spec"]["period"] == {"preset": "3y", "start": "2023-11-17", "end": "2026-11-16",
                                           "requested_end": "2026-11-17"}
     assert manifest["spec"]["strategy"]["id"] == "ma_trend" and manifest["spec"]["warmup"] == 60
-    assert result["round_trips"][0]["exit_reason_zh"] in ("信号", "期末估值")
+    assert result["round_trips"][0]["exit_reason_zh"] in ("条件卖出", "还拿着")
     monthly = result["monthly_returns"]
     assert math.prod(1 + m["return"] for m in monthly) == pytest.approx(1 + facts["total_return"], abs=1e-4)
     assert task.saved is True
@@ -289,19 +298,64 @@ def test_a_missing_index_is_null_with_a_caveat_never_zero(svc, frames):
     assert "沪深300" not in result["headline_zh"] and "同期一直持有" in result["headline_zh"]
 
 
-def test_holding_the_same_stock_that_the_capital_cannot_buy_is_null_not_a_return(svc):
-    # 50 yuan of capital and 100-share lots at ~50 yuan: holding was never possible.
+def test_a_capital_that_never_pays_one_lot_ends_the_run_with_the_reason_and_what_would_do(svc):
+    # 50 yuan of capital and 100-share lots at ~50 yuan: nothing could ever be bought.
     task = run(svc, capital=50, benchmark="none")
+
+    assert task.status == "failed" and task.result is None and task.saved is False
+    assert task.error["status"] == 422 and task.error["code"] == "lot" and "买不起一手" in task.error["message"]
+    assert task.error["fix"]["set"]["capital"] >= 3 * 4000 and "改成" in task.error["fix"]["label"]
+
+
+def test_holding_the_same_stock_that_the_capital_cannot_buy_is_null_not_a_return(svc, frames):
+    # One lot can be paid at the cheapest close of the period, but at no open: holding was never possible.
+    bars = frames["SHA:600519"].copy()
+    window = bars.loc["2023-11-17":"2026-11-16"]
+    capital = float(window["close"].min()) * 100 + 5
+    bars["open"] = bars["open"].clip(lower=round(capital / 100 + 1, 2))
+    bars["high"] = bars[["high", "open"]].max(axis=1)
+    frames["SHA:600519"] = bars
+    task = run(svc, capital=capital, benchmark="none")
+    assert task.status == "completed", task.error
 
     result = task.result
     assert result["facts"]["same_stock_return"] is None
     assert result["benchmark"]["same_stock"]["total_return"] is None
     assert result["benchmark"]["same_stock"]["curve"] == []
-    assert "一直持有" not in result["headline_zh"]
+    # What counts then is the stock by itself (DECISIONS 18), and it is called that.
+    alone = result["core"]["stock"]["total_return"]
+    assert result["core"]["hold"] is None and result["facts"]["stock_return"] == alone
+    assert "一直持有" not in result["headline_zh"] and f"价格（含分红）{service_module.summary.pct(alone)}" in result["headline_zh"]
     caveat = next(c for c in result["caveats"] if c["code"] == "same_stock_unavailable")
     assert "买" in caveat["text"] and "不是 0" in caveat["text"]
-    assert result["metrics"]["benchmark_return"] is None and result["metrics"]["alpha"] is None
-    assert task.legacy["benchmark_return"] is None
+    assert result["metrics"]["benchmark_return"] == alone == task.legacy["benchmark_return"]
+    assert result["metrics"]["alpha"] == pytest.approx(result["facts"]["total_return"] - alone, abs=1e-6)
+    assert "(价格, 含分红)" in task.legacy["summary"] and "一直持有" not in task.legacy["summary"]
+
+
+def test_holding_that_bought_too_little_says_so_and_does_not_count(svc, frames):
+    """The review's 600519 with 125,000 in small: the money pays one lot of about three quarters of it, the rest stays cash."""
+    window = frames["SHA:600519"].loc["2023-11-17":"2026-11-16"]
+    capital = round(float(window["open"].iloc[0]) * 100 * 1.4, 2)
+    result = run(svc, capital=capital, benchmark="none").result
+    _says_that_holding_does_not_count(result, "的钱买成了股票。所以不和它比，改和价格（含分红）比。")
+
+
+def test_holding_that_could_be_paid_only_later_does_not_count(svc, frames):
+    # One lot can be paid on the cheapest day of the period, not on the first one: what it earned from there on is another period.
+    window = frames["SHA:600519"].loc["2023-11-17":"2026-11-16"]
+    capital = float(window["close"].min()) * 100 + 5
+    assert window["open"].iloc[0] * 100 > capital
+    _says_that_holding_does_not_count(run(svc, capital=capital, benchmark="none").result, "超过了本金")
+
+
+def _says_that_holding_does_not_count(result, why):
+    hold, alone = result["core"]["hold"], result["core"]["stock"]
+    assert hold["label"] == "一直持有（没买够）" and hold["usable"] is False and why in hold["note"]
+    assert hold["total_return"] != alone["total_return"] and result["benchmark"]["same_stock"]["total_return"] == hold["total_return"]
+    assert result["facts"]["same_stock_return"] is None and result["facts"]["same_stock_reason"] == hold["note"]
+    assert hold["note"] in [item["text"] for item in result["caveats"]] and result["metrics"]["benchmark_return"] == alone["total_return"]
+    assert measures.compared(result["core"]) is alone
 
 
 def test_holding_the_same_stock_pays_the_runs_fees_and_slippage(svc, frames):
@@ -320,7 +374,8 @@ def test_holding_the_same_stock_pays_the_runs_fees_and_slippage(svc, frames):
     assert f"一直持有 {service_module.summary.pct(same)}" in result["headline_zh"]
     curve = result["benchmark"]["same_stock"]["curve"]
     assert [p["date"] for p in curve] == [row["date"] for row in result["equity"]]
-    assert curve[0]["value"] == 1.0 and curve[-1]["value"] == pytest.approx(1 + same, abs=1e-6)
+    assert curve[0]["value"] == pytest.approx(0.99, abs=1e-4)              # bought at the first open: the commission is paid that day
+    assert curve[-1]["value"] == pytest.approx(1 + same, abs=1e-6)
 
 
 def index_bars(days, closes):
@@ -359,16 +414,33 @@ def test_another_markets_index_may_be_closed_on_its_own_holidays(svc, frames):
     index = result["benchmark"]["index"]
     assert index is not None and index["closed_dates"] == ["2026-01-19"]
     by_day = dict(zip([str(d.date()) for d in days], closes))
-    assert index["total_return"] == pytest.approx(by_day["2026-01-23"] / by_day["2026-01-12"] - 1, abs=1e-6)
+    assert index["total_return"] == pytest.approx(by_day["2026-01-23"] / by_day["2026-01-09"] - 1, abs=1e-6)
     curve = {p["date"]: p["value"] for p in index["curve"]}
     assert curve["2026-01-19"] == curve["2026-01-16"]
+
+
+def test_an_index_with_a_close_on_a_sunday_is_not_trusted(svc, frames):
+    # Something is wrong with the series that holds the dividends, so the one without them is compared with. (The row that its publisher
+    # sends for a closed first day never gets this far: the loader drops it, test_load_market.py.)
+    days = list(pd.bdate_range("2023-12-01", "2024-01-31"))
+    closes = {day: 5000.0 + 10 * at for at, day in enumerate(days)}
+    frames["IDX:H00300"], frames["IDX:000300"] = index_bars(days, list(closes.values())), index_bars(days, [3500.0] * len(days))
+    index = short_run(svc, end="2024-01-19").result["benchmark"]["index"]
+    assert index["label"] == "沪深300（含分红）" and index["series"] == "IDX:H00300" and index["dividends"] is True
+    assert index["total_return"] == pytest.approx(closes[pd.Timestamp("2024-01-19")] / closes[pd.Timestamp("2024-01-05")] - 1, abs=1e-6)
+
+    closes[pd.Timestamp("2024-01-14")] = closes[pd.Timestamp("2024-01-15")]
+    frames["IDX:H00300"] = index_bars(sorted(closes), [closes[day] for day in sorted(closes)])
+    service_module.simulation.open_store().delete_symbol("IDX:H00300")
+    assert short_run(svc, end="2024-01-19").result["benchmark"]["index"]["label"] == "沪深300（不含分红）"
 
 
 def test_another_markets_missing_day_in_a_year_without_a_holiday_table_is_a_gap(svc, frames, monkeypatch):
     # 2024-01-15 was a US holiday, but without a table for US 2024 nothing confirms it.
     table = service_module._holiday_table()
     table = {**table, "US": {year: days for year, days in table["US"].items() if year != 2024}}
-    monkeypatch.setattr(service_module, "_holiday_table", lambda: table)
+    from backtesting import index_line
+    monkeypatch.setattr(index_line, "_holiday_table", lambda: table)
     days = [d for d in pd.bdate_range("2024-01-02", "2024-01-19") if d != pd.Timestamp("2024-01-15")]
     frames["IDX:SPX"] = index_bars(days, [4700.0 + 10 * i for i in range(len(days))])
 
@@ -403,12 +475,12 @@ def test_another_markets_index_with_a_gap_longer_than_any_closure_is_null(svc, f
 
 def test_unadjusted_bars_with_a_split_are_refused_unless_allowed(svc, frames):
     split = frames["SHA:600519"].copy()
-    split.loc["2025-03-03":, ["open", "high", "low", "close"]] /= 2
+    split.loc["2025-03-03":, ["open", "high", "low", "close", "amount"]] /= 2
     frames["SHA:600519"] = split
 
     refused = run(svc, adjust="none", benchmark="none")
     assert refused.status == "failed" and refused.error["status"] == 422
-    assert "2025-03-03" in refused.error["message"] and "allow_unadjusted" in refused.error["message"]
+    assert "2025-03-03" in refused.error["message"] and "真实价格" in refused.error["message"]
 
     allowed = run(svc, adjust="", benchmark="none", allow_unadjusted=True)
     assert allowed.status == "completed"
@@ -419,8 +491,8 @@ def test_unadjusted_bars_with_a_split_are_refused_unless_allowed(svc, frames):
 def test_an_offline_run_uses_the_partial_cache_and_shows_the_actual_dates(svc, frames, tmp_path):
     from backtesting.engine import DataStore as EngineStore
     store = EngineStore()
-    store.save_daily("SHA:600519", frames["SHA:600519"].loc[:"2026-06-30"], "qfq")
-    store.record_download("SHA:600519", "qfq", "2022-06-01", "2026-06-30", fetched_at="2026-07-01T09:00:00")
+    store.save_daily("SHA:600519", frames["SHA:600519"].loc[:"2026-06-30"], "")
+    store.record_download("SHA:600519", "", "2022-06-01", "2026-06-30", fetched_at="2026-07-01T09:00:00")
     del frames["SHA:600519"]                                       # the network is down for it
 
     result = run(svc, benchmark="none").result
@@ -482,7 +554,7 @@ def test_a_reflection_finishing_after_its_run_left_the_registry_is_not_lost(svc)
     svc.reflector_factory = lambda use_llm: SlowReflector(release)
     first = run(svc)
     svc.reflect(first.id)
-    run(svc)                                                   # a newer finished run
+    run(svc, params={"period": 30})                            # a newer finished run
     seen = svc.find(first.id)                                  # polled while the reflection works
     assert seen.snapshot()["reflection"]["status"] == "pending"
 
@@ -528,7 +600,7 @@ def test_a_worker_error_never_leaves_a_run_running(svc, monkeypatch, where):
         svc.strategy_resolver = lambda name: Exploding
     else:
         svc.strategy_resolver = lambda name: BuyOnce
-        monkeypatch.setattr(BacktestService, "build_result", lambda *args, **kwargs: (_ for _ in ()).throw(Boom()))
+        monkeypatch.setattr(service_module, "build_result", lambda *args, **kwargs: (_ for _ in ()).throw(Boom()))
     task = svc.start(svc.plan(parse_spec({"ticker": "600519", "strategy": "x", "benchmark": "none"})))
 
     assert task.done_event.wait(30)
@@ -580,14 +652,14 @@ def test_a_rerun_on_changed_data_says_so(svc, frames):
     from backtesting.engine import DataStore as EngineStore
     store = EngineStore()
     restated = frames["SHA:600519"].copy()
-    restated.loc[:, ["open", "high", "low", "close"]] *= 0.98      # a later dividend moved the qfq anchor
-    store.save_daily("SHA:600519", restated, "qfq")
-    store.record_download("SHA:600519", "qfq", "2022-06-01", "2026-11-16", fetched_at="2026-11-18T09:00:00")
+    restated.loc["2026-01-05", ["open", "high", "low", "close"]] *= 0.98      # the source corrected a day
+    store.save_daily("SHA:600519", restated, "")
+    store.record_download("SHA:600519", "", "2022-06-01", "2026-11-16", fetched_at="2026-11-18T09:00:00")
 
     again = rerun(svc, first["run_id"])
 
     caveat = next(c for c in again["caveats"] if c["code"] == "data_changed")
-    assert caveat["level"] == "warning" and "SHA:600519" in caveat["text"]
+    assert caveat["level"] == "warning" and "（贵州茅台 " in caveat["text"] or "（600519 " in caveat["text"]
     assert again["rerun"]["same_data"] is False
 
 
@@ -608,7 +680,7 @@ def test_a_rerun_with_only_the_turnover_changed_says_the_data_changed(svc, frame
     assert task.done_event.wait(30) and task.status == "completed", task.error
     assert task.result["facts"]["fills"] >= 1
     from backtesting.engine import DataStore as EngineStore
-    EngineStore().save_daily("SHA:600519", liquid.assign(turnover=0.0), "qfq")     # prices unchanged
+    EngineStore().save_daily("SHA:600519", liquid.assign(turnover=0.0), "")     # prices unchanged
 
     again = rerun(svc, task.id)
 
@@ -627,7 +699,7 @@ def test_a_rerun_of_a_record_hashed_by_the_old_rule_cannot_claim_the_same_data(s
     assert task.result["rerun"]["same_data"] is None
     assert "data_unverified" in [c["code"] for c in task.result["caveats"]]
     assert "data_changed" not in [c["code"] for c in task.result["caveats"]]
-    assert first["manifest"]["data_hash_version"] == 3
+    assert first["manifest"]["data_hash_version"] == 4
 
     saved = svc.history_factory().get_run(first["run_id"])
     saved["manifest"]["data_hash_version"] = 2                # saved before the features were hashed
@@ -683,10 +755,38 @@ def test_a_rerun_passes_every_saved_parameter_of_a_python_strategy(svc, monkeypa
     assert "strategy_changed" not in codes_of(again)
 
 
-def test_a_rerun_says_so_when_the_strategy_code_changed(svc):
-    class Custom(BuyOnce):
-        pass
+OWN = """from backtesting.write import *
 
+
+def position(bars, n=Param({n}, 2, 60, "天数")):
+    return (bars.close > sma(bars.close, n)) * 1.0
+"""
+
+
+def test_a_rerun_of_own_code_runs_the_text_of_then_and_says_that_the_file_is_another_now(svc, monkeypatch, tmp_path):
+    monkeypatch.setenv("TRACKER_ALLOW_CUSTOM_STRATEGIES", "1")
+    monkeypatch.setenv("TRACKER_STRATEGY_DIR", str(tmp_path / "own"))
+    (tmp_path / "own").mkdir()
+    (tmp_path / "own" / "mine.py").write_text(OWN.format(n=20), encoding="utf-8")
+    first = run(svc, preset=None, strategy="custom:mine", benchmark="none").result
+    definition = first["manifest"]["spec"]["strategy_definition"]
+    assert definition["source"] == OWN.format(n=20) and first["file_id"] == "custom:mine"
+    assert definition["source_sha256"] == hashlib.sha256(OWN.format(n=20).encode()).hexdigest() == first["source_sha256"]
+
+    (tmp_path / "own" / "mine.py").write_text(OWN.format(n=5), encoding="utf-8")
+    again = rerun(svc, first["run_id"])
+
+    assert again["metrics"] == first["metrics"] and again["rerun"]["same_strategy"] is True
+    caveat = codes_of(again)["strategy_changed"]
+    assert caveat["level"] == "info" and "保存时" in caveat["text"]
+
+    monkeypatch.delenv("TRACKER_ALLOW_CUSTOM_STRATEGIES")                      # own code is switched off: it does not run
+    with pytest.raises(UserError) as refused:
+        svc.plan_rerun(svc.history_factory().get_run(first["run_id"]))
+    assert refused.value.status == 403
+
+
+def test_a_rerun_says_so_when_the_code_of_a_strategy_of_the_application_changed(svc):
     class Rewritten(Strategy):
         name = "BuyOnce"
         parameters = {"position_pct": 0.5}
@@ -694,15 +794,8 @@ def test_a_rerun_says_so_when_the_strategy_code_changed(svc):
         def on_bar(self):
             pass
 
-    Custom.__strategy_source__ = "class Custom: buys once\n"
-    Rewritten.__strategy_source__ = "class Custom: does nothing\n"
-    svc.strategy_resolver = lambda name: Custom
-    first = run(svc, preset=None, strategy="custom:mine", benchmark="none").result
-    definition = first["manifest"]["spec"]["strategy_definition"]
-    assert definition["source"] == "class Custom: buys once\n"
-    assert definition["source_sha256"] == hashlib.sha256(b"class Custom: buys once\n").hexdigest()
-
-    svc.strategy_resolver = lambda name: Rewritten
+    first = run(svc, preset=None, strategy="buy_once", benchmark="none").result
+    svc.strategy_resolver = lambda name: Rewritten                             # a later release
     again = rerun(svc, first["run_id"])
 
     caveat = codes_of(again)["strategy_changed"]
@@ -740,8 +833,8 @@ def test_a_rerun_keeps_the_saved_benchmark_and_reports_changed_settings(svc, mon
     from backtesting.broker import market_rules
     original = market_rules.lot_rule
     monkeypatch.setitem(service_module.INDEX_BENCHMARKS, "CN", "IDX:000905")      # "auto" means another index now
-    monkeypatch.setattr(market_rules, "lot_rule", lambda symbol, market="auto", override=None:
-                        market_rules.LotRule(200, 200) if override is None else original(symbol, market, override))
+    monkeypatch.setattr(market_rules, "lot_rule", lambda symbol, market="auto", override=None, facts=None:
+                        market_rules.LotRule(200, 200) if override is None else original(symbol, market, override, facts))
 
     again = rerun(svc, first["run_id"])
 
@@ -783,7 +876,7 @@ def test_defaults_per_market(svc):
     cn = svc.defaults("600519")
     assert cn["line_zh"] == "SHA:600519 · A股 · CNY · 每手 100 股"
     assert cn["assumptions_zh"] == ("A股费率（佣金 0.025% 最低 5 元，卖出印花税按当时税率，过户费 0.001%），"
-                                    "滑点 0.05%，次日开盘成交，前复权，对比沪深300")
+                                    "滑点 0.05%，下一个交易日开盘成交，真实价格，对比沪深300")
     assert cn["capital"] == 100_000 and cn["benchmark"] == {"ticker": "IDX:000300", "name": "沪深300"}
 
     hk = svc.defaults("00700")
@@ -803,10 +896,11 @@ def test_export_tables(svc):
     result = run(svc).result
 
     text = to_csv(result)
-    assert text.startswith("﻿[manifest]\nkey,value\nrun_id,")
-    for title in ("[fills]", "[round_trips]", "[unfilled]", "[equity]"):
+    assert text.startswith("﻿[结果]\n")
+    for title in ("[每笔交易]", "[成交]", "[每天]", "[设定]", "[核对用]"):
         assert f"\n\n{title}\n" in text
-    assert f"data_sha256,{result['manifest']['data_sha256']}" in text
+    assert result["manifest"]["data_sha256"] in text
+    assert to_csv(result, "manifest").startswith("﻿key,value\nrun_id,")
     fills = to_csv(result, "fills").lstrip("﻿").splitlines()
     assert fills[0] == ",".join(FILL_COLUMNS) and len(fills) == 1 + len(result["fills"])
     equity = to_csv(result, "equity").lstrip("﻿").splitlines()

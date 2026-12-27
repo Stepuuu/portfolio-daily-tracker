@@ -7,10 +7,11 @@ import pandas as pd
 import pytest
 
 from backtesting.broker.simulated import BrokerConfig
-from backtesting.data.repository import BAR_COLUMNS, bars_sha256
+from backtesting.data.repository import BAR_COLUMNS, market_sha256
 from backtesting.engine import BacktestEngine, MarketDataUnavailableError
 from backtesting.service import BacktestService, TaskRegistry, parse_spec
 from backtesting.strategies.base import Strategy
+from tests.fake_market import only_bars
 
 NO_FEES = BrokerConfig(slippage_pct=0.0, commission_buy=0.0, commission_sell=0.0, min_commission=0.0)
 CHINA = timezone(timedelta(hours=8))
@@ -60,7 +61,7 @@ def test_todays_intraday_bar_is_neither_simulated_nor_cached(monkeypatch, use_ca
     engine = BacktestEngine(initial_cash=100_000, broker_config=NO_FEES, use_cache=use_cache,
                             now=lambda: MORNING)
     provider = Provider(INTRADAY)
-    monkeypatch.setattr(engine._loader, "get_daily", provider.get_daily)
+    only_bars(monkeypatch, engine, provider.get_daily)
 
     engine.add_data("600000", "2024-01-02", "2024-01-05", warmup=0)
     engine.add_strategy(HoldFromTheStart)
@@ -82,7 +83,7 @@ def test_todays_intraday_bar_is_neither_simulated_nor_cached(monkeypatch, use_ca
     assert "2024-01-04" in note["text"]
     # Nothing provisional is written: the cache never holds Jan 5 (and the direct
     # path leaves the cache alone altogether).
-    cached = engine._store.load_daily("SHA:600000", "2024-01-01", "2024-01-31", "qfq")
+    cached = engine._store.load_daily("SHA:600000", "2024-01-01", "2024-01-31", "")
     assert [day.strftime("%Y-%m-%d") for day in cached.index] == (
         ["2024-01-02", "2024-01-03", "2024-01-04"] if use_cache else [])
 
@@ -122,11 +123,9 @@ def loaded(feed):
     """The bars the repository handed to the engine: the frame the coverage hash describes.
 
     The feed's frame is those bars plus the feature columns the engine derives from them
-    (BacktestEngine.with_features: prev_close, returns, ma_*, rsi_14, ...). bars_sha256 hashes
-    every column of the frame it is given, and the coverage hash leaves the features out on
-    purpose: they are a function of the bars and of ENGINE_VERSION (see bars_sha256). So compare
-    like with like: drop exactly the columns with_features adds. It never changes a column the
-    bars already have, so any other column the repository handed over stays in the comparison.
+    (BacktestEngine.with_features: prev_close, returns, ma_*, rsi_14, ...). The coverage hash
+    (market_sha256) covers prices and volume and leaves the features out on purpose: they are a
+    function of the bars and of ENGINE_VERSION. Drop exactly the columns with_features adds.
     """
     bars = feed._df[[column for column in feed._df.columns if column in BAR_COLUMNS]]
     derived = set(BacktestEngine.with_features(bars).columns) - set(bars.columns)
@@ -158,7 +157,7 @@ def test_the_alias_that_covers_the_window_is_the_series_that_runs(monkeypatch, a
     # request picked the canonical Jan 2-10 fragment: allow_partial=False still ran,
     # on a third of the window, reported as complete and online.
     engine, legacy = two_aliases("2024-01-31")
-    monkeypatch.setattr(engine._loader, "get_daily", offline)
+    only_bars(monkeypatch, engine, offline)
 
     engine.add_data("600000", "2024-01-02", "2024-01-31", warmup=2, allow_partial=allow_partial)
 
@@ -167,7 +166,7 @@ def test_the_alias_that_covers_the_window_is_the_series_that_runs(monkeypatch, a
     assert feed._df["close"].tolist() == [10.0] * len(legacy)          # only the legacy series
     assert coverage.store_key == "600000" and coverage.offline is False
     assert (coverage.first, coverage.last, coverage.rows) == ("2024-01-02", "2024-01-31", len(legacy))
-    assert coverage.sha256 == bars_sha256(loaded(feed))
+    assert coverage.sha256 == market_sha256(loaded(feed), mode="qfq")
     # No bar before Jan 2 in that series: the warm-up is short, and says so.
     assert coverage.warmup_rows == 0 and engine._warmup_info["600000"]["available"] == 0
 
@@ -176,17 +175,17 @@ def test_without_an_alias_that_covers_the_window_the_partial_flags_hold(monkeypa
     # Neither alias covers Jan 2-31: the series used is partial and offline, so a run
     # that does not allow partial data is refused, and an allowed one says so.
     engine, _ = two_aliases("2024-01-19")
-    monkeypatch.setattr(engine._loader, "get_daily", offline)
+    only_bars(monkeypatch, engine, offline)
     with pytest.raises(MarketDataUnavailableError):
         engine.add_data("600000", "2024-01-02", "2024-01-31", warmup=2)
 
     engine, _ = two_aliases("2024-01-19")
-    monkeypatch.setattr(engine._loader, "get_daily", offline)
+    only_bars(monkeypatch, engine, offline)
     engine.add_data("600000", "2024-01-02", "2024-01-31", warmup=2, allow_partial=True)
     coverage = engine.coverage["600000"]
     feed = engine._data_feeds["600000"]
     assert coverage.offline is True and coverage.complete is False
-    assert coverage.rows == len(feed._df) and coverage.sha256 == bars_sha256(loaded(feed))
+    assert coverage.rows == len(feed._df) and coverage.sha256 == market_sha256(loaded(feed), mode="qfq")
     assert coverage.store_key in ("600000", "SHA:600000")
     expected = 10.0 if coverage.store_key == "600000" else 5.0
     assert set(feed._df["close"]) == {expected}

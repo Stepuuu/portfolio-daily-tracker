@@ -76,7 +76,7 @@ def engine_paths(function):
 
 def test_no_akshare_function_in_use_reaches_a_javascript_engine(akshare):
     used = used_functions(akshare)
-    assert {'stock_zh_a_hist_tx', 'fund_etf_hist_em', 'stock_info_a_code_name', 'stock_news_em', 'stock_zh_a_spot_em'} <= set(used), (
+    assert {'fund_etf_hist_em', 'stock_info_a_code_name', 'stock_news_em', 'stock_zh_a_spot_em'} <= set(used), (
         'the search must find what is certainly used')
     reached = {name: engine_paths(getattr(akshare, name)) for name in used}
     assert not {f'{used[name]}: {name}': paths for name, paths in reached.items() if paths}

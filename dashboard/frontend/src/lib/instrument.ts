@@ -28,7 +28,7 @@ export interface InstrumentResult {
   needs_confirmation: boolean
   in_holdings: boolean
   in_watchlist: boolean
-  matched_by: 'holdings' | 'watchlist' | 'alias' | 'index' | 'input'
+  matched_by: 'holdings' | 'watchlist' | 'alias' | 'index' | 'input' | 'stored' | 'known'
 }
 
 export interface InstrumentSearch {
@@ -341,9 +341,11 @@ export type ListItem =
 /**
  * The rows of the result list, in the backend's order (holdings, watchlist, remembered choices, the
  * name index): the filter applied, repeats dropped, and the NASDAQ / NYSE pair of a letter symbol under
- * one heading. Codes that cannot be used stay in place, shown disabled with their reason.
+ * one heading. Codes that cannot be used stay in place, shown disabled with their reason. `own`: nothing was
+ * typed, so the rows are those the application has by itself, and a heading says which: a field of the
+ * backtest lists the stocks with stored prices first, whoever holds them.
  */
-export function arrangeResults(results: InstrumentResult[], filter?: (result: InstrumentResult) => boolean): ListItem[] {
+export function arrangeResults(results: InstrumentResult[], filter?: (result: InstrumentResult) => boolean, own = false): ListItem[] {
   const items: ListItem[] = []
   const seen = new Set<string>()
   const headed = new Set<string>()
@@ -352,6 +354,11 @@ export function arrangeResults(results: InstrumentResult[], filter?: (result: In
     const identity = optionKey(result)
     if (seen.has(identity)) return
     seen.add(identity)
+    const group = result.matched_by === 'stored' ? 'stored' : 'own'
+    if (own && !headed.has(`g:${group}`)) {
+      headed.add(`g:${group}`)
+      items.push({ type: 'heading', key: `g:${group}`, text: group === 'stored' ? t('存过行情的股票') : t('持仓和自选') })
+    }
     if (isExchangeChoice(result)) {
       const symbol = codeOf(result.ticker)
       if (!headed.has(symbol)) {

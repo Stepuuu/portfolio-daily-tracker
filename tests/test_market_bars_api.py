@@ -55,14 +55,13 @@ def test_bars_come_with_their_source_adjustment_and_coverage(client):
     assert payload['volume_label'] == '股'
 
 
-def test_bad_tickers_indices_and_ranges_are_refused_in_chinese(client):
+def test_bad_tickers_and_ranges_are_refused_in_chinese(client):
     set_bar_source(FakeBarSource({}, today='2026-11-17'))
-    for params in ({'ticker': '600519'}, {'ticker': 'IDX:HSTECH'}, {'ticker': 'SHA:600519', 'days': 1},
+    for params in ({'ticker': '600519'}, {'ticker': 'SHA:600519', 'days': 1},
                    {'ticker': 'SHA:600519', 'days': 801}):
         response = client.get('/api/market/bars', params=params)
         assert response.status_code == 422, (params, response.text)
     assert '交易所:代码' in client.get('/api/market/bars', params={'ticker': '600519'}).json()['detail']
-    assert '恒生科技指数' in client.get('/api/market/bars', params={'ticker': 'IDX:HSTECH'}).json()['detail']
 
 
 def test_a_failing_source_is_a_502_that_names_it(client):

@@ -102,6 +102,15 @@ def templates_of(*functions: Callable) -> tuple[str, ...]:
                                if isinstance(text, str) and text in ENGLISH))
 
 
+def swapped(text: str, old: str, new: str) -> str:
+    """``text`` with ``new`` for ``old``, still translatable: only what was filled in changes, never a template."""
+    if not isinstance(text, Msg):
+        return text.replace(old, new) if old else text
+    if text.key is None:
+        return _parts(*(swapped(part, old, new) for part in text.parts)) if text.parts else text
+    return msg(text.key, **{name: swapped(value, old, new) for name, value in text.values.items()})
+
+
 def recognised(text: str, templates: Iterable[str]) -> str:
     """The ``msg`` that a text stored as plain Chinese was made with, when it is one of ``templates``; else the text."""
     literal = lambda template: len(_SLOT.sub('', template))     # noqa: E731

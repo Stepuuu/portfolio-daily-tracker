@@ -236,6 +236,11 @@ test('设置: /settings is the navigation entry, its sections are one hidden rou
 test('hidden routes stay out of the navigation; the gallery renders without the shell', () => {
   const pagePaths = new Set(navPages.map((page) => page.path));
   for (const route of hiddenRoutes) assert.ok(!pagePaths.has(route.path), route.path);
+  // The places of 回测 draw a row of their own: the shell's row of tabs would be a second one above it.
+  const places = [...navPages, ...hiddenRoutes].filter(({ path }) => path.startsWith('/backtest'));
+  assert.deepEqual(places.map(({ path }) => path), ['/backtest', '/backtest/write', '/backtest/data', '/backtest/search', '/backtest/runs', '/backtest/runs/:id', '/backtest/compare']);
+  assert.ok(places.every(({ ownTabs }) => ownTabs), 'every one of them');
+  assert.ok([...navPages, ...hiddenRoutes].every(({ path, ownTabs }) => !ownTabs || path.startsWith('/backtest')), 'and no other page');
   const gallery = hiddenRoutes.find((route) => route.path.startsWith('/__ui'));
   assert.ok(gallery, 'the UI gallery is a hidden route in development');
   assert.equal(gallery.bare, true);

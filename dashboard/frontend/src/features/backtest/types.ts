@@ -3,42 +3,12 @@
 // rounded to cents); null where a figure has no value, with the reason next to it (metrics.undefined,
 // facts.*_reason). Fields the service may add later are tolerated: everything optional is optional.
 
+import type { Problem, StrategyFile } from './contract.ts'
+
 export type RunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
 export type ReflectionStatus = 'none' | 'pending' | 'completed' | 'failed'
 
-/** One parameter of a preset, as GET /presets describes it. A date parameter has unit "date". */
-export interface PresetParam {
-  key: string
-  label: string
-  unit: string | null
-  default: number | string | null
-  min: number | null
-  max: number | null
-  step: number | null
-}
-
-export interface Preset {
-  id: string
-  name: string
-  summary: string
-  params: PresetParam[]
-}
-
-export interface PresetList {
-  available: boolean
-  presets: Preset[]
-  detail?: string
-}
-
-export interface DefaultsTax {
-  id: string
-  name: string
-  rate: number
-  sides: string[]
-  side_label: string
-}
-
-/** GET /defaults?ticker=: the market, currency, lot rule and fee assumptions of one instrument. */
+/** GET /defaults?ticker=: the market and currency of one instrument, or a refusal that says why it cannot be backtested. */
 export interface Defaults {
   ticker: string
   name: string | null
@@ -51,7 +21,7 @@ export interface Defaults {
   period: string
   lot: { minimum: number; step: number; assumed: boolean; note: string | null }
   commission: { rate: number; min: number; source: string }
-  taxes: DefaultsTax[]
+
   slippage_pct: number
   adjust: string
   benchmark: { ticker: string; name: string | null } | null
@@ -425,6 +395,8 @@ export interface HistoryRow {
   headline_zh?: string | null
   preset?: string | null
   period_preset?: string | null
+  /** The prices it was made on: 'real', 'qfq', 'hfq', '' for unadjusted ones; null: not known. */
+  adjust?: string | null
   closed_trades?: number | null
   data_sha256?: string | null
   /** null for a record saved by v3.2.1 or earlier (no run manifest: it cannot be rerun). */
@@ -433,95 +405,10 @@ export interface HistoryRow {
   starred?: number | boolean | null
 }
 
-export interface HistoryList {
-  runs: HistoryRow[]
-  stats: { total_runs?: number; kept?: boolean; [key: string]: unknown }
-}
-
-export interface CachedSymbol {
-  symbol: string
-  rows: number
-  start_date?: string | null
-  end_date?: string | null
-}
-
-/** One price adjustment of a cached instrument (DataStore.describe): what it holds and where it came from. */
-export interface CacheAdjustment {
-  /** qfq, hfq, or "" (不复权). */
-  adjust: string
-  rows?: number | null
-  first?: string | null
-  last?: string | null
-  coverage?: string[][]
-  sources?: string[]
-  fetched_at?: string | null
-  /** true: inside one recorded download; false: not; null: nothing recorded (unknown). */
-  complete?: boolean | null
-}
-
-/** One adjustment of a POST /data/download answer: what the cache holds for it after the update. */
-export interface DownloadAdjustment {
-  adjust: string
-  label?: string | null
-  ok: boolean
-  rows_saved?: number | null
-  rows?: number | null
-  first?: string | null
-  last?: string | null
-  /** The last trading day up to end_date whose close has settled (null: unknown). */
-  last_session?: string | null
-  /** last >= last_session (null: unknown). */
-  up_to_date?: boolean | null
-  /** A failed download's fixed Chinese reason (ok false). */
-  error?: string | null
-}
-
-/** POST /data/download; `adjustments` from a service that refreshes every adjustment (all_adjustments). */
-export interface DownloadAnswer {
-  symbol: string
-  rows_saved: number
-  start_date?: string
-  end_date?: string
-  adjustments?: DownloadAdjustment[]
-}
-
-/** One instrument of GET /data/cache `symbol_details`. */
-export interface CacheDetail {
-  symbol: string
-  start_date?: string | null
-  end_date?: string | null
-  /** The source of its latest download or import; null when the cache predates source records. */
-  source?: string | null
-  fetched_at?: string | null
-  complete?: boolean | null
-  adjustments?: CacheAdjustment[]
-}
-
+/** GET /data/cache, for 设置 › 数据. */
 export interface CacheStats {
   kept?: boolean
-  symbol_details?: CacheDetail[]
   [key: string]: unknown
-}
-
-/** One strategy of GET /strategies (built-in examples and, when enabled, custom files). */
-export interface StrategyInfo {
-  id: string
-  name: string
-  class: string
-  parameters: Record<string, unknown>
-  description: string
-  builtin: boolean
-  file: string
-}
-
-export interface StrategySource {
-  id: string
-  name: string
-  class_name: string
-  source_code: string
-  file_path: string
-  description: string
-  builtin: boolean
 }
 
 /**
@@ -533,4 +420,10 @@ export interface ApiRefusal {
   message: string
   original?: string
   errors: { field: string; message: string }[]
+  /** Saving a strategy (422): where the check stopped (contract.ts `Problem`). */
+  problem?: Problem
+  /** Saving over a version that is not the one the edit began from (409): what is on disk now. */
+  current?: StrategyFile
+  /** A record that is not there any more (404): the same settings were run again, and this newer one took its place. */
+  replaced_by?: string
 }

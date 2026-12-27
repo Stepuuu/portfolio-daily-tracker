@@ -159,7 +159,7 @@ def test_a_v321_run_opens_as_a_legacy_result(client, old_history):
 
 def test_a_v321_run_exports_with_its_legacy_mark(client, old_history):
     csv_text = client.get("/api/backtest/runs/old-run/export").text
-    assert "[fills]" in csv_text and "2024-12-31" in csv_text and "legacy" in csv_text
+    assert "[成交]" in csv_text and "2024-12-31" in csv_text and "legacy" in csv_text
     body = json.loads(client.get("/api/backtest/runs/old-run/export", params={"format": "json"}).text)
     assert body["legacy"]["saved_by"] and body["facts"]["total_return"] == 0.12
     fills = client.get("/api/backtest/runs/old-run/export", params={"part": "fills"}).text

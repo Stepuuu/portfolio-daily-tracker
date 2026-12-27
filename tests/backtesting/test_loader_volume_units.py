@@ -36,7 +36,7 @@ def test_akshare_lots_become_shares_once_and_cache_copies_are_isolated(akshare_f
     raw, calls = akshare_frame
     raw["成交量"] = [volume]
     loader = DataLoader()
-    first = loader.get_daily("600000", "2024-01-02", "2024-01-03")
+    first = loader.get_daily("600000", "2024-01-02", "2024-01-03", adjust="")
 
     assert first["volume"].tolist() == [1000.0]
     assert first["amount"].tolist() == [10000.0]
@@ -45,7 +45,7 @@ def test_akshare_lots_become_shares_once_and_cache_copies_are_isolated(akshare_f
 
     first.loc[first.index[0], "volume"] = 7
     first.attrs["volume_unit"] = "changed by caller"
-    cached = loader.get_daily("600000", "2024-01-02", "2024-01-03")
+    cached = loader.get_daily("600000", "2024-01-02", "2024-01-03", adjust="")
     assert cached["volume"].tolist() == [1000.0]
     assert cached.attrs["volume_unit"] == "shares"
     assert len(calls) == 1
@@ -58,7 +58,7 @@ def test_invalid_akshare_volume_still_fails_quality_gate(akshare_frame, volume):
     raw["成交量"] = [volume]
     loader = DataLoader()
     with pytest.raises(ValueError, match="数据质量检查失败"):
-        loader.get_daily("600000", "2024-01-02", "2024-01-03")
+        loader.get_daily("600000", "2024-01-02", "2024-01-03", adjust="")
     assert not loader._cache
 
 
@@ -73,8 +73,8 @@ def test_unlabelled_existing_cache_is_not_automatically_converted(akshare_frame)
     _, calls = akshare_frame
     loader = DataLoader()
     existing = pd.DataFrame({"volume": [10.0]}, index=pd.to_datetime(["2024-01-02"]))
-    loader._cache["600000_2024-01-02_2024-01-03_qfq"] = existing
-    result = loader.get_daily("600000", "2024-01-02", "2024-01-03")
+    loader._cache["SHA:600000_2024-01-02_2024-01-03"] = existing
+    result = loader.get_daily("600000", "2024-01-02", "2024-01-03", adjust="")
     assert result["volume"].tolist() == [10.0]
     assert "volume_unit" not in result.attrs
     assert not calls

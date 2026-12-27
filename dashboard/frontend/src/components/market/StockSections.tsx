@@ -9,13 +9,14 @@ import { UNAVAILABLE, fmtAmount, toneOf } from '@/lib/format'
 import { pnlTextClass } from '@/lib/pnlColor'
 import { heldTogether, positionView, recordsBesides, stockRecords, type RecordRow } from '@/features/market/stock'
 import { commonReason, conditionText, distanceView, kindLabel, ruleState, sourceInfo } from '@/features/alerts/rules'
-import { backtestHref } from '@/features/backtest/model'
-import { historyView } from '@/features/backtest/result'
+import { runPath } from '@/features/backtest/model'
+import { namesOf, spanOf } from '@/features/backtest/records'
+import { changeText } from '@/components/backtest/shared/chartWords'
 import { eventCash } from '@/features/ledger/events'
 import { useAppMode } from '@/components/shell/useAppMode'
 import { useShell } from '@/components/shell/shellStore'
 import { openEditAlert, openNewAlert } from '@/components/alerts/alertDialogStore'
-import { HISTORY_KEY, fetchHistory } from '@/services/backtest'
+import { fetchRecords, recordsKey } from '@/services/backtest'
 import { LEDGER_JOURNAL_KEY } from '@/services/ledger'
 import { fetchJournal } from '@/services/today'
 import { QuoteMeta } from './QuoteMeta'
@@ -161,8 +162,9 @@ export function AlertSection({ ticker, label, stock }: { ticker: string; label: 
 
 /** 回测: the last three saved runs of this stock. */
 export function BacktestSection({ ticker, href }: { ticker: string; href: string }) {
-  const query = useQuery({ queryKey: [...HISTORY_KEY, 'stock', ticker], queryFn: () => fetchHistory(3, 0, ticker), staleTime: 60_000 })
-  const rows = (query.data?.runs ?? []).map(historyView)
+  const last = { ticker, limit: 3 }
+  const query = useQuery({ queryKey: recordsKey(last), queryFn: ({ signal }) => fetchRecords(last, signal), staleTime: 60_000 })
+  const rows = query.data?.runs ?? []
   return (
     <SideSection title={t('回测')} action={<Link to={href} className={SECTION_LINK}>{t('回测这只')}</Link>}>
       <QueryState
@@ -173,15 +175,18 @@ export function BacktestSection({ ticker, href }: { ticker: string; href: string
         empty={<p className="text-table text-fg-3">{query.data?.stats.kept === false ? t('演示模式不保存回测记录。') : t('还没有保存过这只的回测。')}</p>}
       >
         <ul className="flex flex-col divide-y divide-line">
-          {rows.map((row) => (
-            <li key={row.id} className="py-2 first:pt-0 last:pb-0">
-              <p className="flex items-baseline justify-between gap-3 text-table">
-                <Link to={backtestHref({ run: row.id })} className={cx('min-w-0 truncate rounded-sm font-medium text-fg hover:text-accent hover:underline', focusRing)} title={row.headline ?? undefined}>{row.strategy}</Link>
-                <span className={cx('shrink-0', numeric, row.result === null ? 'text-fg-3' : pnlTextClass(row.resultTone))}>{row.result ?? UNAVAILABLE}</span>
-              </p>
-              <p className={cx('text-caption text-fg-3', numeric)}>{row.period}</p>
-            </li>
-          ))}
+          {rows.map((row) => {
+            const [method, gain] = [namesOf(row).method, changeText(row.total_return)]
+            return (
+              <li key={row.run_id} className="py-2 first:pt-0 last:pb-0">
+                <p className="flex items-baseline justify-between gap-3 text-table">
+                  <Link to={runPath(row.run_id)} className={cx('min-w-0 truncate rounded-sm font-medium text-fg hover:text-accent hover:underline', focusRing)} title={[method, row.params_text].filter(Boolean).join(' · ')}>{method}</Link>
+                  <span className={cx('shrink-0', numeric, tone(gain))}>{gain}</span>
+                </p>
+                <p className={cx('text-caption text-fg-3', numeric)}>{spanOf(row)?.full}</p>
+              </li>
+            )
+          })}
         </ul>
       </QueryState>
     </SideSection>

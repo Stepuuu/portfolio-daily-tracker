@@ -16,9 +16,8 @@ user's cache directory (``~/.cache/py-yfinance``: time zones and cookies, no pri
 * When earlier days are asked for than the kept bars cover and the provider fails, the days nobody could read are never
   called days without bars: ``missing_before`` names the first day that is covered (``note`` says it in words), and a
   range wholly before it has the failure as its ``reason``.
-* Providers: ``DataLoader.get_daily(adjust='')`` for the mainland (Eastmoney, then Tencent), the loader's own
-  Yahoo function for New York, Hong Kong, HSI and SPX. For a Hong Kong stock ``get_daily`` has no fallback for
-  unadjusted prices and Eastmoney is often refused, so Eastmoney comes second there.
+* Providers: ``DataLoader.get_daily(adjust='')`` for the mainland (Tencent, then Eastmoney) and for every index, the loader's own
+  Yahoo function for the stocks of New York and Hong Kong, and ``get_daily`` again when Yahoo fails for a Hong Kong stock.
 * Prices are as traded, so a dividend or a split shows as a gap (``gaps``: suspected dates). Yahoo's are already
   divided by later splits: ``split_adjusted``; a trade made before a split does not lie in that day's range there.
 * Demo mode: ``demo_bars``, with ``demo`` set.
@@ -51,11 +50,11 @@ BUSY_WAIT = 15.0             # many tickers asked at once: how long one waits fo
 _KEPT = 64                   # tickers kept in memory
 PRICES = ('open', 'high', 'low', 'close')
 
-YAHOO, EASTMONEY_HK = 'yfinance', 'akshare.stock_hk_hist'
+YAHOO, TENCENT = 'yfinance', 'tencent.newfqkline'
 SOURCE_NAMES = {
     'akshare.stock_zh_a_hist': msg('东方财富'), 'akshare.fund_etf_hist_em': msg('东方财富'), 'akshare.index_zh_a_hist': msg('东方财富'),
-    EASTMONEY_HK: msg('东方财富'), 'akshare.stock_zh_a_hist_tx': msg('腾讯财经'), 'tencent.newfqkline': msg('腾讯财经'),
-    YAHOO: msg('雅虎财经'),
+    'akshare.stock_hk_hist': msg('东方财富'), 'akshare.stock_zh_a_hist_tx': msg('腾讯财经'), TENCENT: msg('腾讯财经'),
+    YAHOO: msg('雅虎财经'), 'yfinance.unsplit': msg('雅虎财经'), 'sina.us_daily': msg('新浪财经'), 'csindex.perf': msg('中证指数公司'),
 }
 INDEX_NAMES = {'IDX:000300': msg('沪深300'), 'IDX:HSI': msg('恒生指数'), 'IDX:SPX': msg('标普500')}
 
@@ -289,12 +288,14 @@ def _routes(instrument: Instrument) -> List[Tuple[str, Callable[[str, str], Any]
         return frame
 
     if instrument.kind != 'index' and instrument.market == 'HK':
-        return [(YAHOO, from_yahoo), (EASTMONEY_HK, routed)]
+        return [(YAHOO, from_yahoo), (TENCENT, routed)]
     try:
         provider = resolve(ticker).provider
     except SymbolError:
         return []
-    return [(provider, from_yahoo if provider == YAHOO else routed)]
+    if provider == YAHOO:
+        return [(YAHOO, from_yahoo)]
+    return [(provider if instrument.kind == 'index' else TENCENT, routed)]           # whom the loader asks first
 
 
 def _cleaned(instrument: Instrument, frame, provider: str, expected: date, clock: SessionClock) -> Closes:

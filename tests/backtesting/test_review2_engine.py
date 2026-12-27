@@ -14,6 +14,7 @@ from backtesting.broker.fees import fees_assumption_text
 from backtesting.broker.simulated import BrokerConfig
 from backtesting.engine import BacktestEngine
 from backtesting.strategies.base import Strategy
+from tests.fake_market import only_bars
 
 NO_FEES = BrokerConfig(slippage_pct=0.0, commission_buy=0.0, commission_sell=0.0, min_commission=0.0)
 
@@ -373,7 +374,7 @@ def test_warmup_bars_are_not_taken_across_an_adjustment_seam(monkeypatch):
     # from the old anchor (first-day return -50%, MA60 9.916667, no warning).
     e = seamed_engine()
     coherent = bars([5.0] * len(pd.bdate_range("2023-01-02", "2024-09-30")), start="2023-01-02")
-    monkeypatch.setattr(e._loader, "get_daily", lambda symbol, start, end, adjust="qfq": coherent.loc[start:end].copy())
+    only_bars(monkeypatch, e, lambda symbol, start, end, adjust="qfq": coherent.loc[start:end].copy())
 
     e.add_data("600000", "2024-07-01", "2024-09-30", adjust="qfq", warmup=60)
 
@@ -393,7 +394,7 @@ def test_without_a_coherent_download_the_warmup_stops_at_the_seam(monkeypatch, a
         calls.append(args)
         raise ConnectionError("network unreachable")
 
-    monkeypatch.setattr(e._loader, "get_daily", offline)
+    only_bars(monkeypatch, e, offline)
     e.add_data("600000", "2024-07-01", "2024-09-30", adjust="qfq", warmup=60, allow_download=allow_download)
     e.add_strategy(Idle)
     result = e.run()
@@ -406,7 +407,7 @@ def test_without_a_coherent_download_the_warmup_stops_at_the_seam(monkeypatch, a
     assert coverage.warmup_seam == "2024-07-01" and coverage.offline is False and coverage.warmup_rows == 0
     by_code = {c["code"]: c for c in result.caveats}
     assert by_code["warmup_seam"]["level"] == "warning" and "2024-07-01" in by_code["warmup_seam"]["text"]
-    assert "只有 0 根" in by_code["warmup_short"]["text"]
+    assert "只有 0 天行情" in by_code["warmup_short"]["text"]
     assert "offline_cache" not in by_code
 
 
@@ -429,7 +430,7 @@ def test_short_warmup_history_keeps_all_available_bars():
     assert info["available"] == 40
     assert info["first_date"] == days[60].strftime("%Y-%m-%d") == "2026-03-30"
     caveat = next(c for c in e.run().caveats if c["code"] == "warmup_short")
-    assert "只有 40 根" in caveat["text"]
+    assert "只有 40 天行情" in caveat["text"]
 
 
 # ------------------------------------------------------------------ #
@@ -448,7 +449,7 @@ def test_engine_reads_the_canonical_cache_through_an_alias(monkeypatch):
     def offline(*args, **kwargs):
         raise ConnectionError("network unreachable")
 
-    monkeypatch.setattr(e._loader, "get_daily", offline)
+    only_bars(monkeypatch, e, offline)
     e.add_data("600519", "2024-03-01", "2024-12-31", adjust="qfq", warmup=10)
 
     assert e._data_feeds["600519"].total_bars > 200
@@ -491,14 +492,15 @@ def test_the_rule_based_reading_does_not_rate_a_missing_sharpe_as_zero():
     reflector = BacktestReflector(use_llm=False)
     payload = facts_from_result(flat_run())          # flat equity: the Sharpe denominator is 0
     assert payload["metrics"]["sharpe_ratio"] is None and "sharpe_ratio" in payload["metrics"]["undefined"]
-    rating = next(line for line in reflector._rule_based_analysis(payload).splitlines() if "整体评级" in line)
-    assert "不可用" in rating and "夏普比率" in rating and "⭐" not in rating
-    assert payload["metrics"]["undefined"]["sharpe_ratio"] in rating
+    text = reflector._rule_based_analysis(payload)
+    said = next(line for line in text.splitlines() if "夏普比率" in line)
+    assert "没有数值" in said and payload["metrics"]["undefined"]["sharpe_ratio"] in said
+    assert "⭐" not in text and "评级" not in text, "the conclusion is the one of the result page"
 
     # Every metric null (profit factor, win rate, drawdown ...): nothing formats a null.
     nulls = {"facts": {"strategy": {"name": "x"}}, "metrics": {key: None for key in METRIC_KEYS}}
     reading = asyncio.run(reflector.reflect_facts(nulls))
-    assert "不可用" in reading["analysis"] and "年化收益" in reading["analysis"]
+    assert "年化收益没有数值" in reading["analysis"]
     assert reading["lessons"] == []
 
 
@@ -528,7 +530,7 @@ def test_an_unadjusted_run_from_the_repository_states_it_once_as_a_warning(monke
     # same code; the warning is the one kept.
     e = BacktestEngine(initial_cash=100_000, broker_config=NO_FEES)
     raw = bars([10.0, 10.0, 9.5, 9.5], start="2024-01-02")       # a 0.50 dividend, unadjusted
-    monkeypatch.setattr(e._loader, "get_daily", lambda symbol, start, end, adjust="qfq": raw.loc[start:end].copy())
+    only_bars(monkeypatch, e, lambda symbol, start, end, adjust="qfq": raw.loc[start:end].copy())
     e.add_data("600000", "2024-01-02", "2024-01-05", adjust="", warmup=0)
     e.add_strategy(Idle)
     items = [c for c in e.run().caveats if c["code"] == "unadjusted_prices"]
@@ -543,4 +545,4 @@ def test_engine_result_states_every_fee_item_that_is_not_modelled():
     assert "HK ETF" in assumptions["fees"] and "TAF" in assumptions["fees"]
     # ... and the run's own market's limitation is a caveat.
     (item,) = [c for c in result.caveats if c["code"] == "fee_not_modelled"]
-    assert item["text"].startswith("A股费用没有完全建模")
+    assert item["text"].startswith("A 股的经手费和证管费没有另算")

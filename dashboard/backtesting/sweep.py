@@ -1,84 +1,124 @@
-"""参数搜索: 一个预设方法 × 多组参数 × 多个标的, 带样本外检验.
+"""Searches: one method with many settings, or one method on many stocks, with a check on data that was not used to choose.
 
-每个标的的历史按交易日切成两段: 前一段 (训练期) 用来挑参数, 后一段 (样本外) 只用来检验.
-挑选只看训练期的指标, 样本外的数字从不参与排序或挑选. 两段各自从全额本金、空仓开始,
-每次都是 `BacktestService.execute` 的一次完整回测 (同样的撮合、费用、复权规则), 但不写入历史.
+    plan_sweep(service, parse_sweep(body)) -> SweepPlan     everything is looked at first; what makes no sense raises UserError
+    SweepService(service).start(plan) -> RunTask            runs in the background; task.result is kept in memory only
 
-一个标的的所有回测用同一个预热长度 (各组参数里最长的那个), 所以每组参数的第一个可交易日相同;
-"一直持有" 的对照因此也相同, 每个标的每一段只模拟一次 (Plan.holds).
+The method is anything a run takes: a preset, a strategy of the library, a rule or code that is not saved. ``grid`` names its parameters by the
+keys of Param (for a rule the place of the number, '/entry/right/period') with the values to try.
 
-训练期没有成交的组合排在最后, 不管用什么指标 (不交易的收益是 0, 不能赢过亏钱的组合). 一组都没有成交就挑不出参数:
-结论是 unknown. 除此之外结论 (verdict) 只看样本外: 没有成交 -> no_trades, 没有可比的收益 -> unknown, 完整交易少于
-FEW_TEST_TRADES 笔 -> few_trades (几笔交易的结果多半是运气, 不说跑赢也不说没跑赢), 之后才是 unstable / behind /
-ahead. 挑选本身只靠训练期不到 FEW_TRAIN_TRADES 笔完整交易时, 结论里也会说明.
+With a grid (several settings, a few stocks). The sessions of each stock are cut in two: settings are chosen on the first part (training) and only
+looked at on the second (test). Both parts begin with all the money and no shares, every run is the same simulation a normal run makes
+(service.simulate: same fills, costs, taxes, dividends) and is worked out again by the second program (referee), and all settings of a stock share
+the longest warm-up, so their first day is the same; where there are no prices from before the start they all begin on the day that the slowest
+one needs, and the answer says so (sweep_stock.py). sweep_stats.py says what the best one is worth: "ahead" only when its daily returns
+beat holding the same average amount of the stock by more than the luck of so many tries explains, tries of earlier days included, and when
+nothing else speaks against it that keeps a run from being called ahead (analyzer/ahead.py).
+``walk_forward`` is the other way to look at it: chosen again every half year on the two years before, and the parts used joined to one line.
 
-    plan_sweep(service, body) -> SweepPlan       同步检查请求, 不合理的请求抛 UserError
-    SweepService(service).start(plan) -> RunTask 后台运行; 结果在 task.result, 只保留在内存里
-"""
+Without a grid (one setting, many stocks). Nothing is chosen, so nothing is cut: each stock has one run over the whole period
+(``tickers[].whole``) beside holding and beside the same exposure.
+
+The best setting of a stock is run once more over the whole period with every check a normal run has; when one of them says that the result cannot be
+used, the verdict says so too. ``best_run`` names that run, it can be opened like any other.
+
+Every combination is written down as a try (history.note_attempts), and the last searches are kept with their results (history/sweeps.py): opened
+again they say when they were made, and whether the program or the stored prices are others now."""
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import logging
 import math
 import threading
-import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Mapping, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError
 
-from backtesting.data.repository import BarsUnavailableError
-from backtesting.engine import MarketDataUnavailableError, RunCancelled
-from backtesting.service import (
-    BacktestService, Plan, RunSpec, RunTask, TaskRegistry, UserError, new_run_id, validation_error,
+from backtesting.analyzer.sweep_stats import (  # noqa: F401  (the names stay importable from here)
+    FEW_TEST_TRADES, FEW_TRAIN_TRADES, _out_of_sample, _ranked, summarise, verdict,
 )
+from backtesting import data_since, storage
+from backtesting.contracts import StrategyError
+from backtesting.data.repository import BarsUnavailableError
+from backtesting.engine import ENGINE_VERSION, MarketDataUnavailableError, RunCancelled
+from backtesting.history import sweeps as kept_sweeps
+from backtesting.run_plan import account_key, setting_key
+from backtesting.run_settings import PERIOD_TEXT
+from backtesting.service import BacktestService, Plan, RunSpec, RunTask, TaskRegistry, UserError, new_run_id, validation_error
+from backtesting.sweep_runs import Runners
+from backtesting.sweep_stock import Stock, bad_check
 from core.texts import msg
 
 logger = logging.getLogger(__name__)
 
-MAX_TICKERS = 6
+MAX_TICKERS = 6                # with several settings
+MAX_STOCKS = 30                # with one
 MAX_COMBOS = 60
 MAX_RUNS = 240                 # tickers × combinations × 2 parts
-MIN_TRAIN_BARS = 120           # about half a year; the Sharpe ratio itself needs 60
-MIN_TEST_BARS = 60
-FEW_TEST_TRADES = 5            # fewer closed out-of-sample trades say nothing about the parameters
-FEW_TRAIN_TRADES = 5           # and a pick that rests on fewer closed trades is picked by luck
 METRICS = {"sharpe_ratio": msg("夏普比率"), "total_return": msg("总收益"), "calmar_ratio": msg("收益回撤比")}
-# A one-time entry has nothing to repeat out of sample.
-UNSUPPORTED_PRESETS = {"stop_target": msg("「止损止盈（持仓）」只买入一次，不适合做参数搜索；请在快速回测里使用")}
+
+
+Value = Union[StrictBool, StrictStr, float]
 
 
 class SweepSpec(BaseModel):
-    """POST /api/backtest/sweeps."""
+    """POST /api/backtest/sweeps: SweepBody3 of the pages contract."""
     model_config = ConfigDict(extra="forbid")
 
     tickers: List[str] = Field(..., min_length=1, max_length=50)
-    preset: str
+    preset: Optional[str] = None
+    strategy: Optional[str] = None
+    code: Optional[str] = Field(None, max_length=400_000)
+    rule: Optional[Dict[str, Any]] = None
+    file_id: Optional[str] = Field(None, max_length=200)
     params: Dict[str, Any] = Field(default_factory=dict, description="所有组合共用的参数")
-    grid: Dict[str, List[float]] = Field(default_factory=dict, description="要搜索的参数: 键 -> 候选值")
-    period: Literal["1y", "3y", "5y", "custom"] = "5y"
+    grid: Dict[str, List[Value]] = Field(default_factory=dict, description="要搜索的参数: 键 -> 候选值; 空: 一种设置在很多股票上试")
+    period: Literal["1y", "3y", "5y", "10y", "custom"] = "5y"
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     train_ratio: float = Field(0.7, ge=0.5, le=0.9, allow_inf_nan=False)
     metric: Literal["sharpe_ratio", "total_return", "calmar_ratio"] = "sharpe_ratio"
     capital: Optional[float] = Field(None, gt=0, le=1e12, allow_inf_nan=False)
     slippage_pct: Optional[float] = Field(None, ge=0, lt=0.05, allow_inf_nan=False)
+    # Checked by RunSpec, whose fields they are.
+    adjust: Optional[str] = None
+    dividend_tax: Any = None
+    reinvest_dividends: Optional[bool] = None
+    rights: Any = None
+    cash_rate: Any = None
+    commission_rate: Any = None
+    commission_buy: Any = None
+    commission_sell: Any = None
+    min_commission: Any = None
+    lot_size: Any = None
+
+    @property
+    def one_setting(self) -> bool:
+        return not self.grid
+
+
+_ACCOUNT = ("capital", "slippage_pct", "adjust", "dividend_tax", "reinvest_dividends", "rights", "cash_rate", "commission_rate", "commission_buy",
+            "commission_sell", "min_commission", "lot_size")
 
 
 @dataclass
 class SweepPlan:
     sweep_id: str
     spec: SweepSpec
-    preset_name: str
-    param_labels: Dict[str, str]
-    combos: List[Dict[str, Any]]           # full parameter values of each combination
-    skipped: int                           # combinations the preset refused
-    plans: List[Tuple[str, Optional[str], List[Plan]]]      # (ticker, name, one plan per combination)
+    name: str                                  # of the method
+    params: List[Dict[str, Any]]               # its Param rows
+    combos: List[Dict[str, Any]]               # full parameter values of each combination
+    skipped: int                               # combinations the method refused
+    methods: List[Any]                         # run_method.Method of each combination
+    asked: List[Dict[str, Any]]                # the ``params`` of a request that makes each combination
+    plans: List[Plan]                          # one per stock, with the first combination
 
     @property
     def runs(self) -> int:
-        return sum(1 + 2 * len(plans) for _, _, plans in self.plans)
+        """Per stock: the one setting on the whole range, or every setting on both parts. Holding, which all are compared with, is not counted."""
+        return len(self.plans) * (1 if self.spec.one_setting else 2 * len(self.combos))
 
 
 def parse_sweep(body: Any) -> SweepSpec:
@@ -90,164 +130,93 @@ def parse_sweep(body: Any) -> SweepSpec:
         raise validation_error(exc) from None
 
 
-def _number(value: float):
-    return int(value) if float(value).is_integer() else float(value)
+def _number(value: Any) -> Any:
+    return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+def _bad_grid(message: str) -> UserError:
+    return UserError(message, errors=[{"field": "grid", "message": message}])
+
+
+def _choices(name: str, params: Mapping[str, Mapping[str, Any]], grid: Mapping[str, List[Any]]) -> Dict[str, List[Any]]:
+    """The values to try of every parameter in the grid, each once; UserError for one the method does not have or that cannot be a value of it."""
+    out = {}
+    for key, values in grid.items():
+        param = params.get(key)
+        if param is None:
+            raise _bad_grid(msg("方法「{name}」没有参数 {key}", name=name, key=key))
+        label, kind, listed = param["label"], param.get("type") or "number", param.get("choices")
+        if not values:
+            raise _bad_grid(msg("「{label}」至少要有一个候选值", label=label))
+        for value in values:
+            if listed:
+                if value not in [choice["value"] for choice in listed]:
+                    raise _bad_grid(msg("「{label}」没有 {value} 这一项", label=label, value=value))
+            elif kind == "boolean":
+                if not isinstance(value, bool):
+                    raise _bad_grid(msg("「{label}」的候选值只能是“是”和“否”", label=label))
+            elif kind == "date":
+                raise _bad_grid(msg("「{label}」是日期，不能用来找参数", label=label))
+            elif isinstance(value, (bool, str)) or not math.isfinite(value):
+                raise _bad_grid(msg("「{label}」的候选值必须是数字", label=label))
+        out[key] = list(dict.fromkeys(_number(value) for value in values))
+    return out
 
 
 def plan_sweep(service: BacktestService, spec: SweepSpec) -> SweepPlan:
-    if spec.preset in UNSUPPORTED_PRESETS:
-        raise UserError(UNSUPPORTED_PRESETS[spec.preset])
-    module = service.presets_loader()
-    if module is None:
-        raise UserError(msg("预设方法尚未安装"), 503)
-    info = next((item for item in module.describe() if item["id"] == spec.preset), None)
-    if info is None:
-        raise UserError(msg("没有这个方法: {preset}", preset=spec.preset))
-    known = {param["key"]: param for param in info["params"]}
-    for key, values in spec.grid.items():
-        if key not in known:
-            raise UserError(msg("方法「{name}」没有参数 {key}", name=info['name'], key=key))
-        if not values:
-            raise UserError(msg("「{label}」至少要有一个候选值", label=known[key]['label']))
-        if not all(math.isfinite(value) for value in values):
-            raise UserError(msg("「{label}」的候选值必须是数字", label=known[key]['label']))
-
-    keys = list(spec.grid)
-    choices = [list(dict.fromkeys(_number(value) for value in spec.grid[key])) for key in keys]
-    total = math.prod(len(values) for values in choices)
+    what = {"preset": spec.preset, "strategy": spec.strategy, "code": spec.code, "rule": spec.rule, "file_id": spec.file_id}
+    base = service.method(**what)                                # with its own numbers: what is wrong with the method itself is said first
+    if base.problem is not None:
+        raise UserError(base.problem["message"], errors=[{"field": "code" if spec.code else "strategy", "message": base.problem["message"]}],
+                        problem=base.problem, code="strategy")
+    params = {param["key"]: param for param in base.form}
+    name = base.info["name"]
+    choices = _choices(name, params, spec.grid)
+    if not spec.one_setting and (base.single or spec.preset == "stop_target"):
+        raise UserError(msg("「{name}」只买一次，没有东西可找；请到“测策略”里用。", name=name))
+    total = math.prod(len(values) for values in choices.values())
     if total > MAX_COMBOS:
         raise UserError(msg("一共 {total} 组参数，最多 {most} 组；请减少候选值", total=total, most=MAX_COMBOS))
-    combos, skipped, refusal = [], 0, None
-    for values in itertools.product(*choices):
-        params = {**spec.params, **dict(zip(keys, values))}
+    combos, methods, given_params, skipped, refusal = [], [], [], 0, None
+    for values in itertools.product(*choices.values()):
+        asked = {**spec.params, **dict(zip(choices, values))}
         try:
-            module.build(spec.preset, params)
-        except ValueError as exc:
+            method = service.method(**what, params=asked)
+        except UserError as exc:
+            if exc.status != 422:
+                raise
             skipped, refusal = skipped + 1, exc
             continue
-        combos.append({key: params.get(key) if params.get(key) is not None else param["default"]
-                       for key, param in known.items()})
-    if not combos:
-        raise UserError(str(refusal))
+        given_params.append(asked)
+        methods.append(method)
+        combos.append({key: method.values.get(key, param.get("default")) for key, param in params.items()})
+    if not methods:
+        raise refusal
 
     texts = list(dict.fromkeys(text.strip() for text in spec.tickers if text.strip()))
     if not texts:
-        raise UserError(msg("请至少填写一个标的"))
-    if len(texts) > MAX_TICKERS:
-        raise UserError(msg("一次最多比较 {most} 个标的，现在有 {count} 个", most=MAX_TICKERS, count=len(texts)))
-    if len(texts) * len(combos) * 2 > MAX_RUNS:
-        raise UserError(msg("{stocks} 个标的 × {sets} 组参数 × 两段 = {runs} 次回测，最多 {most} 次；请减少标的或候选值",
+        raise UserError(msg("请至少选一只股票"))
+    most = MAX_STOCKS if spec.one_setting else MAX_TICKERS
+    if len(texts) > most:
+        raise UserError(msg("一次最多比较 {most} 只股票，现在有 {count} 只", most=most, count=len(texts)))
+    if not spec.one_setting and len(texts) * len(combos) * 2 > MAX_RUNS:
+        raise UserError(msg("{stocks} 只股票 × {sets} 组参数 × 两段 = {runs} 次回测，最多 {most} 次；请减少股票或候选值",
                             stocks=len(texts), sets=len(combos), runs=len(texts) * len(combos) * 2, most=MAX_RUNS))
 
-    plans, seen = [], set()
+    warmup = max(method.warmup for method in methods)            # one length for all: their first day is the same
+    given = {key: value for key in _ACCOUNT if (value := getattr(spec, key)) is not None}
+    plans: Dict[str, Plan] = {}
     for text in texts:
-        made = []
-        for params in combos:
-            try:
-                made.append(service.plan(RunSpec(
-                    ticker=text, preset=spec.preset, params=params, period=spec.period, start_date=spec.start_date,
-                    end_date=spec.end_date, capital=spec.capital, slippage_pct=spec.slippage_pct,
-                    benchmark="none", save=False)))
-            except ValidationError as exc:
-                raise validation_error(exc) from None
-            except UserError as exc:
-                raise UserError(msg("{ticker}：{message}", ticker=text, message=exc.message), exc.status, exc.errors) from None
-        ticker = made[0].symbol.ticker
-        if ticker in seen:
-            continue
-        seen.add(ticker)
-        warmup = max(plan.warmup for plan in made)
-        plans.append((ticker, made[0].name, [replace(plan, warmup=warmup) for plan in made]))
-    return SweepPlan(new_run_id(), spec, info["name"], {key: param["label"] for key, param in known.items()},
-                     combos, skipped, plans)
-
-
-# ------------------------------------------------------------------ #
-#  Results
-# ------------------------------------------------------------------ #
-
-def _figures(result: Dict[str, Any]) -> Dict[str, Any]:
-    facts, metrics = result["facts"], result["metrics"]
-    return {
-        "total_return": facts["total_return"], "annualized_return": facts["annualized_return"],
-        "max_drawdown": facts["max_drawdown"], "sharpe_ratio": metrics.get("sharpe_ratio"),
-        "calmar_ratio": metrics.get("calmar_ratio"), "closed_trades": facts["closed_trades"],
-        "fills": facts["fills"], "fees_total": facts["fees_total"],
-    }
-
-
-def _part(result: Dict[str, Any]) -> Dict[str, Any]:
-    facts = result["facts"]
-    return {"start": facts["first_date"], "end": facts["last_date"], "bars": facts["period"]["bars"],
-            "hold_return": facts["same_stock_return"]}
-
-
-def _ranked(rows: List[Dict[str, Any]], part: str, metric: str) -> List[int]:
-    """Row indices, best first; an undefined figure ranks last. Ties keep the grid's order.
-
-    In the training part a combination that never traded comes after all the others: its return of zero is no result,
-    and it would otherwise be picked wherever the ones that did trade lost money."""
-    def key(index):
-        value = rows[index][part][metric]
-        idle = part == "train" and not rows[index][part]["fills"]
-        return (idle, value is None, -(value if value is not None else 0.0))
-    return sorted(range(len(rows)), key=key)
-
-
-def _percent(value: Optional[float]) -> str:
-    return msg("不可用") if value is None else f"{value * 100:+.1f}%"
-
-
-def verdict(best: Dict[str, Any], hold: Optional[float], rank: int, count: int) -> Dict[str, Any]:
-    """What the out-of-sample part says about the parameters picked on the training part.
-
-    {code, text, closed_trades}; the codes are in the order they are checked (see the module's docstring)."""
-    test, train = best["test"], best.get("train")
-    trades = test["closed_trades"]
-
-    def says(code: str, text: str) -> Dict[str, Any]:
-        return {"code": code, "text": text, "closed_trades": trades}
-
-    if train is not None and not train["fills"]:
-        return says("unknown", msg("训练期没有一组参数交易过，挑不出参数：排第一只是因为在搜索范围里列在最前，样本外的结果也说明不了它好不好。"))
-    said = _out_of_sample(test, hold, rank, count, says)
-    if train is not None and train["closed_trades"] < FEW_TRAIN_TRADES:
-        said["text"] += msg("另外，它在训练期只完成 {trades} 笔交易（少于 {few} 笔），排到第一本身就可能是碰巧。",
-                            trades=train["closed_trades"], few=FEW_TRAIN_TRADES)
-    return said
-
-
-def _out_of_sample(test: Dict[str, Any], hold: Optional[float], rank: int, count: int, says) -> Dict[str, Any]:
-    trades = test["closed_trades"]
-    if not test["fills"]:
-        return says("no_trades", msg("样本外一次都没有交易，无法检验这组参数。"))
-    if hold is None or test["total_return"] is None:
-        return says("unknown", msg("样本外缺少可比较的收益，无法判断。"))
-    compared = msg("样本外收益 {own}，同期一直持有 {hold}", own=_percent(test["total_return"]), hold=_percent(hold))
-    if trades < FEW_TEST_TRADES:
-        done = msg("样本外只完成 {trades} 笔交易（少于 {few} 笔）", trades=trades, few=FEW_TEST_TRADES) if trades \
-            else msg("样本外买入后到最后还没有卖出，没有一笔完整交易")
-        return says("few_trades", msg("{done}，结果多半是运气，说明不了这组参数好不好。{compared}。", done=done,
-                                      compared=compared))
-    if count >= 4 and rank > count / 2:
-        return says("unstable", msg("{compared}；训练期第一的参数在样本外只排第 {rank}/{count}，很可能是碰巧挑中的。",
-                                    compared=compared, rank=rank, count=count))
-    if test["total_return"] <= hold:
-        return says("behind", msg("{compared}，没有跑赢一直持有。", compared=compared))
-    return says("ahead", msg("{compared}，跑赢了一直持有；这只是一段历史，不代表以后也会这样。", compared=compared))
-
-
-def summarise(rows: List[Dict[str, Any]], train: Dict[str, Any], test: Dict[str, Any], metric: str) -> Dict[str, Any]:
-    used = metric
-    if all(row["train"][metric] is None for row in rows):
-        used = "total_return"
-    order = _ranked(rows, "train", used)
-    test_rank = {index: place for place, index in enumerate(_ranked(rows, "test", used), 1)}
-    ordered = [{**rows[index], "train_rank": place, "test_rank": test_rank[index]}
-               for place, index in enumerate(order, 1)]
-    best = ordered[0]
-    return {"train": train, "test": test, "metric_used": used, "rows": ordered,
-            "verdict": verdict(best, test["hold_return"], best["test_rank"], len(ordered))}
+        try:
+            plan = service.plan(RunSpec(
+                ticker=text, **what, params=given_params[0], period=spec.period, start_date=spec.start_date, end_date=spec.end_date, benchmark="none",
+                save=False, **given))
+        except ValidationError as exc:
+            raise validation_error(exc) from None
+        except UserError as exc:
+            raise UserError(msg("{ticker}：{message}", ticker=text, message=exc.message), exc.status, exc.errors) from None
+        plans.setdefault(plan.symbol.ticker, dataclasses.replace(plan, warmup=warmup))
+    return SweepPlan(new_run_id(), spec, name, list(base.form), combos, skipped, methods, given_params, list(plans.values()))
 
 
 # ------------------------------------------------------------------ #
@@ -255,113 +224,243 @@ def summarise(rows: List[Dict[str, Any]], train: Dict[str, Any], test: Dict[str,
 # ------------------------------------------------------------------ #
 
 class SweepService:
-    """One sweep at a time: a sweep is up to a few hundred backtests in one thread."""
+    """One search at a time: it is up to a few hundred runs."""
 
-    def __init__(self, service: BacktestService, registry: Optional[TaskRegistry] = None):
+    def __init__(self, service: BacktestService, registry: Optional[TaskRegistry] = None, processes: Optional[int] = None):
         self.service = service
         self.registry = registry or TaskRegistry(max_finished=10, max_active=1)
+        self.processes = processes                 # None: as the machine allows
+        self._changed: Dict[str, Any] = {}         # sweep_id -> (signature of the stored bars, the stocks whose bars are others now)
+        self._made: Dict[str, Any] = {}            # sweep_id -> with which costs and on which bars, of those that could not be kept yet
 
     def start(self, plan: SweepPlan) -> RunTask:
-        task = RunTask(plan.sweep_id, "sweep")
+        task = RunTask(plan.sweep_id, "sweep", plan.spec.model_dump(mode="json", exclude_unset=True))
+        task.plan = plan
         try:
             self.registry.add(task)
         except UserError:
-            raise UserError(msg("已有一个参数搜索在运行，请等它完成或取消后再试"), 429) from None
+            raise UserError(msg("已经有一次找参数在运行，请等它完成，或先取消它"), 429) from None
         threading.Thread(target=self._work, args=(task, plan), daemon=True, name=f"sweep-{plan.sweep_id}").start()
         return task
+
+    def stop(self) -> None:
+        """The application ends."""
+        for task in self.registry.values():
+            task.cancel_event.set()
+
+    # -- what is kept ------------------------------------------------------- #
+
+    def listed(self) -> Dict[str, Any]:
+        """SweepList of the pages contract: what is going on now and the kept ones, newest first."""
+        kept = [{**item, "kept": not storage.demo_mode()} for item in kept_sweeps.items()]
+        known = {item["sweep_id"] for item in kept}
+        here = [{**self._item(task), "kept": False} for task in reversed(self.registry.values())
+                if task.id not in known and task.status in ("queued", "running", "completed")]
+        return {"kept": not storage.demo_mode(), "items": (here + kept)[:kept_sweeps.KEPT]}
+
+    def _item(self, task: RunTask, result: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        plan, spec, result = task.plan, task.plan.spec, result or task.result
+        names = {row["ticker"]: row["name"] for row in result["tickers"]} if result else {}
+        stocks = [{"ticker": item.symbol.ticker, "name": names.get(item.symbol.ticker) or item.known_name} for item in plan.plans]
+        first = stocks[0]["name"] or stocks[0]["ticker"].split(":", 1)[1]
+        period = msg("{start} 到 {end}", start=plan.plans[0].start, end=plan.plans[0].end) if spec.period == "custom" else PERIOD_TEXT[spec.period]
+        who = first if len(stocks) == 1 else msg("{name} 等 {count} 只", name=first, count=len(stocks))
+        return {"sweep_id": task.id, "created_at": task.created_at, "status": "completed" if result else task.status, "kind": "stocks" if spec.one_setting else "settings",
+                "title": msg(" · ").join([who, plan.name, period]), "method": plan.name, "tickers": stocks, "combos": len(plan.combos), "preset": spec.preset,
+                "strategy": spec.strategy, "period": spec.period, "start_date": spec.start_date, "end_date": spec.end_date,
+                "text": _in_short(result) if result else None}
+
+    def _keep(self, task: RunTask, result: Mapping[str, Any], made: Mapping[str, Any]) -> Optional[str]:
+        """Write a finished search down. Why that did not work, a sentence for the page; None: it is kept. The search itself is done and stays
+        readable until the program ends."""
+        plan = task.plan
+        try:
+            settings = [setting_key(dataclasses.replace(plan.plans[0], method=method)) for method in plan.methods]
+            kept_sweeps.keep(task.id, task.created_at, item=self._item(task, result), result=result, request=task.request,
+                             made={"settings": settings, "combos": plan.combos, "tickers": made})
+        except Exception as exc:
+            logger.warning("[Backtest] search %s could not be kept", task.id, exc_info=True)
+            why = storage.why_not_written(exc)
+            return msg("这次找参数没有存下来：{why}。程序重启后就没有了。", why=why) if why else \
+                msg("这次找参数没有存下来，原因写进了服务的日志。程序重启后就没有了。")
+        return None
+
+    def save(self, sweep_id: str) -> Optional[Dict[str, Any]]:
+        """Keep a search once more that could not be kept when it was done: its snapshot (``opened``); None when there is no such search."""
+        task = self.registry.get(sweep_id)
+        if task is not None and task.status != "completed":
+            raise UserError(msg("这次找参数还没有做完，做完以后才能保存"), 409)
+        if task is not None and storage.demo_mode():
+            raise UserError(msg("演示模式不保存。"), 403)
+        if task is not None and task.save_note is not None:
+            task.update(save_note=self._keep(task, task.result, self._made.get(sweep_id) or {}))
+            if task.save_note is not None:
+                raise UserError(task.save_note, 507)
+            self._made.pop(sweep_id, None)
+        return self.opened(sweep_id)
+
+    def opened(self, sweep_id: str) -> Optional[Dict[str, Any]]:
+        """The snapshot of GET /sweeps/{id} with SweepKept of the pages contract: of a search of this process, or of a kept one; None: there is no
+        such search."""
+        task, kept = self.registry.get(sweep_id), None
+        if task is None or task.status == "completed":
+            kept = kept_sweeps.read(sweep_id)
+        if task is None:
+            if kept is None:
+                return None
+            task = RunTask(sweep_id, "sweep", kept["request"])
+            task.created_at = kept["created_at"]
+            task.update(status="completed", stage="done", progress=1.0, result=kept["result"], finished_at=kept["created_at"])
+        return {**task.snapshot(), "can_save": task.save_note is not None, **(
+            self._since(sweep_id, kept) if kept is not None else {"made_at": None, "note": None, "engine_version": None, "data_changed": None})}
+
+    def _since(self, sweep_id: str, kept: Mapping[str, Any]) -> Dict[str, Any]:
+        """What is no longer as it was when the search was made. The stored prices are looked at again only when something was written into them."""
+        seen, stocks = data_since.signature(), kept["made"]["tickers"]
+        known = self._changed.get(sweep_id)
+        if known is None or known[0] != seen:
+            now = self.service._now_fn()
+            known = self._changed[sweep_id] = (seen, [ticker for ticker, was in stocks.items() if not data_since.still(ticker, was, now)])
+        names = {row["ticker"]: row["name"] or row["ticker"].split(":", 1)[1] for row in kept["result"]["tickers"]}
+        notes = [msg("{names} 的行情后来更新过，现在重新找一次，数字会和这里不一样。", names=msg("、").join(names.get(ticker, ticker) for ticker in known[1]))] if known[1] else []
+        if kept["engine_version"] != ENGINE_VERSION:
+            notes.append(msg("这是旧版程序（{version}）做的，现在重新找一次，数字可能不一样。", version=kept["engine_version"]))
+        return {"made_at": kept["created_at"], "engine_version": kept["engine_version"], "note": msg("").join(notes) if notes else None,
+                "data_changed": {"tickers": known[1]} if known[1] else None}
+
+    def forget(self, sweep_id: str) -> bool:
+        """Whether there was such a search; one that is going on is not forgotten but refused."""
+        task = self.registry.get(sweep_id)
+        if task is not None and not task.finished:
+            raise UserError(msg("这次找参数还没有做完，先取消它"), 409)
+        self._changed.pop(sweep_id, None)
+        self._made.pop(sweep_id, None)
+        return any([self.registry.remove(sweep_id), kept_sweeps.forget(sweep_id)])
 
     def _work(self, task: RunTask, plan: SweepPlan) -> None:
         task.update(status="running", started_at=datetime.now().isoformat(timespec="seconds"))
         final: Dict[str, Any]
+        made: Dict[str, Any] = {}
         try:
-            final = {"result": self.execute(plan, task), "status": "completed", "stage": "done", "progress": 1.0}
+            result = self.execute(plan, task, made)
+            note = self._keep(task, result, made)          # before it is told to be done: the page asks no more then
+            if note is not None:
+                self._made[task.id] = made
+            final = {"result": result, "save_note": note, "status": "completed", "stage": "done", "progress": 1.0}
         except RunCancelled:
             final = {"status": "cancelled"}
         except BaseException:              # logged, never echoed; the worker always ends in a final state
             logger.exception("[Backtest] sweep %s failed", plan.sweep_id)
             final = {"status": "failed", "error": {
-                "status": 500, "message": msg("参数搜索内部错误，详情见服务端日志")}}
+                "status": 500, "message": msg("找参数时程序出错了，详情见服务端日志")}}
         task.update(**final, finished_at=datetime.now().isoformat(timespec="seconds"))
         task.done_event.set()
         self.registry.evict()
+        self._made = {key: value for key, value in self._made.items() if self.registry.get(key) is not None}
 
-    def execute(self, plan: SweepPlan, task: RunTask) -> Dict[str, Any]:
-        done, results = 0, []
-        for ticker, name, plans in plan.plans:
-            step = 1 + 2 * len(plans)
+    def execute(self, plan: SweepPlan, task: RunTask, made: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """The answer. ``made`` gets, per stock, with which costs and on which bars its runs were made."""
+        each, results, checked = plan.runs // len(plan.plans), [], {}
+        with Runners(self.processes) as runners:
+            for number, item in enumerate(plan.plans):
+                ticker = item.symbol.ticker
+                counted = [0]
 
-            def advance(count: int, ticker=ticker, done=done):
-                task.update(stage="simulate", stage_detail=ticker, progress=(done + count) / plan.runs)
+                def advance(count: int = 1, ticker=ticker, number=number, counted=counted):
+                    if task.cancelled():
+                        raise RunCancelled("参数搜索已取消")
+                    counted[0] = min(counted[0] + count, each)              # a second round with more history is not counted twice
+                    task.update(stage="simulate", stage_detail=ticker, progress=min((number * each + counted[0]) / plan.runs, 1.0))
 
-            advance(0)
-            entry: Dict[str, Any] = {"ticker": ticker, "name": name, "currency": plans[0].symbol.currency, "error": None,
-                                     "warmup": plans[0].warmup}
-            try:
-                entry.update(self._ticker(plan, plans, task, advance))
-            except RunCancelled:
-                raise
-            except UserError as exc:
-                entry["error"] = exc.message
-            except (MarketDataUnavailableError, BarsUnavailableError) as exc:
-                entry["error"] = msg("没有取到行情：{exc}", exc=exc)
-            except Exception:              # one instrument's failure leaves the others' results
-                logger.exception("[Backtest] sweep %s failed for %s", plan.sweep_id, ticker)
-                entry["error"] = msg("回测内部错误，详情见服务端日志")
-            results.append(entry)
-            done += step
+                task.update(subject=item.known_name or ticker.split(":", 1)[1])
+                advance(0)
+                entry: Dict[str, Any] = {"ticker": ticker, "name": item.known_name, "currency": item.symbol.currency, "error": None, "warmup": item.warmup}
+                try:
+                    stock = Stock(self.service, plan, item, task, runners, advance, checked)
+                    if made is not None:
+                        made[ticker] = {"account": account_key(item), **(stock.bars or {})}
+                    entry.update(stock.result())
+                except RunCancelled:
+                    raise
+                except UserError as exc:
+                    entry.update(error=exc.message, note=getattr(exc, "note", None), fix=exc.fix, capital=item.capital)
+                except (MarketDataUnavailableError, BarsUnavailableError) as exc:
+                    entry["error"] = msg("没有取到行情：{exc}", exc=item.said(str(exc)))
+                except StrategyError as exc:
+                    entry["error"] = exc.problem["message"]
+                except Exception:              # one instrument's failure leaves the others' results
+                    logger.exception("[Backtest] sweep %s failed for %s", plan.sweep_id, ticker)
+                    entry["error"] = msg("回测内部错误，详情见服务端日志")
+                entry["name"] = item.known_name                                # the download may have brought it
+                results.append(entry)
+        return self._answer(plan, results)
+
+    def _answer(self, plan: SweepPlan, results: List[Dict[str, Any]]) -> Dict[str, Any]:
         spec = plan.spec
         return {
-            "sweep_id": plan.sweep_id, "preset": spec.preset, "preset_name": plan.preset_name,
-            "param_labels": plan.param_labels, "grid_keys": list(spec.grid), "metric": spec.metric,
+            "sweep_id": plan.sweep_id, "kind": "stocks" if spec.one_setting else "settings", "preset": spec.preset, "strategy": spec.strategy, "preset_name": plan.name,
+            "param_labels": {param["key"]: param["label"] for param in plan.params}, "grid_keys": list(spec.grid), "metric": spec.metric,
             # As asked for, so that a page that opens the search can fill its form.
             "grid": {key: [_number(value) for value in values] for key, values in spec.grid.items()},
             "params": spec.params, "start_date": spec.start_date, "end_date": spec.end_date,
-            "metric_label": METRICS[spec.metric], "train_ratio": spec.train_ratio, "period": spec.period,
-            "capital": spec.capital, "combos": len(plan.combos), "skipped": plan.skipped, "demo": plans[0].demo, "tickers": results,
-            "caveats": self._caveats(plan),
+            "metric_label": METRICS[spec.metric], "train_ratio": spec.train_ratio, "period": spec.period, "adjust": plan.plans[0].adjust,
+            "capital": spec.capital, "combos": len(plan.combos), "skipped": plan.skipped, "demo": plan.plans[0].demo, "tickers": results,
+            "summary": _summary(results) if spec.one_setting else None, "caveats": [*_remarks(results), *_caveats(plan, results)],
         }
 
-    @staticmethod
-    def _caveats(plan: SweepPlan) -> List[str]:
+
+#: What a verdict comes to, for a list of searches.
+IN_SHORT = {
+    "ahead": msg("比同样仓位的持有更好"), "behind": msg("没有跑赢同样仓位的持有"), "no_evidence": msg("没有证据说明它更好"), "unstable": msg("样本外不稳定"),
+    "few_trades": msg("交易太少，看不出好坏"), "no_trades": msg("没有交易"), "unknown": msg("没有结论"),
+}
+
+
+def _in_short(result: Mapping[str, Any]) -> Optional[str]:
+    """The verdict in a few words: of the one stock, or on how many of several something speaks for the method."""
+    if result["summary"]:
+        return result["summary"]
+    known = [row["verdict"]["code"] for row in result["tickers"] if row["error"] is None]
+    if not known:
+        return result["tickers"][0]["error"]
+    return IN_SHORT[known[0]] if len(result["tickers"]) == 1 else \
+        msg("{count} 只里 {ahead} 只有证据说明它更好", count=len(result["tickers"]), ahead=known.count("ahead"))
+
+
+def _remarks(results: List[Dict[str, Any]]) -> List[str]:
+    """What makes the figures of the stocks others than they seem, each sentence once."""
+    return list(dict.fromkeys(note for row in results for note in row.get("notes") or ()))
+
+
+def _summary(results: List[Dict[str, Any]]) -> str:
+    if any(bad_check(row.get("best_run")) is not None for row in results):
+        return msg("这个策略没有通过检查，下面的数字都不能用。")
+    known = [row for row in results if row["error"] is None and row["whole"]["fills"]]
+    if not known:
+        return msg("没有一只股票有可以比较的结果。")
+    better = lambda name: sum(row["whole"][name] is not None and row["whole"]["total_return"] > row["whole"][name] for row in known)       # noqa: E731
+    same, hold = better("same_exposure_return"), better("hold_return")
+    said = msg("{count} 只股票里，没有一只跑赢同样仓位的持有，也没有一只跑赢一直持有。", count=len(known)) if not same and not hold and len(known) > 1 else \
+        msg("{count} 只股票里，{same} 只跑赢同样仓位的持有，{hold} 只跑赢一直持有。", count=len(known), same=same, hold=hold)
+    # Interest that no method earned, orders that the exchange would not have taken: that comes first, as in the verdict of a run.
+    return msg("").join([*_remarks(results), said])
+
+
+def _caveats(plan: SweepPlan, results: List[Dict[str, Any]]) -> List[str]:
+    if plan.spec.one_setting:
+        notes = [msg("总有几只股票碰巧好看：看整体，不要只看最好的那一只。"),
+                 msg("“同样仓位”是每天都拿着这只股票，拿的比例和这个方法平均的仓位一样，不买不卖，也不算费用。"), msg("结果已扣除佣金、税费和滑点。")]
+        if any(row.get("best_run") for row in results):
+            notes.append(msg("有没有用到后来的行情，只在第一只有成交的股票上检查过。"))
+    else:
         notes = [msg("样本外只检验一次才有意义：看过结果再回头改参数，样本外也就变成了训练数据。"),
                  msg("结果已扣除佣金、税费和滑点；两段各自从全额本金、空仓开始。")]
         if len(plan.combos) > 1:
-            notes.insert(0, msg("每个标的试了 {count} 组参数，试得越多，训练期第一名越可能只是运气，请以样本外为准。",
-                                count=len(plan.combos)))
-        if plan.skipped:
-            notes.append(msg("有 {skipped} 组参数互相矛盾（例如买入线高于卖出线），已跳过。", skipped=plan.skipped))
-        return notes
+            notes.insert(0, msg("每只股票试了 {count} 组参数，试得越多，训练期第一名越可能只是运气，请以样本外为准。", count=len(plan.combos)))
 
-    def _run(self, plan: Plan, task: RunTask, start: str, end: str) -> Dict[str, Any]:
-        if task.cancelled():
-            raise RunCancelled("参数搜索已取消")
-        child = RunTask(new_run_id())
-        child.cancel_event = task.cancel_event
-        result, _ = self.service.execute(
-            replace(plan, run_id=child.id, start=start, end=end, requested_end=end, period_preset="custom"), child)
-        time.sleep(0.005)                  # the other requests of this process get their turn
-        return result
-
-    def _ticker(self, plan: SweepPlan, plans: List[Plan], task: RunTask, advance) -> Dict[str, Any]:
-        # The whole range once: downloads the bars both parts read, and gives the trading days to split.
-        whole = self._run(plans[0], task, plans[0].start, plans[0].end)
-        days = [row["date"] for row in whole["equity"]]
-        cut = int(len(days) * plan.spec.train_ratio)
-        if cut < MIN_TRAIN_BARS or len(days) - cut < MIN_TEST_BARS:
-            raise UserError(msg("只有 {days} 个交易日，切开后训练期 {train} 天、样本外 {test} 天；至少需要 {train_least} 天和 "
-                                "{test_least} 天，请选更长的区间", days=len(days), train=cut, test=len(days) - cut,
-                                train_least=MIN_TRAIN_BARS, test_least=MIN_TEST_BARS))
-        if whole["facts"]["same_stock_return"] is None and not whole["facts"]["fills"]:
-            # Usually one lot costs more than the capital: every combination would show 0%.
-            raise UserError(whole["facts"]["same_stock_reason"] + msg("请调大本金后再试。"))
-        advance(1)
-        rows, train, test = [], None, None
-        holds: Dict[str, Dict[str, Any]] = {}          # 一直持有, simulated once per part
-        plans = [replace(item, holds=holds) for item in plans]
-        for index, (params, item) in enumerate(zip(plan.combos, plans)):
-            first = self._run(item, task, days[0], days[cut - 1])
-            second = self._run(item, task, days[cut], days[-1])
-            train, test = train or _part(first), test or _part(second)
-            rows.append({"params": params, "train": _figures(first), "test": _figures(second)})
-            advance(1 + 2 * (index + 1))
-        return summarise(rows, train, test, plan.spec.metric)
+    if plan.skipped:
+        notes.append(msg("有 {skipped} 组参数互相矛盾（例如买入线高于卖出线），已跳过。", skipped=plan.skipped))
+    wrong = sum(row.get("books_wrong", 0) for row in results)
+    if wrong:
+        notes.append(msg("有 {count} 次模拟的账和另一套程序算得不一样，已经从结果里去掉；原因写进了服务端日志。", count=wrong))
+    return [*plan.methods[0].twice, *notes]

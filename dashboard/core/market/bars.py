@@ -21,6 +21,9 @@ exchange prefix and checked against it, never guessed from a bare code
 (``SHE:000001`` is 平安银行, the 上证指数 is ``IDX:000001``). An index has no
 adjustment: its bars are asked for with ``ADJUST_NONE``, everything else with
 ``ADJUST_QFQ`` (what the agent's tools ask for, so they still refuse an index).
+前复权 is worked out by the loader from the traded prices and the dividends; when
+those cannot be fetched the traded prices are shown, with ``adjust`` ``none``
+and a note, never a source's own adjusted ones.
 Failures raise ``BarError``; callers turn that into ``{error, source}``.
 """
 from __future__ import annotations
@@ -47,12 +50,10 @@ logger = logging.getLogger(__name__)
 
 _SHANGHAI = timezone(timedelta(hours=8))
 
-ADJUST_QFQ = 'qfq'                  # 前复权, A-shares
-ADJUST_YAHOO = 'yahoo_auto_adjust'  # Yahoo split/dividend adjusted, US
-ADJUST_NONE = 'none'                # an index's levels, and the demo's raw prices
+ADJUST_QFQ = 'qfq'                  # 前复权, every market
+ADJUST_NONE = 'none'                # an index's levels, traded prices without their dividends, and the demo's
 
-# What the loader says it called (``frame.attrs["source"]``) -> what to cite,
-# the adjustment a qfq request gets from it, and what its volume counts.
+# What the loader says it called (``frame.attrs["source"]``) -> what to cite, and what its volume counts.
 PROVIDER_LABELS = {
     'akshare.stock_zh_a_hist': msg('akshare.stock_zh_a_hist（东方财富）'),
     'akshare.fund_etf_hist_em': msg('akshare.fund_etf_hist_em（东方财富场内ETF）'),
@@ -62,15 +63,16 @@ PROVIDER_LABELS = {
     'tencent.newfqkline': msg('tencent.newfqkline（腾讯财经）'),
     'akshare.index_zh_daily_sina': msg('akshare.index_zh_daily_sina（新浪财经指数）'),     # only bars cached before 2026-12-24
     'yfinance': msg('yfinance（雅虎财经）'),
+    'yfinance.unsplit': msg('yfinance.unsplit（雅虎财经，已还原拆股）'),
+    'sina.us_daily': msg('sina.us_daily（新浪财经美股）'),
+    'csindex.perf': msg('csindex.perf（中证指数公司）'),
 }
-PROVIDER_ADJUST = {
-    'akshare.stock_zh_a_hist_tx': ADJUST_QFQ,
-    'akshare.stock_zh_a_hist': ADJUST_QFQ, 'akshare.fund_etf_hist_em': ADJUST_QFQ,
-    'akshare.stock_hk_hist': ADJUST_QFQ, 'yfinance': ADJUST_YAHOO,
+# Whom the loader asks first (backtesting.data.loader), by the endpoint of the routing table: the label before any answer.
+FIRST_ASKED = {
+    'akshare.stock_zh_a_hist': 'tencent.newfqkline', 'akshare.fund_etf_hist_em': 'tencent.newfqkline',
+    'akshare.stock_hk_hist': 'tencent.newfqkline', 'yfinance': 'sina.us_daily',
 }
 VOLUME_LABELS = {'akshare.fund_etf_hist_em': msg('份')}      # everything else counts shares: 股
-# Indices whose quotes exist but whose daily bars no provider answers (checked 2026-12-23).
-INDICES_WITHOUT_BARS = {'IDX:HSTECH': msg('恒生科技指数')}
 DEMO_LABEL = msg('虚构日线')
 
 # After a long holiday the newest bar can be this many calendar days old and
@@ -106,6 +108,7 @@ class BarResult:
     volume_label: str = msg('股')              # what one unit of volume is, for the model: 股 or 份
     cached: bool = False                  # answered from memory, no provider was asked for it
     stale: bool = False                   # newer bars were asked for and did not come; ``notes`` says why
+    unadjusted: bool = False              # traded prices although 前复权 was asked for: the dividends did not come
 
 
 class BarSource(Protocol):
@@ -201,9 +204,6 @@ def _symbol_for_loader(inst: Instrument, adjust: str = ADJUST_QFQ) -> tuple:
     if inst.kind == 'index':
         if adjust != ADJUST_NONE:
             raise BarError(msg('指数日线暂不支持，请使用个股代码'), 'bars')
-        if inst.ticker in INDICES_WITHOUT_BARS:
-            raise BarError(msg('{indices_without_bars}目前没有可用的日线来源',
-                               indices_without_bars=INDICES_WITHOUT_BARS[inst.ticker]), 'bars')
         return inst.ticker, _routed_provider(inst.ticker, inst)
     if inst.exchange in ('SHA', 'SHE'):
         try:
@@ -215,6 +215,11 @@ def _symbol_for_loader(inst: Instrument, adjust: str = ADJUST_QFQ) -> tuple:
         if not symbol:
             raise BarError(msg('{ticker} 无法映射到数据源代码', ticker=inst.ticker), PROVIDER_LABELS['yfinance'])
     return symbol, _routed_provider(symbol, inst)
+
+
+def _label(routed: str, inst: Instrument) -> str:
+    """What to cite before anybody has answered."""
+    return PROVIDER_LABELS.get(routed if inst.kind == 'index' else FIRST_ASKED.get(routed, routed), msg('akshare（东方财富）'))
 
 
 class LoaderBarSource:
@@ -237,7 +242,8 @@ class LoaderBarSource:
 
     def source_label(self, ticker: str) -> str:
         try:
-            return PROVIDER_LABELS.get(_symbol_for_loader(parse(ticker))[1], msg('akshare（东方财富）'))
+            inst = parse(ticker)
+            return _label(_symbol_for_loader(inst)[1], inst)
         except (BarError, InstrumentError):
             return msg('akshare（东方财富）')
 
@@ -248,7 +254,16 @@ class LoaderBarSource:
         return DataLoader()
 
     def _load(self, symbol: str, start: date, end: date, adjust: str):
-        return self._make_loader().get_daily(symbol, start.isoformat(), end.isoformat(), adjust=adjust)
+        """The loader's frame; traded prices marked ``adjust`` ``none`` when the dividends for 前复权 did not come."""
+        from backtesting.contracts import ActionsUnavailable
+        loader = self._make_loader()
+        try:
+            return loader.get_daily(symbol, start.isoformat(), end.isoformat(), adjust=adjust)
+        except ActionsUnavailable as exc:
+            logger.warning('[bars] %s without its dividends: %s', symbol, exc)
+            frame = loader.get_daily(symbol, start.isoformat(), end.isoformat(), adjust='')
+            frame.attrs['adjust'] = ADJUST_NONE
+            return frame
 
     async def get_daily(self, ticker: str, days: int, adjust: str = ADJUST_QFQ) -> BarResult:
         try:
@@ -256,7 +271,7 @@ class LoaderBarSource:
         except InstrumentError as exc:
             raise BarError(str(exc), 'bars') from None
         symbol, routed = _symbol_for_loader(inst, adjust)
-        label = PROVIDER_LABELS.get(routed, msg('akshare（东方财富）'))
+        label = _label(routed, inst)
         index = inst.kind == 'index'
         if adjust != ADJUST_QFQ and not index:
             raise BarError(msg('目前只提供前复权(qfq)日线'), label)
@@ -286,6 +301,7 @@ class LoaderBarSource:
             coverage=build_coverage(bars, days, start, end),
             fetched_at=(datetime.now(_SHANGHAI) if not self._now else self._now()).isoformat(timespec='seconds'),
             volume_unit=unit, notes=notes, provider=provider, market=inst.market,
+            unadjusted=adjust_used == ADJUST_NONE and not index,
             # An ETF counts 份 whoever answers: its fallback also serves stocks.
             volume_label=VOLUME_LABELS.get(provider) or VOLUME_LABELS.get(routed, msg('股')))
 
@@ -293,10 +309,9 @@ class LoaderBarSource:
     def _provenance(frame: Any, routed: str, label: str) -> tuple:
         """(provider, adjust, volume unit, notes) as the loader's result declares them.
 
-        The loader sets ``attrs["source"]`` (the endpoint it called) and
-        ``attrs["volume_unit"]``; it does not report the adjustment, so that is
-        derived from the endpoint for the ``qfq`` request made here (an
-        ``attrs["adjust"]``, if a later loader sets one, wins). A result that
+        The loader sets ``attrs["source"]`` (the endpoint it called),
+        ``attrs["volume_unit"]`` and, for 前复权, ``attrs["adjust"]``; a frame that says
+        nothing about the adjustment has the one that was asked for. A result that
         declares nothing falls back to the loader's routing table, and says so.
         """
         attrs = getattr(frame, 'attrs', None) or {}
@@ -309,11 +324,12 @@ class LoaderBarSource:
             raise BarError(msg('日线数据来源未识别'), label)
         if unit not in (None, 'shares'):
             raise BarError(msg('日线成交量单位未识别'), PROVIDER_LABELS[provider])
-        adjust = attrs.get('adjust')
         # An index endpoint has none: LoaderBarSource names the adjustment of an index itself.
-        adjust = PROVIDER_ADJUST.get(provider, ADJUST_NONE) if adjust is None else (ADJUST_QFQ if adjust == 'qfq' else None)
-        if adjust is None:
+        adjust = attrs.get('adjust', ADJUST_QFQ)
+        if adjust not in (ADJUST_QFQ, ADJUST_NONE):
             raise BarError(msg('日线复权方式未识别'), PROVIDER_LABELS[provider])
+        if adjust == ADJUST_NONE:
+            notes.append(msg('分红和拆合股这次没有取到，以下是不复权的成交价：除权那天会有跳空。'))
         return provider, adjust, unit or 'shares', notes
 
 
@@ -422,6 +438,8 @@ class CachedBarSource:
             return age < self.PROVISIONAL_SECONDS
         if series.read < final:
             return False
+        if series.result.unadjusted:              # the dividends may come with the next request
+            return age < self.RETRY_SECONDS
         has_it = bool(series.settled) and series.settled[-1]['date'] >= session.isoformat()
         return has_it or age < self.RETRY_SECONDS
 
@@ -466,6 +484,8 @@ class CachedBarSource:
                 if kept is not None and kept.days >= days:       # for more days an older end is worth having
                     _not_behind(result, kept)
                     _not_shorter(result, kept, size)
+                    if result.unadjusted and not kept.result.unadjusted:
+                        raise BarError(msg('分红和拆合股这次没有取到'), result.source)
                 bars = result.bars
         except BarError as exc:
             if kept is None:

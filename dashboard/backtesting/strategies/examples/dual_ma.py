@@ -10,7 +10,6 @@
 """
 import math
 from backtesting.strategies.base import Strategy
-from backtesting.factors.technical import TechnicalFactors
 
 
 class DualMaStrategy(Strategy):
@@ -30,6 +29,12 @@ class DualMaStrategy(Strategy):
         self._entry_price = None
         self._stop_price = None
 
+    def on_corporate_action(self, event, price_factor):
+        # 除权除息后, 自己记住的价格跟着换算, 否则止损线停在除权前的价位上.
+        if self._stop_price is not None:
+            self._entry_price *= price_factor
+            self._stop_price *= price_factor
+
     def on_bar(self):
         p = self.parameters
         long_p = p["long_period"]
@@ -41,11 +46,7 @@ class DualMaStrategy(Strategy):
         short_ma = self.sma(p["short_period"])
         long_ma  = self.sma(long_p)
 
-        # 计算 ATR
-        window = self.data.get_window(atr_p + 5)
-        atr_val = float(
-            TechnicalFactors.atr(window["high"], window["low"], window["close"], atr_p).iloc[-1]
-        ) if len(window) >= atr_p else float("nan")
+        atr_val  = self.atr(atr_p)
 
         close = self.data.close()
         pos = self.get_position()

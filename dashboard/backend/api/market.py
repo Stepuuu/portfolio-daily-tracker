@@ -18,7 +18,7 @@ session whose bar every provider should have by now: when ``data_date`` is befor
 bar is missing. ``notes`` are sentences to show (why the bars are stale, that the last session is
 missing).
 
-A stock's bars are adjusted (``adjust``: ``qfq`` or ``yahoo_auto_adjust``). An index (``IDX:000300``) has
+A stock's bars are adjusted (``adjust``: ``qfq``; ``none`` when its dividends did not come, ``notes`` says so). An index (``IDX:000300``) has
 levels only, ``none``; one without any daily source is a 422 that says so.
 
 Errors are ``{"detail": "<中文说明>"}``: 422 (not an ``EXCH:CODE`` ticker, ``days`` out of range, an
@@ -50,7 +50,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 FAKE_BARS_FILE = 'fake_bars.json'
-ADJUST_LABELS = {'qfq': msg('前复权'), 'yahoo_auto_adjust': msg('复权（雅虎）'), 'none': msg('不复权')}
+ADJUST_LABELS = {'qfq': msg('前复权'), 'none': msg('不复权')}
 INDEX_LABEL, INDEX_NOTE = msg('指数点位'), msg('指数点位，不含分红。')
 DEMO_NOTE = msg('演示用的虚构日线，不是真实行情。')
 NO_FAKE_BARS = msg('模拟行情不联网，没有日线数据。')
@@ -220,7 +220,7 @@ def _iso_date(value):
 async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Query(120, ge=5, le=800)):
     """Daily bars for one ticker (see the module docstring)."""
     from core.agent_tools.market_tools import ADJUST_NOTES, _session
-    from core.market.bars import (ADJUST_NONE, ADJUST_QFQ, INDICES_WITHOUT_BARS, BarError, DemoBarSource,
+    from core.market.bars import (ADJUST_NONE, ADJUST_QFQ, BarError, DemoBarSource,
                                   get_bar_source, latest_session)
     from core.market.calendar import SessionClock
     from core.market.instruments import InstrumentError, parse
@@ -230,9 +230,6 @@ async def get_daily_bars(ticker: str = Query(..., max_length=40), days: int = Qu
         instrument = parse(ticker)
     except InstrumentError:
         raise HTTPException(422, msg('代码格式不正确，请使用“交易所:代码”，例如 SHA:600519。')) from None
-    if instrument.ticker in INDICES_WITHOUT_BARS:
-        raise HTTPException(422, msg('{indices_without_bars}目前没有可用的日线来源。',
-                                     indices_without_bars=INDICES_WITHOUT_BARS[instrument.ticker]))
     index = instrument.kind == 'index'
     clock = None
     if fake_requested():

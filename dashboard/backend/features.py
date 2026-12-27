@@ -78,11 +78,18 @@ def routers() -> List[RouterEntry]:
     return entries
 
 
+def research_tasks() -> List[Callable]:
+    """What the backtester needs beside the requests, also when it is all there is (``TRACKER_LAB_ONLY=1``): a write that was cut off
+    is undone, the check of itself, and the end of what it leaves running."""
+    from backend.api import backtest_selfcheck
+    return [backtest_selfcheck.background]
+
+
 def background_tasks() -> List[Callable]:
     """Factories ``f(app)`` returning an async context manager.
 
-    Each one runs for the lifetime of the application. They are not started
-    when ``TRACKER_LAB_ONLY=1``.
+    Each one runs for the lifetime of the application. When ``TRACKER_LAB_ONLY=1``
+    only ``research_tasks`` are started.
     """
     factories: List[Callable] = []
 
@@ -96,6 +103,9 @@ def background_tasks() -> List[Callable]:
     # -- pre-market and post-market routines --------------------------------
     from core.routines.scheduler import background as routines_background
     factories.append(routines_background)
+
+    # -- backtester ---------------------------------------------------------
+    factories.extend(research_tasks())
 
     # -- extensions (TRACKER_EXTENSIONS; docs/EXTENSIONS.md), after every built-in task ----
     from backend import extensions
@@ -121,9 +131,9 @@ async def desk_store_upgrade(app: FastAPI):
 
 
 @asynccontextmanager
-async def background(app: FastAPI):
-    """Run every registered background task until the application stops."""
+async def background(app: FastAPI, tasks: Callable[[], List[Callable]] = background_tasks):
+    """Run every registered background task until the application stops; ``tasks``: which ones."""
     async with AsyncExitStack() as stack:
-        for factory in background_tasks():
+        for factory in tasks():
             await stack.enter_async_context(factory(app))
         yield

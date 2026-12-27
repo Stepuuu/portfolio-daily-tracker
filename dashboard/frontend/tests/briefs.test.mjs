@@ -408,13 +408,15 @@ test('a hint about dates goes behind 口径; a snapshot that did not run or fail
 });
 
 // -- an English page ----------------------------------------------------------------------------
-// The backend sends its sentences in English then (core/texts_en.py), and they are cut at the same places. The sentences
+// The backend sends its sentences in English then (core/texts_en.py and core/texts_en_backtest/), and they are cut at the same places. The sentences
 // are taken from there, so that a new wording which this page cannot cut fails here.
 
 const literal = `(?:'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")`;
 const unquoted = (text) => [...text.matchAll(new RegExp(literal, 'g'))]
   .map(([part]) => part.slice(1, -1).replace(/\\(.)/g, (_, char) => (char === 'n' ? '\n' : char))).join('');
-const backend = Object.fromEntries([...readFileSync(new URL('../../core/texts_en.py', import.meta.url), 'utf8')
+const CORE = new URL('../../core/', import.meta.url);
+const TEXTS = ['texts_en.py', ...readdirSync(new URL('texts_en_backtest/', CORE)).filter((name) => name.endsWith('.py')).map((name) => `texts_en_backtest/${name}`)];
+const backend = Object.fromEntries([...TEXTS.map((name) => readFileSync(new URL(name, CORE), 'utf8')).join('\n')
   .matchAll(new RegExp(`^ {4}(${literal}):\\s*(${literal}(?:\\s*${literal})*),$`, 'gm'))].map(([, key, text]) => [unquoted(key), unquoted(text)]));
 
 /** What the backend says to an English page for its Chinese template. */

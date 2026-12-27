@@ -102,20 +102,32 @@ def test_unadjusted_coverage_has_no_anchor_to_check(store):
     assert spans(store, "X", "") == [("2024-01-01", "2024-01-05")]
 
 
-def test_repository_reports_the_seam_instead_of_a_complete_spliced_series(store):
+def test_an_imported_adjusted_series_is_never_spliced_to_a_download(store):
+    # What is downloaded are traded prices, which have no anchor: 前复权 is worked out from them alone, and the
+    # imported series, which holds only a part of the window, is left where it is.
     store.save_daily("SHA:600519", frame(["2024-01-02", "2024-01-03"], [10.0, 10.0]), "qfq")
     store.record_coverage("SHA:600519", "qfq", "2024-01-01", "2024-01-03")
     loader = FakeLoader(frame(["2024-01-04", "2024-01-05"], [5.0, 5.0]))
     repo = BarRepository(store=store, loader=loader, now=lambda: NOW)
 
     bars, cov = repo.load("600519", "2024-01-03", "2024-01-05")
-    assert bars["close"].tolist() == [10.0, 5.0, 5.0]
-    assert cov.complete is False
-    assert any("2024-01-03" in w and "锚点" in w for w in cov.warnings)
+    assert bars["close"].tolist() == [5.0, 5.0] and cov.source != "import"
+    assert cov.unverified == [] and cov.splice_seams == []
 
-    bars, cov = repo.load("600519", "2024-01-02", "2024-01-05", allow_download=False)
-    assert bars["close"].tolist() == [10.0, 10.0, 5.0, 5.0]
-    assert cov.complete is False and cov.warnings
+    bars, cov = repo.load("600519", "2024-01-02", "2024-01-03", allow_download=False)
+    assert bars["close"].tolist() == [10.0, 10.0] and cov.source == "import"
+    assert cov.complete is True and any("无法核对" in w for w in cov.warnings)
+
+
+def test_a_corrected_traded_price_replaces_the_old_one(store):
+    store.save_daily("SHA:600519", frame(["2024-01-02", "2024-01-03"], [10.0, 10.0]), "")
+    store.record_download("SHA:600519", "", "2024-01-01", "2024-01-03", fetched_at="2024-01-03T20:00:00+08:00")
+    repo = BarRepository(store=store, loader=FakeLoader(frame(["2024-01-03", "2024-01-04"], [10.5, 11.0])), now=lambda: NOW)
+
+    bars, cov = repo.load("600519", "2024-01-03", "2024-01-04")
+    assert bars["close"].tolist() == [10.5, 11.0] and cov.complete
+    bars, cov = repo.load("600519", "2024-01-02", "2024-01-04", allow_download=False)
+    assert bars["close"].tolist() == [10.0, 10.5, 11.0] and cov.complete, "one series, with the newest value of each day"
 
 
 # ------------------------------------------------------------------ #
@@ -163,8 +175,8 @@ def test_todays_bar_fetched_before_the_close_is_not_final(store):
     assert bars["close"].tolist() == [10.0]
     assert cov.provisional_last_bar is True and cov.last == "2024-01-02"
     assert any("2024-01-03" in w and "收盘" in w for w in cov.warnings)
-    assert store.load_daily("SHA:600519", "2024-01-01", "2024-01-31", "qfq")["close"].tolist() == [10.0]
-    assert spans(store, "SHA:600519") == [("2024-01-02", "2024-01-02")]
+    assert store.load_daily("SHA:600519", "2024-01-01", "2024-01-31", "")["close"].tolist() == [10.0]
+    assert spans(store, "SHA:600519", "") == [("2024-01-02", "2024-01-02")]
 
     bars, cov = repo.load("600519", "2024-01-02", "2024-01-03")
     assert bars["close"].tolist() == [10.0] and cov.provisional_last_bar is True

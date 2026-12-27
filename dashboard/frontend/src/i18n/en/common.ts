@@ -9,6 +9,7 @@ export default {
   '注释': 'Notes',
   '回到正文': 'Back to the text',
   '持仓和自选': 'Holdings and watchlist',
+  '存过行情的股票': 'Stocks with stored prices',
   '搜索暂时不可用：{error}{countPart}': 'Search is unavailable for now: {error}{countPart}',
   '；按代码规则列出': '; listed by the rules for codes',
   '代码搜索结果': 'Search results',

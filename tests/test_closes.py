@@ -7,7 +7,7 @@ from decimal import Decimal
 import pandas as pd
 import pytest
 
-from backtesting.data.loader import DataLoader
+from backtesting.data.loader import DataLoader, _Fetched
 from core.isolated_call import BUSY_TEXT
 from core.market import closes
 from core.market.closes import NOTE_INDEX, NOTE_RAW, NOTE_YAHOO, daily_closes
@@ -30,7 +30,7 @@ class Provider:
 
     def __init__(self):
         self.calls = []
-        self.answer = {'eastmoney': bars, 'fallback': bars, 'yahoo': bars}
+        self.answer = {'tencent': bars, 'eastmoney': bars, 'yahoo': bars}
 
     def ask(self, name, symbol, start, end):
         self.calls.append((name, symbol, start, end))
@@ -58,9 +58,11 @@ def provider(tmp_path, monkeypatch):
             assert not adjust, 'unadjusted prices are asked for'
             return outside.ask('eastmoney', f'{function} {symbol}', start_date, end_date)
 
-        def _fetch_fallback(self, sym, source, start_date, end_date, adjust):
-            assert adjust == ''
-            return outside.ask('fallback', sym.ticker, start_date, end_date)
+        def _fetch_tencent(self, sym, start_date, end_date):
+            return _Fetched(outside.ask('tencent', sym.ticker, start_date, end_date), 'tencent.newfqkline')
+
+        def _fetch_index_abroad(self, sym, start_date, end_date):
+            return _Fetched(outside.ask('tencent', sym.ticker, start_date, end_date), 'tencent.newfqkline')
 
         def _fetch_yahoo_daily(self, symbol, start_date, end_date, adjust):
             assert adjust == ''
@@ -80,37 +82,40 @@ def at(text):
 
 def test_a_mainland_stock_comes_from_the_loaders_route(provider):
     found = daily_closes('SHA:600001', '2026-12-01', '2026-12-31', clock=at(EVENING))
-    assert provider.names == ['eastmoney'] and provider.calls[0][1] == 'stock_zh_a_hist 600001'
-    assert found.reason is None and found.demo is False and found.source == '东方财富' and found.note == NOTE_RAW
+    assert provider.names == ['tencent'] and provider.calls[0][1] == 'SHA:600001'
+    assert found.reason is None and found.demo is False and found.source == '腾讯财经' and found.note == NOTE_RAW
     assert found.fetched_at == '2026-12-23T16:45:00+08:00' and found.split_adjusted is False and found.gaps == ()
     assert list(found.frame.columns) == ['open', 'high', 'low', 'close']
     assert found.frame.index[0] == pd.Timestamp('2026-12-01') and found.last_date == '2026-12-23'
 
 
 def test_the_loaders_fallback_is_named_as_the_source(provider):
-    provider.answer['eastmoney'] = ConnectionError('refused')
+    provider.answer['tencent'] = ConnectionError('refused')
     found = daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING))
-    assert found.source == '腾讯财经' and provider.names == ['eastmoney', 'fallback']
+    assert found.source == '东方财富' and provider.names == ['tencent', 'eastmoney']
+    provider.answer.update(tencent=bars, eastmoney=ConnectionError('refused'))           # an index: the other way round
     index = daily_closes('IDX:000300', '2026-12-01', clock=at(EVENING))
     assert index.source == '腾讯财经' and index.note == NOTE_INDEX
 
 
-def test_hong_kong_asks_yahoo_first_and_eastmoney_second(provider):
+def test_hong_kong_asks_yahoo_first_and_the_loader_second(provider):
     found = daily_closes('HKG:1', '2026-12-01', clock=at(EVENING))
     assert [call[:2] for call in provider.calls] == [('yahoo', '0001.HK')]
     assert found.source == '雅虎财经' and found.note == NOTE_YAHOO and found.split_adjusted is True
     closes.forget()
     provider.answer['yahoo'] = ConnectionError('refused')
     found = daily_closes('HKG:00001', '2026-12-01', clock=at(EVENING))
-    assert [call[:2] for call in provider.calls[1:]] == [('yahoo', '0001.HK'), ('eastmoney', 'stock_hk_hist 00001')]
-    assert found.source == '东方财富' and found.note == NOTE_RAW and found.split_adjusted is False
+    assert [call[:2] for call in provider.calls[1:]] == [('yahoo', '0001.HK'), ('tencent', 'HKG:00001')]
+    assert found.source == '腾讯财经' and found.note == NOTE_RAW and found.split_adjusted is False
 
 
-@pytest.mark.parametrize('ticker, symbol', [('NYSE:TEST.B', 'TEST-B'), ('IDX:HSI', '^HSI'), ('IDX:SPX', '^GSPC')])
-def test_new_york_and_the_foreign_indices_come_from_yahoo(provider, ticker, symbol):
+@pytest.mark.parametrize('ticker, asked, source, note', [
+    ('NYSE:TEST.B', ('yahoo', 'TEST-B'), '雅虎财经', NOTE_YAHOO), ('IDX:HSI', ('tencent', 'IDX:HSI'), '腾讯财经', NOTE_INDEX),
+    ('IDX:SPX', ('tencent', 'IDX:SPX'), '腾讯财经', NOTE_INDEX)])
+def test_new_york_comes_from_yahoo_and_the_foreign_indices_by_the_loaders_route(provider, ticker, asked, source, note):
     found = daily_closes(ticker, '2026-12-01', clock=at(EVENING))
-    assert [call[:2] for call in provider.calls] == [('yahoo', symbol)] and found.frame is not None
-    assert found.note == (NOTE_INDEX if ticker.startswith('IDX') else NOTE_YAHOO)
+    assert [call[:2] for call in provider.calls] == [asked] and found.frame is not None
+    assert (found.source, found.note) == (source, note)
 
 
 def test_an_unknown_code_is_a_reason_not_an_error(provider):
@@ -127,7 +132,7 @@ def test_only_sessions_that_are_over_are_returned(provider):
     assert daily_closes('NASDAQ:TEST', '2026-12-01', clock=at(EVENING)).last_date == '2026-12-22'
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING)).last_date == '2026-12-23'
     # Even when a provider sends more than it was asked for.
-    provider.answer['eastmoney'] = lambda start, end: bars(start, '2026-12-25')
+    provider.answer['tencent'] = lambda start, end: bars(start, '2026-12-25')
     closes.forget()
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(NOON)).last_date == '2026-12-22'
 
@@ -143,7 +148,7 @@ def test_a_session_yahoo_lists_without_its_close_is_not_there_yet(provider):
 
 
 def test_on_gives_the_last_close_at_or_before_a_day(provider):
-    provider.answer['eastmoney'] = lambda start, end: bars(start, end, price=12.3, step=0)
+    provider.answer['tencent'] = lambda start, end: bars(start, end, price=12.3, step=0)
     found = daily_closes('SHA:600001', '2026-12-10', '2026-12-18', clock=at(EVENING))
     assert found.on('2026-12-12') == ('2026-12-11', Decimal('12.3'))        # a Saturday
     assert found.on('2026-12-31') == ('2026-12-18', Decimal('12.3')) and found.on('2026-12-09') is None
@@ -159,7 +164,7 @@ def test_a_dividend_gap_is_reported_in_the_range_it_lies_in(provider):
         frame = bars(start, end, price=20, step=0)
         frame.loc[frame['date'] >= '2026-12-08', ['open', 'high', 'low', 'close']] /= 2
         return frame
-    provider.answer['eastmoney'] = halved
+    provider.answer['tencent'] = halved
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING)).gaps == ('2026-12-08',)
     assert daily_closes('SHA:600001', '2026-12-10', clock=at(EVENING)).gaps == ()
 
@@ -180,33 +185,33 @@ def test_bars_are_kept_until_the_next_session_is_over(provider):
 
 
 def test_a_missing_last_session_is_asked_for_again_later(provider, monkeypatch):
-    provider.answer['eastmoney'] = lambda start, end: bars(start, end, holidays=('2026-12-23',))
+    provider.answer['tencent'] = lambda start, end: bars(start, end, holidays=('2026-12-23',))
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING)).last_date == '2026-12-22'
     daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING))
     assert len(provider.calls) == 1
     monkeypatch.setattr(closes, 'RETRY_SECONDS', 0)
-    provider.answer['eastmoney'] = bars
+    provider.answer['tencent'] = bars
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING)).last_date == '2026-12-23'
 
 
 def test_a_failure_gives_a_dated_reason_and_is_remembered_for_a_minute(provider, monkeypatch):
-    provider.answer.update(eastmoney=ConnectionError('secret detail'), fallback=ConnectionError('secret detail'))
+    provider.answer.update(tencent=ConnectionError('secret detail'), eastmoney=ConnectionError('secret detail'))
     found = daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING))
     assert found.frame is None and found.source is None and found.last_date is None
-    assert found.reason == '东方财富：数据源连接失败（2026-12-23 16:45 尝试）'
+    assert found.reason == '腾讯财经：数据源连接失败（2026-12-23 16:45 尝试）'
     asked = len(provider.calls)
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING)).reason == found.reason and len(provider.calls) == asked
     monkeypatch.setattr(closes, 'FAILED_SECONDS', 0)
     closes.forget()
     daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING))
-    provider.answer['eastmoney'] = bars
+    provider.answer['tencent'] = bars
     assert daily_closes('SHA:600001', '2026-12-01', clock=at(EVENING)).frame is not None
 
 
 def test_both_hong_kong_failures_are_named(provider):
-    provider.answer.update(yahoo=TimeoutError(), eastmoney=ConnectionError())
+    provider.answer.update(yahoo=TimeoutError(), tencent=ConnectionError(), eastmoney=ConnectionError())
     reason = daily_closes('HKG:1', '2026-12-01', clock=at(EVENING)).reason
-    assert reason == '雅虎财经：数据源响应超时；东方财富：数据源连接失败（2026-12-23 16:45 尝试）'
+    assert reason == '雅虎财经：数据源响应超时；腾讯财经：数据源连接失败（2026-12-23 16:45 尝试）'
 
 
 def test_a_failed_refresh_keeps_the_earlier_bars_and_says_so(provider):
@@ -314,7 +319,7 @@ def test_it_writes_no_file_of_its_own(provider, tmp_path):
     before = files()
     for ticker in ('SHA:600001', 'HKG:1', 'NASDAQ:TEST', 'IDX:000300', 'IDX:HSI', 'IDX:SPX'):
         assert daily_closes(ticker, '2026-01-01', clock=at(EVENING)).frame is not None
-    provider.answer.update(eastmoney=ConnectionError(), fallback=ConnectionError(), yahoo=ConnectionError())
+    provider.answer.update(tencent=ConnectionError(), eastmoney=ConnectionError(), yahoo=ConnectionError())
     closes.forget()
     assert daily_closes('SHA:600001', '2026-01-01', clock=at(EVENING)).frame is None
     assert files() == before == []

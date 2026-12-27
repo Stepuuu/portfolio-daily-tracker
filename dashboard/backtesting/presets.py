@@ -2,7 +2,7 @@
 五个现成的回测方法 (预设)
 
 给不写代码的用户: 选一个方法, 最多改一两个数字. 每个预设只是把这些数字填进
-`RuleStrategy` 的声明式 spec (见 strategies/rules.py), 所以保存运行记录时存下
+`RuleStrategy` 的声明式 spec (见 strategies/spec.py), 所以保存运行记录时存下
 `spec()` 的结果就能原样重放.
 
 接口 (API 层按这个写, 不要改形状):
@@ -25,7 +25,7 @@ import numbers
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backtesting.strategies.rules import RuleStrategy, normalize_spec, parse_entry_date
-from core.texts import msg, recognised
+from core.texts import msg
 
 POSITION_PCT = 100
 
@@ -125,10 +125,6 @@ PRESETS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# What parse_entry_date says. Its own file (strategies/rules.py) is part of the fingerprint of every saved run, so its
-# texts are named here instead of being changed there.
-_DATE_ERRORS = (msg("买入日期不存在, 应为 YYYY-MM-DD, 收到 {value}"), msg("买入日期应在 {low} 到 {high} 之间, 收到 {value}"))
-
 _PUBLIC_PARAM_KEYS = ("key", "label", "unit", "default", "min", "max", "step")
 
 
@@ -152,7 +148,7 @@ def _resolve_value(param: Dict[str, Any], value) -> Any:
         try:
             return parse_entry_date(value)
         except ValueError as exc:
-            reason = "" if "格式不对" in str(exc) else msg("（{why}）", why=recognised(str(exc), _DATE_ERRORS))
+            reason = "" if "格式不对" in str(exc) else msg("（{why}）", why=exc.args[0])
             raise ValueError(msg("「{label}」应为 YYYY-MM-DD 格式的日期, 收到 {value}{reason}", label=label,
                                  value=f"{value!r}", reason=reason)) from None
     if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(float(value)):

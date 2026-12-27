@@ -112,20 +112,28 @@ figure is unavailable too, never 0.
 
 ## Backtest
 
-What it assumes: orders fill at the next bar's open with 0.05% slippage. A-share T+1, lot sizes, days locked at the
-price limit, and the taxes and fees of each date apply. A position still open at the end is listed apart as
-**Still held at the end** and valued at the last close.
+How it is worked out and what each check looks at is in the [guide](FULL_GUIDE.md#backtest), with [what is left out](FULL_GUIDE.md#what-is-left-out). The main points:
 
-![Completed trades and the position still held at the end, on synthetic data](images/en/backtest-held.png)
+- It describes one stretch of the past. "No problem found" means that somebody looked and found nothing. It is neither a guarantee nor a forecast.
+- Daily prices only, one stock at a time. They do not show whether a day rose or fell first; when a stop and a target are both reached on one day, the stop counts.
+- A fill is the open plus or minus a fixed slippage, rounded to a price step, so the slippage of a cheap stock is larger than the setting says. Whether your order would move the price is not modelled.
+- The prices come from public endpoints and may be wrong. Only closes and dividends are compared with a second source. What could not be compared, or only in part, is said so and not passed over.
 
-- It describes one past path. The parameters were seen on the same history, so it is not a forecast.
-- Every A-share ETF is treated as T+1. Gold, bond, money-market and cross-border ETFs can really be sold the same day.
-- Hong Kong board lots are assumed to be 100 shares. Dividend tax by holding period is not modelled.
+- Testing the past with today's names is optimistic in itself: few people try the stocks that were delisted.
+- There is no list of when a stock was ST. It can only be guessed from a day with a single price at exactly 5%. The special rules for the first day of a delisting period or of a resumed listing are missing.
+- New shares of a rights issue can be sold from the ex-date on, although they are listed some days later.
+- A Hong Kong stock whose lot is not known is taken with lots of 100. Dividend tax for Hong Kong and the US has to be entered; otherwise none is taken.
+- What an ordinary holder got when a mainland company was reorganised comes from a table made from the companies' notices (104 cases, looked for until 2026-12-26). It is not complete. For a case that is not in it, more than 10% new shares make the data **Do not use**, because nobody can tell who got them; with less, the holder is taken to have received nothing, and the page says so.
+- US spin-offs come from a table made by hand (171 companies, as of 2026-12-26). It is not complete: a spin-off that is not in it counts as a fall. The shares handed out are booked as cash; what they did afterwards is not included.
+- Hong Kong: shares of another company, or a right to buy them, that were handed out without a stated value are not counted; the page names the day.
+
+- **Always holding** obeys the 10% of the day's volume and whole lots too, so it cannot buy enough when one lot is dear or little is traded. The strategy is then compared with **Price with dividends**, which has no costs and is therefore less exact.
+- The check for **Future data** draws at most 12 dates, and it cannot find dates and prices that were read off a chart and written into the code. When it finds nothing, that does not prove that a strategy never looks ahead.
+- "Confidence that it is not luck" counts only what was tried here. What you tried elsewhere, or in your head, it does not know. Methods that really work often stay below 95% too: a few years of daily prices do not say that much.
+- Your own code runs with your rights. The separate process, its limits on time and memory, and the refusal of files and the network guard against accidents; they are not a security boundary.
 - An index of another market cannot be compared over years without a holiday table; the comparison is then unavailable.
-- Right after the close the source may not have the day's bar yet. A second run within the hour does not download again.
-  Press **Update to today** under **Data**, or run it later.
-- Results of a parameter search are kept in memory and are gone after a restart.
-- Results saved by 3.2 can be opened and exported, but not run again.
+- Right after the close the source may not have the day's bar yet. A second run within the hour does not download again. Press **Update** under **Data**, or run it later.
+- Results saved by 4.2.0 and earlier are unreliable and marked **Old method**. Those of v3.2.1 and earlier can be opened and exported, but not run again.
 
 ## Alerts, briefs and notifications
 

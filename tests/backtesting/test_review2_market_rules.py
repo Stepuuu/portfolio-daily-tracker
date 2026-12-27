@@ -103,8 +103,11 @@ def test_broker_applies_a_share_lots_and_t_plus_one_to_every_alias(symbol):
     assert trades == []
 
     b.submit_order(order(symbol, "buy", 100, "lot"))
-    b.submit_order(order(symbol, "sell", 100, "same-day"))
-    trades, _ = b.process_bar(symbol, bar("2024-06-05", 1700.0))
+    # Reached inside the bar, after the purchase at the open: sales at the open come before all purchases.
+    b.submit_order(Order(order_id="same-day", symbol=symbol, direction="sell", order_type="limit", quantity=100, price=1710.0, timestamp="2024-06-03"))
+    day = bar("2024-06-05", 1700.0)
+    day.high = 1720.0
+    trades, _ = b.process_bar(symbol, day)
     assert [(t.direction, t.quantity) for t in trades] == [("buy", 100)]
     assert [u["reason"] for u in b.unfilled if u["order_id"] == "same-day"] == ["t_plus_one"]
 

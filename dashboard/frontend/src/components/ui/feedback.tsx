@@ -103,11 +103,14 @@ export function InlineAlert({ tone = 'info', title, children, action, className 
       className={cx('flex items-start gap-3 rounded-md px-3 py-2 text-body', tone === 'warn' ? 'bg-warn/10' : 'bg-surface-2 shadow-[inset_0_0_0_1px_rgb(var(--border))]', className)}
     >
       <Icon size={16} aria-hidden className={cx('mt-[3px] shrink-0', tone === 'warn' ? 'text-warn' : 'text-fg-3')} />
-      <div className="min-w-0 flex-1">
-        {title && <p className="font-medium text-fg">{title}</p>}
-        {children && <div className={title ? 'text-fg-2' : 'text-fg'}>{children}</div>}
+      {/* Where the sentence would be left a column of single words (a phone), the buttons stand under it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-56">
+          {title && <p className="font-medium text-fg">{title}</p>}
+          {children && <div className={title ? 'text-fg-2' : 'text-fg'}>{children}</div>}
+        </div>
+        {action && <div className="-my-0.5 flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div>}
       </div>
-      {action && <div className="-my-0.5 flex shrink-0 items-center gap-2">{action}</div>}
     </div>
   )
 }

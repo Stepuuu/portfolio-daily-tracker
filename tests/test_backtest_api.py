@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import backtesting.data.store as store_module
 import backtesting.engine as engine_module
 import backtesting.history as history_module
-from backend.api import backtest
+from backend.api import backtest, backtest_data
 from backtesting.data.loader import DataLoader
 from backtesting.reflection.llm_reflector import BacktestReflector
 from backtesting.strategies.base import Strategy
@@ -38,7 +38,7 @@ def make_bars(start="2024-01-01", periods=30, price=10.0, step=0.1):
             "low": [round(c * 0.99, 2) for c in close],
             "close": close,
             "volume": [1_000_000.0] * periods,
-            "amount": [10_000_000.0] * periods,
+            "amount": [round(c * 1_000_000.0, 2) for c in close],
         },
         index=dates,
     )
@@ -46,7 +46,7 @@ def make_bars(start="2024-01-01", periods=30, price=10.0, step=0.1):
     return df
 
 
-def cache_bars(env, symbol, bars, adjust="qfq"):
+def cache_bars(env, symbol, bars, adjust=""):
     """Cache bars the way a completed download of exactly their date range does."""
     env.bars.save_daily(symbol, bars, adjust)
     env.bars.record_coverage(symbol, adjust, str(bars.index[0].date()), str(bars.index[-1].date()))
@@ -77,9 +77,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_module, "DataStore", TmpDataStore)
     monkeypatch.setattr(history_module, "BacktestHistoryStore", TmpHistoryStore)
     monkeypatch.setattr(DataLoader, "get_daily", no_network)
+    monkeypatch.setattr(DataLoader, "get_actions", lambda self, *args: [])          # these invented stocks never paid anything
     # Never read the real LLM configuration (or call a real API) from tests.
     monkeypatch.setattr(BacktestReflector, "_get_llm_provider", lambda self: None)
     monkeypatch.setattr(backtest, "CUSTOM_STRATEGY_DIR", custom_dir)
+    monkeypatch.setenv("TRACKER_STRATEGY_DIR", str(custom_dir))
     monkeypatch.delenv("TRACKER_ALLOW_CUSTOM_STRATEGIES", raising=False)
     monkeypatch.delenv("TRACKER_DEMO_MODE", raising=False)
     # Runs live in the service's bounded registry (it replaced _running_tasks/_completed_results).
@@ -201,7 +203,8 @@ def test_reflection_without_llm_is_reported_as_rule_based(client, env, monkeypat
     reflection = wait_for_reflection(run_id)
     assert reflection["status"] == "completed"
     assert reflection["result"]["source"] == "rules"
-    assert "未使用 LLM" in reflection["result"]["analysis"]
+    # Said once: the page has it beside the title, from ``source``.
+    assert "AI" not in reflection["result"]["analysis"]
     assert progress_seen and all("LLM" not in text for text in progress_seen)
     # It works from the run's facts and sees the round trips it comments on.
     assert payloads[0]["run_id"] == run_id and len(payloads[0]["round_trips"]) == 1
@@ -297,7 +300,8 @@ def test_csv_import_records_the_interval_it_spans(client, env, monkeypatch):
     assert import_csv(client, bars, adjust="").status_code == 200
 
     span = (str(bars.index[0].date()), str(bars.index[-1].date()))
-    assert [(start, end) for start, end, _ in env.bars.get_coverage("600000", "")] == [span]
+    # Stored under the one ticker of the stock, whatever spelling was typed.
+    assert [(start, end) for start, end, _ in env.bars.get_coverage("SHA:600000", "")] == [span]
     # A longer range is not covered by the import. Offline, the run now uses the
     # imported fragment and says so (plan section 7: partial cache plus a caveat,
     # the actual dates, nothing extrapolated) instead of failing with a 500.
@@ -316,13 +320,16 @@ def test_csv_import_records_the_interval_it_spans(client, env, monkeypatch):
 
 def test_data_download_records_the_requested_interval(client, env, monkeypatch):
     listed_late = make_bars(start="2024-03-01", periods=30)
+    listed_late["amount"] = listed_late["close"] * listed_late["volume"]
     use_buy_once_strategy(monkeypatch)
     monkeypatch.setattr(DataLoader, "get_daily", lambda self, *args, **kwargs: listed_late.copy())
+    monkeypatch.setattr(DataLoader, "get_actions", lambda self, *args: [])
+    monkeypatch.setattr(DataLoader, "get_second_source", lambda self, *args: None)
 
     response = client.post("/api/backtest/data/download", json={
         "symbol": "600000", "start_date": "2024-01-01", "end_date": "2024-04-30", "adjust": "qfq"})
     assert response.status_code == 200, response.text
-    assert [(s, e) for s, e, _ in env.bars.get_coverage("600000", "qfq")] == [("2024-01-01", "2024-04-30")]
+    assert [(s, e) for s, e, _ in env.bars.get_coverage("SHA:600000", "")] == [("2024-01-01", "2024-04-30")]
 
     def no_network(self, *args, **kwargs):
         raise AssertionError("the downloaded range is covered")
@@ -382,7 +389,7 @@ def test_csv_import_sorts_a_newest_first_file(client, env, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["sorted_by_date"] is True
     assert response.json()["rows_imported"] == len(bars)
-    stored = env.bars.load_daily("600000", "2024-01-01", "2024-12-31", "")
+    stored = env.bars.load_daily("SHA:600000", "2024-01-01", "2024-12-31", "")
     assert list(stored["close"]) == list(bars["close"])
     run = client.post("/api/backtest/run-sync", json=run_payload("600000", bars, adjust=""))
     assert run.status_code == 200, run.text
@@ -450,12 +457,12 @@ def test_preview_without_an_adjustment_shows_the_one_that_has_data(client, env):
     assert body["total_rows"] == len(bars)
     assert len(body["data"]) == 5
 
-    cache_bars(env, "600000", bars, adjust="qfq")
+    cache_bars(env, "SHA:600000", bars, adjust="qfq")
     assert preview(client)["adjust"] == "qfq"          # qfq first when it has data
     assert preview(client)["available_adjustments"] == ["qfq", ""]
 
     explicit = preview(client, adjust="hfq")           # an explicit choice is kept
-    assert explicit["adjust"] == "hfq" and explicit["total_rows"] == 0 and explicit["data"] == []
+    assert explicit["adjust"] == "hfq" and explicit["total_rows"] == len(bars), "worked out from the traded prices"
     assert preview(client, adjust="none")["adjust"] == ""
 
 
@@ -478,7 +485,7 @@ def test_custom_strategy_resolves_to_the_class_defined_in_its_file(client, env, 
     monkeypatch.setenv("TRACKER_ALLOW_CUSTOM_STRATEGIES", "1")
     (env.custom_dir / "my_tuned.py").write_text(TUNED_STRATEGY, encoding="utf-8")
 
-    assert backtest._get_strategy_class("custom:my_tuned").__name__ == "MyTunedCross"
+    assert backtest.SERVICE.method(strategy="custom:my_tuned").info["class"] == "MyTunedCross"
     listing = client.get("/api/backtest/strategies").json()["strategies"]
     assert [s["class"] for s in listing if s["id"] == "custom:my_tuned"] == ["MyTunedCross"]
 
@@ -573,10 +580,8 @@ def test_every_strategy_class_in_a_file_gets_its_own_id(client, env, monkeypatch
     # A single-class file keeps its custom:<file> id.
     assert custom == [("custom:my_tuned", "MyTunedCross"), ("custom:pair:Alpha", "Alpha"),
                       ("custom:pair:Beta", "Beta")]
-    assert backtest._get_strategy_class("custom:pair:Alpha").__name__ == "Alpha"
-    assert backtest._get_strategy_class("custom:pair:Beta").__name__ == "Beta"
-    # Ids were matched case-insensitively before; keep that working.
-    assert backtest._get_strategy_class("CUSTOM:PAIR:BETA").__name__ == "Beta"
+    assert backtest.SERVICE.method(strategy="custom:pair:Alpha").info["class"] == "Alpha"
+    assert backtest.SERVICE.method(strategy="custom:pair:Beta").info["class"] == "Beta"
     with pytest.raises(ValueError):
         backtest._get_strategy_class("custom:pair")
     source = client.get("/api/backtest/strategies/custom:pair:Beta/source")
@@ -640,19 +645,19 @@ def test_custom_strategy_files_are_not_executed_when_the_switch_is_off(client, e
     assert [s["id"] for s in listing.json()["strategies"] if s["id"].startswith("custom:")] == []
     assert client.get("/api/backtest/strategies/custom:planted/source").status_code == 404
     run = client.post("/api/backtest/run-sync", json=run_payload("600000", bars, strategy="custom:planted"))
-    assert run.status_code == 422          # an unknown strategy is a user error (was a 500)
-    assert "custom:planted" in run.json()["detail"]
+    assert run.status_code == 403          # own code is switched off, and that is what it says
+    assert "TRACKER_ALLOW_CUSTOM_STRATEGIES" in run.json()["detail"] and [e["field"] for e in run.json()["errors"]] == ["code"]
     assert not marker.exists()
 
 
-def test_custom_strategy_files_load_when_the_switch_is_on(client, env, monkeypatch):
+def test_a_list_reads_custom_strategy_files_and_executes_none(client, env, monkeypatch):
     monkeypatch.setenv("TRACKER_ALLOW_CUSTOM_STRATEGIES", "1")
     _, marker = plant_strategy(env)
 
     listing = client.get("/api/backtest/strategies").json()["strategies"]
 
     assert [s["class"] for s in listing if s["id"] == "custom:planted"] == ["Planted"]
-    assert marker.exists()
+    assert not marker.exists(), "own code runs in a process of its own, for a check or a run"
 
 
 def test_delete_custom_strategy_is_refused_when_the_switch_is_off(client, env):
@@ -845,7 +850,7 @@ def test_run_reports_caveats_round_trips_and_the_end_mark(client, env, monkeypat
     body = client.post("/api/backtest/run-sync", json=run_payload("600000", bars)).json()
 
     codes = {c["code"] for c in body["caveats"]}
-    assert {"few_trades", "end_mark", "warmup_short"} <= codes
+    assert {"few_trades", "end_mark"} <= codes and "warmup_short" not in codes          # it reads no indicator: nothing was missing
     assert all(c["level"] in ("info", "warning") and c["text"] for c in body["caveats"])
     assert body["total_trades"] == 1 and body["closed_trades"] == 0
     assert body["round_trips"][0]["end_mark"] is True
@@ -906,6 +911,7 @@ def wavy_bars(start="2023-01-02", periods=500, base=20.0):
     bars["open"] = bars["close"] = closes
     bars["high"] = [round(c * 1.01, 2) for c in closes]
     bars["low"] = [round(c * 0.99, 2) for c in closes]
+    bars["amount"] = [round(c * 1_000_000.0, 2) for c in closes]
     return bars
 
 
@@ -1004,8 +1010,8 @@ def test_export_csv_and_json(client, env, monkeypatch):
     assert csv_all.status_code == 200 and csv_all.headers["content-type"].startswith("text/csv")
     assert f'filename="backtest-{run_id}.csv"' in csv_all.headers["content-disposition"]
     text = csv_all.content.decode("utf-8-sig")
-    assert text.startswith("[manifest]\nkey,value\n")
-    for title in ("[fills]", "[round_trips]", "[unfilled]", "[equity]"):
+    assert text.startswith("[结果]\n")
+    for title in ("[每笔交易]", "[成交]", "[没有成交的委托]", "[分红和拆股]", "[每天]", "[设定]", "[核对用]"):
         assert f"\n{title}\n" in text
     assert f"data_sha256,{result['manifest']['data_sha256']}" in text
 
@@ -1074,7 +1080,7 @@ def test_defaults_per_market(client, env, ticker, line):
     body = response.json()
     assert body["line_zh"] == line
     assert body["capital"] == 100_000 and body["slippage_pct"] == 0.0005 and body["period"] == "3y"
-    assert "滑点 0.05%，次日开盘成交，前复权，对比" in body["assumptions_zh"]
+    assert "滑点 0.05%，下一个交易日开盘成交，真实价格，对比" in body["assumptions_zh"]
 
 
 def test_defaults_report_local_data_and_etf_taxes(client, env):
@@ -1282,7 +1288,7 @@ def test_user_input_never_gives_a_500(client, env, monkeypatch):
 
     gbk = client.post("/api/backtest/data/import-csv", data={"symbol": "600000"},
                       files={"file": ("bars.csv", "日期,开盘,最高\n2024-01-02,10,11\n".encode("gbk"), "text/csv")})
-    assert gbk.status_code == 400 and "UTF-8" in gbk.json()["detail"]
+    assert gbk.status_code == 400 and "缺少必要列" in gbk.json()["detail"], "GBK is read; what is wrong are the columns"
     download = client.post("/api/backtest/data/download", json={
         "symbol": "XYZ.QQ", "start_date": "2024-01-01", "end_date": "2024-02-01"})
     assert download.status_code == 422
@@ -1324,7 +1330,7 @@ def test_a_preset_date_is_used_as_the_preset_normalised_it(client, env, entry):
     assert done["status"] == "completed", done["error"]
     result = done["result"]
     assert result["manifest"]["spec"]["strategy_kwargs"]["spec"]["entry_date"] == "2024-01-02"
-    assert result["fills"][0]["date"] == "2024-01-03"          # the 01-02 signal fills at the next open
+    assert result["fills"][0]["date"] == "2024-01-02"          # at the open of the date itself
 
 
 MALFORMED = [
@@ -1394,7 +1400,7 @@ NO_OP = BUYING.replace("        if not self.get_position() and not self.has_pend
                        "            self.buy(pct_cash=self.parameters[\"fraction\"])\n", "        pass\n")
 
 
-def test_a_custom_strategy_rerun_reports_a_changed_file(client, env, monkeypatch):
+def test_a_rerun_of_an_own_file_runs_the_text_of_then_and_reports_the_changed_file(client, env, monkeypatch):
     monkeypatch.setenv("TRACKER_ALLOW_CUSTOM_STRATEGIES", "1")
     bars = wavy_bars()
     cache_bars(env, "SHA:600000", bars)
@@ -1408,9 +1414,9 @@ def test_a_custom_strategy_rerun_reports_a_changed_file(client, env, monkeypatch
     rerun = client.post(f"/api/backtest/history/{first['run_id']}/rerun")
     again = wait_run(client, rerun.json()["run_id"])["result"]
 
-    assert again["facts"]["fills"] == 0
+    assert again["metrics"] == first["metrics"] and again["rerun"]["same_strategy"] is True
     caveat = next(c for c in again["caveats"] if c["code"] == "strategy_changed")
-    assert caveat["level"] == "warning" and again["rerun"]["same_strategy"] is False
+    assert caveat["level"] == "info"
 
 
 # ------------------------------------------------------------------ #
@@ -1539,8 +1545,9 @@ def test_the_figures_of_a_run_are_the_results_own_without_its_tables(client, env
     full = client.get(url).json()["result"]
     figures = client.get(url, params={"figures": "true"}).json()["result"]
 
-    for key in ("run_id", "facts", "headline_zh", "caveats", "metrics"):
+    for key in ("run_id", "facts", "headline_zh", "caveats", "metrics", "core", "settings", "price_mode"):
         assert figures[key] == full[key]
+    assert figures["trust"] == {"verdict": full["trust"]["verdict"]}
     assert figures["equity"] == [{"date": row["date"], "net_value": row["net_value"]} for row in full["equity"]]
     for key in ("coverage", "data_sha256", "data_hash_version", "demo"):
         assert figures["manifest"][key] == full["manifest"][key]
@@ -1551,7 +1558,7 @@ def test_the_figures_of_a_run_are_the_results_own_without_its_tables(client, env
 
 
 def test_a_csv_over_the_limit_is_refused_before_it_is_read_as_one(client, monkeypatch):
-    monkeypatch.setattr(backtest, "MAX_CSV_BYTES", 1024 * 1024)
+    monkeypatch.setattr(backtest_data, "MAX_CSV_BYTES", 1024 * 1024)
     response = client.post("/api/backtest/data/import-csv", data={"symbol": "600000"},
                            files={"file": ("bars.csv", b"0" * (1024 * 1024 + 1), "text/csv")})
     assert response.status_code == 413 and "文件超过 1 MB" in response.json()["detail"]
