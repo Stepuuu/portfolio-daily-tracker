@@ -54,8 +54,8 @@ class Store:
         os.chmod(self.path, 0o600)
 
     @contextmanager
-    def db(self):
-        db = sqlite3.connect(self.path, timeout=1)
+    def db(self, timeout=1):
+        db = sqlite3.connect(self.path, timeout=timeout)
         db.row_factory = sqlite3.Row
         try:
             with db:
@@ -93,7 +93,7 @@ class Store:
 
     def accept(self, actor, chat, message, nonce, fields):
         """Claim one current action atomically with its durable command."""
-        with self.db() as db:
+        with self.db(timeout=2) as db:               # a click is answered within three seconds, or Feishu shows an error of its own
             db.execute('BEGIN IMMEDIATE')
             session = self.unpack(db.execute('SELECT * FROM sessions WHERE message=?', (message,)).fetchone())
             if session['actor'] != actor or session['chat'] != chat:
