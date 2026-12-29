@@ -124,6 +124,12 @@ figure is unavailable too, never 0.
   When it says that something does not look like chance, luck alone would do the same 3 to 4 times in 100.
 - What you bought with the money of a sale is in neither looking back nor the comparison of two rules.
 
+## Financial statements and portfolio insights
+
+- [Financial statements](FULL_GUIDE.md#financial-statements) shows selected line items and the latest available revisions. A figure with no filing date cannot establish what was known at a trade. Check fiscal periods, accounting conventions and currencies before comparing.
+- [Portfolio insights](FULL_GUIDE.md#portfolio-insights) can only use available evidence. Outages or stale data can leave gaps. Matching by keyword can miss a relevant story or assign a competitor's news to a holding. Check citations against the original. They cannot establish causation.
+- Weights use holdings and available snapshot prices. A missing valuation can leave weights blank. Selecting a subset can leave the weights below 100% in total.
+
 ## Backtest
 
 How it is worked out and what each check looks at is in the [guide](FULL_GUIDE.md#backtest), with [what is left out](FULL_GUIDE.md#what-is-left-out). The main points:
@@ -133,8 +139,9 @@ How it is worked out and what each check looks at is in the [guide](FULL_GUIDE.m
 - Spread and impact are estimated from the size of the order and from daily prices, without an order book. Mostly the estimate is too high; for a single order above 3 million yuan it may be too low. With **A fixed rate**, whether your order moves the price is not modelled.
 - The prices come from public endpoints and may be wrong. Only closes and dividends are compared with a second source. What could not be compared, or only in part, is said so and not passed over.
 
+- In factor ranking, the individual and portfolio limits apply to targets. Halts, lot sizes and subsequent price moves can leave actual weights above the limits. The repeat check on Python strategies samples only some rebalance dates.
 - Testing the past with today's names is optimistic in itself: few people try the stocks that were delisted. With several stocks the page says so whenever anything was bought, but it cannot take this advantage out for you.
-- Several stocks in one account: four ready-made ways, not your own code. Money is exchanged at a reference rate less a fixed part, without quotas, and moves between markets on the same day. Rights issues are not taken up, and idle cash earns nothing. A stock that is halted or delisted is valued at its last price; it may really be worth much less.
+- With several stocks in one account, money is exchanged at a reference rate less a fixed part, without quotas, and moves between markets on the same day. Rights issues are not taken up, and idle cash earns nothing. A stock that is halted or delisted is valued at its last price; it may really be worth much less.
 - "Ahead" can still be luck. Of 100 useless methods, each tried 12 times on one list, about 3 are still called ahead, and 5 to 8 in a market that rose strongly.
 - There is no list of when a stock was ST. It can only be guessed from a day with a single price at exactly 5%. The special rules for the first day of a delisting period or of a resumed listing are missing.
 - New shares of a rights issue can be sold from the ex-date on, although they are listed some days later.
@@ -150,6 +157,12 @@ How it is worked out and what each check looks at is in the [guide](FULL_GUIDE.m
 - An index of another market cannot be compared over years without a holiday table; the comparison is then unavailable.
 - Right after the close the source may not have the day's bar yet. A second run within the hour does not download again. Press **Update** under **Data**, or run it later.
 - Results saved by 4.2.0 and earlier are unreliable and marked **Old method**. Those of v3.2.1 and earlier can be opened and exported, but not run again.
+
+## Event lab
+
+- [Event lab](FULL_GUIDE.md#event-lab) classifies changes in the midpoint between the best bid and ask. Quotes are required on every event. A bar or a list of personal fills alone lacks this information.
+- A simulated trade crosses the spread and pays the chosen costs. It assumes full fills without a queue, price limit or T+1 restriction. A correct midpoint prediction can still lose money.
+- Repeatedly choosing parameters by the same test period makes it unsuitable as an independent check. Reserve a later period for a fresh test.
 
 ## Alerts, briefs and notifications
 

@@ -380,7 +380,131 @@ def every_width(visit):
                     assert not ours, f"{what}: {ours}"
 
 
-STEPS = [choosing, an_older_trade, by_finger, whose_days, all_announcements, slow_and_failed, every_width]
+class ResearchDesk(FactsService):
+    """Small, invented filings and a finished research run. A chart click never contacts a model or an issuer."""
+
+    def __init__(self):
+        super().__init__()
+        self.refreshes, self.runs = [], []
+        self.schedule = {"account": None, "tickers": [], "mode": "manual", "question": "", "language": "zh",
+                         "enabled": False, "time": "18:00", "weekdays": [1, 2, 3, 4, 5], "next_run_at": None}
+        self.holdings = [
+            {"name": "Example A", "ticker": HELD, "account": "Alpha", "weight_pct": 60, "account_weight_pct": 100},
+            {"name": "Example B", "ticker": "NASDAQ:DEMO", "account": "Beta", "weight_pct": 40, "account_weight_pct": 100},
+        ]
+
+    def install(self, page):
+        super().install(page)
+        page.route("**/api/financials?*", self.statements)
+        page.route("**/api/financials/refresh", self.statements)
+        page.route("**/api/portfolio-research/**", self.research)
+
+    def statements(self, route):
+        if route.request.method == "POST":
+            ticker = route.request.post_data_json["ticker"]
+            self.refreshes.append(ticker)
+        else:
+            ticker = parse_qs(urlparse(route.request.url).query)["ticker"][0]
+        values = {"revenue": "45000000", "gross_profit": "18000000", "net_profit": "3100000",
+                  "assets": "61500000", "liabilities": "19500000", "inventory": None,
+                  "operating_cash": "2720000", "investing_cash": "-6400000", "free_cash": "-3680000"}
+        filing = {"period": "fy", "end": "2025-12-31", "published": "2026-03-15", "url": "https://data.eastmoney.com/example/statement",
+                  "values": values, "yoy": {"revenue": "12.50"}}
+        route.fulfill(json={"ticker": ticker, "market": "CN" if ticker == HELD else "US", "kind": "stock",
+                            "currency": "CNY" if ticker == HELD else "USD", "source": "Example", "url": filing["url"],
+                            "fetched_at": "2026-03-16T08:00:00+08:00", "stale": False, "status": "ok", "reason": None,
+                            "periods": [filing, {**filing, "end": "2024-12-31", "published": "2025-03-14",
+                                                 "values": {"revenue": "40000000"}, "yoy": {}}]})
+
+    def research(self, route):
+        path = urlparse(route.request.url).path.rsplit("/", 1)[-1]
+        if path == "portfolio":
+            return route.fulfill(json={"accounts": ["Alpha", "Beta"], "holdings": self.holdings, "agent_available": True,
+                                       "read_only": False, "price_date": "2026-04-01", "as_of": "2026-04-01"})
+        if path == "schedule":
+            if route.request.method == "PUT":
+                body = route.request.post_data_json
+                self.schedule = {**body, "next_run_at": "2026-04-02T18:00:00+08:00" if body["enabled"] else None}
+            return route.fulfill(json=self.schedule)
+        if path == "runs" and route.request.method == "GET":
+            return route.fulfill(json=self.runs)
+        if path == "runs":
+            ask = route.request.post_data_json
+            assert ask["client_request_id"]
+            stamp = "2026-04-01T09:00:00+08:00"
+            quote = {"id": "filing", "title": "Example annual report", "source": "Example", "url": "https://example.org/evidence",
+                     "kinds": ["industry"], "published_at": "2026-03-15", "text": "Example sales", "tickers": [HELD], "stale": False}
+            sections = [{"role": role, "status": "ok", "reason": None, "points": [
+                {"kind": "view", "text": f"Example {role} finding", "tickers": [HELD], "evidence_ids": ["filing"]}]}
+                        for role in ("industry", "macro", "policy", "review", "summary")]
+            report = {"mode": ask["mode"], "status": "complete", "as_of": stamp, "sections": sections, "evidence": [quote], "warnings": []}
+            self.runs.append({**ask, "id": "demo-run", "status": "completed", "stage": "completed", "created_at": stamp,
+                              "finished_at": stamp, "error": None, "trigger": "manual", "holdings": self.holdings[:1], "result": report})
+        assert path in {"runs", "demo-run"}, path
+        route.fulfill(json=self.runs[0])
+
+
+def statements(visit):
+    for width, lang in ((1440, "zh"), (375, "en"), (375, "zh"), (1440, "en")):
+        page, service = visit(ResearchDesk(), width=width, height=WIDTHS[width], language=lang)
+        page.goto(f"{visit.url}/financials?ticker={HELD}")
+        table = page.get_by_role("table")
+        expect(table).to_contain_text("+12.5%")
+        expect(table).to_contain_text("45.00")
+        expect(table.get_by_role("link").first).to_have_attribute("href", "https://data.eastmoney.com/example/statement")
+        page.get_by_role("button", name="更新财报" if lang == "zh" else "Refresh statements", exact=True).click()
+        eventually(lambda: service.refreshes, "only the selected report was refreshed", page)
+        assert service.refreshes == [HELD]
+        page.get_by_label("对比持仓" if lang == "zh" else "Compare with", exact=True).select_option("NASDAQ:DEMO")
+        expect(table).to_contain_text("USD")
+        expect(table).to_contain_text("CNY")
+        page.get_by_role("tab", name="资产负债表" if lang == "zh" else "Balance sheet").click()
+        expect(table).to_contain_text("61.50")
+        expect(table.get_by_role("row", name=re.compile("存货|Inventory")).locator("td span").first).to_have_text("—")
+        page.get_by_role("tab", name="现金流量表" if lang == "zh" else "Cash flow").click()
+        expect(table).to_contain_text("-3.68")
+        page.get_by_role("radio", name="原币金额" if lang == "zh" else "Full amounts").click()
+        expect(table).to_contain_text("-3,680,000")
+        not_sideways(page, f"financial comparison {width} {lang}")
+        visit.shot(f"statements-{width}-{lang}", full=True)
+        page.locator('#main a[href^="/portfolio-research?ticker="]').click()
+        page.wait_for_url("**/portfolio-research?ticker=*")
+        expect(page.locator('fieldset button[aria-pressed="true"]')).to_have_count(1)
+        expect(page.locator('fieldset button[aria-pressed="true"]')).to_contain_text("Example A")
+        page.locator("#main textarea").fill("Which costs could rise?")
+        page.get_by_role("button", name="开始研判" if lang == "zh" else "Start research", exact=True).click()
+        expect(page.get_by_text("Example summary finding", exact=True)).to_be_visible()
+        for role in ("review", "policy", "macro", "industry"):
+            expect(page.get_by_text(f"Example {role} finding", exact=True)).to_be_visible()
+        [run] = service.runs
+        assert (run["mode"], run["language"], run["tickers"], run["question"]) == ("agent", lang, [HELD], "Which costs could rise?")
+        page.get_by_role("button", name=re.compile("filing")).first.click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Example annual report")
+        expect(dialog.get_by_role("link")).to_have_attribute("href", "https://example.org/evidence")
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        schedule = page.get_by_role("button", name="定时研判" if lang == "zh" else "Schedule", exact=True)
+        schedule.click()
+        check = dialog.get_by_role("checkbox", name="开启定时研判" if lang == "zh" else "Run research on a schedule")
+        check.check()
+        dialog.get_by_role("button", name="使用页面当前选择" if lang == "zh" else "Use current selection").click()
+        dialog.get_by_role("button", name="保存计划" if lang == "zh" else "Save schedule").click()
+        expect(dialog).to_have_count(0)
+        assert service.schedule["enabled"] and service.schedule["tickers"] == [HELD]
+        schedule.click()
+        check.uncheck()
+        dialog.get_by_role("button", name="暂停计划" if lang == "zh" else "Pause schedule").click()
+        expect(dialog).to_have_count(0)
+        assert not service.schedule["enabled"]
+        not_sideways(page, f"portfolio insights {width} {lang}")
+        visit.shot(f"insights-{width}-{lang}", full=True)
+        page.locator('#main a[href^="/backtest/portfolio?holdings=1"]').click()
+        expect(page.locator("[data-way=score] input")).to_be_checked()
+        not_sideways(page, f"factor controls {width} {lang}")
+
+
+STEPS = [statements, choosing, an_older_trade, by_finger, whose_days, all_announcements, slow_and_failed, every_width]
 
 
 def main(names):

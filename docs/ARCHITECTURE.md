@@ -15,6 +15,8 @@ everything else is derived from it or stands beside it.
 | `dashboard/core/{portfolio_days,performance,trade_review}.py` | reads the daily records; returns and sources; trade review |
 | `dashboard/core/{rule_check,my_rule}/` | 按规则对账: your trades beside one rule for selling; 我的规则: the rule in force, what it asked for and your reasons |
 | `dashboard/core/facts/` | company announcements, results days and figures, each with the time it was published and first seen; `timeline.py`: what was known at each of your trades |
+| `dashboard/core/financials.py`, `core/facts/statements.py` | current financial statements, reporting currency, comparable fiscal periods and per-listing cache |
+| `dashboard/core/portfolio_research/` | evidence collection, agents, job queue and schedule |
 | `dashboard/core/routines/evening_notice.py` | makes one notification of what the post-market brief, my rule and the announcements say on one day |
 | `dashboard/core/{texts,texts_en}.py`, `core/texts_en_backtest/`, `backend/language.py` | what the backend says, its English (the backtester has a dictionary of its own), and the language of an answer |
 | `dashboard/core/lab_*.py`, `research_agent.py` | research lab: datasets, jobs, agent, MCP bridge |
@@ -47,6 +49,30 @@ Record an entry / broker file / assistant / Feishu card
         17:30 my rule (ledger + daily bars, core/my_rule) ───────────┬──▶ desk.sqlite3 ──▶ Daily brief, Today,
         08:15, 21:40 announcements (public source, core/facts) ──────┘                     one notification an evening
 ```
+
+## Portfolio research
+
+- `GET /api/financials?ticker=…` reads the saved figures. `POST /api/financials/refresh` accepts a JSON object with a
+  `ticker` field. A fresh result can be reused for 24 hours. A successful download is cached under `PORTFOLIO_DIR/financials/`.
+  The historical trade chart keeps its own evidence rules.
+- Under `/api/portfolio-research`, read `GET /portfolio` for the selectable holdings. Submit `POST /runs` with
+  `account` (null for all), `tickers` (empty for all in scope), `question`, `language` (`zh` or `en`), `mode` (`manual` or `agent`)
+  and an optional `client_request_id`. Poll `GET /runs/{id}`, cancel with `POST /runs/{id}/cancel` or list the last 50 with
+  `GET /runs`. Jobs and their results live in `desk.sqlite3`. `GET /schedule` and `PUT /schedule` read and set the
+  same scope plus `enabled`, `time` (Beijing, `HH:MM`) and `weekdays` (Monday 1 to Sunday 7).
+- Public release lists are cached in `PORTFOLIO_DIR/research-public-feeds.json`. The optional `TRACKER_NEWS_SIGNALS_DB`
+  is opened read-only. The `signals` table needs `id`, `source`, `source_name`, `content`, `url`, `published_at` and
+  `created_at` (UTC). Only use it for public material. Without it the other sources still work.
+
+## Event lab
+
+The full app keeps event datasets and training records in `PORTFOLIO_DIR/microstructure.sqlite3`. Under
+`/api/microstructure`, use `GET /template` for the CSV columns, `POST /datasets` for a CSV body or
+`POST /datasets/example` for synthetic data. For alternative headers, the `mapping` query parameter is a
+JSON object mapping standard field names to input headings. Submit `POST /runs` with `dataset_id` and the
+training settings, then read `GET /runs/{id}`. Use `POST /runs/{id}/cancel`, `POST /runs/{id}/predict`
+or `GET /runs/{id}/export` for cancellation, a prediction or a JSON model. Delete associated runs before
+deleting their dataset.
 
 ## How a backtest runs
 

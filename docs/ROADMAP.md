@@ -7,6 +7,12 @@ response is never the only record of a change. Status is that of 4.2.0; the
 
 ## Done
 
+**On the main branch, awaiting release**
+
+- [Financial statements](FULL_GUIDE.md#financial-statements) for companies you follow and [portfolio insights](FULL_GUIDE.md#portfolio-insights) with dated sources.
+- [Event lab](FULL_GUIDE.md#event-lab) for local training on synthetic or imported order events.
+- [Several stocks in one account](FULL_GUIDE.md#several-stocks-in-one-account) with custom ranking or a Python function.
+
 **In 4.2.0**
 
 - **The interface in English**, on every page, with what the backend says and the assistant's
@@ -67,7 +73,7 @@ response is never the only record of a change. Status is that of 4.2.0; the
 | Screenshot to draft | Turn a broker screenshot into an editable row table that you correct before any preview is made; costs are never inferred from profit or current price, and the flow is off without a vision model |
 | Assistant dock | Redesign the chat dock: inline proposal cards and a "make a draft entry" path into **Record an entry** |
 | Returns & drawdown | Work out the history from daily valuations of the ledger instead of the saved snapshots |
-| Backtest round 3 | Your own code for several stocks, setup statistics as studies, and assistant tools |
+| Backtest round 3 | Setup statistics as studies and assistant tools |
 | Cleanup | Remove `POST /api/settings/cash` and the `/api/portfolio` holdings endpoints |
 
 ## Later
@@ -88,7 +94,7 @@ response is never the only record of a change. Status is that of 4.2.0; the
 
 ## Not planned
 
-Broker connections, order placement or paper trading; minute or tick data;
+Broker connections, order placement or paper trading; live minute or tick feeds;
 shorting, margin and options in the backtest; strategies written by a model; an
 arbitrary-code sandbox.
 

@@ -1,4 +1,5 @@
 // 怎么分: four ways to share the money out, each in one sentence, and the few numbers of the chosen one under them.
+import { CodeFields, ScoreFields, type CodeAccess } from './CustomMethod'
 import { useId } from 'react'
 import { Button, Checkbox, Field, NumberInput, cx, numeric } from '@/components/ui'
 import { USUAL, WAYS, firstWeights, sumOf, usualCount, type PortfolioErrors, type PortfolioForm, type Way } from '@/features/backtest/portfolio/form'
@@ -8,12 +9,12 @@ import { t, tc } from '@/lib/i18n'
 
 export interface FieldsProps { form: PortfolioForm; onChange: (changes: Partial<PortfolioForm>) => void; errors: PortfolioErrors }
 
-export function WayLine({ form, onChange, errors, names, values }: FieldsProps & { names: Record<string, string>; values: Map<string, number> }) {
+export function WayLine({ form, onChange, errors, names, values, access }: FieldsProps & { access: CodeAccess; names: Record<string, string>; values: Map<string, number> }) {
   const group = useId()
   const choose = (way: Way) => onChange({ way, ...(way === 'weights' && !form.tickers.some((ticker) => form.weights[ticker]) && { weights: firstWeights(form.tickers, values) }) })
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <fieldset className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <fieldset className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <legend className="sr-only">{t('怎么分')}</legend>
         {WAYS.map(({ value, label, says }) => (
           <label
@@ -31,6 +32,8 @@ export function WayLine({ form, onChange, errors, names, values }: FieldsProps &
           </label>
         ))}
       </fieldset>
+      {form.way === 'score' && <ScoreFields form={form} onChange={onChange} errors={errors} />}
+      {form.way === 'code' && <CodeFields form={form} onChange={onChange} errors={errors} access={access} />}
       {form.way === 'top' && (
         <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-3">
           <Field label={t('拿几只')} error={errors.count} className="w-28"><NumberInput size="sm" value={form.count} onValueChange={(count) => onChange({ count })} step={1} min={1} suffix={t('只')} placeholder={usualCount(form.tickers)} /></Field>

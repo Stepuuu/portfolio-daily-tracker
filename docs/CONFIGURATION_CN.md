@@ -90,13 +90,16 @@
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
-| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | 关 | `1`：允许在回测里编写和运行 Python 策略。每个策略在单独的进程里运行，太久会被停下；这是防误操作，不是安全隔离，只运行你信得过的代码。用条件拼出来的规则不需要这个开关 |
+| `TRACKER_NEWS_SIGNALS_DB` | 无 | 可选的本地新闻 SQLite 文件绝对路径，持仓研判只读其中的公开新闻，见[架构](ARCHITECTURE.md#portfolio-research) |
+| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | 关 | `1`：允许在回测里编写和运行 Python 策略。每个策略在单独的进程里运行，太久会被停下；这是防误操作，不是安全隔离，只运行你信得过的代码。条件规则和多因子排名不需要这个开关 |
 | `TRACKER_STRATEGY_DIR` | `dashboard/backtesting/strategies/custom` | 自己的策略放在哪个目录，一个策略一个文件。`docker-compose.yml` 已设为 `/app/data/strategies`：默认的位置在镜像里，重新构建后就没有了 |
 | `TRACKER_LAB_PLUGINS` | 无 | 要加载的研究插件（[RESEARCH_EXTENSIONS.md](RESEARCH_EXTENSIONS.md)） |
 | `TRACKER_LAB_URL` | `http://127.0.0.1:8000` | `scripts/research.py` 连接的后端 |
 | `TRACKER_URL` | `http://127.0.0.1:8000` | 研究工作台的 MCP 桥接连接的后端 |
 | `TRACKER_ACCESS_TOKEN` | 无 | MCP 桥接发送的 Bearer 令牌，供后端前面的网关使用。后端自己不检查它 |
 | `TRACKER_EXTENSIONS` | 无 | 添加页面、工具或通知渠道的 Python 模块，用逗号分隔。它们以后端的全部权限运行（[EXTENSIONS.md](EXTENSIONS.md)） |
+
+[持仓研判](FULL_GUIDE_CN.md#持仓研判)使用 **设置 › 模型** 的对话模型。用 **整理资料** 可先核对来源和日期，再选 **多 Agent 研判**，查看是否有交叉复核与引用。定时安排在持仓研判页面保存，默认关闭。
 
 ## 飞书与引擎脚本
 

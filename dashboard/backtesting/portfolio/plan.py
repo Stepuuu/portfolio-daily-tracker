@@ -106,10 +106,12 @@ class PortfolioPlan:
     @property
     def warmup(self) -> int:
         """Bars before the start: what the method looks back on the first evening, and what the first costs need."""
-        return max(COST_BARS, {"top": self.method.get("lookback", 0) + 1, "above": self.method.get("days", 0)}.get(self.method["kind"], 0))
+        return max(COST_BARS, self.method.get("lookback", 0) + 1, self.method.get("days", 0), self.method.get("trend", 0))
 
     def slot(self, ticker: str) -> float:
         """The part of the capital that a stock gets when the method holds it."""
+        if self.method["kind"] == "score":
+            return min(self.method["cap"], self.method["exposure"] / self.method["count"])
         return {"top": lambda: 1 / self.method["count"], "above": lambda: 1 / len(self.stocks)}.get(self.method["kind"], lambda: self.weights[ticker])()
 
     def configs(self) -> Dict[str, BrokerConfig]:
@@ -118,6 +120,10 @@ class PortfolioPlan:
     def decide(self, days) -> Decide:
         """The method, deciding on ``days``."""
         kind = self.method["kind"]
+        if kind == "score":
+            return methods.score(days, **{k: v for k, v in self.method.items() if k != "kind"})
+        if kind == "code":
+            raise ValueError("A Python portfolio method needs a checked decision table")
         if kind == "top":
             return methods.top(self.method["count"], self.method["lookback"], days, self.method["skip_falling"])
         if kind == "above":
@@ -320,6 +326,8 @@ def look(plan: PortfolioPlan, now=None) -> Dict[str, Any]:
         wrong, state = next((check.text for check in stock.market.checks if check.status == "bad"), None), _state(stock.market)
         if wrong and state == "ready":                       # what is wrong in bars that will be updated may be right afterwards
             notes.append(note("data", "bad", msg("{name} 的行情有问题：{why}请先在“看数据”里更新，或者去掉它。", name=stock.name, why=wrong), [stock.ticker]))
+    if plan.method["kind"] == "code":
+        notes.append(note("estimate", "unknown", msg("预检按等权估算每只股票能分到的本金。实际比例和首次调仓日由运行时的 weights 决定。")))
     notes.append(_too_dear(plan, capital, lots, names))
     if missing:
         notes.append(note("missing", "unknown", msg("行情还没下载，先不知道一手要多少钱。") if len(missing) == len(found) else

@@ -115,10 +115,18 @@ boundary for a public deployment.
 - **The model provider** receives what you send the assistant: your question, the
   Today valuation, tool results and images. Agent research sends the research
   context to the chosen provider. Exports are not automatically redacted.
+- **Portfolio insights** sends the selected tickers, research question, public evidence and intermediate findings
+  to the chat model in agent mode. The app keeps account names, quantities, weights and balances local.
+  A ticker list can still reveal which companies you hold. Keep private information out of the question.
+  A scheduled agent run sends these inputs again each time it runs. Gathering evidence alone calls no model.
+  Both modes can request statements by ticker and fetch official releases. Connect only a store of public news
+  to `TRACKER_NEWS_SIGNALS_DB`, since excerpts can become evidence sent to the model.
 - **The quote sources** (Eastmoney, Tencent, Yahoo) receive the codes of your holdings
   and watchlist, because prices are asked for by code; for backtests Sina receives the
   code of the stock too. Quantities and amounts are not sent. For a backtest with stocks of several
   currencies the European Central Bank is asked for its exchange rates; it learns no stock.
+- **Event lab** accepts local event data up to 16 MiB per CSV. The backend trains its own models locally.
+  The event store and exported models can identify the securities researched. Keep them out of public repositories.
 - **Feishu** stores the cards and messages it delivers; see
   [FEISHU_WORKBENCH.md](FEISHU_WORKBENCH.md).
 - **Your own Python strategies** (`TRACKER_ALLOW_CUSTOM_STRATEGIES=1`, off by default)

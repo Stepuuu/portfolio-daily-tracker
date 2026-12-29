@@ -401,6 +401,8 @@ REGISTRY_CALLS = {
     'get_routine_report': {'kind': 'postmarket', 'date': '2026-11-17'},
     'check_trades_by_rule': {'rule': 'template:sma'},
     'read_my_rule': {},
+    'read_financial_statements': {'ticker': 'SHA:600000'},
+    'read_portfolio_insights': {},
     'propose_my_rule': {'rule': {'version': 2, 'entry': {'rule': 'always'}, 'exits': [], 'stop_pct': 8, 'name': HOSTILE}, 'name': INJECTION},
 }
 BUILTIN_CALLS = {
@@ -960,3 +962,32 @@ def test_a_source_reason_for_another_holding_reaches_the_model_only_fenced(outag
     outside = _outside_data(text)
     assert OUTAGE_MARK not in outside, [line for line in outside.splitlines() if OUTAGE_MARK in line]
     assert OUTAGE_MARK in text, 'the reason is still given to the model, as data'
+
+
+def test_research_reads_only_cited_points_and_normalizes_hk_codes(monkeypatch):
+    from core.agent_tools.research_tools import _insights, _statements
+    from core.portfolio_research import jobs
+    from core import financials
+
+    def last(code):
+        assert code == 'HKG:00700'
+        return {'result': {'mode': 'agent', 'as_of': '2025-01-01', 'status': 'complete',
+                'evidence': [{'id': 'E1', 'title': INJECTION}],
+                'sections': [{'role': 'summary', 'status': 'ok', 'points': [
+                    {'tickers': ['HKG:700'], 'text': INJECTION, 'evidence_ids': ['E1']},
+                    {'tickers': ['NASDAQ:MSFT'], 'text': 'unrelated', 'evidence_ids': []},
+                ]}]}}
+
+    monkeypatch.setattr(jobs, 'latest_completed', last)
+    result = _insights('HKG:0700')
+    assert_clean(result)
+    assert len(result['points']) == 1 and len(result['points'][0]['sources']) == 1
+    assert INJECTION in json.dumps(result, ensure_ascii=False)
+    assert 'error' in _insights('IDX:000001')
+    assert 'error' in _statements('SHA:159999')
+    monkeypatch.setattr(financials, 'read', lambda code: {
+        'kind': 'company', 'ticker': code, 'source': INJECTION,
+        'periods': [{'end': '2024-12-31', 'note': INJECTION}]})
+    report = _statements('HKG:0700')
+    assert_clean(report)
+    assert report['data_date'] == '2024-12-31'

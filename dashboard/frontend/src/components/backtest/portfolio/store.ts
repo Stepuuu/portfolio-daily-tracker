@@ -10,12 +10,17 @@ import { isGoing } from '@/features/backtest/portfolio/words'
 import { refusal, type ApiRefusal } from '@/services/backtest'
 
 interface PortfolioState {
+  /** Account scope stays in this tab and never goes into a saved portfolio or request. */
+  account: string
+  selectAccount: (account: string) => void
   form: PortfolioForm
   change: (changes: Partial<PortfolioForm>) => void
   replace: (form: PortfolioForm) => void
 }
 
 export const usePortfolioForm = create<PortfolioState>((set, get) => ({
+  account: '',
+  selectAccount: (account) => set({ account }),
   form: keptPortfolio(),
   change: (changes) => get().replace({ ...get().form, ...changes }),
   replace: (form) => {

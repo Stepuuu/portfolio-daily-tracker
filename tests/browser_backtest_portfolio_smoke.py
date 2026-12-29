@@ -169,6 +169,28 @@ def the_demo(visit):
     assert shares not in page.content() and "held" not in json.dumps(visit.snapshot())
 
 
+def score_on_holdings(visit):
+    """The research shortcut uses the holdings, even after a different method was tried."""
+    page = visit.page
+    visit.go("/backtest/portfolio?holdings=1&method=score")
+    expect(page.locator("[data-way=score] input")).to_be_checked()
+    expect(page.locator("[data-ask] li[data-stock]").nth(1)).to_be_visible()
+    page.locator("[data-way=code]").click()
+    expect(page.get_by_role("button", name="开始回测")).to_be_disabled()
+    page.get_by_role("button", name="改用多因子回测").click()
+    page.get_by_role("button", name="侧重控制回撤").click()
+    page.get_by_label("单只上限", exact=True).fill("30")
+    visit.fits("score settings")
+    visit.start()
+    found = visit.result()
+    method = visit.started()[-1]["method"]
+    assert method["kind"] == "score" and method["cap"] == .30 and method["exposure"] == .75
+    assert method["drawdown"] == 1 and method["momentum"] == .5
+    assert visit.snapshot()["request"]["method"] == method
+    assert len(found["stocks"]) > 1
+    visit.fits("score result")
+
+
 def a_mixed_list(visit):
     page = visit.page
     visit.go("/backtest/portfolio")
@@ -303,6 +325,7 @@ if __name__ == "__main__":
                 server = backend(TRACKER_DEMO_MODE="1", TRACKER_LAB_ONLY="0", PORTFOLIO_DIR=str(demo), TRACKER_BACKTEST_DIR=str(out / "demo-backtest"))
                 visit = Visit(chromium, url, capture)
                 the_demo(visit)
+                score_on_holdings(visit)
                 visit.well()
             except BaseException:
                 if capture and not visit.page.is_closed():

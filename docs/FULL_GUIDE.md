@@ -15,6 +15,8 @@ GitHub: https://github.com/Stepuuu/portfolio-daily-tracker
 - [Setup wizard](#setup-wizard)
 - [Today](#today)
 - [Market: search, watchlist and a page for every stock](#market-search-watchlist-and-a-page-for-every-stock)
+- [Financial statements](#financial-statements)
+- [Portfolio insights](#portfolio-insights)
 - [Price alerts](#price-alerts)
 - [Ledger: entries, holdings and cost](#ledger-entries-holdings-and-cost)
 - [Import a broker file](#import-a-broker-file)
@@ -25,6 +27,7 @@ GitHub: https://github.com/Stepuuu/portfolio-daily-tracker
 - [Trade review](#trade-review)
 - [Notes](#notes)
 - [Backtest](#backtest)
+- [Event lab](#event-lab)
 - [Assistant](#assistant)
 - [Settings](#settings)
 - [Backup and restore](#backup-and-restore)
@@ -179,6 +182,36 @@ The picture has three rows: the closing price with your trades, the growth of th
 - On the left there are only numbers that can be shown to be the ones published at the time. Where the source has changed a number since, or it cannot be checked, the page names the report only; what is known today stands on the right.
 - For Hong Kong and US stocks the page names the newest report of that day; its numbers are not connected yet. A fund has no company announcements, so there are only the price and your trades.
 - The app reads announcements and reports at 08:15 and 21:40 each day, the same ones as for **Results days and company events** in the brief. Days it could not read are named: a gap does not mean that nothing happened.
+
+## Financial statements
+
+Open **Market › Financial statements** (`/financials`) or follow **Financial statements** on a stock page. On **Today**, open **More actions** on a holding to reach either **Financial statements** or **Portfolio insights**. A holding shared by several accounts appears once. You can also search by ticker or name. The page reads saved figures first. Use **Refresh statements** for missing or stale data. Check the source, refresh time and filing date for each company.
+
+The full app queries Eastmoney for mainland, Hong Kong and US companies. It can reuse data for 24 hours and retains saved figures if the source fails. It shows up to 16 periods in the latest reporting currency. A newer filing in the local archive may have only revenue and net income to parent. The demo reads saved data only.
+
+To see whether rising earnings have translated into cash:
+
+1. Select annual reports and look at revenue and net income attributable to the parent. For interim reports compare the same period of the previous fiscal year.
+2. Check operating cash flow and free cash flow. Capital spending is positive here. Free cash flow equals operating cash flow less that spending.
+3. Check receivables and inventory on the balance sheet. If earnings grew faster than cash flow, check the filing for collection delays, stock building and one-off items.
+4. Use **Compare with** to add a second holding. Columns match only when the type of period and the end date agree. Choose millions or full amounts. Each company reports in its own currency, so compare growth rates and ratios when currencies differ.
+
+Income and cash flow figures run from the start of the fiscal year. Balance sheet figures are balances at period end. A dash marks a missing figure or an unavailable comparison. No growth rate is calculated if the prior year's figure is missing, zero or negative. Company statements do not apply to ETFs. Figures may have been restated. For a past trade, see [what was known when you traded](#what-was-known-when-you-traded).
+
+## Portfolio insights
+
+Open **Research › Portfolio insights** (`/portfolio-research`) and select an account and up to 50 holdings. You can also start from one company on the statements page. Weights are shares of the value of securities in the selected accounts. Cash and a fund balance entered as a single amount are excluded. The weights of two selected stocks can therefore add up to less than 100%. Check both the holdings date and the valuation date.
+
+1. Enter a question, for example “Are these companies taking longer to collect payments? What evidence would contradict that view?” You can also leave it blank.
+2. Choose **Gather evidence** or **Multi-agent research** and press **Start research**. Both modes can update public data. Only the second calls the chat model under **Settings › Model**. Three agents examine the industry, macroeconomy and policy in parallel. A reviewer challenges their findings and a final agent summarises the result. The same model can play all five roles.
+3. Open the dated sources behind a conclusion. Check which parts are reported facts, which are possible effects and what to watch next. Filter by stock or open a previous run from history. Sections with gaps, timeouts or unverified citations show the reason or source excerpts.
+4. To test a hypothesis about prices, open the portfolio backtest, check the list and period, and choose a method. Today's research and statement values are never used as historical signals.
+
+The run looks up statements, saved announcements and market records. It also checks public releases from the National Bureau of Statistics of China, the National Development and Reform Commission and the US Federal Reserve. Items dated only to the day are eligible after that day ends in the source's time zone. The model receives no stale or undated evidence.
+
+The model receives the selected tickers, question, public evidence and prior agents' findings. Account names, share counts, amounts and weights stay local. Leave private information out of the question. The demo is read-only.
+
+**Schedule** is off by default. There is one schedule per portfolio. Press **Use current selection** to copy the scope. Choose weekdays and a time in Beijing, save and check the next run. The backend must be running. Selected weekdays include market holidays. Selecting all follows the holdings at each run. A fixed list skips stocks sold since selection. Use **Pause schedule** to stop future runs. **History** lists the latest 50 runs.
 
 ## Price alerts
 
@@ -827,14 +860,46 @@ Click a setting to open its full backtest. The last 50 searches are kept and can
 
 Address `/backtest/portfolio`, or **Several stocks** at the top of **Test**. It takes 2 to 50 stocks, and mainland, Hong Kong and US stocks can be mixed. On the first visit the list is filled with your holdings, so one press of **Start the backtest** runs it.
 
-**How the money is shared out**, one of four:
+**How the money is shared out**
 
 - **The same for each**;
 - **Fixed shares**: you set how much each one gets; what is left over stays cash;
 - **The strongest few**: at every rebalance only the few that rose most lately, the same for each. A stock that fell over the last 60 sessions is left out, and its place stays cash;
 - **Each one above its average**: a stock is held while its close is above its own 200-day average, each with at most 1/number of stocks.
+- **Factor ranking** scores stocks by return, volatility and drawdown, then assigns target weights by rank.
+- **Portfolio in Python** takes a function that returns a target weight for each stock.
 
-**When it rebalances**: after the close of the last session of every week, month or quarter, only once at the start, or when one stock is some percentage points off (for the first two ways). It decides after the close and trades at the next open, first sales, then purchases. A change of less than a tenth of the target is left alone, to save the fees.
+#### Factor ranking
+
+Press **Use my holdings**, check the account and tickers, and choose **Factor ranking**. If the list exceeds 50 stocks, the page loads the largest 50 by market value. Start with **Return only**. Try **Balance momentum and risk** on the same stocks, period, costs and schedule. Compare maximum drawdown, turnover and return after costs. To isolate one factor, vary just its coefficient.
+
+Score = total return × momentum coefficient − annualised volatility × volatility coefficient − drawdown magnitude × drawdown coefficient. Each coefficient is between 0 and 100, with at least one positive. Look back 2 to 750 sessions of each stock's own market, accounting for dividends and splits. Volatility is the sample standard deviation of daily returns multiplied by √252. You can require a positive return and a close above a moving average. Set the average length to zero to disable that filter.
+
+Per stock, take the smaller of the individual cap and total exposure divided by the requested number of stocks. For example, with three places, 90% exposure and a 25% cap, two qualifying stocks get 25% each and 50% stays in cash. These are targets at a rebalance. Fills and later price moves can leave actual weights above or below them.
+
+#### Portfolio in Python
+
+For trusted code only, set `TRACKER_ALLOW_CUSTOM_STRATEGIES=1` and restart the backend. It is off by default and unavailable in the demo. The portfolio function is `weights`. For the single-stock `position` function, see [Write a strategy in code](#write-a-strategy-in-code).
+
+```python
+def weights(closes, top=2, lookback=60):
+    if len(closes) <= lookback:
+        return None
+    gain = closes.iloc[-1] / closes.iloc[-1 - lookback] - 1
+    winners = gain[gain > 0].nlargest(top)
+    return {ticker: 1 / top for ticker in winners.index}
+```
+
+This example picks at most two stocks with a positive return and gives each half the capital. Try `top=3, lookback=60` in **Parameter overrides**. You can override up to 32 numeric parameters. Set the warm-up period to between 2 and 750 days and allow enough history to compute the return.
+
+- `closes` is a table of total return prices through the close of the decision day, with one exchange-qualified ticker per column. Dates are the union of the markets' sessions. A closed market carries its previous price. Dates before listing have no price. When markets differ, the 60 rows in this example can include a stock's days off.
+- Optional inputs are `held`, the previous target weights (fills may differ), and `turnover`, traded amounts in each stock's currency.
+- Return a dictionary, a Series or a DataFrame whose last row gives the weights. Use only tickers in the list and finite nonnegative weights totalling at most 1. Omitted stocks have a target of zero. Any balance stays in cash. An empty dictionary targets all cash. `None` skips this rebalance.
+- The browser keeps the draft and the result includes the code and parameters. Inspect the checks, rebalance decisions and unfilled trades, including the day of each decision and fill. The engine recalculates targets on up to five dates in reverse order. If the results differ, check for state left behind by an earlier call.
+
+#### Rebalancing and results
+
+Choose the last session of each week, month or quarter, or rebalance only at the start. Factor ranking and Python also allow every trading day. A drift threshold applies only to equal and fixed weights. The method sets targets after the close. Trades happen at the next open, with sales before purchases. A change of less than a tenth of the target is left alone, to save the fees.
 
 Capital left empty becomes a round amount of 100,000 or more that pays for two lots of every stock and with which **Bought and left alone** can spend nearly all of its money too. When you type one, the page says before the run which stocks it does not buy a lot of at their dearest, with a button to take them off the list and one for the automatic capital.
 
@@ -898,7 +963,7 @@ These sources publish no description and can change at any time. When dividends 
 
 - Daily prices only. They do not show whether the high or the low came first; when it matters, the worse case for you is taken. There are no minute prices and no order book.
 - The list is one you picked today. To test only stocks that exist and are famous today is optimistic in itself: nobody tries the ones that were delisted. Stocks cannot be picked from a whole market by conditions.
-- A strategy of your own can be tested on one stock only. For several there are four ready-made ways.
+- [Factor ranking](#factor-ranking) counts each stock's own sessions. A [portfolio in Python](#portfolio-in-python) receives the union of trading days across the markets.
 - No short selling, margin, options or trading after hours.
 - Spread and impact are estimated from daily prices, without an order book. When your order is very large, or the day very quiet, reality is worse.
 - Several stocks: no quota for exchanging money, which moves between markets on the same day; rights issues are not taken up; idle cash earns nothing.
@@ -911,12 +976,61 @@ These sources publish no description and can change at any time. When dividends 
 
 Other limits are listed under [Known limitations](LIMITATIONS.md#backtest).
 
+## Event lab
+
+In the full app, open **Research › Event lab** (`/microstructure`) and choose **Train on example**. Its 4,800 synthetic events illustrate the workflow. Training runs locally without a chat model. For real research, supply event data you have permission to use. Daily bars and personal trade confirmations cannot reconstruct the order book.
+
+### Import events
+
+Select **Download template** to check the columns. Remove personal and account information before uploading. Check the column mapping in **Import CSV**. Use one security per CSV, up to 100,000 rows and 16 MiB, in UTF-8 or GB18030. These three rows illustrate a buy order, an aggressive buy at the same timestamp and a later cancellation on the sell side. For training, aim for at least 1,000 consecutive events.
+
+```csv
+ticker,timestamp,sequence,event,side,price,size,bid,ask,bid_size,ask_size
+EXAMPLE,2026-03-02 09:31:00.001,1,add,buy,10.00,200,10.00,10.01,500,300
+EXAMPLE,2026-03-02 09:31:00.001,2,trade,buy,10.01,100,10.00,10.01,500,200
+EXAMPLE,2026-03-02 09:31:00.005,3,cancel,sell,10.01,100,10.00,10.01,500,100
+```
+
+- `ticker` identifies the security. Sort `timestamp` in exchange-local time. Provide `sequence` to order events with identical timestamps. Sequence numbers must increase strictly within each day and can restart on a new day.
+- `event` is `add`, `trade` or `cancel`. Use `buy` or `sell` for `side`, using the aggressor for trades. Supply the event price in `price` and a positive whole quantity in `size`.
+- Each row needs the best `bid` and `ask` **after that event**, with bid below ask. For depth, supply both `bid_size` and `ask_size` or omit both.
+
+### Train and check the result
+
+Choose a dataset, set the input window and forecast horizon, then press **Train**. A horizon of ten events can take very different lengths of time in active and quiet markets. A new date, a gap of 30 minutes or more or a missing sequence number starts a new segment. If too few samples survive, add contiguous data or shorten the window and horizon.
+
+The default task takes 24 events and predicts the change in the midpoint of the best bid and ask ten events later. Moves within ±0.5 basis points count as flat. Larger moves count as up or down. This threshold defines the labels. A separate confidence threshold controls simulated entries. The sequence model uses temporal convolutions over nearby events. The linear baseline uses the last event and averages over the window.
+
+Training, validation and test take roughly 60%, 20% and 20%, in that order. The entire input and the label endpoint must fit in the same split and segment. Each split needs at least 30 complete samples. Training needs at least two classes. Scaling uses the training data. Validation log loss selects the epoch. Compare test accuracy, macro F1 and the confusion matrix with the linear baseline and with always predicting the most common class. Check how often rises and falls are mistaken for a flat market.
+
+**Simulation after costs** opens a long position when the predicted direction is up and its probability reaches the selected threshold. It buys at the next ask and sells at the bid at the horizon. Trades cannot overlap. Fees and slippage apply on each side, in basis points (1 bp = 0.01%). Compare the same run with and without costs. The spread still applies with both costs set to zero. The simulation assumes full fills at the quote and ignores queues, depth, price limits and T+1. Such quick exits may be impossible in mainland equities.
+
+Use **Training history** to review a run, **Export model** to keep it and **Predict from latest event** to inspect the newest data for the same security. That prediction has no observed future label yet. The app stores datasets and models locally, separately from the ledger.
+
+### Reproduce a run from the command line
+
+Run these commands from the repository root in the project's Python environment. The example writes the data, model, report and test positions to a temporary directory.
+
+```bash
+out=$(mktemp -d)
+python scripts/micro_train.py example --output "$out/events.csv"
+python scripts/micro_train.py fit "$out/events.csv" --model sequence --output "$out/model.json" --report "$out/report.json"
+python scripts/micro_train.py predict "$out/events.csv" --model-file "$out/model.json"
+python scripts/micro_train.py anchors "$out/events.csv" --output "$out/anchors.csv"
+```
+
+To score an external model, stay in the same shell and save its probabilities to `$out/predictions.csv` with the header `event_index,down,flat,up`. The index counts data rows in the original CSV from zero, excluding the header. Include each index in `anchors.csv` exactly once and no others. Probabilities must sum to one per row. Use the same data, window, horizon and movement threshold throughout. Generate each prediction using only data available through that row. The evaluator cannot check how the external model was trained.
+
+```bash
+python scripts/micro_train.py evaluate "$out/events.csv" --predictions "$out/predictions.csv" --output "$out/metrics.json"
+```
+
 ## Assistant
 
-Click **Assistant** in the header to open the chat panel (on a phone it is in the bottom bar). The assistant is optional: everything else works without a model.
+Click **Assistant** in the header to open the chat panel (on a phone it is in the bottom bar). You can read statements, collect evidence and backtest without a model.
 
 - Setting it up: the **AI assistant** step of the setup wizard, or **Settings › Model**. It supports DeepSeek, OpenAI, Anthropic and OpenAI-compatible endpoints (such as Ollama or vLLM on your own machine).
-- What it can read: the valuation on the Today page (with quote times and states), quotes, the watchlist, alert rules, trade plans, briefs, confirmed trades, research notes, daily bars, technical indicators, and news and announcements about single stocks. Market breadth (how many stocks rise and how many fall), sectors and the news flashes of CLS (a Chinese financial news service) are off by default (`TRACKER_AGENT_BREADTH=1` and `TRACKER_AGENT_CLS_FLASH=1` turn them on).
+- What it can read: the valuation on the Today page (with quote times and states), quotes, the watchlist, alert rules, trade plans, briefs, confirmed trades, research notes, daily bars, technical indicators, and news and announcements about single stocks. Ask for saved financial figures or the latest portfolio analysis covering a stock. Refresh them on their pages. Market breadth (how many stocks rise and how many fall), sectors and the news flashes of CLS (a Chinese financial news service) are off by default (`TRACKER_AGENT_BREADTH=1` and `TRACKER_AGENT_CLS_FLASH=1` turn them on).
 - It can only propose: ledger entries, alerts, plans, additions to the watchlist and lessons are all previews that wait for your confirmation (the amounts and quantities it gives are read as the exact decimal numbers written; a number with a floating-point error is refused). They appear under **Pending** in the header and in the chat; press **Review the proposal** to look at one. Before it proposes an opening balance it must first get the contributed capital of every account from you; otherwise no proposal is made.
 
   Lessons and changes to your trading profile that it draws from a conversation become proposals waiting for confirmation under **Settings › Trading preferences**. A lesson you have discarded is not proposed again, and a sector you say you do not like (such as banks in 我不喜欢银行股，只喜欢科技股, "I don't like bank stocks, I only like tech stocks") is not recorded as one you prefer. Sectors are recognized by the form of the sentence, which can go wrong, so read the proposal through before you confirm it.
@@ -949,9 +1063,9 @@ The web app reads the backend's running mode again every minute, and also when t
 **Settings › Backup & export** has two download buttons: **Download the ledger backup** gives you `ledger-backup.sqlite3`, and **Download the desk data backup** gives you `desk-backup.sqlite3`. Both are consistent copies made while the backend is running. They correspond to two files in the data directory:
 
 - **Ledger** (`ledger.sqlite3`): all confirmed entries (opening balances, buys and sells, dividends, deposits and withdrawals, currency exchanges, splits and reversals); the ledger proposals not confirmed yet, whether from **Record an entry**, from an import or from the assistant; and the research notes.
-- **Desk data** (`desk.sqlite3`): the price alert rules and the record of alerts that fired; the trade plans and their links to trades; my rule (every change of it, what it asked to be sold, and the reasons you clicked); the watchlist; the assistant's proposals (including the lessons and profile changes you discarded); the pre-market and post-market briefs and the run history of the daily routines; the company announcements, report figures and results days read from public sources; the import records, the column mappings and the code aliases; the fee rates of each account; the notifications inside the app; and whether the setup wizard has been completed.
+- **Desk data** (`desk.sqlite3`): the price alert rules and the record of alerts that fired; the trade plans and their links to trades; my rule (every change of it, what it asked to be sold, and the reasons you clicked); the watchlist; the assistant's proposals (including the lessons and profile changes you discarded); the pre-market and post-market briefs and the run history of the daily routines; portfolio insights and its schedule, the company announcements, report figures and results days read from public sources; the import records, the column mappings and the code aliases; the fee rates of each account; the notifications inside the app; and whether the setup wizard has been completed.
 
-**Not in these two backups**: the assistant's memory (`dashboard/data/memory.json`), the model settings and API keys (`config.json`, `.env`), the experiments of the research lab, the backtest records and the stored prices, the strategies you wrote (`dashboard/backtesting/strategies/custom`), and the old holdings files and the close snapshots (the JSON and CSV files in the data directory). Back these up separately if you need them. **Export the entries (JSON)** makes a JSON file that is convenient to read but cannot be used to restore.
+**Not in these two backups**: the assistant's memory (`dashboard/data/memory.json`), the model settings and API keys (`config.json`, `.env`), the event lab (`microstructure.sqlite3`), cached financial statements (`financials/`), the experiments of the research lab, the backtest records and the stored prices, the strategies you wrote (`dashboard/backtesting/strategies/custom`), and the old holdings files and the close snapshots (the JSON and CSV files in the data directory). Back these up separately if you need them. **Export the entries (JSON)** makes a JSON file that is convenient to read but cannot be used to restore.
 
 The two backups are two separate downloads, and each holds what was there at the moment you downloaded it. If you record a trade between the two downloads, they will not match. While you make a backup, record nothing, and download both files one directly after the other.
 

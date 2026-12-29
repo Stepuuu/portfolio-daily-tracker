@@ -81,6 +81,7 @@ function MenuItem({ children, onClick, hint }: { children: ReactNode; onClick?: 
 }
 
 function RowActions({ row, readOnlyReason }: { row: HoldingRow; readOnlyReason: string | undefined }) {
+  const go = useNavigate()
   const openEntry = useShell((state) => state.openEntry)
   const openAssistant = useShell((state) => state.openAssistant)
   const draft = { ticker: row.ticker ?? undefined, name: row.name, account: row.account, currency: row.currency }
@@ -102,6 +103,12 @@ function RowActions({ row, readOnlyReason }: { row: HoldingRow; readOnlyReason: 
       >
         {(close) => (
           <div className="flex flex-col">
+            {row.ticker && (
+              <>
+                <MenuItem onClick={() => { close(); go('/financials?ticker=' + encodeURIComponent(row.ticker!)) }}>{t('财务报表')}</MenuItem>
+                <MenuItem onClick={() => { close(); go('/portfolio-research?ticker=' + encodeURIComponent(row.ticker!)) }}>{t('持仓研判')}</MenuItem>
+              </>
+            )}
             <MenuItem
               hint={readOnlyReason}
               onClick={() => {

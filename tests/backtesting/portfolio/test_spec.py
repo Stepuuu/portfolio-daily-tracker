@@ -32,7 +32,6 @@ def refused(call, *args, **more):
     ({"stocks": [{"ticker": "600519", "weight": 0}, {"ticker": "300750", "weight": 0}]}, "比例都是 0，什么也不会买。", "stocks"),
     ({"stocks": [{"ticker": "600519", "weight": 0.5}, {"ticker": "300750", "weight": 0.5}], "method": {"kind": "above"}}, "只有“固定比例”才填每只占多少。", "stocks"),
     ({"method": {"kind": "top", "count": 3}}, "名单里只有 2 只。", "method"),
-    ({"method": {"kind": "code", "code": "x"}}, "自己写的代码现在只能测一只股票。", "method"),
     ({"schedule": {"every": "day"}}, "每天都调仓只会多付费用。请选每周、每月，或者设一个偏离范围。", "schedule"),
     ({"schedule": {"every": "day", "band": 0.05}, "method": {"kind": "above"}}, "偏离范围只能和“各买一样多”或者“固定比例”一起用。", "schedule"),
     ({"schedule": {"every": "month", "band": 0.05}}, "设了偏离范围就是每天收盘后看，不能再选每周、每月。", "schedule")])

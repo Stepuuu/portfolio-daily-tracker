@@ -43,7 +43,7 @@ def test_the_sector_boxes_are_the_extractors_closed_list():
 DESK_SCHEMAS = {
     'account_profiles', 'alerts', 'briefs', 'facts', 'import_identities', 'import_mappings', 'import_sessions',
     'instrument_aliases', 'my_rule', 'notifications', 'plan_link_drafts', 'plans', 'proposals', 'routine_runs', 'setup_state',
-    'symbol_index', 'watchlist',
+    'symbol_index', 'watchlist', 'portfolio_research',
 }
 
 
@@ -57,5 +57,5 @@ def test_every_desk_schema_is_named_in_the_backup_statement():
         'dashboard/frontend/src/features/settings/backup.ts and update DESK_SCHEMAS here; '
         f'new {sorted(registered - DESK_SCHEMAS)}, gone {sorted(DESK_SCHEMAS - registered)}')
     statement = (FRONTEND / 'backup.ts').read_text(encoding='utf-8')
-    for words in ('提醒', '计划', '我的规则', '自选', '放弃', '简报', '例行任务', '导入', '列对应', '别名', '费率', '通知', '设置向导', '公司公告'):
+    for words in ('提醒', '计划', '我的规则', '自选', '放弃', '简报', '例行任务', '导入', '列对应', '别名', '费率', '通知', '设置向导', '公司公告', '持仓研判'):
         assert words in statement, words

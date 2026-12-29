@@ -2,6 +2,7 @@
 // for the first time (his holdings, else what he watches), so that one more click runs it. The service looks at every change before it is run and says
 // what stands in its way, with the one change that would settle it; nothing is changed without being asked.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Play } from 'lucide-react'
 import { Button, InlineAlert, NumberInput, Select, cx, numeric } from '@/components/ui'
@@ -9,12 +10,12 @@ import { useAppMode } from '@/components/shell/useAppMode'
 import type { PortfolioBody, PortfolioNote } from '@/features/backtest/portfolio/contract'
 import { portfolioPreflightKey, preflightPortfolio } from '@/features/backtest/portfolio/api'
 import {
-  EVERY_WORDS, FIRST, USUAL, bodyWith, buildPortfolio, chosenEvery, everyOf, formOf, homeOf, onlyStocks, without, type Every, type PortfolioErrors, type PortfolioForm,
+  EVERY_WORDS, FIRST, MOST, USUAL, usesBand, bodyWith, buildPortfolio, chosenEvery, everyOf, formOf, homeOf, onlyStocks, without, type Every, type PortfolioErrors, type PortfolioForm,
 } from '@/features/backtest/portfolio/form'
 import { stockWord } from '@/features/backtest/portfolio/words'
 import { fmtMoney } from '@/lib/format'
 import { t } from '@/lib/i18n'
-import { refusal } from '@/services/backtest'
+import { fetchLibrary, LIBRARY_KEY, refusal } from '@/services/backtest'
 import { useDebounced, useKeptPress } from '../hooks'
 import { CapitalPick, PeriodPick } from '../search/PeriodPick'
 import { stockName, useStocks } from '../search/StockSet'
@@ -47,6 +48,7 @@ const early = ({ stocks, weights, ...rest }: PortfolioErrors, form: PortfolioFor
 
 export function Ask() {
   const { form, change, replace } = usePortfolioForm()
+  const [params, setParams] = useSearchParams()
   const { mode, demo } = useAppMode()
   const desk = mode === 'full' || mode === 'demo'
   const own = useOwnLists(desk)
@@ -54,19 +56,42 @@ export function Ask() {
   const { start, busy, refused } = useStartPortfolio()
   const [tried, setTried] = useState(false)
   const ready = mode !== undefined && !own.loading
+  const code = form.way === 'code'
+  const library = useQuery({ queryKey: LIBRARY_KEY, queryFn: ({ signal }) => fetchLibrary(signal), enabled: code && !demo, staleTime: 30_000, retry: 1 })
+  const access = library.data?.code
+  const blocked = !code ? undefined : demo ? t('演示模式只允许使用内置方法和多因子策略。')
+    : library.isPending ? t('正在读取策略权限…')
+      : library.isError ? t('暂时读不到策略权限，请刷新页面重试。')
+        : access?.allowed ? undefined : access?.reason || t('这台机器上没有开自己写的代码，现在只能看。')
 
   // Only for somebody who comes with an empty list; one who empties it himself wants it empty.
   const filled = useRef(form.tickers.length > 0)
   useEffect(() => {
-    if (!ready || filled.current) return
+    if (!ready) return
+    if (params.get('holdings') === '1') {
+      filled.current = true
+      usePortfolioForm.getState().selectAccount('')
+      const source = usePortfolioForm.getState().form
+      const wanted = params.get('method') === 'score' ? { ...source, way: 'score' as const, every: '' as const } : source
+      if (own.holdings.usable.length) replace(onlyStocks(wanted, own.holdings.usable.slice(0, MOST), own.values))
+      else replace({ ...wanted, tickers: [], weights: {} })
+      setParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('holdings')
+        next.delete('method')
+        return next
+      }, { replace: true })
+      return
+    }
+    if (filled.current) return
     filled.current = true
     const list = own.holdings.usable.length > 1 ? own.holdings.usable : own.watched.length > 1 ? own.watched : []
     if (list.length && !usePortfolioForm.getState().form.tickers.length) replace(onlyStocks(form, list.slice(0, FIRST), own.values))
-  }, [ready])
+  }, [ready, params])
 
   const built = useMemo(() => buildPortfolio(form), [form])
-  const body = useDebounced<PortfolioBody | null>(built.ok ? built.body : null, 400)
-  const before = useQuery({ queryKey: portfolioPreflightKey(body), queryFn: ({ signal }) => preflightPortfolio(body!, signal), enabled: body !== null, staleTime: 60_000, retry: false })
+  const body = useDebounced<PortfolioBody | null>(built.ok && !blocked ? built.body : null, 400)
+  const before = useQuery({ queryKey: portfolioPreflightKey(body), queryFn: ({ signal }) => preflightPortfolio(body!, signal), enabled: body !== null && !blocked, gcTime: 0, staleTime: 60_000, retry: false })
   const said = built.ok ? before.data : undefined
   // What the service refuses is said at once, not when somebody wants to start: an index on the list, with the way to take it off.
   const no = built.ok && before.isError ? refusal(before.error) : null
@@ -82,24 +107,25 @@ export function Ask() {
 
   const errors: PortfolioErrors = built.ok ? {} : tried ? built.errors : early(built.errors, form)
   const go = () => {
+    if (blocked || busy) return
     setTried(true)
     const now = buildPortfolio(usePortfolioForm.getState().form)
     if (now.ok) void start(now.body)
   }
-  const press = useKeptPress(ready || form.tickers.length > 0, go)
+  const press = useKeptPress(ready || (form.tickers.length > 0 && params.get('holdings') !== '1'), go)
   const every = chosenEvery(form)
   const home = homeOf(form.tickers)
-  const begin = <Button variant="primary" icon={Play} loading={busy || press.waiting} onClick={press.press} className={phone ? 'w-full' : 'ml-auto'}>{t('开始回测')}</Button>
+  const begin = <Button variant="primary" icon={Play} disabledReason={blocked} loading={busy || press.waiting} onClick={press.press} className={phone ? 'w-full' : 'ml-auto'}>{t('开始回测')}</Button>
 
   return (
     <section aria-label={t('测什么')} data-ask="" className={cx(CARD, 'flex min-w-0 flex-col gap-4 px-4 py-4')}>
       <Line label={t('股票')}><StocksLine form={form} names={names} own={own} desk={desk} onChange={replace} problem={errors.stocks} /></Line>
-      <Line label={t('怎么分')}><WayLine form={form} onChange={change} errors={errors} names={names} values={own.values} /></Line>
+      <Line label={t('怎么分')}><WayLine form={form} onChange={change} errors={errors} names={names} values={own.accountValues} access={{ blocked, rights: access?.rights, run: go }} /></Line>
       <Line label={t('调仓')}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            <Select size="sm" aria-label={t('什么时候调仓')} value={every} onChange={(event) => change({ every: event.target.value as Every })} options={everyOf(form).map((value) => ({ value, label: EVERY_WORDS[value] }))} className="!w-44" />
-            {every === 'day' && (
+            <Select size="sm" aria-label={t('什么时候调仓')} value={every} onChange={(event) => change({ every: event.target.value as Every })} options={everyOf(form).map((value) => ({ value, label: value === 'day' && (code || form.way === 'score') ? t('每个交易日') : EVERY_WORDS[value] }))} className="!w-44" />
+            {usesBand(form) && (
               <label className="flex items-center gap-1.5 whitespace-nowrap text-table text-fg-2">
                 {t('差')}<span className="w-16"><NumberInput size="sm" value={form.band} onValueChange={(band) => change({ band })} step={1} min={0} placeholder={USUAL.band} aria-label={t('偏离多少个百分点才调')} /></span>{t('个百分点以上')}
               </label>

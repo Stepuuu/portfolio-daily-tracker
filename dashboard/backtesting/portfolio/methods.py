@@ -90,3 +90,31 @@ def above(length: int, days: Container[str]) -> Decide:
         return out
 
     return decide
+
+
+def score(days: Container[str], *, count: int, lookback: int, trend: int, momentum: float, volatility: float,
+          drawdown: float, cap: float, exposure: float, skip_falling: bool) -> Decide:
+    """Rank trailing total returns net of annualized sample volatility and peak-to-trough drawdown."""
+    import numpy as np
+    weight = min(cap, exposure / count)
+
+    def decide(evening: Evening) -> Optional[Dict[str, float]]:
+        if not evening.first and evening.day not in days:
+            return None
+        ranked = {}
+        for ticker in evening.held:
+            signal = evening.signal(ticker)
+            if len(signal) < max(lookback + 1, trend) or not _choosable(evening, ticker):
+                continue
+            if trend and round(float(signal[-1] - signal[-trend:].mean()), NOISE) <= 0:
+                continue
+            prices = signal[-lookback - 1:]
+            gain = round(float(prices[-1] / prices[0] - 1), NOISE)
+            if skip_falling and gain <= 0:
+                continue
+            risk = float(np.std(prices[1:] / prices[:-1] - 1, ddof=1)) * math.sqrt(252)
+            loss = float(np.max(1 - prices / np.maximum.accumulate(prices)))
+            ranked[ticker] = round(momentum * gain - volatility * risk - drawdown * loss, NOISE)
+        return {ticker: weight for ticker in sorted(ranked, key=ranked.get, reverse=True)[:count]}
+
+    return decide

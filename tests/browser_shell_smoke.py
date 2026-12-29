@@ -28,10 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEME = "light" if os.environ.get("TRACKER_SCREENSHOT_THEME") == "light" else "dark"
 SECTIONS = {
     "今日": ["收益与回撤"],
-    "行情": ["自选", "提醒"],
+    "行情": ["自选", "财务报表", "提醒"],
     "账本": ["流水", "持仓与成本", "导入"],
     "计划与复盘": ["今日简报", "计划", "笔记"],
-    "研究": ["回测", "交易复盘", "工作台"],
+    "研究": ["回测", "持仓研判", "交易复盘", "逐笔实验", "工作台"],
 }
 DAY = "2026-11-17"  # the demo is made for this day, whatever day the smoke runs on
 WIDTHS = {390: 844, 900: 900, 1280: 800, 1440: 900}
@@ -182,7 +182,7 @@ with ExitStack() as stack:
         page.set_viewport_size({"width": 1440, "height": 900})
         status["features"] = ["research_reports"]
         page.goto(url + "/")
-        expect(section_nav("研究").get_by_role("link")).to_have_text(["回测", "交易复盘", "公司研报", "工作台"])
+        expect(section_nav("研究").get_by_role("link")).to_have_text(["回测", "持仓研判", "交易复盘", "公司研报", "逐笔实验", "工作台"])
         fit = page.evaluate("""(() => {
           const nav = document.querySelector('aside nav')
           const list = nav.firstElementChild
@@ -465,8 +465,8 @@ with ExitStack() as stack:
         page.goto(url + "/plans")
         main_nav().get_by_role("button", name="更多").click()
         more = page.get_by_role("navigation", name="更多页面")
-        expect(more.get_by_role("link")).to_have_text(["收益与回撤", "提醒", "流水", "持仓与成本", "导入", "今日简报", "计划", "笔记",
-                                                       "回测", "交易复盘", "工作台", "设置"])
+        expect(more.get_by_role("link")).to_have_text(["收益与回撤", "财务报表", "提醒", "流水", "持仓与成本", "导入", "今日简报", "计划", "笔记",
+                                                       "回测", "持仓研判", "交易复盘", "逐笔实验", "工作台", "设置"])
         expect(more.locator("[aria-current]")).to_have_text(["计划"])
         shot("more-390")
         more.get_by_role("link", name="收益与回撤").click()

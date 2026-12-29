@@ -1,5 +1,33 @@
 """English of several stocks in one account: the plan, the run, 现在该拿什么 and the refusals."""
 ENGLISH = {
+    '参数名须为有效变量名，参数值须为有限数字。': 'Use valid parameter names and finite numeric values.',
+    '至少选一个有权重的因子。': 'Give at least one factor a positive weight.',
+    '均线至少需要两个交易日，填 0 可关闭。': 'Use a moving average of at least two sessions, or zero to disable it.',
+    '每天收盘后决定': 'Decide after every close',
+    '每日调仓': 'Rebalance daily',
+    '多因子排名前 {count} 只': 'Top {count} by factor score',
+    '自定义组合策略': 'Custom allocation',
+    '{name}，预热 {days} 个交易日': '{name}, warming up for {days} sessions',
+    '站上 {days} 日均线': 'Above the {days}-day moving average',
+    '不看均线': 'No moving average filter',
+    '下跌也参与排名': 'Include declining stocks',
+    '近 {days} 日，收益 × {gain} − 年化波动 × {vol} − 最大回撤 × {draw}。{trend}，{rising}。前 {count} 只各占 {share}。': 'Past {days} sessions, return x {gain} minus annualized volatility x {vol} minus max drawdown x {draw}. {trend}, {rising}. Each of the top {count} takes {share}.',
+    '请定义 weights(closes) 函数。': 'Define a weights(closes) function.',
+    'weights 应返回按证券代码列出的比例，或返回 None。': 'weights should return fractions keyed by ticker, or None.',
+    '返回的比例包含名单外的证券代码。请使用 closes.columns 中的代码。': 'Unknown ticker. Use only tickers in closes.columns.',
+    '每个比例都应是 0 到 1 的有限数字，请检查空值和负数。': 'Each weight must be a finite number from 0 to 1. Check for missing or negative values.',
+    '组合比例合计超过 100%。': 'Portfolio weights exceed 100% in total.',
+    '请核对 weights 的参数名及默认值。': 'Check the arguments to weights and their defaults.',
+    '返回的表没有权重行，请返回 None 表示不调仓。': 'The table has no weights. Return None to skip a rebalance.',
+    '同一证券只能有一个目标比例。': 'Use each ticker only once.',
+    '{day} 的权重重算不一致。请只用传入的行情和上次目标比例。': 'Weights on {day} did not repeat. Use just the supplied data and previous targets.',
+    '没有收到完整的调仓结果，请重新运行。': 'The allocation result was incomplete. Please run again.',
+    '正在隔离进程中计算和复核组合权重': 'Calculating and checking weights in a separate process',
+    '区间内没有可执行的调仓决定，请延长区间或调整预热天数。': 'No executable allocation in the period. Extend the period or adjust the warm-up.',
+    '每次只传入截至决策日收盘的行情副本，未检查代码里写死的日期和价格。': 'Each call received a copy of prices through that close. Hard-coded dates and prices were not verified.',
+    '倒序重算了 {count} 个日期，目标比例一致。': 'Replayed {count} dates in reverse with matching targets.',
+    '维持现有持股。': 'Keep the current shares.',
+    '{day} 策略返回 None，本次维持原仓位。': 'The strategy returned None on {day}. Keep the current holdings.',
     # portfolio/spec.py
     '怎么分': 'How the money is shared out',
     '拿几只': 'How many to hold',
@@ -11,7 +39,6 @@ ENGLISH = {
     '只有一只股票，请用“一只股票”。': 'This is only one stock: please use "One stock".',
     '先选股票，至少两只。': 'Choose stocks first, at least two.',
     '最多 {most} 只，现在有 {count} 只。': 'At most {most}; there are {count} now.',
-    '自己写的代码现在只能测一只股票。': 'For now, your own code can only be tested on one stock.',
     '只有“固定比例”才填每只占多少。': 'Only fixed shares take a share for each stock.',
     '还有 {count} 只没有填占多少。': '{count} {count:stock has|stocks have} no share yet.',
     '加起来是 {sum}%，不能超过 100%。': 'Together they are {sum}%; they cannot be more than 100%.',
@@ -24,7 +51,11 @@ ENGLISH = {
     '请求体只能有 held（每只股票的股数）和 money（另外投入）': 'The body can only have held (the shares of each stock) and money (what is added)',
     '持股要写成整数的股数。': 'Shares held must be whole numbers.',
     '另外投入要是 0 或者更大的数。': 'The money added must be 0 or more.',
+    '策略首次给出目标比例的日期为 {day}，所有净值曲线从这天开始。':
+        'All curves begin on {day}, when the strategy first returned target weights.',
     # portfolio/plan.py
+    '预检按等权估算每只股票能分到的本金。实际比例和首次调仓日由运行时的 weights 决定。':
+        'Preflight estimates allocations with equal weights. The weights function determines the actual shares and first rebalance date during the run.',
     '{name} 在名单里有两次，留一次就够了。': '{name} is on the list twice; once is enough.',
     '按 {capital} 本金，{name}一手最贵时要 {lot}（{day}），分到的只有 {share}，有些日子会买不到。':
         'With a capital of {capital}, a lot of {name} costs {lot} at its dearest ({day}), but its share is only {share}: on some days it cannot be bought.',

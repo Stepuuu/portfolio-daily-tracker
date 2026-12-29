@@ -32,11 +32,15 @@ def routers() -> List[RouterEntry]:
 
     # -- performance and the review of the owner's own trades ----------------
     from backend.api import my_rule, performance, rule_check, trades
+    from core.my_rule import store as _rule_store  # noqa: F401  Register the schema before the startup migration.
     entries.append((performance.router, "/api/tracker", ["收益与回撤"]))
     entries.append((trades.router, "/api/trades", ["交易复盘"]))
     entries.append((rule_check.router, "/api/rule-check", ["按规则对账"]))
     entries.append((my_rule.router, "/api/my-rule", ["我的规则"]))
-    from backend.api import facts
+    from backend.api import facts, financials, microstructure, portfolio_research
+    entries.append((microstructure.router, "/api/microstructure", ["逐笔实验"]))
+    entries.append((financials.router, "/api/financials", ["财务报表"]))
+    entries.append((portfolio_research.router, "/api/portfolio-research", ["持仓研判"]))
     entries.append((facts.router, "/api/facts", ["买卖当时"]))
 
     # -- notifications and confirmations -----------------------------------
@@ -107,6 +111,8 @@ def background_tasks() -> List[Callable]:
     # -- pre-market and post-market routines --------------------------------
     from core.routines.scheduler import background as routines_background
     factories.append(routines_background)
+    from backend.api import microstructure, portfolio_research
+    factories.extend((microstructure.background, portfolio_research.background))
 
     # -- backtester ---------------------------------------------------------
     factories.extend(research_tasks())

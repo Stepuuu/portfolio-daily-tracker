@@ -1,5 +1,7 @@
 // English: frame, navigation, notifications and settings. The key is the Chinese text in the code (see src/lib/i18n.ts).
 export default {
+  '持仓研判': 'Portfolio insights',
+  '用持仓测策略': 'Test a strategy on holdings',
   '页面不存在': 'Page not found',
   '这个地址没有对应的页面，可能已经移动。': 'There is no page at this address; it may have moved.',
   '回到今日': 'Back to Today',

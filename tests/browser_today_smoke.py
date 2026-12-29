@@ -190,8 +190,8 @@ with ExitStack() as stack:
         expect(table.get_by_text("现金 USD", exact=True)).to_have_count(0)
         expect(page.get_by_text("A股 盘中", exact=False).first).to_be_visible()
         assert page.get_by_role("navigation", name="主导航").get_by_role("link").all_inner_texts() == \
-            ["今日", "收益与回撤", "行情", "自选", "提醒", "账本", "流水", "持仓与成本", "导入",
-             "计划与复盘", "今日简报", "计划", "笔记", "研究", "回测", "交易复盘", "工作台", "设置"]
+            ["今日", "收益与回撤", "行情", "自选", "财务报表", "提醒", "账本", "流水", "持仓与成本", "导入",
+             "计划与复盘", "今日简报", "计划", "笔记", "研究", "回测", "持仓研判", "交易复盘", "逐笔实验", "工作台", "设置"]
         if capture:
             full_screenshot(page, capture / "today-desktop.png")
         results["holdings"] = "passed"

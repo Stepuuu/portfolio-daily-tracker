@@ -2,6 +2,7 @@
 // percent units and sent as fractions; a field that is left empty keeps the usual value, which stands in it in grey. The person's shares are never in
 // here: the page 现在该拿什么 sends them by itself. Pure TypeScript (no `@/` imports, no JSX) so node tests can load it.
 import { t, tc } from '../../../lib/i18n.ts'
+import { ROTATE, readParams } from './custom.ts'
 import type { CostModel } from '../contract.ts'
 import { currencyFor, sameStock, shortFor, type FieldErrors3, type Period3 } from '../form3.ts'
 import { checkNumber, customPeriod, fractionToPercentText, percentToFraction } from '../model.ts'
@@ -13,7 +14,7 @@ export const MOST = 50
 export const FIRST = 10
 
 /** 各买一样多 and 固定比例 are one method of the service, but two questions for a person. */
-export type Way = 'equal' | 'weights' | 'top' | 'above'
+export type Way = 'equal' | 'weights' | 'top' | 'above' | 'score' | 'code'
 export type Every = PortfolioSchedule['every']
 
 /** What the costs of one market can be set to; every field as typed. */
@@ -27,6 +28,8 @@ export interface PortfolioForm {
   /** Percent, by stock: "40". Only for 固定比例. */
   weights: Record<string, string>
   count: string; lookback: string; skipFalling: boolean; days: string
+  trend: string; momentum: string; volatility: string; drawdown: string; cap: string; exposure: string
+  codeName: string; source: string; params: string; warmup: string
   /** '': the usual one of the method. */
   every: '' | Every
   /** Percentage points. */
@@ -43,17 +46,21 @@ export interface PortfolioForm {
 export const EMPTY_MARKET: MarketForm = { buy: '', sell: '', least: '', tax: '', taxRate: '' }
 export const EMPTY_PORTFOLIO: PortfolioForm = {
   tickers: [], names: {}, way: 'equal', weights: {}, count: '', lookback: '', skipFalling: true, days: '', every: '', band: '', period: '5y', start: '', end: '', capital: '',
+  trend: '', momentum: '', volatility: '', drawdown: '', cap: '', exposure: '',
+  codeName: '', source: ROTATE, params: '', warmup: '',
   costModel: 'size', markets: {}, exchange: '', leaveSmall: '', benchmark: 'auto', benchmarkCode: '',
 }
 
 /** What an empty field means, as it is typed. */
-export const USUAL = { count: '3', lookback: '60', days: '200', band: '5', exchange: '0.2', leaveSmall: '10' }
+export const USUAL = { trend: '120', momentum: '1', volatility: '0.5', drawdown: '0.25', cap: '40', exposure: '100', warmup: '120', count: '3', lookback: '60', days: '200', band: '5', exchange: '0.2', leaveSmall: '10' }
 
 export const WAYS: { value: Way; label: string; says: string }[] = [
   { value: 'equal', label: t('各买一样多'), says: t('每只分到同样多的钱。') },
   { value: 'weights', label: tc('way', '固定比例'), says: t('每只占多少由你定，没分完的留作现金。') },
   { value: 'top', label: t('涨得最多的几只'), says: t('只拿最近涨得最多的几只，每只一样多。') },
   { value: 'above', label: t('各自在均线上才拿'), says: t('哪只站在自己的均线上就拿哪只，跌到下面就换成现金。') },
+  { value: 'score', label: t('自定义多因子'), says: t('综合涨幅、波动和回撤排名，限制每只股票的仓位。') },
+  { value: 'code', label: t('Python 组合策略'), says: t('编写权重函数，决定每次调仓的目标比例。') },
 ]
 
 // -------------------------------------------------------------------------------------------------
@@ -124,8 +131,10 @@ export function firstWeights(tickers: string[], values: Map<string, number>): Re
 
 export const usualEvery = (way: Way): Every => (way === 'weights' ? 'day' : 'month')
 /** Looking every evening whether a stock is off its share needs shares that stay the same. */
-export const everyOf = ({ way }: Pick<PortfolioForm, 'way'>): Every[] => (way === 'equal' || way === 'weights' ? ['week', 'month', 'quarter', 'day', 'once'] : ['week', 'month', 'quarter'])
+export const everyOf = ({ way }: Pick<PortfolioForm, 'way'>): Every[] => (way !== 'top' && way !== 'above' ? ['week', 'month', 'quarter', 'day', 'once'] : ['week', 'month', 'quarter'])
 export const chosenEvery = (form: Pick<PortfolioForm, 'way' | 'every'>): Every => (form.every && everyOf(form).includes(form.every) ? form.every : usualEvery(form.way))
+export const usesBand = (form: Pick<PortfolioForm, 'way' | 'every'>) =>
+  chosenEvery(form) === 'day' && (form.way === 'equal' || form.way === 'weights')
 export const EVERY_WORDS: Record<Every, string> = {
   week: t('每周末'), month: t('每月末'), quarter: t('每季度末'), day: t('偏离了才调'), once: t('只在开始时买一次'),
 }
@@ -137,7 +146,7 @@ export const usualCount = (tickers: string[]): string => String(Math.max(1, Math
 // -------------------------------------------------------------------------------------------------
 // The request
 
-export type PortfolioField = 'stocks' | 'weights' | 'count' | 'lookback' | 'days' | 'band' | 'start' | 'end' | 'capital' | 'exchange' | 'leaveSmall' | 'benchmark' | `${Place}.${keyof MarketForm}`
+export type PortfolioField = 'trend' | 'momentum' | 'volatility' | 'drawdown' | 'cap' | 'exposure' | 'source' | 'codeName' | 'params' | 'warmup' | 'stocks' | 'weights' | 'count' | 'lookback' | 'days' | 'band' | 'start' | 'end' | 'capital' | 'exchange' | 'leaveSmall' | 'benchmark' | `${Place}.${keyof MarketForm}`
 export type PortfolioErrors = Partial<Record<PortfolioField, string>>
 export type Built = { ok: true; body: PortfolioBody } | { ok: false; errors: PortfolioErrors }
 
@@ -165,10 +174,36 @@ export function buildPortfolio(form: PortfolioForm): Built {
   }
 
   let method: PortfolioMethod = { kind: 'fixed' }
-  if (way === 'top') {
+  if (way === 'top' || way === 'score') {
     const count = read('count', plain(form.count, usualCount(tickers)), { label: t('拿几只'), min: 1, max: MOST, integer: true })
     if (!errors.count && tickers.length >= LEAST && count > tickers.length) errors.count = t('名单里只有 {count} 只', { count: tickers.length })
-    method = { kind: 'top', count, lookback: read('lookback', plain(form.lookback, USUAL.lookback), { label: t('天数'), min: 2, max: 750, integer: true }), skip_falling: form.skipFalling }
+    const lookback = read('lookback', plain(form.lookback, USUAL.lookback), { label: t('天数'), min: 2, max: 750, integer: true })
+    if (way === 'top') method = { kind: 'top', count, lookback, skip_falling: form.skipFalling }
+    else {
+      const trend = read('trend', plain(form.trend, USUAL.trend), { label: t('均线天数'), min: 0, max: 750, integer: true })
+      if (trend === 1) errors.trend = t('均线至少 2 天，填 0 关闭过滤。')
+      const coefficient = (key: 'momentum' | 'volatility' | 'drawdown', label: string) => read(key, plain(form[key], USUAL[key]), { label, min: 0, max: 100 })
+      const momentum = coefficient('momentum', t('涨幅系数'))
+      const volatility = coefficient('volatility', t('波动系数'))
+      const drawdown = coefficient('drawdown', t('回撤系数'))
+      if (!momentum && !volatility && !drawdown && !errors.momentum) errors.momentum = t('至少要有一个系数大于 0。')
+      const fraction = (key: 'cap' | 'exposure', label: string) => {
+        const input = plain(form[key], USUAL[key])
+        read(key, input, { label, min: 0, minExclusive: true, max: 100, unit: '%' })
+        return errors[key] ? 0 : percentToFraction(input)
+      }
+      method = { kind: 'score', count, lookback, trend, momentum, volatility, drawdown, skip_falling: form.skipFalling,
+        cap: fraction('cap', t('单只上限')), exposure: fraction('exposure', t('总仓位上限')) }
+    }
+  }
+  if (way === 'code') {
+    const name = form.codeName.trim()
+    if (!form.source.trim() || form.source.length > 50000) errors.source = t('请写入策略代码，最多 50,000 个字符。')
+    if (name.length > 80) errors.codeName = t('名称最多 80 个字符。')
+    const { params, problem } = readParams(form.params)
+    if (problem) errors.params = problem
+    const lookback = read('warmup', plain(form.warmup, USUAL.warmup), { label: t('预热天数'), min: 2, max: 750, integer: true })
+    method = { kind: 'code', source: form.source, params, lookback, ...(name && { name }) }
   }
   if (way === 'above') method = { kind: 'above', days: read('days', plain(form.days, USUAL.days), { label: t('均线天数'), min: 2, max: 750, integer: true }) }
 
@@ -186,7 +221,7 @@ export function buildPortfolio(form: PortfolioForm): Built {
 
   const every = chosenEvery(form)
   const schedule: PortfolioSchedule = { every }
-  if (every === 'day') {
+  if (usesBand(form)) {
     schedule.band = percent('band', plain(form.band, USUAL.band), t('偏离范围'), 50)
     if (!errors.band && !schedule.band) errors.band = t('每天都调仓只会多付费用。请选每周、每月，或者设一个偏离范围。')
   }
@@ -199,7 +234,7 @@ export function buildPortfolio(form: PortfolioForm): Built {
     if (own.end) errors.end = own.end
   } else body.period = form.period
   if (form.capital.trim()) body.capital = read('capital', form.capital, { label: t('本金'), min: 0, minExclusive: true, max: 1e12 })
-  if (form.leaveSmall.trim() && every !== 'day') body.leave_small = percent('leaveSmall', form.leaveSmall, t('小变动不动'), 50)
+  if (form.leaveSmall.trim() && !usesBand(form)) body.leave_small = percent('leaveSmall', form.leaveSmall, t('小变动不动'), 50)
   if (form.benchmark === 'none') body.benchmark = 'none'
   if (form.benchmark === 'custom') {
     const code = form.benchmarkCode.trim().toUpperCase()
@@ -247,7 +282,15 @@ export function formOf(body: PortfolioBody, names: Record<string, string> = {}):
   return {
     ...EMPTY_PORTFOLIO, tickers, names: Object.fromEntries(tickers.flatMap((ticker) => (names[ticker] ? [[ticker, names[ticker]]] : []))), way,
     weights: typed ? Object.fromEntries(stocks.map(({ ticker, weight }) => [ticker, fractionToPercentText(weight)])) : {},
-    ...(method.kind === 'top' && { count: usual(String(method.count), usualCount(tickers)), lookback: usual(String(method.lookback), USUAL.lookback), skipFalling: method.skip_falling }),
+    ...((method.kind === 'top' || method.kind === 'score') && { count: usual(String(method.count), usualCount(tickers)), lookback: usual(String(method.lookback), USUAL.lookback), skipFalling: method.skip_falling }),
+    ...(method.kind === 'score' && {
+      trend: text(method.trend), momentum: text(method.momentum), volatility: text(method.volatility), drawdown: text(method.drawdown),
+      cap: fractionToPercentText(method.cap), exposure: fractionToPercentText(method.exposure),
+    }),
+    ...(method.kind === 'code' && {
+      source: method.source, codeName: method.name ?? '', warmup: text(method.lookback),
+      params: Object.entries(method.params ?? {}).map(([key, value]) => `${key}=${value}`).join(', '),
+    }),
     ...(method.kind === 'above' && { days: usual(String(method.days), USUAL.days) }),
     every: schedule && schedule.every !== usualEvery(way) ? schedule.every : '',
     band: schedule?.band ? usual(fractionToPercentText(schedule.band), USUAL.band) : '',
@@ -263,7 +306,7 @@ export const bodyWith = (body: PortfolioBody, set: Partial<PortfolioBody>): Port
 export function bodyWithout(body: PortfolioBody, gone: string[]): PortfolioBody | null {
   const stocks = body.stocks.filter(({ ticker }) => !gone.some((item) => sameStock(item, ticker)))
   if (stocks.length < LEAST) return null
-  const method = body.method.kind === 'top' && body.method.count > stocks.length ? { ...body.method, count: stocks.length } : body.method
+  const method = (body.method.kind === 'top' || body.method.kind === 'score') && body.method.count > stocks.length ? { ...body.method, count: stocks.length } : body.method
   return { ...body, stocks, method }
 }
 
@@ -273,7 +316,7 @@ export function changedMore(form: PortfolioForm): string[] {
   if (form.costModel !== 'size') out.push(t('买卖的代价：{model}', { model: COST_WORDS[form.costModel] }))
   if (placesOf(form.tickers).some((place) => Object.values(form.markets[place] ?? {}).some(Boolean))) out.push(t('佣金和股息税'))
   if (isMixed(form.tickers) && form.exchange.trim()) out.push(t('换汇 {rate}%', { rate: form.exchange.trim() }))
-  if (form.leaveSmall.trim() && chosenEvery(form) !== 'day') out.push(t('相差不到 {rate}% 就不动', { rate: form.leaveSmall.trim() }))
+  if (form.leaveSmall.trim() && !usesBand(form)) out.push(t('相差不到 {rate}% 就不动', { rate: form.leaveSmall.trim() }))
   if (form.benchmark === 'none') out.push(t('不对比指数'))
   if (form.benchmark === 'custom') out.push(`${t('对比指数')} ${form.benchmarkCode.trim()}`)
   return out

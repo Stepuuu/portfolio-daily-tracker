@@ -18,8 +18,11 @@ not required. `make demo` also allows synthetic manual experiments while keeping
 portfolio changes disabled. Demo research uses a separate database.
 
 The regular `make start` includes the workbench (**Research › Research lab**) alongside the
-portfolio features; **Research › Backtest** (`/backtest`) is the separate single-security
-backtest, whose assumptions are in [LIMITATIONS.md](LIMITATIONS.md#backtest).
+portfolio features. Use [Financial statements](FULL_GUIDE.md#financial-statements) to check figures and
+[Portfolio insights](FULL_GUIDE.md#portfolio-insights) to investigate industry, macroeconomic and policy changes.
+Portfolio insights can use the chat model and has its own schedule. **Research › Backtest** tests
+[one stock](FULL_GUIDE.md#backtest) or [several in one account](FULL_GUIDE.md#several-stocks-in-one-account).
+Use [Event lab](FULL_GUIDE.md#event-lab) for orders, cancellations and trades.
 Python 3.10+, Node.js 22.12+ and Bash 4.3+ are required. No additional database
 server, task broker, Docker daemon or machine learning service is required.
 

@@ -155,3 +155,34 @@ test('titles and the shape of one stock', () => {
   assert.equal(tradedOnes(result.rebalances), new Set(result.fills.map(({ decided }) => decided)).size);
   assert.equal(goingText(examples['GET /portfolios/runs/{id}  (running)']), '正在下载行情：第 5 只，一共 6 只');
 });
+
+test('factor ranking respects both exposure limits, reopens the run and never treats daily as a band', () => {
+  const form = { ...list(A, B, C), way: 'score', every: 'day', band: '8', leaveSmall: '2', count: '2', trend: '0',
+    momentum: '0.9', volatility: '0.6', drawdown: '0.2', exposure: '70', cap: '30', skipFalling: false };
+  const body = built(form);
+  assert.deepEqual(body.method, { kind: 'score', count: 2, trend: 0, lookback: 60, momentum: 0.9, volatility: 0.6,
+    drawdown: 0.2, exposure: 0.7, cap: 0.3, skip_falling: false });
+  assert.deepEqual(body.schedule, { every: 'day' });
+  assert.equal(body.leave_small, 0.02);
+  assert.match(askedWith(body, null), /每个交易日/);
+  assert.deepEqual(built(formOf(body)), body);
+  assert.ok(wrong({ ...form, exposure: '101', cap: '0' }).cap);
+  assert.ok(wrong({ ...form, trend: '1' }).trend);
+  assert.ok(wrong({ ...form, momentum: '0', volatility: '0', drawdown: '0' }).momentum);
+  assert.equal(bodyWithout(body, [C]).method.count, 2);
+});
+
+test('a Python weight function keeps its source, numeric arguments and warm-up separate from portfolio weights', () => {
+  const form = { ...list(A, C, D), way: 'code', codeName: 'Example', source: 'def weights(closes, n=2):\n    return None',
+    warmup: '90', every: 'week', params: 'n=3', weights: { [A]: '5' } };
+  const body = built(form);
+  assert.deepEqual(body.method, { kind: 'code', name: 'Example', source: form.source, lookback: 90, params: { n: 3 } });
+  assert.ok(body.stocks.every((item) => item.weight === null));
+  assert.deepEqual(built(formOf(body)), body);
+  for (const params of ['held=4', 'turnover=0', 'closes=6', 'n=1,n=2', 'n=1e999', 'n=a', 'n=1+1']) {
+    assert.ok(wrong({ ...form, params }).params, params);
+  }
+  assert.ok(wrong({ ...form, source: ' ' }).source);
+  assert.ok(wrong({ ...form, warmup: '751' }).warmup);
+  assert.equal(built({ ...form, way: 'equal' }).method.source, undefined);
+});
