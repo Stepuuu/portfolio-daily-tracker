@@ -13,7 +13,7 @@ import core.my_rule
 from core import agent_tools, proposals
 from core.agent_tools import my_rule_tools
 from core.market.runtime import set_market_runtime
-from core.my_rule import proposal, store  # noqa: F401  (the proposal registers its kind)
+from core.my_rule import proposal, review, store  # noqa: F401  (the proposal registers its kind)
 from core.rule_check import service as check
 from core.rule_check import words
 from core.texts import msg
@@ -22,7 +22,8 @@ from tests.my_rule_owner import Owner, example
 from tests.test_my_rule_api import live
 from tests.test_tool_untrusted_boundary import HOSTILE, INJECTION, assert_no_marks, outside_untrusted
 
-STATE = json.loads((Path(__file__).parents[1] / 'dashboard/frontend/tests/fixtures/myRule.json').read_text('utf8'))['GET /api/my-rule']
+EXAMPLES = json.loads((Path(__file__).parents[1] / 'dashboard/frontend/tests/fixtures/myRule.json').read_text('utf8'))
+STATE = EXAMPLES['GET /api/my-rule']
 STOP = {'version': 2, 'entry': {'rule': 'always'}, 'exits': [], 'stop_pct': 8}
 
 
@@ -129,6 +130,16 @@ def test_a_ledger_that_cannot_be_read_gives_its_reason_and_a_fault_does_not(desk
     assert call('read_my_rule') == {'error': '工具内部错误', 'source': my_rule_tools.SOURCE}
 
 
+def test_looking_back_has_the_counts_and_the_sentences_of_the_page(desk, monkeypatch):
+    page = EXAMPLES['GET /api/my-rule/reflection']
+    monkeypatch.setattr(review, 'reflection', lambda clock: copy.deepcopy(page))
+    told = call('read_my_rule')['looking_back']
+    assert (told['followed'], told['departed'], told['said']) == (page['followed'], page['departed'], [line['text'] for line in page['say']])
+    assert told['reasons'] == [{'said': reason['label'], 'count': reason['count']} for reason in page['reasons']] and 'cases' not in told
+    monkeypatch.setattr(review, 'reflection', lambda clock: {**page, 'cases': []})
+    assert call('read_my_rule')['looking_back'] is None
+
+
 def test_reading_writes_nothing(desk):
     call('read_my_rule')
     assert [*desk.folder.rglob('*')] == []
@@ -216,6 +227,8 @@ def test_the_state_of_the_program_itself(tmp_path, monkeypatch):
         assert [row['ticker'] for row in told['requests']] == [page['requests'][0]['ticker'], page['news'][0]['ticker']]
         assert told['requests'][0]['sold_part'] is True and told['requests'][0]['sessions'] == page['requests'][0]['sessions']
         assert told['rule']['sentence'] == page['rule']['sentence'] and told['data_date'] == '2026-03-13'
+        looked = review.reflection(owner.clock)
+        assert told['looking_back']['departed'] == looked['departed'] and looked['departed']['count'] > 0
     finally:
         owner.close()
 

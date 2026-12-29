@@ -28,6 +28,7 @@ THREE_YEARS = complete('2023-12-26')
     ('NYSE:VTI', 'Vanguard Total Stock Market ETF', [], None, 'fund'), ('NYSE:CEF', 'A closed-end fund', [], None, 'fund'),
     ('SHA:600036', '招商银行', RESULTS, THREE_YEARS, 'stock'), ('SHA:600036', '招商银行', [], None, 'stock'),
     ('SHE:000563', '陕国投信托', [], None, 'stock'),                             # on the mainland the code decides, not the name
+    ('SHA:LX5101', '示例红利指数基金', [], None, 'fund'), ('SHA:LX6101', '示例装备', [], None, 'stock'),      # a code of no range, as in the demo
     ('NASDAQ:NVDA', '英伟达', [], None, 'stock'), ('NASDAQ:NVDA', None, [], None, 'stock'),
     ('NYSE:X', 'Trustmark Fundamental Holdings', [], None, 'stock'),           # a part of a word is not the word
     ('NYSE:NTRS', 'Northern Trust Corporation', RESULTS, THREE_YEARS, 'stock'),

@@ -2,7 +2,7 @@
 ENGLISH = {
     '我的规则': 'My rule',
     '最多拿 10 天，亏 12% 就走': 'Hold 10 days at most, out at a loss of 12%',      # the rules of the demos
-    '最多拿 10 天': 'Hold 10 days at most',
+    '最多拿 40 天': 'Hold 40 days at most',
     # the notification
     '\n': '\n',
     '{name}：{what}': '{name}: {what}',
@@ -44,6 +44,9 @@ ENGLISH = {
     '又跌了 {pct}%': 'it has fallen another {pct}%',
     '卖出条件又成立了': 'its sell condition has become true again',
     '过了 {count} 个交易日，卖出条件还成立': '{count} trading days have passed and its sell condition is still true',
+    # the month before
+    '{month}的回看好了': 'Looking back on {month}',
+    '照做 {followed} 次，没照做 {departed} 次。': '{followed} {followed:time|times} by the rule, {departed} {departed:time|times} not.',
     # days
     '{month} {day} 日': '{month} {day}',
     '{year} 年 {day}': '{day}, {year}',

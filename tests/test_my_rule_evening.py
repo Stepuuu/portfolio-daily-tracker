@@ -280,7 +280,7 @@ class Desk:
     def __init__(self, clock, published, opened):
         self.clock, self.published, self.opened = clock, published, opened
         self.stored, self.rule, self.downloads, self.rows, self.broken = {}, STATE['rule'], [], [], None
-        self.looks = 0
+        self.looks, self.months = 0, {}
 
     # the sources and the stored prices
     def download(self, tickers, start, clock):
@@ -307,6 +307,9 @@ class Desk:
         found = State(state_of(*requests, rule=self.rule, update={'tickers': behind, 'start': None} if behind else None))
         found.last_days = {item['id']: self.stored[item['ticker']] for item in requests}
         return found
+
+    def month(self, clock, of):
+        return self.months.get(of)
 
     # core.my_rule.look and core.my_rule.store
     def told(self):
@@ -449,6 +452,28 @@ def test_before_a_market_opens_after_a_long_pause_the_open_requests_are_said_onc
     said = [note['data']['trading_date'] for note in notes()]
     assert eve.isoformat() in said and not clock.is_trading_day(CN, eve)
     assert said == [day.isoformat() for day in days if clock.is_trading_day(CN, day) or day == eve]
+
+
+def test_the_first_look_of_a_month_counts_the_month_before(world):
+    """Only the counts, once, and only when there was a case."""
+    desk = world({BANK: bars('2026-02-23', '2026-05-29')}, {BANK: '2026-04-02'})
+    desk.months = {'2026-02': None, '2026-03': {'followed': 2, 'departed': 5}, '2026-04': {'followed': 0, 'departed': 1}}
+    at(desk, *(f'{day} 17:30' for day in weekdays(date(2026, 3, 2), date(2026, 3, 31))))
+    assert notes() == [], 'nothing in February'
+    at(desk, '2026-04-01 17:30')
+    [item] = notes()
+    assert (item['title'], item['body'], item['level']) == ('3 月的回看好了', '照做 2 次，没照做 5 次。', 'info') and item['data']['href'] == '/trades?view=rule&rule=mine'
+    assert (english(item['title']), english(item['body'])) == ('Looking back on Mar', '2 times by the rule, 5 times not.')
+    at(desk, '2026-04-02 17:30')
+    waiting = notes(unread=True)
+    assert [note['title'] for note in waiting] == ['3 月的回看好了', '你的规则要求卖：9999'], 'what the rule asks for takes nothing away from it'
+    at(desk, *(f'{day} 17:30' for day in weekdays(date(2026, 4, 3), date(2026, 4, 30)) if day != date(2026, 4, 6)), '2026-05-01 17:30')
+    item = notes()[-1]
+    assert item['title'] == '你的规则要求卖：9999' and item['body'].split('\n') == ['之前就要求卖的，还没有卖。', '4 月的回看好了：照做 0 次，没照做 1 次。'], 'on a holiday what still stands is said again beside it'
+    assert item['read_at'] is None and [note['title'] for note in notes(unread=True)] == ['3 月的回看好了', '你的规则要求卖：9999']
+    at(desk, '2026-05-06 17:30')
+    assert [(note['title'], note['body']) for note in notes(unread=True)][1:] == [('4 月的回看好了', '照做 0 次，没照做 1 次。'), ('你的规则要求卖：9999', '之前就要求卖的，还没有卖。')], \
+        'the request is told anew, the month stays until he has read it'
 
 
 def test_nobody_has_a_rule(world):

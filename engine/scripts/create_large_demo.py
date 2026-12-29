@@ -11,8 +11,11 @@ untidy on purpose, so that pages are looked at with many rows and with old or od
 * daily snapshots for the later part of it. The older ones have the older format (no currency balances, no
   estimate marks, a time without an offset), one listing is spelled with the wrong exchange in the oldest ones,
   and some recent ones rest on estimated prices or rates;
-* a ledger that starts weeks after the history, with events from several sources: trades, buy-backs after a
-  sale, a 1:2 split, dividends, fund valuations, a corrected entry, one entry booked after its day's snapshot;
+* a ledger of three months that starts long after the history, with events from several sources: trades,
+  buy-backs after a sale, a 1:2 split, dividends, fund valuations, a corrected entry, one entry booked after its
+  day's snapshot;
+* a standing rule for four stocks of one account over these three months: sales in time, too early, late and
+  not done (``core.my_rule.demo.seed_tour``);
 * unread notifications, and scripted quotes for everything held or sold. One sold listing is suspended.
 
 There are no plans, rules, watched tickers or notes. Everything is invented: names, codes (none can exist on
@@ -48,7 +51,7 @@ from core.routines import briefs
 
 MARKER, LARGE_FORMAT = "demo.json", 1
 LONG, SWING = "长持账户", "波段账户"
-NO_QUOTE, MISTAKE = "停牌，没有报价", "演示数据：价格录错，冲销"
+NO_QUOTE, MISTAKE, FUND_NOTE = "停牌，没有报价", "演示数据：价格录错，冲销", "按基金净值更新"
 SEED = "large-demo-1"
 
 # Counted in mainland trading days back from ``today`` (1 is the last one before it).
@@ -58,9 +61,11 @@ WITHOUT_FRIDAY = (8, 27)                         # ... and these have no row on 
 MISSING_DAY = 30                                 # a mainland session without a row or a snapshot
 TRADING_DAYS = ROWS - len(SATURDAY_AFTER) + len(WITHOUT_FRIDAY) + 1
 SNAPSHOT_DAYS = 192                              # daily snapshots start here
-OLD_FORMAT_BEFORE = 62                           # older snapshots have the older format
+OLD_FORMAT_BEFORE = 70                           # older snapshots have the older format
 MISSPELLED_BEFORE = 120                          # older snapshots spell one listing with the wrong exchange
-LEDGER_DAY = 25                                  # the ledger opens five weeks before ``today``
+LEDGER_DAY = 65                                  # the ledger opens three months before ``today``
+RULE_DAY = 62                                    # ... and the standing rule begins
+WEEKLY_FUND_BEFORE = 25                          # until then the fund is valued every Friday
 MISSPELLED = {"SHE:LX3002": "SHA:LX3002"}
 SPLIT_DAY, SPLIT_TICKER, SPLIT_RATIO = 12, "SHE:LX3003", 2
 TWELFTH_FIELD = (287, 154, 71)
@@ -131,14 +136,16 @@ BEFORE = [
     (88, SWING, "deposit", 300000), (87, SWING, "fx", 220000, "HKD"), (86, SWING, "buy", "HKG:HX0901", 380000),
     (83, SWING, "buy", "NASDAQ:SAMPLORB", 60000), (78, LONG, "buy", "SHE:LX3002", 300000),
     (74, SWING, "sell", "NYSE:SAMPLTER", 1), (69, LONG, "sell", "HKG:HX0904", 1), (66, SWING, "sell", "NYSE:SAMPLPAC", .4),
-    (60, SWING, "rebuy", "NYSE:SAMPLPAC", 1), (55, LONG, "buy", "SHE:LX3003", 350000), (52, LONG, "deposit", 700000),
-    (50, LONG, "buy", "SHA:LX6101", 700000), (45, SWING, "buy", "SHE:LX3001", 250000), (41, SWING, "buy", "NYSE:SAMPLE.B", 50000),
-    (36, LONG, "sell", "SHA:LX5101", .25), (31, LONG, "buy", "HKG:HX0902", 380000), (28, SWING, "buy", "NASDAQ:SAMPLHAL", 70000),
 ]
 
 CARD, MANUAL, FILE = "feishu-card", "manual", "csv-fills"
 # In the ledger: (days back, source, account, kind, ..., note). ``late`` is booked after that day's snapshot.
 AFTER = [
+    (60, MANUAL, SWING, "rebuy", "NYSE:SAMPLPAC", 1, "买回"), (55, CARD, LONG, "buy", "SHE:LX3003", 350000, "加仓"),
+    (52, MANUAL, LONG, "deposit", 700000, "追加资金"), (50, CARD, LONG, "buy", "SHA:LX6101", 700000, "加仓"),
+    (45, FILE, SWING, "buy", "SHE:LX3001", 250000, "加仓"), (41, MANUAL, SWING, "buy", "NYSE:SAMPLE.B", 50000, "加仓"),
+    (36, CARD, LONG, "sell", "SHA:LX5101", .25, "减仓"), (31, CARD, LONG, "buy", "HKG:HX0902", 380000, "回落后加仓"),
+    (28, MANUAL, SWING, "buy", "NASDAQ:SAMPLHAL", 70000, "加仓"),
     (24, MANUAL, SWING, "sell", "NASDAQ:SAMPLHAL", .3, "降低杠杆"), (24, CARD, LONG, "sell", "SHA:LX5101", .1, "腾出现金"),
     (23, CARD, LONG, "dividend", "SHA:LX6103", "0.12", "每股分红"), (23, CARD, LONG, "late", "SHE:LX3002", 80000, "收盘后补记的买入"),
     (22, CARD, LONG, "sell", "SHE:LX3004", .5, "分批卖出"), (22, MANUAL, LONG, "fund_value", "1.0006", "按基金净值更新"),
@@ -537,7 +544,7 @@ def _notifications(market, told):
 @contextmanager
 def _speaking(language):
     """The accounts, names and notes of this module in ``language`` while the demo is made."""
-    names = ("LONG", "SWING", "STOCKS", "START", "BEFORE", "AFTER", "NOTE", "MISTAKE", "NO_QUOTE")
+    names = ("LONG", "SWING", "STOCKS", "START", "BEFORE", "AFTER", "NOTE", "MISTAKE", "NO_QUOTE", "FUND_NOTE")
     here = globals()
     kept = {name: here[name] for name in names}
     here.update({name: words(language)(value) for name, value in kept.items()})
@@ -582,14 +589,14 @@ def _create(destination, today, language):
         if not ledger:
             for entry in before.get(back, ()):
                 desk.before(*entry)
-            if day.weekday() == 4 and back < TRADING_DAYS:
-                growth = 1 + random.Random(f"{SEED}:fund:{back}").gauss(.0004, .0011)
-                desk.fund(back, LONG, round(growth, 6), None)
         else:
             entries = after.get(back, ())
             for entry in entries:
                 if entry[3] != "late":
                     desk.after(*entry)
+        if day.weekday() == 4 and WEEKLY_FUND_BEFORE < back < TRADING_DAYS:
+            growth = 1 + random.Random(f"{SEED}:fund:{back}").gauss(.0004, .0011)
+            desk.fund(back, LONG, round(growth, 6), _at(day, 16, 10), **({"source": MANUAL, "note": NOTE + FUND_NOTE} if ledger else {}))
         for closing in (day, market.saturday.get(day)):
             if closing is None or closing in market.no_row:
                 continue
@@ -608,8 +615,9 @@ def _create(destination, today, language):
     _quotes(destination, market)
     with _portfolio(destination):
         told = company_events.seed({1: market.day(1)}, words(language))
-        held = ledger_bridge.ledger_holdings(destination, market.day(1).isoformat(), exact=True)["groups"][LONG]["positions"]
-        my_rule_demo.seed_tour(market.day(12), [SWING], [position["ticker"] for position in held], language)
+        listings = [ticker for ticker in STOCKS if ticker not in my_rule_demo.TOUR_UNDER]
+        my_rule_demo.seed_tour(desk.book.ledger, {back: market.day(back) for back in range(RULE_DAY, 0, -1)},
+                               lambda ticker, day: _text(market.close(ticker, day)), LONG, [SWING], listings, language)
         _notifications(market, told)
         seed_briefs(destination, market.day(1))
     _settle(destination)

@@ -3,6 +3,8 @@
 * The brief page: the block of the evening in every form, one click that says why, another that takes it back, what is set aside until the
   next day; and nothing at all, to the pixel, when there is nothing to say. While it is being worked out its place is kept.
 * 今日: a line for each request, one for many. The bell: what the rule asks for is in sight below other news of the evening.
+* 按规则对账: from a sentence of 回看 to its cases, from a case to its row, from there to what the evenings said and to the rule; and another
+  rule beside his own, on his trades and on earlier quotes.
 * Every width in both themes and both languages, and a phone by touch.
 Set TRACKER_SCREENSHOT_DIR to keep screenshots.
 """
@@ -81,6 +83,8 @@ class MyRuleService(RuleService):
         self.absent, self.said, self.status = absent, [], 200
         self.moves, self.chosen, self.stopped, self.previews, self.purchase, self.purchases = moves, [], [], [], copy.deepcopy(EXAMPLES["GET /api/my-rule/purchase"]), 0
         self.why_answers, self.copies = copy.deepcopy(EXAMPLES["GET /api/my-rule/why"]), []
+        self.reflection, self.comparison, self.earlier = (copy.deepcopy(EXAMPLES[f"GET /api/my-rule/{name}"]) for name in ("reflection", "compare", "earlier"))
+        self.asked_back = []
 
     def install(self, page):
         super().install(page)
@@ -90,6 +94,9 @@ class MyRuleService(RuleService):
         page.route("**/api/my-rule/stop", self.stop)
         page.route(re.compile(r"/api/my-rule/why(\?.*)?$"), lambda route: route.fulfill(json=self.why_answers))
         page.route("**/api/my-rule/purchase?*", self.before)
+        page.route("**/api/my-rule/reflection?*", lambda route: self.look_back(route, self.reflection))
+        page.route("**/api/my-rule/compare?*", lambda route: self.look_back(route, self.comparison))
+        page.route("**/api/my-rule/earlier?*", lambda route: self.look_back(route, self.earlier))
 
     def standing(self, route):
         if route.request.method == "POST":
@@ -100,13 +107,18 @@ class MyRuleService(RuleService):
             return route.fulfill(status=self.status, json={"detail": "账本暂时读不到"})
         return route.fulfill(json=self.mine)
 
+    def look_back(self, route, answer):
+        address = urlparse(route.request.url)
+        self.asked_back.append((address.path.rsplit("/", 1)[1], {key: values[0] for key, values in parse_qs(address.query).items()}))
+        route.fulfill(json=answer) if answer else route.fulfill(status=500, json={"detail": "账本暂时读不到"})
+
     def answers(self, route):
         body = route.request.post_data_json
         self.said.append((body["subject"], body["code"]))
         items = [*self.mine["requests"], *self.mine["quiet"], *self.mine["news"]]
         # An answer in a row of 按规则对账 and one on the brief page are the same.
         for row in self.why_answers.values():
-            if row["subject"] == body["subject"]:
+            if row["subject"] == body["subject"] and row["options"]:       # a sale in time is not asked about
                 row["answers"] = [{"code": body["code"], "label": next(o["label"] for o in row["options"] if o["code"] == body["code"]), "on": TODAY}] if body["code"] else []
                 found = row
         item = next((item for item in items if item["id"] == body["subject"]), None)
@@ -632,7 +644,7 @@ def reasons_in_the_rows(visit):
     # The same subject on both pages; a move within the app, so nothing is loaded anew.
     workings = page.locator("[data-working]")
     row = workings.nth(next(place for place in range(workings.count()) if "3 月 12 日：怕卖完又涨" in workings.nth(place).inner_text()))
-    row.get_by_role("button", name="改").click()
+    row.get_by_role("button", name="改", exact=True).click()
     row.get_by_role("button", name="下不了手").click()
     expect(page.locator("[data-working]").filter(has_text="3 月 13 日：下不了手")).to_have_count(1)
     page.get_by_role("link", name="今日简报").first.click()
@@ -650,6 +662,140 @@ def reasons_in_the_rows(visit):
     page.get_by_label("规则", exact=True).select_option("template:sma")
     expect(said(page)).to_contain_text("和从头到尾都照这条规则做相比")
     expect(page.get_by_text("当时怎么想的？")).to_have_count(0)
+
+
+def on_this_page(service):
+    """The cases of the example with the rows of this page's answer, which is about somebody else."""
+    rows = {"SHA:609999|a1|2": "SHA:609999|a1|4", "SHA:609996|e1|1": "SHA:609999|a1|1", "SHA:609999|a1|1": "SHA:609999|a1|3", "SHA:609997|d1": "SHA:609999|a3"}
+    for case in service.reflection["cases"]:
+        case["rows"] = [rows.get(name, name) for name in case["rows"]]
+    service.why_answers = {rows.get(name, name): said for name, said in service.why_answers.items() if name not in rows.values()}
+
+
+def looking_back(visit):
+    """From a sentence of 回看 to the rows it is made of, from a row to what the evenings said and what he answered, and from there to the rule."""
+    page, service = in_the_evening(visit(MyRuleService()))
+    on_this_page(service)
+    page.goto(f"{visit.url}/trades?view=rule")
+    back = page.locator("[data-reflection]")
+    rows = back.locator("tbody tr")
+    expect(rows).to_have_count(2)
+    assert [re.sub(r"\s+", " ", text) for text in rows.all_inner_texts()] == [
+        "照做 2 次 和再拿 20 个交易日比 0 次 0 次 2 次 卖了还不到 20 个交易日",
+        "没照做 5 次 和照做比 多拿 1 次 +¥679.65 已结算 少拿 2 次 -¥999.83 纪律 2 次 -¥164.30 还拿着"], rows.all_inner_texts()
+    expect(back.locator("[data-say]")).to_contain_text("表中有 6 次按旧版规则核对")
+    expect(back.locator("[data-shadow]")).to_have_text("原来那条规则还在旁边跟着算：改了以后到现在，两条规则做的都一样。")
+    colours = back.locator("td button").evaluate_all("buttons => [...new Set(buttons.map((button) => getComputedStyle(button).color))]")
+    assert colours == [back.locator("[data-say]").evaluate("(line) => getComputedStyle(line).color")], "an amount here is no gain and no loss"
+    # From the sentence, a cell and a reason to the cases.
+    cases = back.locator("[data-cases]")
+    back.get_by_role("button", name="看是哪些").click()
+    expect(cases.get_by_role("listitem")).to_have_count(7)
+    back.get_by_role("button", name=re.compile("^少拿 2 次")).click()
+    expect(cases.get_by_role("heading")).to_have_text("没照做，比照做少拿的 2 次")
+    assert [re.sub(r"\s+", " ", text) for text in cases.get_by_role("listitem").all_inner_texts()] == [
+        "3 月 24 日 示例电子 · 研究账户 买入和规则不同 -¥650.01 你说：怕错过 ，到表格里看这一笔", "3 月 6 日 示例电子 · 研究账户 卖晚了 -¥349.82 你说：下不了手 ，到表格里看这一笔"]
+    back.get_by_role("button", name="怕卖完又涨 1 次").click()
+    expect(cases.get_by_role("listitem")).to_have_count(1)
+    visit.shot("mine-reflection-cases")
+    # From a case to its row, opened, with the keyboard; a case of each table.
+    working = lambda name: panel(page, name).locator("[data-working]")      # noqa: E731
+    cases.get_by_role("button").press("Enter")
+    held = working("规则要求卖、你还拿着的")
+    expect(held).to_have_count(1)
+    expect(page.locator("[data-opens]:focus")).to_have_attribute("data-opens", "SHA:609999|a1|4")
+    expect(held.locator("[data-told]")).to_have_text(
+        "3 月 6 日到 3 月 25 日，晚上提醒过你。最后一次说的是：“3 月 6 日收盘 9.4，收盘价小于 9.5，已经过了 12 个交易日。现在 9.1，卖出条件还成立。”")
+    expect(held.locator("[data-reasons]")).to_contain_text("3 月 12 日：怕卖完又涨")
+    visit.shot("mine-reflection-row")
+    for cell, place, table in (("多拿 1 次", 0, "和规则不一样的卖出"), ("少拿 2 次", 0, "和规则不一样的买入"), ("2 次", 0, "卖出：按时卖")):
+        button = back.get_by_role("row", name=re.compile("^照做" if table.startswith("卖出") else "^没照做")).get_by_role("button", name=re.compile(f"^{cell}"))
+        button.click()
+        wanted = cases.get_by_role("button").nth(place)
+        wanted.click()
+        expect(working(table)).to_have_count(1)
+        expect(page.locator("[data-opens]:focus")).to_be_in_viewport()
+    expect(working("卖出：按时卖").locator("[data-reasons]")).to_have_count(0)
+    # From the row to the rule.
+    held.get_by_role("button", name="改规则").click()
+    expect(page).to_have_url(re.compile(r"/backtest/write\?file=custom%3As_1a2b3c4d&for=mine$"))
+
+    # The question is that of the page; without a case there is no panel, and a failure is said.
+    page, service = in_the_evening(visit(MyRuleService()))
+    page.goto(f"{visit.url}/trades?view=rule&rule=mine&range=6m")
+    expect(page.locator("[data-reflection] tbody tr")).to_have_count(2)
+    assert service.asked_back == [("reflection", {"range": "6m"})], service.asked_back
+    page, service = in_the_evening(visit(MyRuleService()))
+    service.reflection.update(cases=[], say=[])
+    page.goto(f"{visit.url}/trades?view=rule&rule=mine")
+    expect(panel(page, "和规则不一样的卖出")).to_be_visible()
+    expect(page.locator("[data-reflection]")).to_have_count(0)
+
+
+def another_rule(visit):
+    """和我的规则比: old and new side by side, and both ways to earlier quotes."""
+    page, service = in_the_evening(visit(MyRuleService()))
+    service.comparison["new"]["id"] = "template:sma"
+    page.goto(f"{visit.url}/trades?view=rule&rule=mine")
+    expect(page.locator("[data-reflection]")).to_be_visible()
+    expect(page.locator("[data-versus]")).to_have_count(0)
+    page.get_by_label("规则", exact=True).select_option("template:sma")
+    beside = page.locator("[data-versus]")
+    expect(page.locator("[data-reflection]")).to_have_count(0)
+    assert [re.sub(r"\s+", " ", text) for text in beside.locator("tbody tr").all_inner_texts()][1:] == [
+        "完全照做，比你实际 +¥297.30 +¥411.25", "规则要求卖 5 次 5 次", "规则不会买的 3 笔 3 笔"]
+    expect(beside.locator("[data-texts]")).to_contain_text("收盘价小于 9.5 时卖出；亏 8% 止损。")
+    expect(beside.locator("[data-versus-says]")).to_contain_text("这些买卖你改规则的时候已经知道了，在它们上面好看不算数。")
+    visit.shot("versus")
+    beside.get_by_role("button", name="放到更早的行情里比").click()
+    expect(page).to_have_url(re.compile(r"/backtest/search\?mode=methods&"))
+    question = {key: values[0] for key, values in parse_qs(urlparse(page.url).query).items()}
+    assert question == {"mode": "methods", "tickers": ",".join(EXAMPLES["GET /api/my-rule/compare"]["earlier"]["tickers"]), "with": "custom:s_1a2b3c4d,template:sma",
+                        "period": "custom", "start": "2023-02-26", "end": "2026-02-26"}, question
+
+    page, service = in_the_evening(visit(MyRuleService()))
+    service.comparison["new"].update(not_bought=None, sentence="亏 8% 止损。")
+    service.comparison["left"] = [{"ticker": "SHA:609990", "name": "示例地产", "reason": "2026-03-10 没有日线，那天的买卖没法核对"}]
+    service.comparison["earlier"].update(kind="months", start=None, end=None)
+    page.goto(f"{visit.url}/trades?view=rule&rule=template:sma")
+    beside = page.locator("[data-versus]")
+    expect(beside).to_contain_text("没有算进来：示例地产。2026-03-10 没有日线，那天的买卖没法核对。")
+    assert ("earlier", {"rule": "template:sma"}) not in service.asked_back, "only when he asks for it"
+    beside.get_by_role("button", name="放到更早的行情里比").click()
+    table = beside.locator("[data-earlier]")
+    assert [re.sub(r"\s+", " ", text) for text in table.locator("tr").all_inner_texts()] == ["假定每个月第一天买入，216 次 现在的 换成这条 一直拿着", "120 个交易日以后，平均 +2.46% +3.71% +7.52%"]
+    expect(table).to_contain_text("换成这条，35 次更好，108 次更差，73 次一样。这不是你的买卖。")
+    visit.shot("versus-months")
+    page, service = in_the_evening(visit(MyRuleService(state=no_rule)))
+    page.goto(f"{visit.url}/trades?view=rule&rule=template:sma")
+    expect(strip(page)).to_be_visible()
+    expect(page.locator("[data-versus]")).to_have_count(0)
+
+
+def from_the_editor(visit):
+    """A changed rule, saved in the editor, stands beside the one in force before he takes it; there he can take it as well."""
+    page, service = in_the_evening(visit(MyRuleService()))
+    asks = {"version": 2, "entry": {"rule": "always"}, "exits": [], "stop_pct": 8}
+    made = page.request.post(f"{visit.url}/api/backtest/strategies/files", data={"kind": "rule", "name": "试一条", "rule": asks})
+    assert made.ok, made.text()
+    file = made.json()["id"]
+    service.copies = [{**RULES["rules"][0], "id": file, "name": "试一条", "sentence": "亏 9% 止损。"}]
+    service.comparison["new"].update(id=file, sentence="亏 9% 止损。")
+    page.goto(f"{visit.url}/backtest/write?file={file}&for=mine")
+    level = page.locator("main").get_by_role("textbox", name=re.compile("止损")).or_(page.locator("main").get_by_role("spinbutton", name=re.compile("止损"))).first
+    level.fill("9")
+    page.keyboard.press("ControlOrMeta+s")
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading", name="从下个交易日起换成这条？")).to_be_visible()
+    visit.shot("mine-edit-asks")
+    dialog.get_by_role("button", name="先看两条规则在你的买卖上差多少").click()
+    expect(page).to_have_url(re.compile(r"/trades\?view=rule&rule=custom%3A"))
+    expect(page.get_by_text("你的规则没有变，还是：收盘价大于 10.1 时买入")).to_be_visible()
+    expect(page.locator("[data-versus] [data-texts]")).to_contain_text("亏 9% 止损。")
+    strip(page).get_by_role("button", name="换成这条").click()
+    page.get_by_role("dialog").get_by_role("button", name="下个交易日起换").click()
+    expect(page.locator("[data-reflection]")).to_be_visible()
+    assert [body["rule"] for body in service.chosen] == [file]
 
 
 def before_a_purchase(visit):
@@ -762,16 +908,25 @@ def every_width_of_the_rule(visit):
                 left, stopping, other, first = words[language]
                 what = f"{width} {theme} {language}"
                 for name, address, button, state in (("out", "mine", left, None), ("stop", "mine", stopping, None), ("change", "template:sma", other, None), ("first", "template:sma", first, no_rule)):
-                    page, _ = in_the_evening(visit(MyRuleService(state=state), width=width, height=height, theme=theme, language=language))
+                    page, service = in_the_evening(visit(MyRuleService(state=state), width=width, height=height, theme=theme, language=language))
+                    service.comparison["earlier"]["kind"] = "months"
                     page.goto(f"{visit.url}/trades?view=rule&rule={address}")
                     expect(strip(page)).to_be_visible()
                     not_sideways(page, what)
                     if name == "out":
+                        expect(page.locator("[data-reflection] [data-say]")).to_be_visible()
                         page.evaluate("document.querySelectorAll('main button[aria-expanded=false]:not([aria-haspopup])').forEach((button) => button.click())")
                         expect(page.locator("[data-working] [data-reasons]").first).to_be_visible()
+                        expect(page.locator("[data-cases]")).to_be_visible()
                         not_sideways(page, f"{what}, open")
                         if width in (1440, 375):
                             visit.shot(f"mine-rule-{width}-{theme}-{language}", full=True)
+                    if name == "change":
+                        page.locator("[data-versus] button[aria-expanded=false]").click()
+                        expect(page.locator("[data-earlier] table")).to_be_visible()
+                        not_sideways(page, f"{what}, both rules")
+                        if width in (1440, 375):
+                            visit.shot(f"mine-versus-{width}-{theme}-{language}", full=True)
                     if address == "mine":
                         managed(page)
                     strip(page).get_by_role("button", name=button, exact=True).click()
@@ -790,7 +945,7 @@ def every_width_of_the_rule(visit):
 
 
 BRIEFS = {}
-STEPS = [the_brief, nothing, the_place, many, today, the_bell, read_only, the_first_rule, the_change, left_out_and_stopped, the_editor, reasons_in_the_rows, before_a_purchase, the_tray, every_width, every_width_of_the_rule]
+STEPS = [the_brief, nothing, the_place, many, today, the_bell, read_only, the_first_rule, the_change, left_out_and_stopped, the_editor, reasons_in_the_rows, looking_back, another_rule, from_the_editor, before_a_purchase, the_tray, every_width, every_width_of_the_rule]
 
 
 def main(names):

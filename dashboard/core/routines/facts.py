@@ -62,6 +62,13 @@ def due_evening(clock: SessionClock) -> datetime:
     return due_at(EVENING, clock.local_date())
 
 
+def next_routine(clock: SessionClock) -> Optional[datetime]:
+    """When the program looks at the sources next by its timetable; None while it does not look at all."""
+    now, today = clock.now(), clock.local_date()
+    return None if _off() is not None else min(due_at(kind, day) for kind in AT for day in (today, today + timedelta(days=1))
+                                               if due_at(kind, day) > now)
+
+
 def _off() -> Optional[scheduler.Outcome]:
     if os.environ.get('TRACKER_DEMO_MODE') == '1':
         return scheduler.skipped(msg('演示模式'), 'demo')

@@ -4,13 +4,13 @@ import { fmtQty } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import type { RuleCheckPayload, SaleRow } from '@/services/ruleCheck'
 import { RowReasons, useQuietRows } from '@/components/myRule/RowReasons'
-import { Compared, Marks, OpenButton, Steps, StockCell, Working, rowDetail, useOpenRows } from './Working'
+import { Compared, Marks, OpenButton, Steps, StockCell, Working, rowDetail, useOpenRows, type Wanted } from './Working'
 
 const ROOM = 1080
 
 /** What the rule asked to sell and he still holds. It says so and wishes nothing: the page never tells anybody to sell. */
-export function StillHeld({ data, onAll }: { data: RuleCheckPayload; onAll: () => void }) {
-  const { isOpen, toggle } = useOpenRows()
+export function StillHeld({ data, wanted = null, onAll }: { data: RuleCheckPayload; wanted?: Wanted | null; onAll: () => void }) {
+  const { isOpen, toggle } = useOpenRows(wanted)
   const rests = useQuietRows(data)
   const rows = heldRows(data)
   const sold = soldSince(data)
@@ -27,7 +27,7 @@ export function StillHeld({ data, onAll }: { data: RuleCheckPayload; onAll: () =
     {
       key: 'name', header: t('股票'), render: (row) => (
         <div className="flex flex-col items-start gap-0.5 py-1.5">
-          <OpenButton open={isOpen(row.id)} onClick={() => toggle(row.id)} about={t('{quantity} 股', { quantity: fmtQty(row.shares.actual) })}><StockCell row={row} account={account} under={purchaseText(row)} /></OpenButton>
+          <OpenButton id={row.id} open={isOpen(row.id)} onClick={() => toggle(row.id)} about={t('{quantity} 股', { quantity: fmtQty(row.shares.actual) })}><StockCell row={row} account={account} under={purchaseText(row)} /></OpenButton>
           <Marks row={row} old={old} quiet={rests(row.id)} />
         </div>
       ),
@@ -53,7 +53,7 @@ export function StillHeld({ data, onAll }: { data: RuleCheckPayload; onAll: () =
             card={(row) => (
               <div className={cx('flex flex-col gap-1', numeric)}>
                 <div className="flex min-w-0 items-start justify-between gap-3 text-body">
-                  <OpenButton open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowDetail(row)} className="font-medium"><StockCell row={row} account={account} /></OpenButton>
+                  <OpenButton id={row.id} open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowDetail(row)} className="font-medium"><StockCell row={row} account={account} /></OpenButton>
                   <span className="shrink-0"><Compared row={row} strong /></span>
                 </div>
                 <p className="text-table text-fg-2">{purchaseText(row)}</p>

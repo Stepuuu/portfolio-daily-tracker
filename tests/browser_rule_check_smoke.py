@@ -38,7 +38,7 @@ SIDEWAYS = """(() => [document.documentElement, document.getElementById('main')]
   .reduce((most, more) => Math.max(most, more), 0))()"""
 HIDDEN = "[...document.querySelectorAll('#main table')].map((table) => table.offsetWidth - table.closest('div').clientWidth).filter((more) => more > 0)"
 OWN = "custom:s_1a2b3c4d"
-SAID = "规则存下以后，你有 1 次没按它做；存下之前还有 5 次和它不一样。到现在，你比完全照做少拿了 ¥976.04。"
+SAID = "规则存下以后，你有 1 次没按它做；存下之前还有 5 次和它不一样。偏离规则的买卖合计 -¥549.76。按时卖（2）差额 -¥426.28。全部差额 -¥976.04。"
 
 
 def port():

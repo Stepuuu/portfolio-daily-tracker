@@ -35,10 +35,10 @@ ENGLISH = {
     '这只股票这次没有算成，其他股票不受影响': 'This stock could not be worked out this time; the others are not affected',
     '一次最多核对 {most} 只股票，先看最近买卖过的': 'At most {most} stocks are checked at once, those traded last first',
     # why shares of the beginning are not judged
-    '账本开始时就有的，不知道哪天、多少钱买的；这条规则的{what}要从买入那天算起':
-        'Held when the ledger began, so the day and the price of the purchase are not known; these parts of the rule count from it: {what}',
-    '账本开始时就有的，不知道哪天买的；{day} 收盘（账本开始那天）卖出条件已经成立，说不出规则是哪天要求卖的':
-        'Held when the ledger began, so the day of the purchase is not known; at the close of {day}, the day the ledger began, a sell '
+    '记录开始时就有的，不知道哪天、多少钱买的；这条规则的{what}要从买入那天算起':
+        'Held when your records began, so the day and the price of the purchase are not known; these parts of the rule count from it: {what}',
+    '记录开始时就有的，不知道哪天买的；{day} 收盘（记录开始那天）卖出条件已经成立，说不出规则是哪天要求卖的':
+        'Held when your records began, so the day of the purchase is not known; at the close of {day}, the day they began, a sell '
         'condition was already true, so it cannot be said on which day the rule asked for the sale',
     '止损': 'Stop-loss',
     '止盈': 'Target',

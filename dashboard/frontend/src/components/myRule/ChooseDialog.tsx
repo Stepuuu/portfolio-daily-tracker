@@ -19,6 +19,7 @@ import {
   MY_RULE_STATE_KEY, chooseRule, previewKey, previewRule, stopRule, type LeftOut, type MyRuleState, type PreviewHolding, type RulePreview,
 } from '@/services/myRule'
 import { TRADES_KEY } from '@/services/trades'
+import { LINK } from './Reasons'
 
 const NOTHING: LeftOut = { accounts: [], tickers: [] }
 
@@ -38,12 +39,14 @@ export interface ChooseDialogProps {
   leftOut: LeftOut | undefined
   /** Another heading for a change. */
   title?: string
+  /** Shows both rules on his own trades first. */
+  onCompare?: () => void
   /** The rule is his now. */
   onChosen?: () => void
   onClose: () => void
 }
 
-export function ChooseDialog({ rule, leftOut = NOTHING, title: asked, onChosen, onClose }: ChooseDialogProps) {
+export function ChooseDialog({ rule, leftOut = NOTHING, title: asked, onCompare, onChosen, onClose }: ChooseDialogProps) {
   const { readOnlyReason } = useAppMode()
   const client = useQueryClient()
   const accept = useNewState()
@@ -100,6 +103,7 @@ export function ChooseDialog({ rule, leftOut = NOTHING, title: asked, onChosen, 
         {error ? <InlineAlert tone="warn" action={<Button size="sm" onClick={() => void query.refetch()}>{t('重试')}</Button>}>{getApiErrorMessage(error)}</InlineAlert>
           : !data ? <div role="status" aria-label={t('正在加载')}><Skeleton lines={6} h={16} /></div>
           : <Meaning data={data} out={out} onOut={change} onlyOut={onlyOut} coming={coming} today={today} />}
+        {onCompare && data && !data.first && !data.same && <Button size="sm" variant="ghost" className={cx('-ml-2 self-start', LINK)} onClick={onCompare}>{t('先看两条规则在你的买卖上差多少')}</Button>}
         {unchanged && !onlyOut && <p className="text-table text-fg-2">{t('和现在的规则一样，不用换。')}</p>}
         {problem && <InlineAlert tone="warn" title={moved ? t('刚才有了变化') : t('没有定下来')}>{sentences(problem, moved && t('上面已经是新的，可以再确认一次。'))}</InlineAlert>}
       </div>
@@ -124,6 +128,9 @@ function Meaning({ data, out, onOut, onlyOut, coming, today }: MeaningProps) {
     <>
       <div className="flex flex-col gap-1.5">
         {lines}
+        {!onlyOut && old && rule.kind === 'own' && old.name === rule.name && old.sentence !== rule.sentence && (
+          <p className="text-table text-warn">{t('条件已变，名称仍是“{name}”。如需改名，请先在编辑器里双击名称。', { name: rule.name })}</p>
+        )}
         <p className="text-fg-2">{sentences(startsText(starts, today), !onlyOut && !warnings.some(({ code }) => code === 'before' || code === 'restart') && (first ? t('以前的买卖不算。') : t('以前的不会重算。')))}</p>
         {rule.kind === 'ready' && <p className="text-table text-fg-3">{t('数字是常见的写法，不是推荐。')}</p>}
       </div>

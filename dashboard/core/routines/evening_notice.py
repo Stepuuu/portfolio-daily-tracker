@@ -9,6 +9,7 @@ came late) and the look at the company announcements (21:40, every calendar day)
   first and gives the title; what the replaced one said follows in one short line.
 * He has read the earlier one: only what is new, and the sales the rule still asks for in one short line.
 * The rule speaks after the news, late, and only repeats what he was told on an earlier evening: the unread news keeps its place, title and all.
+* In the first look of a month the rule may have the month before to count: one more line, which stays until he has read it.
 * A run that has nothing to say does not come here, and changes nothing.
 
 ``joined`` makes the text, from the three parts alone. The brief is the last of them: it is said only while there is nothing else to say. A
@@ -28,6 +29,7 @@ from core import desk_store, notify
 from core.texts import msg, packed, unpacked
 
 BRIEF, RULE, NEWS = 'brief', 'rule', 'news'
+MONTH = 'month'                                                              # said by the rule's run, and kept apart from what it asks for
 KIND = {BRIEF: 'routine.postmarket', RULE: 'my_rule', NEWS: 'facts'}         # of the notification, by the run that speaks
 MOST = 2                                                                     # names in one line; of more, the first ones and the number
 
@@ -52,24 +54,33 @@ class Part:
     level: str = 'info'                      # of what was said of them
     href: str = '/review'
     read: bool = False                       # he has opened the entry in which it stands
-    said: Optional[Words] = None             # the news, in its own words
+    said: Optional[Words] = None             # the news, and the month, in their own words
 
 
-def joined(speaks: str, brief: Optional[Part] = None, rule: Optional[Part] = None, news: Optional[Part] = None) -> Optional[Words]:
+def joined(speaks: str, brief: Optional[Part] = None, rule: Optional[Part] = None, news: Optional[Part] = None,
+           month: Optional[Part] = None) -> Optional[Words]:
     """The notification of the run that ``speaks``, with the other parts of the evening; None when it adds nothing to what waits for him."""
     own = {BRIEF: brief, RULE: rule, NEWS: news}[speaks].now
     rule, news = (None if part is None or not part.names else part for part in (rule, news))
+    month = None if month is None or month.read else month.said
     if speaks == BRIEF:
-        return None if any(part is not None and not part.read for part in (rule, news)) else own
+        return None if month is not None or any(part is not None and not part.read for part in (rule, news)) else own
+    if own is None:                                                          # the rule asks for nothing, and there is only the month to tell of
+        return month if news is None or news.read else month._replace(lines=(*month.lines, _names_the_news(news)))
+    counted = () if month is None else (msg('{title}：{what}', title=month.title, what=month.body),)
     beside = []
     if speaks == NEWS and rule is not None:                                  # a sale that is asked for stands until it is done
         beside.append((rule, msg('{title}。', title=asks_to_sell(rule.names))))
     if speaks == RULE and news is not None and not news.read:                # news is news once
-        beside.append((news, msg('财报日与公司大事：{names}。', names=some(news.names))))
+        beside.append((news, _names_the_news(news)))
     level = max([own.level, *(part.level for part, _ in beside if not part.read)], key=notify.LEVELS.index)
     if speaks == RULE and own.level == 'info' and beside and news.said is not None:                # its first line only lists what he knows
-        return Words(level, news.said.title, (*news.said.lines, msg('{title}。', title=own.title), *own.lines[1:]), news.href)
-    return Words(level, own.title, (*own.lines, *(line for _, line in beside)), news.href if speaks == RULE and beside else own.href)
+        return Words(level, news.said.title, (*news.said.lines, msg('{title}。', title=own.title), *own.lines[1:], *counted), news.href)
+    return Words(level, own.title, (*own.lines, *(line for _, line in beside), *counted), news.href if speaks == RULE and beside else own.href)
+
+
+def _names_the_news(news: Part) -> str:
+    return msg('财报日与公司大事：{names}。', names=some(news.names))
 
 
 def asks_to_sell(names: Sequence[str]) -> str:
@@ -89,33 +100,37 @@ def key(speaks: str, day: str, late: bool = False) -> str:
     return {BRIEF: f'brief:postmarket:{day}', RULE: f'my_rule:{day}:late' if late else f'my_rule:{day}', NEWS: f'facts:{day}'}[speaks]
 
 
-def publish(speaks: str, day: str, words: Words, names: Sequence[str] = (), *, late: bool = False, still: Optional[Collection[str]] = None,
-            older: Optional[str] = None, data: Optional[Mapping[str, Any]] = None) -> Optional[int]:
+def publish(speaks: str, day: str, words: Optional[Words], names: Sequence[str] = (), *, late: bool = False, still: Optional[Collection[str]] = None,
+            older: Optional[str] = None, data: Optional[Mapping[str, Any]] = None, month: Optional[Words] = None) -> Optional[int]:
     """The notification of a run of ``day`` (YYYY-MM-DD), in the place of the unread ones of that day; its number, or None when there is
     nothing to add or the run has spoken already.
 
     ``names``: the stocks the words are about. ``still``: those the rule asks for at this moment, None when nobody has looked. ``older``: an
-    earlier evening, whose words of the rule nobody needs any more once this entry is there (``retire``)."""
+    earlier evening, whose words of the rule nobody needs any more once this entry is there (``retire``). ``month``: of the rule, the month
+    before in one line; ``words`` None when it has nothing else to say."""
     with desk_store.transaction():
         earlier = _entries(day)
         parts = _parts(earlier, still)
         parts[speaks] = replace(parts.get(speaks) or Part(), now=words, said=words if speaks == NEWS else None)
+        if month is not None:
+            parts[MONTH] = Part(said=month)
         said = joined(speaks, **parts)
         if said is None:
             return None
         waiting = [item['seq'] for item in earlier if item['read_at'] is None]
         alone, beside = _of_the_rule(older)
         gone = [*alone, *waiting]
-        kept = {speaks: _kept(names, words.level, words.href, parts[speaks].said),
+        kept = {**({} if words is None else {speaks: _kept(names, words.level, words.href, parts[speaks].said)}),
                 **{kind: _kept(part.names, part.level if not part.read else 'info', part.href, part.said)
-                   for kind, part in parts.items() if kind != speaks and kind != BRIEF and part.names and not (kind == NEWS and part.read)}}
+                   for kind, part in parts.items() if kind not in (speaks, BRIEF) and (part.names or kind == MONTH) and not (kind != RULE and part.read)}}
+        alone_ = words if month is None else joined(speaks, **{speaks: Part(now=words)}, month=Part(said=month))
         seq = notify.publish(KIND[speaks], said.level, said.title, said.body,
                              data={**(data or {}), 'trading_date': day, 'href': said.href, **({'replaces': gone} if gone else {})},
-                             dedupe_key=key(speaks, day, late), kept=kept, new=None if said == words else (words.level, words.title, words.body))
+                             dedupe_key=key(speaks, day, late), kept=kept, new=None if said == alone_ else (alone_.level, alone_.title, alone_.body))
         if seq is not None:
             for number in gone:
                 notify.mark_read(number)
-            _leave_the_news(beside)
+            _leave_the_rest(beside)
         return seq
 
 
@@ -145,17 +160,24 @@ def _parts(earlier: Sequence[Mapping[str, Any]], still: Optional[Collection[str]
 
 
 def _of_the_rule(day: Optional[str]) -> Tuple[List[int], List[dict]]:
-    """The unread entries of ``day`` that speak of the rule: the numbers of those that speak of nothing else, and those with company news."""
+    """The unread entries of ``day`` that speak of what the rule asks for: the numbers of those that speak of nothing else, and those with company
+    news or the count of a month."""
     found = [item for item in _entries(day) if item['read_at'] is None and RULE in item['kept']] if day else []
-    return [item['seq'] for item in found if NEWS not in item['kept']], [item for item in found if NEWS in item['kept']]
+    return [item['seq'] for item in found if not _rest(item)], [item for item in found if _rest(item)]
 
 
-def _leave_the_news(items: Sequence[Mapping[str, Any]]) -> None:
-    """Of these entries only the company news stays, unread and in its own words: he would hear of it from nobody else."""
+def _rest(item: Mapping[str, Any]) -> Dict[str, Any]:
+    return {kind: item['kept'][kind] for kind in (NEWS, MONTH) if kind in item['kept']}
+
+
+def _leave_the_rest(items: Sequence[Mapping[str, Any]]) -> None:
+    """Of these entries only the company news and the month stay, unread and in their own words: he would hear of them from nobody else."""
     for item in items:
-        news = _words(item['kept'][NEWS])
-        if news is not None:
-            notify.reword(item['seq'], news.level, news.title, news.body, kept={NEWS: item['kept'][NEWS]})
+        rest = _rest(item)
+        news, month = (_words(rest[kind]) if kind in rest else None for kind in (NEWS, MONTH))
+        left = month if news is None else joined(NEWS, news=Part(now=news), month=None if month is None else Part(said=month))
+        if left is not None:
+            notify.reword(item['seq'], left.level, left.title, left.body, kept=rest)
 
 
 def retire(day: Optional[str]) -> None:
@@ -163,4 +185,4 @@ def retire(day: Optional[str]) -> None:
     alone, beside = _of_the_rule(day)
     for number in alone:
         notify.mark_read(number)
-    _leave_the_news(beside)
+    _leave_the_rest(beside)

@@ -12,7 +12,7 @@ from core.facts import tell
 from core.market.calendar import SHANGHAI
 from core.my_rule import evening
 from core.routines import briefs, evening_notice
-from core.routines.evening_notice import BRIEF, NEWS, RULE, Part, Words, joined, publish
+from core.routines.evening_notice import BRIEF, MONTH, NEWS, RULE, Part, Words, joined, publish
 from core.texts import english
 from tests.facts.test_brief import ELECTRONICS, HOLDING, SOFTWARE, held, look, notice
 from tests.facts.test_brief import at as moment_of
@@ -82,6 +82,20 @@ def test_nothing_is_said_of_a_part_that_names_nobody():
     assert told == OWN[NEWS] and told.level == 'info'
 
 
+COUNTS = Words('info', 'Looking back on March', ('2 by the rule, 5 not.',), '/trades?view=rule&rule=mine')
+IN_A_LINE = 'Looking back on March：2 by the rule, 5 not.'
+
+
+def test_the_month_is_one_more_line_until_he_has_read_it():
+    month, news = Part(said=COUNTS), part(NEWS, 'unread', RULE)
+    assert joined(RULE, rule=Part(), month=month) == COUNTS
+    assert joined(RULE, rule=Part(), news=news, month=month) == COUNTS._replace(lines=(*COUNTS.lines, LINE[NEWS]))
+    assert joined(RULE, rule=Part(now=OWN[RULE]), month=month) == OWN[RULE]._replace(lines=(*OWN[RULE].lines, IN_A_LINE))
+    assert joined(NEWS, news=Part(now=OWN[NEWS]), month=month) == OWN[NEWS]._replace(lines=(*OWN[NEWS].lines, IN_A_LINE))
+    assert joined(NEWS, news=Part(now=OWN[NEWS]), month=replace(month, read=True)) == OWN[NEWS] and joined(BRIEF, brief=Part(now=OWN[BRIEF]), month=month) is None
+    assert english(joined(NEWS, news=Part(now=OWN[NEWS]), month=month).lines[-1]) == 'Looking back on March: 2 by the rule, 5 not.'
+
+
 # -- the inbox -------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -134,6 +148,22 @@ def test_the_replaced_one_is_named_and_what_is_kept_is_for_the_program_alone(inb
     [found] = notify.find([evening_notice.key(RULE, DAY)])
     assert found['kept'] == {RULE: {'names': ['Alpha', 'Beta'], 'level': 'warning', 'href': '/review'}}
     assert notify.flush(5) and '_kept' not in str(inbox)
+
+
+def test_the_month_stays_with_what_comes_later_and_after_what_the_rule_asked_for_is_over(inbox):
+    publish(RULE, DAY, OWN[RULE], NAMES[RULE], month=COUNTS)
+    speak(NEWS)
+    [entry] = [item for item in notes() if item['read_at'] is None]
+    assert entry['title'] == OWN[NEWS].title and entry['body'].split('\n') == [*OWN[NEWS].lines, LINE[RULE], IN_A_LINE]
+    evening_notice.retire(DAY)
+    [entry] = [item for item in notes() if item['read_at'] is None]
+    assert entry['body'].split('\n') == [*OWN[NEWS].lines, IN_A_LINE], 'the rule has said it anew elsewhere'
+    publish(RULE, '2026-03-09', None, month=COUNTS)
+    evening_notice.retire('2026-03-09')
+    assert [item['title'] for item in notes() if item['read_at'] is None] == [OWN[NEWS].title, COUNTS.title], 'nothing in it is over'
+    assert notify.flush(5) and [(item['title'], item['body'].count(IN_A_LINE)) for item in inbox] == [(OWN[RULE].title, 1), (OWN[NEWS].title, 0), (COUNTS.title, 0)], \
+        'a channel gets each of it once'
+    assert MONTH in notify.find([evening_notice.key(RULE, '2026-03-09')])[0]['kept']
 
 
 def test_both_happen_or_none(inbox, monkeypatch):

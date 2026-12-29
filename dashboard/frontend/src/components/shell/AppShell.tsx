@@ -166,7 +166,9 @@ export function AppShell() {
             tabIndex={-1}
             aria-label={pageTitle ?? current?.page.label}
             style={mainStyle}
-            className="min-w-0 flex-1 overflow-auto outline-none"
+            // relative: the texts for screen readers inside it scroll with it. Placed against the shell they made that scroll too, and a jump to a row
+            // moved the bar at the top out of sight.
+            className="relative min-w-0 flex-1 overflow-auto outline-none"
           >
             <SectionTabs />
             <div className="p-4 md:p-6">

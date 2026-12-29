@@ -1,7 +1,8 @@
 """Agent tools for 我的规则: what the standing rule asks for now, and a rule drafted from a sentence of the user's.
 
 ``read_my_rule()``                   the rule in force, the sales it asks for, what was done otherwise lately, as the page shows it
-                                     (``core.my_rule.service.state``); reads only and fetches no prices
+                                     (``core.my_rule.service.state``), and the counts and sentences of 回看 (``core.my_rule.review.reflection``);
+                                     reads only and fetches no prices
 ``propose_my_rule(rule, name)``      a rule of the strategy editor as a proposal of kind ``my_rule``; it counts only once the user has confirmed it
 
 The names of the rule, of stocks and accounts, and every sentence that may quote one of them, reach the model as untrusted_text; ids are left
@@ -38,6 +39,8 @@ UNITS = {'in_use': '规则用过的日子，第一个和最后一个交易日；
          'price_now': 'close 是最近一个收盘价，pct 是它比 level 的 line 高（负数是低）百分之几',
          'bought_since': '规则要求卖以后又买的，不在 shares 里，从买入价另算',
          'bought_by_rule': 'false：这批买入规则本来就没有要求',
+         'looking_back': '定下规则以来：followed 照做了的（卖了以后和再拿 20 个交易日比），departed 没照做的（和照做比）；more 多拿，less 少拿，better 卖了以后更低，worse 卖了以后更高，'
+                         'even 一样，open 还没定；cny 是人民币差额。结论只有 said 里的话，次数太少时不要自己下结论',
          'price': '价格，按这只股票自己的币种', 'shares': '股，不含已经卖掉的；sold_part 为 true 是要求卖的已经卖了一部分'}
 
 
@@ -71,12 +74,28 @@ def _departure(item: Mapping) -> Dict[str, Any]:
             'sell_condition_true_now': item['asks_sale'], 'answers': _answers(item)}
 
 
+def _looking_back(clock: Any) -> Optional[Dict[str, Any]]:
+    """回看 as the page has it, without its single cases; None before the first rule and while there is no case."""
+    from core.my_rule import review
+    try:
+        found = review.reflection(clock)
+    except LookupError:                      # no rule yet
+        return None
+    if not found['cases']:
+        return None
+    return {**{key: found[key] for key in ('since', 'to', 'followed', 'departed')}, 'said': [line['text'] for line in found['say']],
+            'reasons': [{'said': reason['label'], 'count': reason['count']} for reason in found['reasons']],
+            'rule_before_the_change': ''.join(found['shadow']['text']) if found['shadow'] else None}
+
+
 def _read() -> Dict[str, Any]:
     from core.market.runtime import get_market_runtime          # the calculation is loaded with the first question
     from core.my_rule import service
     from core.trade_review import ReviewUnavailable
+    clock = get_market_runtime().clock
     try:
-        state = service.state(get_market_runtime().clock)
+        state = service.state(clock)
+        looking_back = _looking_back(clock)
     except ReviewUnavailable as exc:
         return error(SOURCE, exc.reason)
     rule, behind = state['rule'], (state['update'] or {'tickers': []})['tickers']
@@ -89,7 +108,7 @@ def _read() -> Dict[str, Any]:
         'happened': [{'text': item['text']} for item in state['notes']],
         'cannot_be_watched': [{key: item[key] for key in ('ticker', 'name', 'account', 'reason', 'last_day')} for item in state['unwatched']]})
     payload = {'source': SOURCE, 'fetched_at': now_iso(), 'data_date': max((close['to'] for close in state['closes'] if close['to']), default=None),
-               **told, 'requests_available': len(told['requests']), 'holdings': state['holdings'], 'closes': state['closes'], 'checked_at': state['checked_at'],
+               **told, 'looking_back': looking_back, 'requests_available': len(told['requests']), 'holdings': state['holdings'], 'closes': state['closes'], 'checked_at': state['checked_at'],
                'prices_behind': behind, 'units': UNITS, 'notes': [PROGRAM, *([] if rule else [NO_RULE]), *([BEHIND] if behind else [])],
                'untrusted_note': UNTRUSTED_NOTE}
     for rows in ('earlier_rules', 'happened', 'cannot_be_watched', 'resting', 'departures', 'requests'):        # the requests go last
@@ -163,7 +182,7 @@ def my_rule_tools(runtime):
 
     return [
         Tool(name='read_my_rule',
-             description=('读取“我的规则”：用户自己定的那条买卖规则、它现在要求卖而用户还拿着的股票、最近没按规则做的买卖，以及用户当时说的原因。'
+             description=('读取“我的规则”：用户自己定的那条买卖规则、它现在要求卖而用户还拿着的股票、最近没按规则做的买卖，用户当时说的原因，以及回看里照做和没照做各几次、结果怎样。'
                           '由程序按最近的收盘价算好，和页面相同；只读，不会下载行情，也不是买卖建议。历史上的差额用 check_trades_by_rule 查。'),
              parameters=[], function=read_my_rule),
         Tool(name='propose_my_rule',

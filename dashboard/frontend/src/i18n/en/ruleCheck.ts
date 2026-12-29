@@ -1,5 +1,8 @@
 // 按规则对账, the half of 交易复盘 that compares with a rule: the sentences and rows of features/trades/rule.ts, the panels and the notes.
 export default {
+  '偏离规则的买卖合计 {amount}。': 'Deviations total {amount}.',
+  '{part}（{count}）差额 {amount}。': '{part} ({count}) contributed {amount}.',
+  '全部差额 {amount}。': 'Overall difference: {amount}.',
   // The sentence and what stands under it.
   '你有 {n} 次没按规则做。': 'You did not follow the rule {n} {n:time|times}.',
   '从 {since}定下规则起': 'Since you set this rule on {since}',
@@ -79,7 +82,7 @@ export default {
   '全部 {stocks} 只': 'All {stocks} {stocks:stock|stocks}',
   '{at} 又买回': 'bought again {at}',
   '{day} 买入': 'bought {day}',
-  '账本开始时就有': 'held when the ledger began',
+  '记录开始时就有': 'held when your records began',
   '中间拆过股或送过股': 'split or bonus shares in between',
   '卖了又买回': 'Sold and bought again',
   '卖早了': 'Sold early',
@@ -138,7 +141,7 @@ export default {
   '规则开始时就拿着 {quantity} 股，按 {day} 收盘 {price} 接手': '{quantity} {quantity:share|shares} held when the rule began, taken over at the close of {day}, {price}',
   '持有天数从规则开始那天算起。': 'The holding time counts from the day the rule began.',
   '这个价位从接手价算起。': 'This level counts from the close at which the rule took over.',
-  '账本开始时就有的 {quantity} 股，不知道哪天、多少钱买的': '{quantity} {quantity:share|shares} held when the ledger begins; the day and the price are not known',
+  '记录开始时就有的 {quantity} 股，不知道哪天、多少钱买的': '{quantity} {quantity:share|shares} held when your records begin; the day and the price are not known',
   '{day} 卖出 {quantity} 股 @ {price}': '{day}: {quantity} {quantity:share|shares} sold @ {price}',
   '{day} 收盘': '{day} close',
   '{day} 收盘 {price}': '{day} close {price}',
@@ -295,4 +298,7 @@ export default {
   '在上面选上要看的股票，就会重新核对。': 'Select the stocks to look at above and they are compared again.',
   '没有能核对的买卖，原因在下面。': 'No trade could be compared; the reasons are below.',
   '正在逐笔核对…': 'Comparing trade by trade…',
+  // 我的规则: whether a sale in time was a good one.
+  '按时卖的。卖了还不到 20 个交易日，还看不出卖得好不好。': 'Sold in time, less than 20 trading days ago: too early to tell whether it was a good sale.',
+  '要是没卖，拿到 {day} 是 {amount}；你按时卖了，和那样比': 'Held on until {day} it would have come to {amount}; you sold in time, and beside that',
 } as Record<string, string>

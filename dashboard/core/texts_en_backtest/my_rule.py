@@ -70,9 +70,9 @@ ENGLISH = {
     '已经有结果的里面，{count} 次没按规则，少拿了 ¥{cny}；这说的不是规则好坏。':
         'Of what has a result, {count} {count:time|times} the rule was not followed, ¥{cny} less in all. That says nothing about the rule.',
     '新规则没有止损（现在是 {old}%）。': 'The new rule has no stop (it is {old}% now).',
-    '止损从 {old}% 放宽到 {new}%：只对还没到线的股票有用。': 'The stop goes from {old}% to {new}%: that matters only for stocks that have not reached it.',
+    '止损从 {old}% 放宽到 {new}%：只影响尚未触发的持仓。': 'The stop goes from {old}% to {new}%: that matters only for stocks that have not reached it.',
     '新规则不看从最高价回落多少（现在是 {old}%）。': 'The new rule does not look at the fall from the highest price (it is {old}% now).',
-    '回落从 {old}% 放宽到 {new}%：只对还没到线的股票有用。':
+    '回落从 {old}% 放宽到 {new}%：只影响尚未触发的持仓。':
         'The fall from the highest price goes from {old}% to {new}%: that matters only for stocks that have not reached it.',
     '30 天里已经换过 {count} 次，每条都用得不久。': 'The rule was changed {count} {count:time|times} within 30 days; none was in use for long.',
     '{name} 正要求卖；不归规则管以后不再提醒，记录还在。': 'The sale of {name} is asked for now. Once it is left out there is no reminder; the record stays.',
@@ -109,4 +109,47 @@ ENGLISH = {
     '换成这条规则：{sentence}从下一个交易日起；以前的不会重算，手里的股票还从原来的买入价或接手价算。':
         'Change to this rule: {sentence} It begins with the next trading day. Nothing earlier is worked out again, and the shares you hold still count '
         'from their purchase price, or from the takeover price.',
+    # looking back
+    '有的股票没有汇率，合计先不给出。': 'There is no exchange rate for some of the stocks, so the sum is left out for now.',
+    '规则要求的，你都照做了。': 'You did all that the rule asked.',
+    '现行规则从 {since}起陆续生效。表中有 {count} 次按旧版规则核对，合计结果不能用来评价现行规则。': 'The current version began taking effect on {since}. {count} earlier cases use previous versions. The totals cannot assess this version alone.',
+    '从 {since}起，规则还没有要求过你卖。': 'Since {since} the rule has not asked for a sale.',
+    '到现在有结果的 {count} 次：照做 {followed} 次，没照做 {departed} 次；还有 {waiting} 次没定。次数太少，看不出是规则的问题还是纪律的问题，先看下面每一次。':
+        '{count} {count:case has|cases have} a result so far: {followed} by the rule, {departed} not; {waiting} still open. That is too few to tell whether '
+        'it is the rule or the discipline. Look at each of them first.',
+    '到现在有结果的 {count} 次：照做 {followed} 次，没照做 {departed} 次。次数太少，看不出是规则的问题还是纪律的问题，先看下面每一次。':
+        '{count} {count:case has|cases have} a result so far: {followed} by the rule, {departed} not. That is too few to tell whether it is the rule or the '
+        'discipline. Look at each of them first.',
+    '没照做的只有 {count} 次有结果，说明不了什么。': 'Only {count} {count:case|cases} not by the rule {count:has|have} a result, which shows nothing.',
+    '没照做的 {count} 次，加起来比照做少拿 ¥{cny}。有好有坏，可能只是碰巧。':
+        'The {count} cases not by the rule come to ¥{cny} less than by it. Some went well and some did not; it may be chance.',
+    '没照做的 {count} 次，加起来比照做多拿 ¥{cny}。有好有坏，可能只是碰巧。':
+        'The {count} cases not by the rule come to ¥{cny} more than by it. Some went well and some did not; it may be chance.',
+    '没照做的 {count} 次，加起来比照做少拿 ¥{cny}，不像是碰巧。这是没守规则少拿的，不是规则亏的。':
+        'The {count} cases not by the rule come to ¥{cny} less than by it, which does not look like chance. It is missing because the rule was not kept, '
+        'not because of the rule.',
+    '没照做的 {count} 次，加起来比照做多拿 ¥{cny}。这些买卖可能集中在同一段行情里。改规则前，先用没用过的行情比较。':
+        'The {count} cases not by the rule come to ¥{cny} more than by it. They may cluster in one market phase. Compare on fresh data before changing the rule.',
+    '照做的只有 {count} 次有结果，还不能说规则好不好。': 'Only {count} {count:case|cases} by the rule {count:has|have} a result; it is too early to say whether the rule is any good.',
+    '照做的 {count} 次，卖了以后有涨有跌，看不出规则卖得好不好。':
+        'After the {count} sales by the rule some prices rose and some fell; whether it sells well cannot be seen.',
+    '照做的 {count} 次，加起来比再拿 20 个交易日少 ¥{cny}。这些卖出可能集中在同一段行情里，20 天的结果也看不出止损能挡住多大的损失。请先用另一段行情比较。':
+        'The {count} sales by the rule come to ¥{cny} less than holding on for 20 trading days, but the sales might cluster in one market phase. A 20-day window can miss rare losses. Compare on fresh data first.',
+    '照做的 {count} 次，加起来比再拿 20 个交易日多 ¥{cny}，不像是碰巧。到现在规则的卖出有用。只说明过去。':
+        'The {count} sales by the rule come to ¥{cny} more than holding on for 20 trading days, which does not look like chance. So far its sales have helped. '
+        'That speaks of the past only.',
+    '两条规则在你的买卖上做的都一样。': 'With your trades both rules do the same.',
+    '两条规则做得不一样的只有 {count} 次（卖出 {sales} 次，买入 {purchases} 次），看不出高低。':
+        'The two rules differ only {count} {count:time|times} (sales: {sales}, purchases: {purchases}); neither can be called better.',
+    '两条规则有 {count} 次做得不一样，有好有坏，看不出高低。': 'The two rules differ {count} times, for better and for worse; neither can be called better.',
+    '两条规则有 {count} 次做得不一样，照新的做，比照现在的少拿 ¥{cny}。': 'The two rules differ {count} times; by the new one you would have ¥{cny} less than by the present one.',
+    '两条规则有 {count} 次做得不一样，照新的做，比照现在的多拿 ¥{cny}。': 'The two rules differ {count} times; by the new one you would have ¥{cny} more than by the present one.',
+    '这些买卖你改规则的时候已经知道了，在它们上面好看不算数。': 'You knew these trades when you changed the rule, so looking good on them does not count.',
+    '从上次定规则到现在，你存过 {count} 种写法。试得越多，越容易碰巧挑到好看的。':
+        'You have saved {count} versions since you last chose a rule. The more you try, the easier it is to pick one that looks good by chance.',
+    '原来那条规则还在旁边跟着算：改了以后到现在，两条规则做的都一样。': 'The rule from before runs along: since the change both have done the same.',
+    '改了以后，{what}': 'Since the change: {what}',
+    '这些股票都没有更早的行情可以比。': 'There are no earlier prices of these stocks to compare on.',
+    '那几年还没有上市': 'It was not listed in those years',
+    '你第一笔买卖之前的行情还不够': 'There are too few prices from before your first trade',
 }

@@ -1,19 +1,19 @@
-"""我的规则: what he did as the rule asked and what he did not, case by case (design 3.7). For the warnings before a change.
+"""我的规则: what he did as the rule asked and what he did not, case by case. For the reflection and the warnings before a change.
 
-    of(stocks)              every case since the first version, also of stretches that have ended
+    of(stocks, among)       every case since the first version, also of stretches that have ended; ``among``: only what is in these rows
     enough(cases)           at least 10 settled ones on at least 5 days: before that nothing is said about them
     clear(cases)            more than luck: the days together are at least twice as far from nothing as they would be by chance
 
 照做 is a booked sale in time. Its money is what the sale brought less what the same shares held on for 20 sessions would have brought, or
 until he bought them back. 没照做 is a departure, with the money of the page 按规则对账. A case has no result as long as it can still change:
-``open``. Money is in the currency of the stock. No text, no file."""
+``open``. Money is in the currency of the stock; ``rows`` names the rows of the answer of 按规则对账 that have it in CNY. No text, no file."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Container, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from core.rule_check.service import WITHIN
+from core.rule_check.service import WITHIN, purchase_id, row_id
 
 ZERO = Decimal(0)
 FEW = 10                                 # settled cases, and
@@ -29,14 +29,17 @@ class Case:
     open: bool
     currency: str
     version: Optional[int]               # which one decided
+    rows: Tuple[Tuple[str, Optional[int]], ...] = ()   # (id of a row or a purchase in the answer, the number of a part of that purchase)
+    until: Optional[str] = None          # 照做: the close, or the day he bought again, up to which the shares are held on
 
 
-def of(stocks: Iterable[Any]) -> List[Case]:
+def of(stocks: Iterable[Any], among: Optional[Container[str]] = None) -> List[Case]:
     found: Dict[Tuple[Any, ...], List[Case]] = {}
     for stock in stocks:
         for piece in stock.pieces:
             for case in (*_followed(piece, stock.days), *_departed(piece)):
-                found.setdefault(case.key, []).append(case)
+                if among is None or all(name in among for name, _ in case.rows):
+                    found.setdefault(case.key, []).append(case)
     return [_one(parts) for parts in found.values()]
 
 
@@ -44,22 +47,24 @@ def _one(parts: Sequence[Case]) -> Case:
     """One sale of his may be of several purchases, and one that was asked for of several rows."""
     first = min(parts, key=lambda case: case.day)
     money = None if any(case.money is None for case in parts) else sum((case.money for case in parts), ZERO)
-    return Case(first.followed, first.key, first.day, money, any(case.open for case in parts), first.currency, first.version)
+    return Case(first.followed, first.key, first.day, money, any(case.open for case in parts), first.currency, first.version,
+                tuple(row for case in parts for row in case.rows), max((case.until for case in parts if case.until), default=None))
 
 
 def _followed(piece: Any, days: Sequence[str]) -> Iterable[Case]:
     currency = piece.paper.currency
 
-    def case(sale: str, day: str, net: Decimal, held_on: Optional[Decimal], step: int) -> Case:
-        return Case(True, ('sale', piece.paper.key, sale), day, None if held_on is None else net - held_on, held_on is None, currency, _version(piece, step))
+    def case(sale: str, sold: Any, side: Any, day: str, step: int, row: Tuple[str, Optional[int]]) -> Case:
+        money = None if sold.held_on is None else side.net - sold.held_on
+        return Case(True, ('sale', piece.paper.key, sale), day, money, money is None, currency, _version(piece, step), (row,), sold.held_until)
     for row in piece.result.rows:
         if row.counted and row.status == 'on_time' and not (row.again is not None and row.again.by == 'rule'):
-            yield case(row.sale_id, row.actual.day, row.actual.net, row.held_on, row.step)
+            yield case(row.sale_id, row, row.actual, row.actual.day, row.step, (row_id(piece, row), None))
     place = {day: at for at, day in enumerate(days)}
     for row in piece.result.bought:
-        for part in row.parts:
+        for number, part in enumerate(row.parts):
             if part.kind == 'sold' and _in_time(part, place):
-                yield case(part.event_id, part.day, part.side.net, part.held_on, piece.step_of(part.asked.decided))
+                yield case(part.event_id, part, part.side, part.day, piece.step_of(part.asked.decided), (purchase_id(piece, row), number))
 
 
 def _in_time(part: Any, place: Dict[str, int]) -> bool:
@@ -81,10 +86,11 @@ def _departed(piece: Any) -> Iterable[Case]:
         else:
             key = (row.status, paper.key, row.sale_id)
             running = running and row.status == 'early' and (asked is None or asked.day is None)
-        yield Case(False, key, row.day if row.status == 'early' else asked.decided, row.difference, running, paper.currency, _version(piece, row.step))
+        yield Case(False, key, row.day if row.status == 'early' else asked.decided, row.difference, running, paper.currency, _version(piece, row.step),
+                   ((row_id(piece, row), None),))
     for row in piece.result.bought:
         yield Case(False, ('buy', paper.key, row.buy.id), row.buy.day, row.result, any(part.kind == 'held' for part in row.parts), paper.currency,
-                   _version(piece, piece.step_of(row.buy.day)))
+                   _version(piece, piece.step_of(row.buy.day)), ((purchase_id(piece, row), None),))
 
 
 def _version(piece: Any, step: int) -> Optional[int]:

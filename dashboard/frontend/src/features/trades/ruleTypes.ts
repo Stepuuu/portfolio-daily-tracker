@@ -51,6 +51,9 @@ export interface Side {
 /** A split or bonus issue: what one share became on that day. */
 export interface Split { day: string; ratio: string }
 
+/** 我的规则 only, of what was sold in time: what the same shares held on would have come to, on `until`; the difference is his less that. */
+export interface HeldOn { until: string; net: string; difference: string; difference_cny: string | null }
+
 export interface SaleRow {
   id: string
   ticker: string
@@ -93,6 +96,8 @@ export interface SaleRow {
   difference: string | null
   difference_cny: string | null
   reason: string | null
+  /** null: not sold in time, or less than twenty sessions ago. */
+  held_on?: HeldOn | null
   /** 我的规则 only: the rule ended here (停用, or it does not look after the stock any more), and what is still open is valued at this close. */
   ended?: Ended | null
   before_rule: boolean
@@ -108,6 +113,7 @@ export interface BuyPart extends Side {
   event_id: string | null
   day: string
   shares: string
+  held_on?: HeldOn | null
 }
 
 export interface BuyRow {

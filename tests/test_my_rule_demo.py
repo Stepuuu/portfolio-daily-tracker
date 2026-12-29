@@ -103,7 +103,11 @@ def test_one_evening_has_one_notification_of_the_rule_and_of_a_company_s_news(ei
     which, clock = either(today)
     state, day = service.state(clock), history_days(today)
     asked = {request['name'] for request in state['requests']}
-    assert len(asked) == {'demo': 1, 'tour': 2}[which] and {request['decided'] for request in state['requests']} == {day[3].isoformat()}
+    assert len(asked) == {'demo': 1, 'tour': 2}[which]
+    if which == 'demo':
+        assert {request['decided'] for request in state['requests']} == {day[3].isoformat()}
+    else:                               # asked for weeks ago, and every evening since
+        assert not any(request['new'] or request['in_time'] for request in state['requests']) and [request['ticker'] for request in state['quiet']] == [demo.TOUR_LEFT]
     assert state['unwatched'] == state['notes'] == [] and state['update'] is None and len(state['news']) == {'demo': 1, 'tour': 0}[which]
     entries = [item for item in notify.list_notifications(limit=200) if item['kind'] in ('facts', 'my_rule')]
     joined, rule = entries

@@ -11,7 +11,7 @@ import { sentenceText } from '../src/features/trades/model.ts';
 import {
   answerFigures, answerNotes, answerSentence, askedText, beginsText, buyWorking, changeText, comparedAmount, currencyLine, departedLine, departures, firstSentence, groundLine, heldRows, heldText, isHypothetical,
   keepMemory, keepView, lastView, leaveOut, marksOld, mostlyUnjudged, notBoughtSale, notHisLine, notJudged, notJudgedName, otherPurchases, pageView, partSum, passedText,
-  plainPrice, pricesInDoubt, purchaseText, readMemory, readRuleView, readyStocks, ruleCell, ruleInUse, ruleName, saleEnded, saleParts, saleRows, saleWorking, soldSince, stageOf, statusWord, stocksLabel,
+  partWith, plainPrice, pricesInDoubt, purchaseText, readMemory, readRuleView, readyStocks, ruleCell, ruleInUse, ruleName, saleEnded, saleParts, saleRows, saleWorking, soldSince, stageOf, statusWord, stocksLabel,
   stocksToFetch, switchView, whyBought, writeRuleView, yourCell,
 } from '../src/features/trades/rule.ts';
 
@@ -102,11 +102,14 @@ const counts = (parts, more = () => {}) => changed((copy) => {
 
 test('one sentence says how often he departed from the rule, and what it came to', () => {
   assert.equal(departures(answer), 6);
-  assert.equal(said(answerSentence(money('-976.04'))), '你有 6 次没按规则做。到现在，你比完全照做少拿了 ¥976.04。');
-  assert.equal(said(answerSentence(money('976.04'))), '你有 6 次没按规则做。到现在，你比完全照做多拿了 ¥976.04。');
-  assert.equal(said(answerSentence(money('0.00'))), '你有 6 次没按规则做。到现在，结果和完全照做一样。');
-  const amount = (data) => answerSentence(data).find((part) => part.kind === 'amount');
-  assert.deepEqual([amount(answer).sign, amount(money('976.04')).sign, amount(money('0.00'))], [-1, 1, undefined]);
+  assert.equal(said(answerSentence(money('-976.04'))), '你有 6 次没按规则做。偏离规则的买卖合计 -¥549.76。按时卖（2）差额 -¥426.28。全部差额 -¥976.04。');
+  const amounts = answerSentence(answer).filter((part) => part.kind === 'amount');
+  assert.deepEqual(amounts.map((part) => part.sign), [-1, -1, -1]);
+  const zero = changed((copy) => {
+    copy.total.difference_cny = '0.00';
+    copy.total.parts.on_time.difference_cny = '549.76';
+  });
+  assert.deepEqual(answerSentence(zero).filter((part) => part.kind === 'amount').map((part) => part.sign), [-1, 1, 0]);
   const unknown = changed((copy) => { copy.total.difference_cny = null; copy.total.reason = '没有可用的 HKD 汇率。'; copy.counts.before_rule = 0; });
   assert.equal(said(answerSentence(unknown)), '你有 6 次没按规则做。和完全照做差多少钱，现在算不出来：没有可用的 HKD 汇率。');
   assert.doesNotMatch(said(answerSentence(changed((copy) => { copy.total.difference_cny = null; }))), /null|0\.00/);
@@ -128,7 +131,7 @@ test('more or less than by the rule is the whole difference, also where the depa
 });
 
 test('a rule that is younger than a part of the trades: only what came after it is something he did not keep to', () => {
-  assert.equal(said(answerSentence(answer)), '规则存下以后，你有 1 次没按它做；存下之前还有 5 次和它不一样。到现在，你比完全照做少拿了 ¥976.04。');
+  assert.equal(said(answerSentence(answer)), '规则存下以后，你有 1 次没按它做；存下之前还有 5 次和它不一样。偏离规则的买卖合计 -¥549.76。按时卖（2）差额 -¥426.28。全部差额 -¥976.04。');
   assert.equal(firstSentence(answer), '买入有 2 次和规则不同，规则存下以后的第一次是 2026-03-24 买入示例电子 1,000 股。其中 1 批规则后来已经要求卖，你还拿着，盈亏算在买入里。');
   const later = changed((copy) => { copy.rows.find(({ id }) => id === LATE).before_rule = false; });
   assert.equal(firstSentence(later), '规则存下以后，第一次没按它卖：示例电子，规则 2026-03-09 要求卖，你 2026-03-12 才卖。');
@@ -163,7 +166,7 @@ const SINCE = [{ from: '2026-03-02', until: null }];
 const standing = (change = () => {}) => changed((copy) => { Object.assign(copy.rule, { id: 'mine', kind: 'mine', saved_at: '2026-03-02', spans: SINCE }); copy.counts.before_rule = 0; change(copy); });
 
 test('his standing rule counts from the day it began, and says so', () => {
-  assert.equal(said(answerSentence(standing())), '从 3 月 2 日定下规则起，你有 6 次没按规则做。到现在，你比完全照做少拿了 ¥976.04。');
+  assert.equal(said(answerSentence(standing())), '从 3 月 2 日定下规则起，你有 6 次没按规则做。偏离规则的买卖合计 -¥549.76。按时卖（2）差额 -¥426.28。全部差额 -¥976.04。');
   assert.ok(said(answerSentence(standing((copy) => { copy.rule.spans = [{ from: '2025-12-30', until: null }]; }))).startsWith('从 2025 年 12 月 30 日定下规则起，你有'));
   const mine = (copy) => Object.assign(copy.rule, { id: 'mine', kind: 'mine', saved_at: '2026-03-02', spans: SINCE });
   assert.equal(said(answerSentence(counts({ on_time: 1 }, mine))), '从 3 月 2 日定下规则起，核对过的买卖都和规则一样。');
@@ -213,7 +216,7 @@ test('without a departure the sentence says what there was instead', () => {
   const brief = '规则卖出过 4 次，都在 3 个交易日以内又买回，你一直拿着。';
   assert.equal(said(answerSentence(counts({ brief: 4 }))), brief, 'he did not do what the rule did, so it is not said that he did');
   const both = counts({ brief: 4, on_time: 2 }, (copy) => { copy.total.difference_cny = '-120.00'; });
-  assert.equal(said(answerSentence(both)), `${brief}其他核对过的买卖都和规则一样。到现在，你比完全照做少拿了 ¥120.00。`);
+  assert.equal(said(answerSentence(both)), `${brief}其他核对过的买卖都和规则一样。`);
   assert.equal(said(answerSentence(counts({ due: 1 }))), '规则刚要求卖，还没过 3 个交易日。');
   assert.equal(said(answerSentence(counts({ on_time: 1, due: 1 }))), '核对过的买卖都和规则一样。规则刚要求卖，还没过 3 个交易日。');
   assert.equal(said(answerSentence(counts({}))), '到 2026-03-25 为止，规则还没有要求你卖。');
@@ -393,7 +396,7 @@ test('what was asked for before the rule was stopped leaves the panel of what it
 
 test('rows of one stock and one day are told apart by the purchase', () => {
   assert.equal(purchaseText(row(LATE)), '2026-03-03 买入');
-  assert.equal(purchaseText({ buy: { event_id: null, day: null, quantity: '300', price: null } }), '账本开始时就有');
+  assert.equal(purchaseText({ buy: { event_id: null, day: null, quantity: '300', price: null } }), '记录开始时就有');
 });
 
 test('the cells of the sales', () => {
@@ -620,7 +623,7 @@ test('dividends and their tax are in the sum; what is not known is said, never a
   opening.rule.tax = null;
   opening.actual.tax = null;
   const beginning = shown(saleWorking(opening, stock('SHA:609999')));
-  assert.equal(beginning[0], '买入 | 账本开始时就有的 300 股，不知道哪天、多少钱买的');
+  assert.equal(beginning[0], '买入 | 记录开始时就有的 300 股，不知道哪天、多少钱买的');
   assert.ok(beginning.includes('不知道哪天买的，红利税两边都没有算。'));
   assert.doesNotMatch(beginning.join('\n'), /null|不可用|费用 0\.00|红利税 0/);
 });
@@ -729,4 +732,26 @@ test('no text says what to do, and no figure becomes a binary number', () => {
       assert.ok(/exact-ok:/.test(line) || /exact-ok:/.test(lines[index - 1] ?? ''), `${name}:${index + 1} turns a figure into a binary number`);
     });
   }
+});
+
+test('我的规则: a sale in time says whether it was a good one, beside the difference and not in it', () => {
+  const sold = answer.rows.find((one) => one.status === 'on_time' && one.counted);
+  const lines = saleWorking(sold, stock(sold.ticker));
+  assert.deepEqual(saleWorking({ ...sold, held_on: null }, stock(sold.ticker)).slice(lines.length), [{ who: '', text: '按时卖的。卖了还不到 20 个交易日，还看不出卖得好不好。' }]);
+  const [held] = saleWorking({ ...sold, held_on: { until: '2026-04-08', net: '4642.25', difference: '-1699.13', difference_cny: '-1699.13' } }, stock(sold.ticker)).slice(lines.length);
+  assert.deepEqual([held.text, held.result], ['要是没卖，拿到 2026-04-08 是 4,642.25；你按时卖了，和那样比', '-1,699.13']);
+  assert.ok(held.steps.endsWith('− 4,642.25 ='));
+  const late = answer.rows.find((one) => one.status === 'late');
+  assert.deepEqual(saleWorking({ ...late, held_on: null }, stock(late.ticker)), saleWorking(late, stock(late.ticker)), 'only what was sold in time');
+  const extra = answer.bought.find((one) => one.parts.length);
+  const parts = extra.parts.map((part) => ({ ...part, held_on: { until: '2026-04-08', net: '1', difference: '2', difference_cny: '2' } }));
+  assert.equal(buyWorking({ ...extra, parts }).length, buyWorking(extra).length + parts.length);
+});
+
+test('from a case to the table that has its row', () => {
+  const by = (status) => answer.rows.find((one) => one.status === status && one.counted);
+  assert.equal(partWith(answer, by('late'), null), null);
+  assert.equal(partWith(answer, by('late'), 'late'), 'late');
+  assert.equal(partWith(answer, by('late'), 'early'), null, 'the table shows other rows now');
+  assert.equal(partWith(answer, by('on_time'), 'late'), 'on_time');
 });

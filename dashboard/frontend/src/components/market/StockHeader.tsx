@@ -24,7 +24,7 @@ import { WATCHLIST_KEY, addToWatchlist, removeFromWatchlist, updateWatchlistItem
 import { QuoteMeta } from './QuoteMeta'
 import { errorText } from './hooks'
 import type { StockData } from './useStock'
-import { t, tc } from '@/lib/i18n'
+import { language, t, tc } from '@/lib/i18n'
 
 function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -191,7 +191,7 @@ export function StockActionBar({ ticker, label, stock }: { ticker: string; label
     { label: watched ? t('移出自选') : t('加入自选'), icon: watched ? StarOff : Star, run: actions.watch, blocked: reason },
   ]
   return (
-    <div role="group" aria-label={t('操作')} className="sticky bottom-0 z-10 -mx-4 -mb-4 flex items-center gap-2 border-t border-line bg-surface py-2 pl-4 pr-24">
+    <div role="group" aria-label={t('操作')} className={cx('sticky bottom-0 z-10 -mx-4 -mb-4 flex items-center border-t border-line bg-surface py-2 pl-4 pr-24', language() === 'en' ? 'gap-1' : 'gap-2')}>
       {!stock.index && <Button size="sm" variant="primary" icon={Plus} disabledReason={reason} tipAlign="start" onClick={actions.entry}>{t('记一笔')}</Button>}
       <Button size="sm" disabledReason={reason} onClick={actions.alert}>{t('设提醒')}</Button>
       {!stock.index && <Button size="sm" disabledReason={reason} onClick={actions.plan}>{t('建计划')}</Button>}

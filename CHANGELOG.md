@@ -56,7 +56,12 @@ read the first entry: their results were wrong whenever the stock paid dividends
 - **我的规则 (my rule).** Choose one rule for selling; it counts from the next trading day. After every close the app looks at
   your holdings and says on 今日简报 (daily brief) and 今日 (today) which of them the rule asks you to sell, and why. You can
   say with one click why you still hold one, and when you record a purchase you first see what the rule makes of it. It
-  never places an order.
+  never places an order. Later it looks back: what selling by the rule was worth, what not doing so was worth, and
+  whether that is more than chance. Another rule can be put beside yours, on your own trades and on older quotes.
+- **买卖当时 (what was known when you traded)** on the page of a stock you hold or have traded: your trades on the price line,
+  with the growth of the company's revenue and its announcements below. Choose a trade, and the page separates what had been
+  published by that day from what came later, with a link to every original. A number stands there only when it can be shown to
+  be the one published at the time, and where the order within a day is not known, the page says so. It does not say what moved the price.
 - **财报日与公司大事 (results days and company events)** in the pre-market brief: for every company you hold in the mainland, in
   Hong Kong and in New York, the announcements that matter, when it publishes results (not known yet for those in New
   York), and which companies announced nothing. An announcement that should not wait for the morning, such as a profit

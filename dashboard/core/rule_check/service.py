@@ -2,6 +2,7 @@
 
     rules()                                      the rules that can be laid over them: GET /api/rule-check/rules
     check(rule_id, range_key, account, skip)     what he has against what he would have by the rule: GET /api/rule-check
+    check_rule(rule, range_key, account, skip)   the same for a rule that is in no list
     results(rule, records, clock)                the results themselves, for the standing rule (``core.my_rule``): the evening's reminder, the
                                                  line before a purchase and this page rest on the same ones
     on_its_bars(rule, paper, first, last, clock)     a rule on the bars of a stock, before anything was decided about it
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 from backtesting import data_since, storage
 from backtesting.broker.market_rules import tick_size
@@ -59,7 +60,7 @@ from core.rule_check import words
 from core.rule_check.course import taken_over
 from core.rule_check.follow import RuleOnStock, warmup_of
 from core.rule_check.judge import check_stock
-from core.rule_check.model import DEPARTURES, Asked, Buy, BuyRow, NotBought, Paper, Problem, SaleRow, Side, Step, StockResult, Stretch
+from core.rule_check.model import DEPARTURES, Asked, Buy, BuyRow, NotBought, Paper, Part, Problem, SaleRow, Side, Step, StockResult, Stretch
 from core.rule_check.money import as_decimal
 from core.rule_check.papers import lacks, papers, splits_in
 from core.texts import msg
@@ -297,6 +298,7 @@ class _Desk:
     with_funds: FrozenSet[str]           # accounts that hold off-exchange funds
     results: 'OrderedDict[str, Dict[str, _Stock]]' = field(default_factory=OrderedDict)
     tried: Dict[tuple, 'Tried'] = field(default_factory=dict)
+    others: Dict[tuple, Any] = field(default_factory=dict)       # what ``once`` keeps
 
 
 _lock = threading.Lock()
@@ -659,6 +661,14 @@ def _desk_known(records: trade_review.Records, clock) -> _Desk:
         return _desk_of(records, clock)
 
 
+def once(key: tuple, work: Callable[[], Any], records: trade_review.Records, clock) -> Any:
+    """What ``work`` gives, kept until a record, a price or the last session changes."""
+    desk = _desk_known(records, clock)
+    if key not in desk.others:
+        desk.others[key] = work()
+    return desk.others[key]
+
+
 def _knows(market: MarketData, paper: Paper, day: str, clock) -> bool:
     """The bars say what the close of ``day`` was, or that there was none."""
     if market.raw.index[-1].strftime('%Y-%m-%d') >= day:
@@ -819,6 +829,7 @@ class _Said:
     def __init__(self, picked: _Picked, piece: Piece, rule: Rule):
         self.paper, self.result, self.rate, self.no_rate = piece.paper, piece.result, picked.rate, picked.no_rate
         self.piece, self.saved_at, self.labels = piece, rule.saved_at, [words.conditions(spec) for spec in piece.rules]
+        self.standing = rule.kind == MINE
         self.estimated = {trade.id for trade in (*self.paper.buys, *self.paper.sales) if trade.estimated}
         #: A stretch that has ended: the close at which what is still open is valued, its first and last session, and whether the whole rule
         #: was stopped or only this stock left out.
@@ -835,6 +846,16 @@ class _Said:
 
     def _cny(self, amount: Optional[Decimal]) -> Optional[str]:
         return None if amount is None or self.rate is None else money(amount * self.rate)
+
+    def _went_on(self, sold: Union[SaleRow, Part], side: Optional[Side]) -> dict:
+        """The standing rule only: a sale in time against the same shares held on for 20 sessions, or until he bought them back; None as long as
+        that is not over (``core.my_rule.cases``)."""
+        if not self.standing:
+            return {}
+        if sold.held_on is None:
+            return {'held_on': None}
+        gain = side.net - sold.held_on
+        return {'held_on': {'until': sold.held_until, 'net': money(sold.held_on), 'difference': money(gain), 'difference_cny': self._cny(gain)}}
 
     def _before(self, day: str) -> bool:
         return self.saved_at is not None and day < self.saved_at
@@ -878,7 +899,7 @@ class _Said:
             'again': None if again is None else {'by': again.by, 'event_id': self._event(again.event_id), 'day': again.day,
                                                  'price': exact(again.price), 'fee': money(again.fee)},
             'splits': _splits(row.splits),
-            'difference': money(row.difference), 'difference_cny': self._cny(row.difference),
+            'difference': money(row.difference), 'difference_cny': self._cny(row.difference), **self._went_on(row, row.actual),
             'reason': self.no_rate if row.counted else words.IN_PURCHASES, 'ended': self.ended,
             'before_rule': self._before(row.day if row.status == 'early' else asked.decided),
             'estimated': not self.estimated.isdisjoint((buy.id, row.sale_id, again and again.event_id))}
@@ -894,7 +915,7 @@ class _Said:
                 'quantity': None if own.quantity is None else plain(own.quantity),
                 'fee': money(own.fee), 'dividends': money(own.dividends), 'cost': money(own.cost)},
             'parts': [{'kind': part.kind, 'event_id': self._event(part.event_id), 'day': part.day, 'shares': plain(part.side.shares),
-                       **_side(part.side)} for part in row.parts],
+                       **_side(part.side), **self._went_on(part, part.side)} for part in row.parts],
             'splits': _splits(row.splits), 'result': money(row.result), 'result_cny': self._cny(row.result), 'reason': self.no_rate, 'ended': self.ended,
             'before_rule': self._before(buy.day),
             'estimated': not self.estimated.isdisjoint((buy.id, *(part.event_id for part in row.parts)))}
@@ -951,7 +972,10 @@ def _side(side: Side) -> dict:
 
 def check(rule_id: str, range_key: str = 'all', account: Optional[str] = None, skip: Iterable[str] = ()) -> dict:
     """The ``GET /api/rule-check`` payload. RuleUnknown, RuleUnusable, trade_review.UnknownAccount, trade_review.ReviewUnavailable."""
-    rule = find(rule_id)
+    return check_rule(find(rule_id), range_key, account, skip)
+
+
+def check_rule(rule: Rule, range_key: str = 'all', account: Optional[str] = None, skip: Iterable[str] = ()) -> dict:
     runtime = get_market_runtime()
     records = trade_review.load_records(runtime.clock.local_date().isoformat())
     if rule.versions:

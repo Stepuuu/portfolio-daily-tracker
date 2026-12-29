@@ -107,5 +107,5 @@ def test_the_demo_is_made_anew_as_it_was(tmp_path):
     assert small.refresh_demo(demo, ledger=True, today=TODAY) == 'created'
     assert small.foreign_content(demo) is None
     with sqlite3.connect(demo / 'desk.sqlite3') as db:
-        assert db.execute('SELECT COUNT(*) FROM facts_events').fetchone() == (4,)
+        assert db.execute("SELECT COUNT(*) FROM facts_events WHERE published_on >= '2026-11-10'").fetchone() == (4,)
     assert store.SCHEMA == 'facts'

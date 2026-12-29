@@ -27,7 +27,7 @@ export const sentences = (...parts: (string | null | false | undefined)[]) => pa
 interface Named { name: string; ticker: string }
 const nameOf = ({ name, ticker }: Named) => stockName(name, ticker)
 /** "示例电子、示例银行 等 4 只": the first ones, and how many there are. */
-const listed = (names: string[], most: number) =>
+export const listed = (names: string[], most: number) =>
   (names.length > most ? t('{list} 等 {count} 只', { list: names.slice(0, most).join(t('、')), count: names.length }) : names.join(t('、')))
 const priceOf = (value: string | null, { ticker }: Named) => plainPrice(value, currencyOf(ticker)).text
 

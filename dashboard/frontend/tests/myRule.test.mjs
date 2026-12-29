@@ -13,6 +13,9 @@ import {
   requestTitle, requestsHead, restsOn, accountsOf, beforeBuyLines, mineText, sameLeftOut, sinceText, spansText, standing, startsText, startsWords, stocksUnder, stopText, stoppedText, stripKind, takenHead, toggled,
   unsettledText, unwatchedLines, versionText, wakesText, withAnswers, wouldAskText, writings,
 } from '../src/features/myRule/rule.ts';
+import {
+  caseText, earlierHead, earlierRow, earlierText, fileOfText, leftLines, pickTitle, picked, reasonText, reflectionRows, saidOf, samePick, toldText, versusRows, versusTrades,
+} from '../src/features/myRule/reflect.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, '..', 'src');
@@ -370,4 +373,77 @@ test('before a purchase: three lines at most and how many more, and the stocks w
   const lines = ['一', '二', '三', '四'].map((text) => ({ ...answer.lines[0], text }));
   assert.deepEqual(beforeBuyLines({ ...answer, lines, more: 2 }, events), ['一', '二', '三', '还有 3 笔，规则也没有要求买。']);
   assert.deepEqual(beforeBuyLines({ ...answer, lines: [], missing: ['SHA:609997', 'NASDAQ:NVDA', 'NASDAQ:NVDA'] }, events), ['还没有示例能源的行情，先看不了规则。', '还没有NVDA的行情，先看不了规则。']);
+});
+
+// ---------------------------------------------------------------------------------------------- looking back
+const back = examples['GET /api/my-rule/reflection'];
+const cells = (answer) => reflectionRows(answer).map(({ head, against, even, cells: row }) => [head, against, even, ...row.map(({ text, amount, note }) => [text, amount, note].filter(Boolean).join(' '))]);
+
+test('回看: two rows of three cells, as the design prints them', () => {
+  assert.deepEqual(cells(back), [
+    ['照做 2 次', '和再拿 20 个交易日比', null, '0 次', '0 次', '2 次 卖了还不到 20 个交易日'],
+    ['没照做 5 次', '和照做比', null, '多拿 1 次 +¥679.65 已结算', '少拿 2 次 -¥999.83 纪律', '2 次 -¥164.30 还拿着'],
+  ]);
+  const later = { ...back, followed: { count: 3, better: { count: 1, cny: '199.89' }, worse: { count: 1, cny: '-1699.13' }, even: 1, open: { count: 0, cny: null } }, departed: { ...back.departed, less: { count: 2, cny: null } } };
+  assert.deepEqual(cells(later)[0], ['照做 3 次', '和再拿 20 个交易日比', '其中 1 次不多不少', '1 次 +¥199.89 卖了以后更低', '1 次 -¥1,699.13 卖了以后更高', '0 次']);
+  assert.equal(cells(later)[1][4], '少拿 2 次 不可用 纪律', 'without a rate the count stays');
+});
+
+test('回看: a sentence, a cell and a reason lead to exactly the cases they count', () => {
+  for (const row of reflectionRows(back)) {
+    assert.equal(picked(back, { followed: row.followed }).length, row.count);
+    for (const cell of row.cells) assert.equal(picked(back, { followed: row.followed, state: cell.state }).length, cell.count, `${row.head} ${cell.state}`);
+  }
+  assert.equal(picked(back, saidOf('few')).length, back.cases.length);
+  assert.deepEqual(['departed_less', 'followed_more', 'all_kept', 'none', 'no_rate'].map(saidOf), [{ followed: false }, { followed: true }, { followed: true }, null, null]);
+  for (const reason of back.reasons) assert.equal(picked(back, { reason }).length, reason.count, reason.label);
+  // The same word about a purchase is another reason, and what he did as asked is nobody's reason.
+  const [fear, missed] = back.reasons.filter(({ code }) => code === 'fear');
+  assert.notDeepEqual(picked(back, { reason: fear }), picked(back, { reason: missed }));
+  assert.equal(picked({ cases: [{ ...back.cases[2], answer: back.cases[5].answer }] }, { reason: fear }).length, 0);
+  assert.ok(samePick({ followed: true }, { followed: true }) && !samePick({ followed: true }, { followed: false }) && !samePick(null, {}) && !samePick({ reason: fear }, { reason: missed }));
+  assert.deepEqual(back.reasons.map(reasonText), ['下不了手 1 次', '怕卖完又涨 1 次', '怕错过 1 次']);
+  assert.deepEqual([pickTitle({}, 7, 20), pickTitle({ followed: true }, 2, 20), pickTitle({ followed: true, state: 'open' }, 2, 20), pickTitle({ followed: false, state: 'less' }, 2, 20), pickTitle({ reason: fear }, 1, 20)],
+    ['全部 7 次', '照做的 2 次', '照做，卖了还不到 20 个交易日的 2 次', '没照做，比照做少拿的 2 次', '你说“怕卖完又涨”的 1 次']);
+});
+
+test('回看: one case in words', () => {
+  const words = (one, several = true) => Object.values(caseText(one, several, '2026-03-25')).filter(Boolean).join(' · ');
+  assert.deepEqual(back.cases.map((one) => words(one)), [
+    '3 月 24 日 · 示例电子 · 研究账户 · 买入和规则不同 · -¥650.01 · 你说：怕错过', '3 月 13 日 · 示例能源 · 研究账户 · 买入和规则不同 · -¥12.38',
+    '3 月 10 日 · 示例银行 · 长期账户 · 按时卖', '3 月 10 日 · 示例食品 · 研究账户 · 按时卖', '3 月 6 日 · 示例电子 · 研究账户 · 卖晚了 · -¥349.82 · 你说：下不了手',
+    '3 月 6 日 · 示例银行 · 长期账户 · 没卖，还拿着 · -¥151.92 · 你说：怕卖完又涨', '3 月 4 日 · 示例医药 · 长期账户 · 卖早了 · +¥679.65']);
+  assert.equal(words({ ...back.cases[5], state: 'less', answer: null }, false), '3 月 6 日 · 示例银行 · 没卖 · -¥151.92');
+});
+
+test('a row says what the evenings said, and that they said nothing', () => {
+  const { told } = examples['GET /api/my-rule/why']['SHA:609999|a1|2'];
+  assert.equal(toldText(told, true, TODAY), '3 月 6 日到 3 月 25 日，晚上提醒过你。最后一次说的是：“3 月 6 日收盘 9.4，收盘价小于 9.5，已经过了 12 个交易日。现在 9.1，卖出条件还成立。”');
+  assert.match(toldText({ ...told, last_on: told.first_on }, true, TODAY), /^3 月 6 日晚上提醒过你：“3 月 6 日收盘 9\.4/);
+  assert.equal(toldText({ first_on: '2026-03-04', last_on: '2026-03-04', said: null }, false, TODAY), '3 月 4 日晚上问过你这一笔。');
+  assert.deepEqual([toldText(null, true, TODAY), toldText(null, false, TODAY), toldText(undefined, true, TODAY)], ['那时候晚上没有提醒过这一次。', null, null], 'an older service knows nothing of it');
+});
+
+test('和我的规则比: old and new side by side, and the assumed purchases', () => {
+  const both = examples['GET /api/my-rule/compare'];
+  assert.deepEqual(versusRows(both).map(({ label, old, new: other }) => [label, old, other]), [['完全照做，比你实际', '+¥297.30', '+¥411.25'], ['规则要求卖', '5 次', '5 次'], ['规则不会买的', '3 笔', '3 笔']]);
+  assert.deepEqual(versusRows({ old: { ...both.old, own_cny: null }, new: { ...both.new, not_bought: null } }).map(({ old, new: other }) => [old, other]), [['不可用', '+¥411.25'], ['5 次', '5 次'], ['3 笔', '不看买入']]);
+  assert.equal(versusRows({ old: { ...both.old, not_bought: null }, new: { ...both.new, not_bought: null } }).length, 2, 'two that only sell');
+  assert.equal(versusTrades(both, false, TODAY), '在你自己的买卖上，从 2 月 27 日第一笔算起。');
+  assert.equal(versusTrades({ since: null }, true, TODAY), '在你自己的买卖上。全部账户和股票都在里面，不看上面选的。');
+  const left = (name, reason) => ({ ticker: `SHA:${name}`, name, reason });
+  assert.deepEqual(leftLines([left('甲', '停牌太久。'), left('乙', '没有日线'), left('丙', '停牌太久。'), left('丁', '停牌太久。'), left('戊', '停牌太久。')]),
+    ['没有算进来：甲、丙、丁 等 4 只。停牌太久。', '没有算进来：乙。没有日线。']);
+  const months = examples['GET /api/my-rule/earlier'];
+  assert.deepEqual([earlierHead(months), ...earlierRow(months)], ['假定每个月第一天买入，216 次', '+2.46%', '+3.71%', '+7.52%']);
+  assert.equal(earlierText(months), '换成这条，35 次更好，108 次更差，73 次一样。这不是你的买卖。挨着的几个月走的是同一段行情，算不上很多次机会。');
+});
+
+test('to run it on other quotes his rule is a file with exactly its text', () => {
+  const version = { source: 'custom:a', sentence: 'S' };
+  const rules = [{ id: 'mine', sentence: 'S' }, { id: 'ready:stop_8', sentence: 'S' }, { id: 'custom:a', sentence: 'changed since' }];
+  assert.equal(fileOfText(version, rules, null), null, 'the file has been changed, without taking it: a copy has to be made');
+  assert.equal(fileOfText(version, [...rules, { id: 'custom:b', sentence: 'S' }, { id: 'custom:c', sentence: 'S' }], 'custom:c'), 'custom:c');
+  assert.equal(fileOfText(version, [...rules, { id: 'template:sma', sentence: 'S' }], 'custom:c'), 'template:sma');
+  assert.equal(fileOfText({ ...version, sentence: 'changed since' }, rules, null), 'custom:a');
 });

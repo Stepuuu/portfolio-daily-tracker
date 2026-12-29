@@ -19,11 +19,11 @@ const answer = JSON.parse(readFileSync(new URL('./fixtures/ruleCheck.json', impo
 
 test('the sentence, what stands under it and the first departure', () => {
   assert.equal(sentenceText(answerSentence(answer)),
-    'Since the rule was saved you did not follow it 1 time; 5 more trades from before that are unlike it. So far you have ¥976.04 less than by the rule all the way.');
+    'Since the rule was saved you did not follow it 1 time; 5 more trades from before that are unlike it. Deviations total -¥549.76. Sold on time (2) contributed -¥426.28. Overall difference: -¥976.04.');
   assert.equal(sentenceText(departedLine(answer)), 'Of this, what was not sold, sold late, sold early or bought unlike the rule comes to -¥549.76 together.');
   const own = structuredClone(answer);
   own.counts.before_rule = 0;
-  assert.equal(sentenceText(answerSentence(own)), 'You did not follow the rule 6 times. So far you have ¥976.04 less than by the rule all the way.');
+  assert.equal(sentenceText(answerSentence(own)), 'You did not follow the rule 6 times. Deviations total -¥549.76. Sold on time (2) contributed -¥426.28. Overall difference: -¥976.04.');
   assert.equal(firstSentence(own), 'The first sale unlike the rule: on 2026-03-05 you sold 500 shares of Demo Bank, when the rule had not asked for a sale.');
   const ready = { ...own, rule: { ...own.rule, kind: 'ready' } };
   assert.equal(sentenceText(answerSentence(ready)), 'Compared with following this rule from beginning to end, you now have ¥976.04 less.');
@@ -38,7 +38,7 @@ test('the sentence, what stands under it and the first departure', () => {
 test('his own rule: from when, stopped and begun again, and before its first close', () => {
   const spans = [{ from: '2026-03-02', until: '2026-03-10' }, { from: '2026-03-12', until: null }];
   const mine = (some) => ({ ...answer, counts: { ...answer.counts, before_rule: 0 }, rule: { ...answer.rule, id: 'mine', kind: 'mine', name: 'Out below 9.5', spans: some } });
-  assert.equal(sentenceText(answerSentence(mine(spans.slice(1)))), 'Since you set this rule on Mar 12 you did not follow it 6 times. So far you have ¥976.04 less than by the rule all the way.');
+  assert.equal(sentenceText(answerSentence(mine(spans.slice(1)))), 'Since you set this rule on Mar 12 you did not follow it 6 times. Deviations total -¥549.76. Sold on time (2) contributed -¥426.28. Overall difference: -¥976.04.');
   assert.match(sentenceText(answerSentence(mine(spans))), /^In the time of your rule \(Mar 2 to Mar 10, from Mar 12 on\) you did not follow it 6 times\./);
   assert.equal(ruleName(mine(spans).rule, [], '2026-03-13'), 'My rule: Out below 9.5 (from Mar 12 on)');
   assert.equal(ruleName({ ...mine(spans.slice(0, 1)).rule, until: '2026-03-10' }, [], '2026-03-13'), 'Out below 9.5 (Mar 2 to Mar 10)');

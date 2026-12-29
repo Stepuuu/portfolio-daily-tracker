@@ -34,7 +34,7 @@ from core.importers.codes import a_share
 from core.market.calendar import SHANGHAI, SessionClock
 from core.market.instruments import CN, HK, US, InstrumentError, parse
 from core.provider_errors import ERR_CONNECTION, ERR_PARSE, ERR_PROVIDER, ERR_TIMEOUT
-from core.trade_review import load_records
+from core.trade_review import Records, load_records
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +61,13 @@ class Listing:
 def listings(clock: SessionClock) -> List[Listing]:
     """What is asked for: everything held now or ever traded, in the ledger or the snapshots, once each. Not mainland funds, whose code
     says what they are; a foreign fund is asked for like a company, because only its announcements tell it from a property trust."""
+    return listings_of(load_records(clock.local_date().isoformat()))
+
+
+def listings_of(records: Records) -> List[Listing]:
     held: Dict[str, bool] = {}
     markets: Dict[str, str] = {}
-    for line in load_records(clock.local_date().isoformat()).lines:
+    for line in records.lines:
         try:
             instrument = parse(line.ticker)
         except InstrumentError:          # an entry nobody can quote either

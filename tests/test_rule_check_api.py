@@ -456,7 +456,7 @@ def test_a_stock_of_which_nothing_was_judged_has_no_figure_and_says_why(desk):
     changed(desk, 'SHA:609998', paper=replace(result.paper, buys=(begun,), sales=()), refused=((begun, Problem('opening_levels', {'levels': 'stop,max_hold'})),), **nothing)
     stock = next(stock for stock in asked()['stocks'] if stock['ticker'] == 'SHA:609998')
     assert (stock['departed'], stock['difference_cny']) == (None, None)
-    assert stock['reason'] == '账本开始时就有的，不知道哪天、多少钱买的；这条规则的止损、最长持有要从买入那天算起'
+    assert stock['reason'] == '记录开始时就有的，不知道哪天、多少钱买的；这条规则的止损、最长持有要从买入那天算起'
     new = Buy('new', STUDY, '2026-03-26', Decimal(300), Decimal(9), Decimal(5))
     changed(desk, 'SHA:609998', paper=replace(result.paper, buys=(new,), sales=()), refused=(), later=(('buy', new),), **nothing)
     answer = asked()

@@ -12,17 +12,21 @@ import { useMissingPrices, usePriceUpdate } from '@/components/trades/rule/price
 import { StillHeld } from '@/components/trades/rule/StillHeld'
 import { FirstVisit, Toolbar } from '@/components/trades/rule/Toolbar'
 import { ViewSwitch } from '@/components/trades/rule/ViewSwitch'
+import { goToRow, type Wanted } from '@/components/trades/rule/Working'
+import { Reflection } from '@/components/myRule/Reflection'
 import { Strip } from '@/components/myRule/Strip'
+import { EditRule } from '@/components/myRule/useEdit'
+import { Versus } from '@/components/myRule/Versus'
 import { sentenceText } from '@/features/trades/model'
 import { stockKey } from '@/features/backtest/bars3'
 import {
-  answerSentence, beginsText, keepMemory, leaveOut, readMemory, readRuleView, ruleInUse, stageOf, writeRuleView, type RuleMemory, type RuleView, type SalePart,
+  answerSentence, beginsText, heldRows, keepMemory, leaveOut, partWith, readMemory, readRuleView, ruleInUse, stageOf, writeRuleView, type RuleMemory, type RuleView, type SalePart,
 } from '@/features/trades/rule'
 import { beijingToday } from '@/lib/days'
 import { t } from '@/lib/i18n'
 import { stockName } from '@/lib/instrument'
 import { getApiErrorMessage, httpStatus } from '@/services/api'
-import { RULES_KEY, fetchRuleCheck, fetchRules, ruleCheckKey, type PartName, type RuleCheckPayload } from '@/services/ruleCheck'
+import { RULES_KEY, fetchRuleCheck, fetchRules, ruleCheckKey, type ListedRule, type PartName, type RuleCheckPayload } from '@/services/ruleCheck'
 
 const NONE: string[] = []
 /** How often the page asks again while prices are on their way. */
@@ -80,7 +84,7 @@ export default function RuleCheck() {
       <ViewSwitch view="rule" />
       <QueryState query={rules} what={t('规则列表')} skeleton={<Loading />}>
         {() => (rule === null ? rules.data?.booked === false ? <NothingBooked /> : <FirstVisit rules={listed} onPick={(id) => change({ rule: id }, true)} /> : (
-          <>
+          <EditRule rules={listed} onEdited={(id) => remember({ ...memory, rule: id })}>
             <div className="flex min-w-0 flex-col gap-3">
               <Toolbar
                 view={view} rule={rule} rules={listed} accounts={data?.accounts ?? accounts} stocks={data?.stocks ?? []} coming={behind} skip={skip}
@@ -91,7 +95,7 @@ export default function RuleCheck() {
                   {selected.sentence}{selected.kind === 'ready' && <span className="text-fg-3"> {t('数字是常见的写法，不是推荐。')}</span>}
                 </p>
               )}
-              <Strip selected={selected} rules={listed} onRule={(id) => change({ rule: id })} onEdited={(id) => remember({ ...memory, rule: id })} />
+              <Strip selected={selected} rules={listed} onRule={(id) => change({ rule: id })} />
             </div>
             {(started || prices.running) && <UpdateStrip job={prices.job} names={names} readOnlyReason={prices.readOnlyReason} />}
             {busy && fetchStatus === 'paused' && (
@@ -103,10 +107,10 @@ export default function RuleCheck() {
               : isError && httpStatus(error) === 422 ? <EmptyState title={t('这条规则不能用来对账')} description={t('{reason}。换一条规则再看。', { reason: getApiErrorMessage(error).replace(/[。.]$/, '') })} />
               : (
                 <QueryState query={{ isPending, isError, fetchStatus, error, refetch, data }} what={t('按规则对账')} skeleton={<Loading />}>
-                  {() => <Outcome data={data!} busy={busy} coming={coming} onAll={() => change({ range: 'all' })} />}
+                  {() => <Outcome data={data!} rules={listed} busy={busy} coming={coming} onAll={() => change({ range: 'all' })} />}
                 </QueryState>
               )}
-          </>
+          </EditRule>
         ))}
       </QueryState>
     </Page>
@@ -123,12 +127,13 @@ const TARGET = 'min-w-0 scroll-mt-20 rounded-lg outline-none focus-visible:ring-
 
 interface OutcomeProps {
   data: RuleCheckPayload
+  rules: ListedRule[]
   busy: boolean
   coming: boolean
   onAll: () => void
 }
 
-function Outcome({ data, busy, coming, onAll }: OutcomeProps) {
+function Outcome({ data, rules, busy, coming, onAll }: OutcomeProps) {
   const stage = stageOf(data, coming)
   const [only, setOnly] = useState<SalePart | null>(null)
   const sales = useRef<HTMLDivElement>(null)
@@ -138,6 +143,14 @@ function Outcome({ data, busy, coming, onAll }: OutcomeProps) {
     if (part !== 'bought') setOnly(part)
     requestAnimationFrame(() => (part === 'bought' ? purchases : sales).current?.focus())
   }
+  const [wanted, setWanted] = useState<Wanted | null>(null)
+  /** From 回看 to the rows of a case, opened, in whichever table has them. */
+  const showRows = (rows: string[]) => {
+    const row = data.rows.find(({ id }) => rows.includes(id))
+    if (row && !heldRows(data).includes(row)) setOnly(partWith(data, row, only))
+    setWanted({ rows })
+  }
+  useEffect(() => (wanted ? goToRow(wanted) : undefined), [wanted])
   if (stage === 'nothing') return <NothingBooked />
   if (stage === 'begins') return <EmptyState {...beginsText(data, beijingToday())} />
   if (stage === 'waiting') {
@@ -154,19 +167,27 @@ function Outcome({ data, busy, coming, onAll }: OutcomeProps) {
     unjudged: () => <p role="status" className="text-body leading-6 text-warn">{data.total.reason ?? t('没有能核对的买卖，原因在下面。')}</p>,
     answer: () => <Answer data={data} coming={coming} />,
   }
-  // On a phone what the rule asks for comes before the figures and the tables.
+  // Keep the reflection or comparison above the open positions on a phone.
   const after = 'max-sm:order-1'
   return (
     <div aria-busy={busy || undefined} className={cx('flex min-w-0 flex-col gap-6 transition-opacity duration-[120ms]', busy && 'opacity-60')}>
       {stage === 'answer' && <p role="status" className="sr-only">{!busy && sentenceText(answerSentence(data))}</p>}
       {parts[stage]()}
       {stage === 'answer' && <div className={cx('empty:hidden', after)}><Figures data={data} onPart={showPart} /></div>}
-      {stage !== 'skipped' && <StillHeld data={data} onAll={onAll} />}
+      {stage === 'answer' && (
+        <div className="empty:hidden">
+          {data.rule.kind === 'mine' ? <Reflection data={data} onRows={showRows} /> : <Versus data={data} rules={rules} selected={rules.find(({ id }) => id === data.rule.id)} />}
+        </div>
+      )}
+      {wanted && data.rule.kind === 'mine' && (
+        <button type="button" className="self-start text-table text-accent" onClick={() => document.querySelector('[data-reflection]')?.scrollIntoView({ block: 'center' })}>{t('回到回看')}</button>
+      )}
+      {stage !== 'skipped' && <StillHeld data={data} wanted={wanted} onAll={onAll} />}
       <div className={cx('flex min-w-0 flex-col gap-6 empty:hidden', after)}>
         {stage === 'answer' && (
           <>
-            <div ref={sales} tabIndex={-1} className={cx(TARGET, 'empty:hidden')}><Sales data={data} only={only} onOnly={setOnly} /></div>
-            {data.bought.length > 0 && <div ref={purchases} tabIndex={-1} className={TARGET}><Purchases data={data} /></div>}
+            <div ref={sales} tabIndex={-1} className={cx(TARGET, 'empty:hidden')}><Sales data={data} only={only} wanted={wanted} onOnly={setOnly} /></div>
+            {data.bought.length > 0 && <div ref={purchases} tabIndex={-1} className={TARGET}><Purchases data={data} wanted={wanted} /></div>}
             <NotBought data={data} />
           </>
         )}
