@@ -175,6 +175,9 @@ The evening of **My rule** (`dashboard/core/my_rule/evening.py`):
   before is then marked as read, so one is waiting, not ten; when announcements
   stand in it that are still unread, they stay and the line of the rule goes. The
   same happens when the rule is stopped.
+- The first look of a month also says how often you went by the rule in the month
+  before and how often not: the two counts and nothing else, and only when there
+  were any. This line stays with whatever comes later until you have read it.
 - A close that is late: the run says what it knows at 17:30 and looks again at
   18:40 and 19:50 for the stocks that had a bar of the session before and have none
   of the last one (`pending`, `error_category` `waiting`; no retry is used up). What

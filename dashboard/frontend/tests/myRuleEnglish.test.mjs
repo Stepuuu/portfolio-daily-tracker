@@ -79,3 +79,25 @@ test('the strip, the dialogs and the line before a purchase', () => {
   assert.equal(rule.unsettledText(going.holdings, TODAY), null);
   for (const text of texts) assert.doesNotMatch(text, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef{}]|undefined|null/);
 });
+
+test('looking back and two rules side by side', async () => {
+  const looking = await import('../src/features/myRule/reflect.ts');
+  const { 'GET /api/my-rule/reflection': back, 'GET /api/my-rule/compare': both, 'GET /api/my-rule/earlier': months, 'GET /api/my-rule/why': why } = JSON.parse(raw);
+  const [first, second] = looking.reflectionRows(back);
+  assert.deepEqual([first.head, first.against, second.head, second.cells[0].text, second.cells[1].note], ['By the rule: 2', 'against holding for another 20 trading days', 'Not by the rule: 5', 'more: 1', 'discipline']);
+  assert.equal(looking.toldText(why['SHA:609999|a1|2'].told, true, TODAY),
+    'You were told in the evenings from Mar 6 to Mar 25. The last time it said: “Mar 6: closed at 9.4, close below 9.5; 12 trading days have passed. Now 9.1, and the sell condition is still met.”');
+  assert.equal(looking.earlierText(months), 'With this one: better 35 times, worse 108 times, the same 73 times. These are not your trades. Months next to each other went through the same market, so they are not that many separate tries.');
+  const states = ['better', 'worse', 'open', 'more', 'less'];
+  const named = back.cases.map((one) => ({ ...one, name: 'Demo' }));
+  const texts = [
+    ...looking.columnHeads(), ...[first, second].flatMap((row) => [row.head, row.against, ...row.cells.flatMap(({ text, note }) => [text, note ?? ''])]),
+    ...looking.reflectionRows({ ...back, followed: { ...back.followed, better: { count: 1, cny: '1' }, worse: { count: 2, cny: '-1' }, even: 1 } })[0].cells.map(({ note }) => note), looking.reflectionRows({ ...back, followed: { ...back.followed, even: 1 } })[0].even,
+    ...[true, false].flatMap((followed) => [{ followed }, ...states.map((state) => ({ followed, state }))]).map((pick) => looking.pickTitle(pick, 2, 20)), looking.pickTitle({}, 2, 20), looking.pickTitle({ reason: back.reasons[0] }, 1, 20),
+    ...named.flatMap((one) => Object.values(looking.caseText(one, true, TODAY))), looking.reasonText(back.reasons[0]), looking.toldText(null, true, TODAY), looking.toldText({ first_on: TODAY, last_on: TODAY, said: null }, false, TODAY),
+    looking.toldText({ first_on: TODAY, last_on: TODAY, said: held }, false, TODAY), ...looking.versusRows({ old: both.old, new: { ...both.new, not_bought: null } }).flatMap(Object.values), looking.versusTrades(both, true, TODAY),
+    ...looking.leftLines([1, 2, 3, 4].map((ticker) => ({ ticker: `SHA:${ticker}`, name: `Demo ${ticker}`, reason: 'no bar' }))), looking.earlierHead(months), ...looking.earlierRow(months),
+  ].filter(Boolean);
+  assert.ok(texts.length > 60);
+  for (const text of texts) assert.doesNotMatch(text, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef{}]|undefined|null/);
+});

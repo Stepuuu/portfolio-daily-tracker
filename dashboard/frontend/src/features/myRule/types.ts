@@ -202,4 +202,95 @@ export type WhyPayload = Record<string, Answerable & {
   again: RuleRequest['again']
   /** What it asks with, for the sentence of what wakes it. */
   asks: { reason: RuleRequest['reason']; level: { pct: string } | null } | null
+  /** What the evenings said of it; null: they did not. Older services do not send it. */
+  told?: Told | null
 }>
+
+/** The first and the last evening on which something was said, and the request as it was said last; null for a trade that was asked about. */
+export interface Told { first_on: string; last_on: string; said: RuleRequest | null }
+
+// ---------------------------------------------------------------------------------------------
+// Looking back
+
+/** followed: better, worse (he sold, and it fell or rose after it); not: more, less (than by the rule). even: exactly nothing. */
+export type CaseState = 'better' | 'worse' | 'more' | 'less' | 'even' | 'open'
+export interface CaseSum { count: number; cny: string | null }
+
+/** One time he did, or did not do, as the rule asked. */
+export interface ReflectionCase {
+  followed: boolean
+  state: CaseState
+  what: 'on_time' | 'missed' | 'late' | 'early' | 'bought'
+  day: string
+  /** Up to which day it counts; null while it is open. */
+  until: string | null
+  ticker: string
+  name: string
+  account: string
+  cny: string | null
+  /** The rows of 按规则对账 it is made of. */
+  rows: string[]
+  /** The answer that counts. */
+  answer: GivenAnswer | null
+}
+export interface ReflectionReason { kind: 'ask' | 'sale' | 'buy'; code: AnswerCode; label: string; count: number }
+
+/** `GET /api/my-rule/reflection`. more + less + open is the amount of the departures on the page. */
+export interface Reflection {
+  since: string
+  to: string | null
+  until: string | null
+  reason: string | null
+  /** From how many cases on how many days on a sentence judges, and how many sessions a sale is looked after. */
+  few: number
+  days: number
+  sessions: number
+  followed: { count: number; better: CaseSum; worse: CaseSum; even: number; open: CaseSum }
+  departed: { count: number; more: CaseSum; less: CaseSum; even: number; open: CaseSum; cny: string | null }
+  say: { code: string; text: string }[]
+  reasons: ReflectionReason[]
+  /** Newest first. */
+  cases: ReflectionCase[]
+  /** The rule from before the last change, which runs along. */
+  shadow: { version: number; name: string; sentence: string; since: string; different: { sales: number; purchases: number }; text: string[] } | null
+}
+
+export interface LeftStock { partial?: boolean; ticker: string; name: string; reason: string }
+/** `own_cny`: what following it wholly would come to beside what he has. `not_bought` null: it does not look at purchases. */
+export interface ComparedRule { id: string; name: string; sentence: string; own_cny: string | null; sales: number; not_bought: number | null }
+
+/** `GET /api/my-rule/compare`: the rule in force and another one on all his trades. */
+export interface Comparison {
+  since: string | null
+  to: string | null
+  stocks: number
+  /** In neither of the sums. */
+  left: LeftStock[]
+  old: ComparedRule
+  new: ComparedRule
+  more_cny: string | null
+  different: { sales: number; purchases: number }
+  days: number
+  clear: boolean
+  tries: number
+  text: string[]
+  /** Where to compare them on quotes from before his first trade. months: GET /earlier. */
+  earlier: { kind: 'methods' | 'months'; tickers: string[]; start: string | null; end: string | null } | null
+}
+
+/** `GET /api/my-rule/earlier`: a purchase assumed every month, sold by each rule or held. */
+export interface EarlierQuotes {
+  start: string | null
+  end: string | null
+  sessions: number
+  stocks: { ticker: string; name: string; purchases: number; reason: string | null }[]
+  purchases: number
+  old_pct: string | null
+  new_pct: string | null
+  hold_pct: string | null
+  better: number
+  worse: number
+  same: number
+  reason: string | null
+  update: MissingQuotes | null
+}

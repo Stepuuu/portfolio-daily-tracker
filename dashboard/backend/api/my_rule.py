@@ -14,12 +14,19 @@
 ``GET /purchase?proposal=<id of a ledger proposal>``
     What the rule says to the purchases of a booking he is about to confirm.
 ``GET /why?account=``
-    His answers beside the rows of ``GET /api/rule-check?rule=mine``.
+    His answers beside the rows of ``GET /api/rule-check?rule=mine``, and what the evenings said of them.
+``GET /reflection?range=&account=&skip=``
+    回看: what he did as the rule asked and what he did not, better and worse, of the rows of ``GET /api/rule-check?rule=mine`` with the same
+    period, account and stocks left out, whose amounts these are.
+``GET /compare?rule=``
+    The present rule beside another one, both laid over all his booked trades.
+``GET /earlier?rule=``
+    The same two on prices from before his first trade, with a purchase assumed every month; for rules that only sell.
 
 The shapes are those of ``dashboard/frontend/tests/fixtures/myRule.json``, the work is in ``core/my_rule``. A GET writes nothing and downloads
 nothing; prices that are missing are named in ``update``. 404 and 422 come with a text to show, 503 for records that cannot be read just now.
 No answer advises a trade, and nothing here sends an order."""
-from typing import Callable, List, Optional
+from typing import Callable, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -61,7 +68,7 @@ def _answer(question: Callable):
     from core.rule_check import service as check
     try:
         return desk_call(lambda: question(service, get_market_runtime().clock))
-    except (check.RuleUnknown, service.Unknown) as exc:
+    except (check.RuleUnknown, service.Unknown, trade_review.UnknownAccount) as exc:
         raise HTTPException(404, exc.reason) from None
     except service.Conflict as exc:
         raise HTTPException(409, exc.reason) from None
@@ -110,3 +117,22 @@ def purchase(proposal: str):
 @router.get('/why')
 def why(account: Optional[str] = None):
     return _answer(lambda service, clock: service.why(account or None, clock))
+
+
+@router.get('/reflection')
+def reflection(range: Literal['3m', '6m', 'ytd', '1y', 'all'] = 'all', account: Optional[str] = None, skip: Optional[str] = None):
+    from core.my_rule import review
+    left_out = [ticker.strip().upper() for ticker in (skip or '').split(',') if ticker.strip()]
+    return _answer(lambda service, clock: review.reflection(clock, range, account or None, left_out))
+
+
+@router.get('/compare')
+def compare(rule: str):
+    from core.my_rule import review
+    return _answer(lambda service, clock: review.compare(rule, clock))
+
+
+@router.get('/earlier')
+def earlier(rule: str):
+    from core.my_rule import review
+    return _answer(lambda service, clock: review.earlier(rule, clock))

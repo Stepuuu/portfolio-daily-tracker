@@ -9,6 +9,7 @@ import { EmptyState, Page, PageHeader, Panel, cx, useMediaQuery } from '@/compon
 import { codeOf } from '@/lib/instrument'
 import { stockTicker } from '@/features/market/stock'
 import { hasPrice } from '@/features/market/watchlist'
+import { TradeFacts } from '@/components/facts/TradeFacts'
 import { InstrumentCombobox } from '@/components/inputs/InstrumentCombobox'
 import { StockChart } from '@/components/market/StockChart'
 import { StockActionBar, StockHeader, backtestLink } from '@/components/market/StockHeader'
@@ -92,6 +93,7 @@ function StockPage({ ticker }: { ticker: string }) {
         </div>
       )}
       <StockChart ticker={ticker} name={label} stock={stock} />
+      {stock.booked && !quiet && <TradeFacts ticker={ticker} name={label} splits={stock.splits} />}
 
       {stock.booked && (
         <div className={cx('grid min-w-0 gap-6 lg:grid-rows-[auto_1fr]', quiet ? 'lg:grid-cols-2' : 'lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]')}>

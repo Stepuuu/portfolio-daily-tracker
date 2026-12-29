@@ -7,7 +7,7 @@ import { stockKey } from '../backtest/bars3.ts'
 import { decAdd, decCmp, decMul, decSign, decSub } from '../ledger/decimal.ts'
 import { CURRENCY_NAME, readView, writeView, type Part, type TradesView } from './model.ts'
 import type {
-  BuyRow, ListedRule, NotBoughtRow, NotJudged, PartName, RuleCheckPayload, RulesPayload, SaleRow, Side, Split, StockLine,
+  BuyRow, HeldOn, ListedRule, NotBoughtRow, NotJudged, PartName, RuleCheckPayload, RulesPayload, SaleRow, Side, Split, StockLine,
 } from './ruleTypes.ts'
 import { marketNames, spansText, startsWords } from '../myRule/rule.ts'
 import type { MarketWord } from '../myRule/types.ts'
@@ -235,6 +235,21 @@ export function answerSentence(data: RuleCheckPayload): Part[] {
   const own = rule.kind === 'mine' ? inUse(rule, to) : null
   const what = supposed ? null : own ? (n ? t('{since}，你有 {n} 次没按规则做。', { since: own, n }) : t('{since}，{what}', { since: own, what: withoutDeparture(data) }))
     : !n ? withoutDeparture(data) : before ? t('规则存下以后，你有 {after} 次没按它做；存下之前还有 {before} 次和它不一样。', { after: n - before, before }) : t('你有 {n} 次没按规则做。', { n })
+  if (!n && what) return told(what)
+  const { departed_cny: departed, parts } = data.total
+  if (n && !supposed && departed !== null && whole !== null && (parts.brief.count || parts.on_time.count || parts.due.count)) {
+    const amounts = [{ value: departed, signed: true }]
+    const lines = [t('偏离规则的买卖合计 {amount}。', { amount: mark(0) })]
+    for (const kind of ['on_time', 'brief', 'due'] as const) {
+      const part = parts[kind]
+      if (!part.count || part.difference_cny === null) continue
+      lines.push(t('{part}（{count}）差额 {amount}。', { part: partWord(kind), count: part.count, amount: mark(amounts.length) }))
+      amounts.push({ value: part.difference_cny, signed: true })
+    }
+    lines.push(t('全部差额 {amount}。', { amount: mark(amounts.length) }))
+    amounts.push({ value: whole, signed: true })
+    return told(together(what, ...lines)!, amounts)
+  }
   if (whole === null) return told(together(what, t('和完全照做差多少钱，现在算不出来：{reason}。', { reason: inside(reason) }))!)
   const sign = decSign(whole)
   const amount = mark(0)
@@ -430,6 +445,10 @@ export function saleRows({ rows }: Pick<RuleCheckPayload, 'rows'>, only: SalePar
   return rows.filter((row) => ['late', 'early', 'brief'].includes(row.status) || (row.status === 'missed' && row.again !== null) || (isOpen(row) && Boolean(row.ended)))
 }
 
+/** Which of the tables of the sales has this row, beside the one it shows now. */
+export const partWith = (data: Pick<RuleCheckPayload, 'rows'>, row: SaleRow, only: SalePart | null): SalePart | null =>
+  (saleRows(data, only).includes(row) ? only : saleRows(data).includes(row) ? null : row.status)
+
 /** Over the rows of one part: why they may be more than its figure counts, and that they come to it. */
 export function partSum(data: Pick<RuleCheckPayload, 'rows' | 'total'>, only: SalePart): Part[] {
   const { difference_cny: value } = data.total.parts[only]
@@ -455,7 +474,7 @@ const at = (day: string, value: string | null, currency: string) => `${day} @ ${
 const boughtBack = (again: { day: string; price: string }, currency: string) => t('{at} 又买回', { at: at(again.day, again.price, currency) })
 
 /** Which of his purchases a row is about: three of one stock on one day look the same but for it. */
-export const purchaseText = ({ buy: { day } }: Pick<SaleRow, 'buy'>) => (day ? t('{day} 买入', { day }) : t('账本开始时就有'))
+export const purchaseText = ({ buy: { day } }: Pick<SaleRow, 'buy'>) => (day ? t('{day} 买入', { day }) : t('记录开始时就有'))
 
 export function statusWord({ status, again, sessions }: SaleRow): string {
   if (status === 'early' && again) return t('卖了又买回')
@@ -592,13 +611,25 @@ function costSum(shares: string, value: string, fee: string | null, dividends: s
   return { steps: terms.length ? `${start} ${money(gross)} ${terms.join(' ')} =` : start, result: money(cost) }
 }
 
+const unitNote = (currency: string) => (inOther(currency) ? [t('以上金额单位是{currency}。', { currency: CURRENCY_NAME[currency] ?? currency })] : undefined)
+
 /** The difference in the stock's own currency, and what it is in CNY. */
 function resultLines(currency: string, steps: string, value: string | null, cny: string | null, reason: string | null): WorkLine[] {
   const known = inOther(currency)
   return [
-    { who: t('差额'), text: '', steps, result: fmtNumber(value, { signed: true }), notes: known ? [t('以上金额单位是{currency}。', { currency: CURRENCY_NAME[currency] ?? currency })] : undefined },
+    { who: t('差额'), text: '', steps, result: fmtNumber(value, { signed: true }), notes: unitNote(currency) },
     ...(known ? [{ who: '', text: cny === null ? t('还折不成人民币：{reason}。', { reason: inside(reason) }) : t('按现在的汇率折成人民币 {amount}', { amount: fmtAmount(cny, 'CNY', { signed: true }).text }) }] : []),
   ]
+}
+
+/** 我的规则: whether a sale in time was a good one. It is no part of the difference. `net`: what he has from the sale. */
+function heldOnLines(held: HeldOn | null | undefined, net: string | null, inTime: boolean, currency: string): WorkLine[] {
+  if (held === undefined || !inTime) return []
+  if (held === null) return [{ who: '', text: t('按时卖的。卖了还不到 20 个交易日，还看不出卖得好不好。') }]
+  return [{
+    who: '', text: t('要是没卖，拿到 {day} 是 {amount}；你按时卖了，和那样比', { day: held.until, amount: money(held.net) }),
+    steps: `${money(net)} − ${money(held.net)} =`, result: fmtNumber(held.difference, { signed: true }), notes: unitNote(currency),
+  }]
 }
 
 const LEVELS = ['stop', 'target', 'trailing']
@@ -683,7 +714,7 @@ export function saleWorking(row: SaleRow, stock: StockClose | undefined): WorkLi
       who: tc('rule', '买入'),
       text: buy.taken ? t('规则开始时就拿着 {quantity} 股，按 {day} 收盘 {price} 接手', { quantity: fmtQty(buy.quantity), day: buy.taken.day, price: price(buy.taken.price) })
         : buy.day ? t('{day} 买入 {quantity} 股 @ {price}', { day: buy.day, quantity: fmtQty(buy.quantity), price: price(buy.price) })
-        : t('账本开始时就有的 {quantity} 股，不知道哪天、多少钱买的', { quantity: fmtQty(buy.quantity) }),
+        : t('记录开始时就有的 {quantity} 股，不知道哪天、多少钱买的', { quantity: fmtQty(buy.quantity) }),
     },
     {
       who: tc('rule', '规则'),
@@ -703,7 +734,10 @@ export function saleWorking(row: SaleRow, stock: StockClose | undefined): WorkLi
     ...(rule.fee === null || actual.fee === null ? [NO_FEE()] : []),
     ...(rule.tax === null || actual.tax === null ? [t('不知道哪天买的，红利税两边都没有算。')] : []),
   ]
-  return [...lines, ...grown, ...notes.map((text) => ({ who: '', text })), ...resultLines(currency, `${money(actual.net)} − ${money(rule.net)} =`, row.difference, row.difference_cny, row.reason)]
+  return [
+    ...lines, ...grown, ...notes.map((text) => ({ who: '', text })), ...resultLines(currency, `${money(actual.net)} − ${money(rule.net)} =`, row.difference, row.difference_cny, row.reason),
+    ...heldOnLines(row.held_on, actual.net, row.status === 'on_time', currency),
+  ]
 }
 
 /** A row of the purchases, step by step: what it cost, what became of it (or what the rule paid), the result. */
@@ -741,5 +775,7 @@ export function buyWorking(row: BuyRow): WorkLine[] {
   return [
     own, { who: tc('rule', '规则'), text: later ? t('那天不会买') : t('没有买这一笔，所以它到现在赚的、亏的都算进来') }, ...parts, ...unknown,
     ...resultLines(currency, `${row.parts.map(({ net }) => money(net)).join(' + ')} − ${money(cost)} =`, row.result, row.result_cny, row.reason),
+    // Only what is known: of the parts that were not sold in time there is nothing to say.
+    ...row.parts.flatMap((part) => heldOnLines(part.held_on ?? undefined, part.net, true, currency)),
   ]
 }

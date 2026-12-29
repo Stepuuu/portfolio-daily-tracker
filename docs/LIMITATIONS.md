@@ -110,6 +110,20 @@ figure is unavailable too, never 0.
 
 [ACCOUNTING.md](ACCOUNTING.md) has the exact definitions.
 
+## What was known when you traded, and looking back
+
+- Announcements and reports come from Eastmoney's public list. What matters is decided by type and title, and can be
+  decided wrongly; days that could not be read are named.
+- Only mainland stocks have the growth of revenue and profit. The source changes old numbers, so a number counts as
+  published on the day only when it can be shown to be unchanged. For reports that were more than a year old when the
+  app began to read, that cannot be shown, and only the report is named.
+- The ledger has no time of a trade. What came out on the same day, or in the days around a trade inferred from
+  snapshots, is given as order unknown.
+- Other companies of the industry, economic figures, policy and news are not in the picture.
+- **Looking back** begins on the day you chose the rule and looks at the 20 trading days after a sale by the rule.
+  When it says that something does not look like chance, luck alone would do the same 3 to 4 times in 100.
+- What you bought with the money of a sale is in neither looking back nor the comparison of two rules.
+
 ## Backtest
 
 How it is worked out and what each check looks at is in the [guide](FULL_GUIDE.md#backtest), with [what is left out](FULL_GUIDE.md#what-is-left-out). The main points:

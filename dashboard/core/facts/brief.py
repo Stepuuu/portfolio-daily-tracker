@@ -134,18 +134,24 @@ def stop_word(notice: Notice) -> Optional[str]:
     return said[0] if len(said) == 1 else None
 
 
-def label_of(notice: Notice, market: str) -> str:
-    """The program's word for the kind of an announcement; a US filing with its form, for its title says little."""
+def word_of(notice: Notice, market: str) -> str:
+    """The program's word for the kind of an announcement."""
+    form = notice.form or ''
     if market == HK and notice.kind == 'R' and notice.level == 1:
         return HK_RESULTS
-    word = notice.kind == 'S' and stop_word(notice) or LABELS.get(notice.kind, LABELS['N'])
-    if market != US:
-        return word
-    form = notice.form or ''
-    if form.startswith('6-K') and notice.kind != 'R':
+    if market == US and form.startswith('6-K') and notice.kind != 'R':
         return FOREIGN_REPORT
-    word = US_RESULTS if notice.kind == 'R' and form.startswith(('8-K', '6-K')) else word
-    return msg('{label}（{form}）', label=word, form=form) if form else word
+    if market == US and form.startswith(('8-K', '6-K')) and notice.kind == 'R':
+        return US_RESULTS
+    return notice.kind == 'S' and stop_word(notice) or LABELS.get(notice.kind, LABELS['N'])
+
+
+def label_of(notice: Notice, market: str) -> str:
+    """The word for its kind; that of a US filing with its form, for its title says little."""
+    word = word_of(notice, market)
+    if market != US or not notice.form or word == FOREIGN_REPORT:
+        return word
+    return msg('{label}（{form}）', label=word, form=notice.form)
 
 
 def url_of(notice: Notice) -> Optional[str]:

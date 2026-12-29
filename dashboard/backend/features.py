@@ -36,6 +36,8 @@ def routers() -> List[RouterEntry]:
     entries.append((trades.router, "/api/trades", ["交易复盘"]))
     entries.append((rule_check.router, "/api/rule-check", ["按规则对账"]))
     entries.append((my_rule.router, "/api/my-rule", ["我的规则"]))
+    from backend.api import facts
+    entries.append((facts.router, "/api/facts", ["买卖当时"]))
 
     # -- notifications and confirmations -----------------------------------
     from backend.api import notifications, proposals

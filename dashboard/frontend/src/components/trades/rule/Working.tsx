@@ -1,5 +1,5 @@
 // How an amount was worked out, opened in place under its row; and the small parts that every table of 按规则对账 shares.
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Badge, LongValue, cx, focusRing, numeric, touchArea } from '@/components/ui'
@@ -11,9 +11,13 @@ import { t } from '@/lib/i18n'
 import { pnlTextClass } from '@/lib/pnlColor'
 import type { BuyRow, SaleRow } from '@/services/ruleCheck'
 
-/** Which rows are open. */
-export function useOpenRows() {
+/** Rows that another part of the page leads to. */
+export interface Wanted { rows: string[] }
+
+/** Which rows are open: those that were clicked, and those that are wanted. */
+export function useOpenRows(wanted: Wanted | null = null) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => { if (wanted) setOpen((current) => new Set([...current, ...wanted.rows])) }, [wanted])
   const toggle = (id: string) => setOpen((current) => {
     const next = new Set(current)
     if (!next.delete(id)) next.add(id)
@@ -31,10 +35,26 @@ export const rowDetail = (row: SaleRow | BuyRow): string =>
 export const rowName = (row: SaleRow | BuyRow, account: boolean): string =>
   [stockName(row.name, row.ticker), ...(account ? [row.account] : []), rowDetail(row)].join(t('，'))
 
+/** Goes to the first of the wanted rows that is there, once its table has opened it: what opens after a jump moves the row away again. Returns what calls it off. */
+export function goToRow({ rows }: Wanted) {
+  let frame = 0
+  const look = (left: number) => {
+    const button = [...document.querySelectorAll<HTMLElement>('[data-opens]')].find((one) => rows.includes(one.dataset.opens!) && one.offsetParent !== null)
+    if (left > 0 && button?.getAttribute('aria-expanded') !== 'true') {
+      frame = requestAnimationFrame(() => look(left - 1))
+      return
+    }
+    button?.focus({ preventScroll: true })
+    button?.scrollIntoView({ block: 'center' })
+  }
+  frame = requestAnimationFrame(() => look(20))
+  return () => cancelAnimationFrame(frame)
+}
+
 /** The first cell of a row that opens: a click anywhere on the row does the same, this is how the keyboard gets there. `about`: which row it is, where the cell alone does not say so to a screen reader. */
-export function OpenButton({ open, onClick, children, about, className }: { open: boolean; onClick: () => void; children: ReactNode; about?: string; className?: string }) {
+export function OpenButton({ id, open, onClick, children, about, className }: { id: string; open: boolean; onClick: () => void; children: ReactNode; about?: string; className?: string }) {
   return (
-    <button type="button" aria-expanded={open} onClick={onClick} className={cx('flex w-fit min-w-0 max-w-full items-center gap-1 rounded-sm text-left hover:text-accent', touchArea, focusRing, className)}>
+    <button type="button" data-opens={id} aria-expanded={open} onClick={onClick} className={cx('flex w-fit min-w-0 max-w-full items-center gap-1 rounded-sm text-left hover:text-accent', touchArea, focusRing, className)}>
       <ChevronRight size={14} aria-hidden className={cx('-ml-1 shrink-0 text-fg-3 transition-transform duration-[120ms]', open && 'rotate-90')} />
       <span className="min-w-0 truncate">{children}</span>
       <span className="sr-only">{about && `${t('，')}${about}`}{t('，怎么算的')}</span>

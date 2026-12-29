@@ -366,6 +366,47 @@
      "on": "2026-03-10"
     }
    ],
+   "told": {
+    "first_on": "2026-03-06",
+    "last_on": "2026-03-11",
+    "said": {
+     "account": "研究账户",
+     "added": null,
+     "because": [
+      "收盘价小于 9.5"
+     ],
+     "bought_by_rule": true,
+     "close": "9.4",
+     "day": "2026-03-09",
+     "decided": "2026-03-06",
+     "due_on": null,
+     "id": "ask:d0cd15a0d28f2228",
+     "in_time": true,
+     "level": null,
+     "name": "示例电子",
+     "now": {
+      "close": "8.9",
+      "day": "2026-03-11",
+      "pct": null
+     },
+     "old_rule": null,
+     "parts": [],
+     "price": "9.35",
+     "reason": "signal",
+     "seen": [],
+     "sessions": 2,
+     "shares": "1000",
+     "sold_part": false,
+     "splits": [],
+     "still": true,
+     "ticker": "SHE:309999",
+     "version": 1,
+     "wait": null,
+     "woken": null,
+     "again": null,
+     "problem": null
+    }
+   },
    "quiet": null,
    "again": null,
    "asks": null
@@ -397,6 +438,11 @@
      "on": "2026-03-24"
     }
    ],
+   "told": {
+    "first_on": "2026-03-24",
+    "last_on": "2026-03-24",
+    "said": null
+   },
    "quiet": null,
    "again": null,
    "asks": null
@@ -426,6 +472,47 @@
     }
    ],
    "answers": [],
+   "told": {
+    "first_on": "2026-03-13",
+    "last_on": "2026-03-25",
+    "said": {
+     "account": "研究账户",
+     "added": null,
+     "because": [
+      "收盘价小于 9.5"
+     ],
+     "bought_by_rule": false,
+     "close": "9.1",
+     "day": "2026-03-16",
+     "decided": "2026-03-13",
+     "due_on": null,
+     "id": "ask:f755e75e0588b435",
+     "in_time": false,
+     "level": null,
+     "name": "示例能源",
+     "now": {
+      "close": "9.1",
+      "day": "2026-03-25",
+      "pct": null
+     },
+     "old_rule": "2026-03-16",
+     "parts": [],
+     "price": "9.1",
+     "reason": "signal",
+     "seen": [],
+     "sessions": 7,
+     "shares": "500",
+     "sold_part": false,
+     "splits": [],
+     "still": true,
+     "ticker": "SHA:609997",
+     "version": 1,
+     "wait": null,
+     "woken": null,
+     "again": null,
+     "problem": null
+    }
+   },
    "quiet": null,
    "again": null,
    "asks": {
@@ -454,6 +541,11 @@
     }
    ],
    "answers": [],
+   "told": {
+    "first_on": "2026-03-13",
+    "last_on": "2026-03-13",
+    "said": null
+   },
    "quiet": null,
    "again": null,
    "asks": null
@@ -489,6 +581,47 @@
      "on": "2026-03-12"
     }
    ],
+   "told": {
+    "first_on": "2026-03-06",
+    "last_on": "2026-03-25",
+    "said": {
+     "account": "长期账户",
+     "added": null,
+     "because": [
+      "收盘价小于 9.5"
+     ],
+     "bought_by_rule": true,
+     "close": "9.4",
+     "day": "2026-03-09",
+     "decided": "2026-03-06",
+     "due_on": null,
+     "id": "ask:29ecd37b093cede1",
+     "in_time": false,
+     "level": null,
+     "name": "示例银行",
+     "now": {
+      "close": "9.1",
+      "day": "2026-03-25",
+      "pct": null
+     },
+     "old_rule": "2026-03-16",
+     "parts": [],
+     "price": "9.35",
+     "reason": "signal",
+     "seen": [],
+     "sessions": 12,
+     "shares": "600",
+     "sold_part": true,
+     "splits": [],
+     "still": true,
+     "ticker": "SHA:609999",
+     "version": 1,
+     "wait": null,
+     "woken": null,
+     "again": null,
+     "problem": null
+    }
+   },
    "quiet": null,
    "again": null,
    "asks": {
@@ -517,6 +650,115 @@
     }
    ],
    "answers": [],
+   "told": {
+    "first_on": "2026-03-04",
+    "last_on": "2026-03-04",
+    "said": null
+   },
+   "quiet": null,
+   "again": null,
+   "asks": null
+  },
+  "SHA:609998|c1|1": {
+   "subject": "ask:cf6f1ca4b5694a9e",
+   "options": [],
+   "answers": [],
+   "told": {
+    "first_on": "2026-03-06",
+    "last_on": "2026-03-09",
+    "said": {
+     "account": "研究账户",
+     "added": null,
+     "because": [
+      "收盘价小于 9.5"
+     ],
+     "bought_by_rule": true,
+     "close": "9.4",
+     "day": "2026-03-09",
+     "decided": "2026-03-06",
+     "due_on": null,
+     "id": "ask:cf6f1ca4b5694a9e",
+     "in_time": true,
+     "level": null,
+     "name": "示例食品",
+     "now": {
+      "close": "9.5",
+      "day": "2026-03-09",
+      "pct": null
+     },
+     "old_rule": null,
+     "parts": [],
+     "price": "9.35",
+     "reason": "signal",
+     "seen": [],
+     "sessions": 0,
+     "shares": "1000",
+     "sold_part": false,
+     "splits": [],
+     "still": false,
+     "ticker": "SHA:609998",
+     "version": 1,
+     "wait": null,
+     "woken": null,
+     "again": null,
+     "problem": null
+    }
+   },
+   "quiet": null,
+   "again": null,
+   "asks": null
+  },
+  "SHA:609999|a1|1": {
+   "subject": "ask:29ecd37b093cede1",
+   "options": [],
+   "answers": [
+    {
+     "code": "fear",
+     "label": "怕卖完又涨",
+     "on": "2026-03-12"
+    }
+   ],
+   "told": {
+    "first_on": "2026-03-06",
+    "last_on": "2026-03-25",
+    "said": {
+     "account": "长期账户",
+     "added": null,
+     "because": [
+      "收盘价小于 9.5"
+     ],
+     "bought_by_rule": true,
+     "close": "9.4",
+     "day": "2026-03-09",
+     "decided": "2026-03-06",
+     "due_on": null,
+     "id": "ask:29ecd37b093cede1",
+     "in_time": false,
+     "level": null,
+     "name": "示例银行",
+     "now": {
+      "close": "9.1",
+      "day": "2026-03-25",
+      "pct": null
+     },
+     "old_rule": "2026-03-16",
+     "parts": [],
+     "price": "9.35",
+     "reason": "signal",
+     "seen": [],
+     "sessions": 12,
+     "shares": "600",
+     "sold_part": true,
+     "splits": [],
+     "still": true,
+     "ticker": "SHA:609999",
+     "version": 1,
+     "wait": null,
+     "woken": null,
+     "again": null,
+     "problem": null
+    }
+   },
    "quiet": null,
    "again": null,
    "asks": null
@@ -577,17 +819,11 @@
   },
   "say": [
    {
-    "code": "few",
-    "text": "到现在有结果的 3 次：照做 0 次，没照做 3 次；还有 4 次没定。次数太少，看不出是规则的问题还是纪律的问题，先看下面每一次。"
+    "code": "versions",
+    "text": "现行规则从 3 月 16 日起陆续生效。表中有 6 次按旧版规则核对，合计结果不能用来评价现行规则。"
    }
   ],
   "reasons": [
-   {
-    "kind": "ask",
-    "code": "fear",
-    "label": "怕卖完又涨",
-    "count": 1
-   },
    {
     "kind": "ask",
     "code": "hard",
@@ -595,10 +831,135 @@
     "count": 1
    },
    {
+    "kind": "ask",
+    "code": "fear",
+    "label": "怕卖完又涨",
+    "count": 1
+   },
+   {
     "kind": "buy",
     "code": "fear",
     "label": "怕错过",
     "count": 1
+   }
+  ],
+  "cases": [
+   {
+    "followed": false,
+    "state": "less",
+    "what": "bought",
+    "day": "2026-03-24",
+    "until": null,
+    "ticker": "SHE:309999",
+    "name": "示例电子",
+    "account": "研究账户",
+    "cny": "-650.01",
+    "rows": [
+     "SHE:309999|b2"
+    ],
+    "answer": {
+     "code": "fear",
+     "label": "怕错过",
+     "on": "2026-03-24"
+    }
+   },
+   {
+    "followed": false,
+    "state": "open",
+    "what": "bought",
+    "day": "2026-03-13",
+    "until": null,
+    "ticker": "SHA:609997",
+    "name": "示例能源",
+    "account": "研究账户",
+    "cny": "-12.38",
+    "rows": [
+     "SHA:609997|d1"
+    ],
+    "answer": null
+   },
+   {
+    "followed": true,
+    "state": "open",
+    "what": "on_time",
+    "day": "2026-03-10",
+    "until": null,
+    "ticker": "SHA:609999",
+    "name": "示例银行",
+    "account": "长期账户",
+    "cny": null,
+    "rows": [
+     "SHA:609999|a1|1"
+    ],
+    "answer": null
+   },
+   {
+    "followed": true,
+    "state": "open",
+    "what": "on_time",
+    "day": "2026-03-10",
+    "until": null,
+    "ticker": "SHA:609998",
+    "name": "示例食品",
+    "account": "研究账户",
+    "cny": null,
+    "rows": [
+     "SHA:609998|c1|1"
+    ],
+    "answer": null
+   },
+   {
+    "followed": false,
+    "state": "less",
+    "what": "late",
+    "day": "2026-03-06",
+    "until": null,
+    "ticker": "SHE:309999",
+    "name": "示例电子",
+    "account": "研究账户",
+    "cny": "-349.82",
+    "rows": [
+     "SHE:309999|b1|1"
+    ],
+    "answer": {
+     "code": "hard",
+     "label": "下不了手",
+     "on": "2026-03-10"
+    }
+   },
+   {
+    "followed": false,
+    "state": "open",
+    "what": "missed",
+    "day": "2026-03-06",
+    "until": null,
+    "ticker": "SHA:609999",
+    "name": "示例银行",
+    "account": "长期账户",
+    "cny": "-151.92",
+    "rows": [
+     "SHA:609999|a1|2"
+    ],
+    "answer": {
+     "code": "fear",
+     "label": "怕卖完又涨",
+     "on": "2026-03-12"
+    }
+   },
+   {
+    "followed": false,
+    "state": "more",
+    "what": "early",
+    "day": "2026-03-04",
+    "until": null,
+    "ticker": "SHA:609996",
+    "name": "示例医药",
+    "account": "长期账户",
+    "cny": "679.65",
+    "rows": [
+     "SHA:609996|e1|1"
+    ],
+    "answer": null
    }
   ],
   "shadow": {
@@ -633,7 +994,7 @@
    "name": "跌破就走",
    "sentence": "收盘价大于 10.1 时买入；收盘价小于 9.5 时卖出；亏 8% 止损。",
    "own_cny": "411.25",
-   "sales": 7,
+   "sales": 5,
    "not_bought": 3
   },
   "more_cny": "113.95",
@@ -651,10 +1012,10 @@
   "earlier": {
    "kind": "methods",
    "tickers": [
-    "SHA:609999",
     "SHE:309999",
-    "SHA:609998",
     "SHA:609997",
+    "SHA:609998",
+    "SHA:609999",
     "SHA:609996"
    ],
    "start": "2023-02-26",

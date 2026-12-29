@@ -1,4 +1,5 @@
-"""What the demo's pre-market brief shows under 财报日与公司大事: invented announcements of the invented companies.
+"""What the demo's pre-market brief shows under 财报日与公司大事: invented announcements of the invented companies. What they published in the
+years before, for 买卖当时 on their pages, is in ``core.facts.demo_past``.
 
 ``seed(day, say)`` writes what the program's two looks a day would have stored, up to the morning of the brief, through the store's own
 functions. Everything is made up. An announcement has no page at the source and therefore no link. In both demos one company publishes
@@ -14,16 +15,17 @@ from datetime import date, datetime, time, timedelta
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from core import desk_store
-from core.facts import store
-from core.facts.model import BOARD_NOTICE_TYPE, SOURCE_DAYS, SOURCE_NOTICES, URGENT, Notice, ResultsDay
+from core.facts import demo_past, store
+from core.facts.collect import FIRST_DAYS
+from core.facts.model import BOARD_NOTICE_TYPE, SOURCE_DAYS, SOURCE_FIGURES, SOURCE_NOTICES, URGENT, Notice, ResultsDay
 from core.market.calendar import CN, HK, SHANGHAI, US, ZONES, SessionClock
 from core.market.instruments import parse
 from core.provider_errors import ERR_CONNECTION
 from core.routines import brief_inputs as inputs
 
 EVENING, MORNING = time(21, 40), time(8, 15)
-LIST_DAYS = 14                              # so far back the lists are complete: what a brief looks at
-BOARD_IN = 9                                # days from the brief to the board meeting on the results
+BRIEF_LOOKS_BACK = 14                       # days; what was published before is of the past (``demo_past``) and was seen before
+BOARD_IN = 9                                # days from the brief to the board meeting on the results, or to the next day of trading after them
 
 
 class Paper(NamedTuple):
@@ -75,20 +77,26 @@ def seed(day: Mapping[int, date], say: Callable[[str], str]) -> date:
     papers = {ticker: _notices(ticker, clock, brief_day, _english(say)) for ticker in instruments}
     told = min(date.fromisoformat(notice.published_on) for rows in papers.values() for notice in rows if notice.level == 1 and notice.kind in URGENT)
     evening = brief_day - timedelta(days=1)
+    past = brief_day - timedelta(days=BRIEF_LOOKS_BACK + 1)
+    with desk_store.pinned_now(datetime.combine(past, EVENING, tzinfo=SHANGHAI)):
+        listed = demo_past.seed(brief_day, past, _english(say))
     *evenings, morning = (datetime.combine(on, at, tzinfo=SHANGHAI) for on, at in
                           (*((on, EVENING) for on in sorted({told, evening})), (brief_day, MORNING)))
     for look in (*evenings, morning):
         with desk_store.pinned_now(look):
             store.save_notices(notice for rows in papers.values() for notice in rows if datetime.fromisoformat(notice.published_at) <= look)
-            for ticker, instrument in instruments.items():
-                silent = ticker == SILENT and look == morning
-                for source in (SOURCE_NOTICES, SOURCE_DAYS) if instrument.market == CN else (SOURCE_NOTICES,):
-                    store.save_cover(instrument.quote_key, source, first=look.date() - timedelta(days=LIST_DAYS), last=look.date(),
+            for key in listed:
+                silent = key == SILENT and look == morning
+                for source in (SOURCE_NOTICES, SOURCE_DAYS, SOURCE_FIGURES) if parse(key).market == CN else (SOURCE_NOTICES,):
+                    store.save_cover(key, source, first=look.date() - timedelta(days=FIRST_DAYS), last=look.date(),
                                      ok=not silent, problem=ERR_CONNECTION if silent else None)
     if BOARD_MEETS in instruments:
         [notice] = papers[BOARD_MEETS]
+        meets = brief_day + timedelta(days=BOARD_IN)
+        while not clock.is_trading_day(HK, meets):
+            meets += timedelta(days=1)
         with desk_store.pinned_now(evenings[-1]):
-            store.save_day(ResultsDay(notice.key, None, (brief_day + timedelta(days=BOARD_IN)).isoformat(), 'announced', SOURCE_NOTICES,
+            store.save_day(ResultsDay(notice.key, None, meets.isoformat(), 'announced', SOURCE_NOTICES,
                                       notice.source_id))
     return told
 

@@ -6,6 +6,7 @@
                              ``core.routines.evening_notice``, which leaves one unread entry a day of this run, the brief and the company news
     notice(state, evening)   that notification, from the state alone: None when there is nothing to say. What is new, or awake again, stands
                              first with its reason and gives the title; what he knows already follows in one short line
+    month_before(clock, evening)     of the first look of a month: how often he did as the rule asked in the month before, only the counts
     still_asked(clock, day)  the stocks the notification of that day named and the rule still asks for, for a later one of the same evening
     looked()                 the newest evening on which the run looked, and when
     expected()               of how many stocks and trades the brief page will probably speak, from what is stored
@@ -45,6 +46,7 @@ LONG_PAUSE = 3                                   # days without a session; after
 MOST_LINES = 20                                  # stocks named in one notification
 DISABLE_ENV = 'TRACKER_MY_RULE'
 HREF = '/review'                                 # the block with the reasons and 已经卖了，去记上 stands there, without any money
+MONTH_HREF = '/trades?view=rule&rule=mine'       # where 回看 stands
 
 
 # -- when it runs ----------------------------------------------------------------------------------------
@@ -272,6 +274,20 @@ def _woken(request: Mapping, evening: str) -> str:
     return msg('{day}卖出条件又成立了：{what}。', day=day, what=words.conditions(request['because']))
 
 
+def month_before(clock: SessionClock, evening: str) -> Optional[evening_notice.Words]:
+    """None when an evening of this month has looked already, or when nothing of the month before is a case. Of a month nobody looked after,
+    which may be a long time ago, nothing is said."""
+    if any('at' in _detail(row) for row in scheduler.runs(KIND, scheduler.MAX_LIMIT) if row['trading_date'][:7] == evening[:7]):
+        return None
+    from core.my_rule import service
+    before = (date.fromisoformat(evening).replace(day=1) - timedelta(days=1)).isoformat()[:7]
+    counts = service.month(clock, before)
+    if counts is None:
+        return None
+    return evening_notice.Words('info', msg('{month}的回看好了', month=MONTHS[int(before[5:]) - 1]),
+                                (msg('照做 {followed} 次，没照做 {departed} 次。', **counts),), MONTH_HREF)
+
+
 MONTHS = (msg('1 月'), msg('2 月'), msg('3 月'), msg('4 月'), msg('5 月'), msg('6 月'),
           msg('7 月'), msg('8 月'), msg('9 月'), msg('10 月'), msg('11 月'), msg('12 月'))
 
@@ -323,7 +339,9 @@ def _look(evening: str, before: Mapping) -> scheduler.Outcome:
     state, late = _with_prices(lambda: service.state(clock, evening), state, clock, before.get('late'))
     sent = before.get('sent') or []
     now, said = _to_say(state, before, len(sent), clock, evening)
-    told = notice(state, evening, now, (before.get('said') or {}) if sent else ())
+    told, month = notice(state, evening, now, (before.get('said') or {}) if sent else ()), month_before(clock, evening)
+    if month is not None and told is None:                                   # beside the month, what still stands is said again
+        told = notice(state, evening)
     detail = {'at': _stamp(clock), 'sent': sent, 'said': said, 'waited': before.get('waited', 0), 'late': late}
     wait = _next_look(evening, began) if late else None
     summary = _summary(len({item.ticker for item in asked(state)}), len(late))
@@ -335,12 +353,12 @@ def _look(evening: str, before: Mapping) -> scheduler.Outcome:
 
     def leave(db) -> Optional[scheduler.Outcome]:
         store.put_told(db, rows)
-        if told is None and asked(state):                                # nothing new, and what was said last is still so
+        if told is None and month is None and asked(state):              # nothing new, and what was said last is still so
             return None
         older = _last_told(evening)                                      # one is waiting for him, not ten, and none once nothing is asked for
-        seq = None if told is None else evening_notice.publish(
-            evening_notice.RULE, evening, evening_notice.Words(told.level, told.title, told.lines, told.href), told.names,
-            late=bool(sent), older=older, data={'kind': KIND})
+        seq = None if told is None and month is None else evening_notice.publish(
+            evening_notice.RULE, evening, told and evening_notice.Words(told.level, told.title, told.lines, told.href), told.names if told else (),
+            late=bool(sent), older=older, data={'kind': KIND}, month=month)
         if seq is None:
             evening_notice.retire(older)
         return replace(outcome, detail={**outcome.detail, 'sent': [*sent, *([] if seq is None else [seq])]}, commit=None)

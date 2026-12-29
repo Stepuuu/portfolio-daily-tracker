@@ -1,6 +1,7 @@
 import copy
 import json
 from pathlib import Path
+import sqlite3
 import time
 
 from fastapi.testclient import TestClient
@@ -161,6 +162,23 @@ def test_callback_ack_only_queues_and_duplicate_clicks_do_not_repeat(workbench):
     controller.store.finish(command)
     assert controller.store.session(session['id'])['view'] == 'daily_preview'
     assert state(controller.portfolio) == before
+
+
+def test_a_click_while_the_store_is_busy_says_so_and_can_be_repeated(workbench):
+    _, controller = workbench
+    session = session_card(controller)
+    event = callback(session, operation='no_change', date='2026-01-02', account='Example', currency='CNY', fee='0')
+    client = TestClient(create_app({'_token': 'x' * 48}, controller)); headers = {'Authorization': 'Bearer ' + 'x' * 48}
+    holder = sqlite3.connect(controller.store.path, isolation_level=None)
+    holder.execute('BEGIN IMMEDIATE')
+    began = time.monotonic()
+    answer = client.post('/bridge/event', headers=headers, json=event)
+    assert answer.status_code == 200 and answer.json()['toast'] == {'type': 'error', 'content': '刚才正忙，没有收到这次操作，请再点一次。'}
+    assert time.monotonic() - began < 3 and controller.store.counts().get('queued', 0) == 0
+    holder.execute('ROLLBACK')
+    holder.close()
+    assert client.post('/bridge/event', headers=headers, json=event).json()['toast']['type'] == 'info'
+    assert controller.store.counts()['queued'] == 1
 
 
 @pytest.mark.parametrize('operation,fields', [

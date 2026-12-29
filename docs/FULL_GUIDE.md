@@ -72,7 +72,7 @@ Two things are different under Docker. The backend image contains only `dashboar
 
 Both demos, `make tour` and `make demo`, are read-only. `make tour-en` and `make demo-en` are the same with English names and notes, in directories of their own (`.demo/tour-en-<date>`, `.demo/portfolio-en`). The top of the page shows **Demo mode · Fictional data, read-only**, and every button that writes something is disabled and says why.
 
-- `make tour`: the portfolio in the pictures of the README. It has two accounts, three markets and more than a year of history, and is good for looking at **Returns & drawdown**, **Trade review** and the page of each stock. The data is generated anew each day, in `.demo/tour-<date>`; you can simply delete the old ones.
+- `make tour`: the portfolio in the pictures of the README. It has two accounts, three markets and more than a year of history, and is good for looking at **Returns & drawdown**, **Trade review** and the page of each stock. **Against a rule** has a rule of three months to look back on. For [What was known when you traded](#what-was-known-when-you-traded), open Sample Isle Battery Materials (two reports on one evening), Sample Southbank Interactive (Hong Kong), Sample Halcyon (New York, with the question about its dates) or Sample Dividend Low Volatility ETF (a fund). The data is generated anew each day, in `.demo/tour-<date>`; you can simply delete the old ones.
 - `make demo`: a smaller portfolio that also has trade plans, alerts and a ledger proposal waiting for confirmation. It is generated in `.demo/portfolio` on the first run. A demo directory left by an older version is generated again, but only if everything in it was written by the demo generator. If it holds any other record, account, desk data (alerts, plans, watchlist and the like) or file, nothing is changed and the command stops with a message (exit code 2). A demo directory made by an unreleased development version is refused in the same way; delete `.demo/portfolio` and run the command again.
 - `make lab`: starts only **Research** and **Settings**, and needs no account.
 
@@ -161,12 +161,24 @@ From top to bottom:
 
 - **Quote**: price, change, open, high, low, previous close and volume, with the buttons **Record an entry**, **Set an alert**, **Make a plan**, **Backtest**, **Ask the assistant** and **Add to the watchlist**. On a phone they stay at the bottom of the screen.
 - **Daily chart**: candles for **3M**, **6M**, **1Y** or **3Y** (3 months, 6 months, 1 year, 3 years), the 5, 20 and 60-day moving averages, your own **Trades** (buy ▲, sell ▼, hollow when inferred from snapshots), and the price levels of your **Cost**, **Plan** and **Alerts**. Each group can be switched off; the names and prices of the last three are written on the price axis on the right. Move from day to day with the mouse, by touch or with the left and right arrow keys; **Show the table** lists the numbers. Until the close the last candle is hollow and can still change. The source, the price adjustment (for dividends and splits) and the time the data was fetched are written below the chart.
+- **What was known when you traded** (only for a stock you hold or have traded): each of your trades beside what the company had published by that day, see [below](#what-was-known-when-you-traded).
 - **My trades reviewed**: whether your sales earned more or less than never having sold, see [Trade review](#trade-review).
 - **Dividends, splits and notes** (your buys and sells are each listed in **My trades reviewed** instead), the **Holdings** in each account, the **Trade plan**, **Alerts** and the latest **Backtest** runs. With a research report extension installed there is also **Company reports**.
 
 Daily bars are kept in memory, so opening the page again within the same trading session does not download them again; during the session the last bar is updated about once a minute. When no source answers, the page shows the daily bars it fetched last, with the time they were fetched.
 When the data of the latest trading day is not there yet, the page says "The daily candles go up to …". An index has this page too, without holdings and trades.
 Prices, changes and closes on the stock page, in the watchlist, on the index cards and in alert rules keep every digit the source gave (for example, $0.8437 is not shown as $0.84).
+
+### What was known when you traded
+
+The picture has three rows: the closing price with your trades, the growth of the company's revenue (from the start of its year, against the year before), and its announcements that matter. Choose a trade: what stands left of the line had been published by that day, what is faded on the right came later, and a ring on the line came out in the days of the trade, so that nobody can tell the order. The table under the picture says the same in words, with a link to the original of each report and announcement. Click a mark, **Trade before** / **Next trade** or the menu to choose another trade; **Show the titles** lists every announcement of the stock.
+
+- Close in time does not mean connected. The page does not say which news moved the price, and it does not judge your trades.
+- The ledger has dates, not times. For the mainland and Hong Kong, what came out before 9:00 counts as published on that day; what came out after 9:00 while you could still trade counts as order unknown; anything later counts as later.
+- For US stocks you are asked once whether the dates in your ledger are those of New York or of Beijing. The answer is kept for the account and can be changed. Until then, what came out on the day before counts as order unknown too.
+- On the left there are only numbers that can be shown to be the ones published at the time. Where the source has changed a number since, or it cannot be checked, the page names the report only; what is known today stands on the right.
+- For Hong Kong and US stocks the page names the newest report of that day; its numbers are not connected yet. A fund has no company announcements, so there are only the price and your trades.
+- The app reads announcements and reports at 08:15 and 21:40 each day, the same ones as for **Results days and company events** in the brief. Days it could not read are named: a gap does not mean that nothing happened.
 
 ## Price alerts
 
@@ -334,7 +346,7 @@ Every number is computed by the program from the ledger and from quotes that car
 
 **Results days and company events** is about the A-share, Hong Kong and US companies you hold: announcements that matter (the time, what kind it is, the title and a link to the original), results due within two weeks, and which companies announced nothing or could not be read. The app reads Eastmoney's list of announcements (a Chinese financial website) at 08:15 and 21:40 every day. What matters is judged by the type and the title, which can be wrong; the other titles are one click away. Funds have no company announcements, and the results days of US companies cannot be looked up at present. `TRACKER_FACTS=0` switches it off; `TRACKER_MY_RULE=0` stops my rule from looking by itself in the evening.
 
-**One notification an evening.** The post-market brief (15:45), my rule (17:30) and the companies' news of the evening (21:40) make one: when a later one has something new, it takes the place of the unread one of the same day, which is marked as read. What is new stands first, what the rule asks for in one line; that the post-market brief is ready is said only when there is nothing else. If you have read the earlier one, only what is new is said, and which sales the rule still asks for. The pre-market brief and a run that failed have notifications of their own. A notification contains no amount, no number of shares and no account. For example:
+**One notification an evening.** The post-market brief (15:45), my rule (17:30) and the companies' news of the evening (21:40) make one: when a later one has something new, it takes the place of the unread one of the same day, which is marked as read. What is new stands first, what the rule asks for in one line; that the post-market brief is ready is said only when there is nothing else. On the first evening of a month on which the rule is looked at, one line says how often you did and did not go by it in the month before. If you have read the earlier one, only what is new is said, and which sales the rule still asks for. The pre-market brief and a run that failed have notifications of their own. A notification contains no amount, no number of shares and no account. For example:
 
 > **Sample Holdings: Profit warning**
 > Published at 17:48. Open it for the titles and links.
@@ -438,6 +450,10 @@ Address `/trades` (**Research › Trade review**). It answers the question "did 
 **Against a rule** at the top of the trade review answers "what if I had always sold by one rule?" Choose a ready-made rule (such as selling at a loss of 8%) or write your own. Your purchases stay as they were; only the sales are compared. The result is split into what the rule asked you to sell and you still hold, what you sold earlier than the rule, and what you sold later. Every stock opens to show the day, the price and the reason. Stocks without daily bars, or whose bars do not fit the ledger, are left out with the reason.
 
 Press **Make it my rule**, and from the next trading day on it watches your holdings. You can leave out an account or a stock, and change or stop the rule at any time; the earlier record stays. What it finds after each close stands in the [Daily brief](#daily-brief) and on the Today page, and when you record a purchase you first see what the rule would make of it.
+
+After a while **Looking back** tells the rule from the discipline: sales by the rule are compared with holding for another 20 trading days, what you did otherwise with what the rule would have done. With fewer than 10 results, or on fewer than 5 different days, it only says that this is too few and judges nothing. Click a count or a sentence to see which times it means, and once more to get to the row: it has what the evenings told you, the reason you gave, and the way to edit the rule.
+
+Choose another rule, and **Compared with my rule** puts both side by side on your own trades. You knew these trades when you changed the rule, so looking good on them does not count; you can compare the two once more on quotes from the three years before your first trade. After a change the earlier rule goes on being worked out beside the new one, until the next change and for a year at most.
 
 ## Notes
 

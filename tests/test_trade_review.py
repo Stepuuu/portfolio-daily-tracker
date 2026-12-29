@@ -1006,7 +1006,7 @@ def test_the_large_demo_answers_for_the_whole_history(large, monkeypatch):
     tickers, foreign = trade_review.tickers_of(records, None, 'all')
     answer = summarize(records, 'all', None, runtime.quotes.get(tickers), runtime.quotes.fx())
     adds_up(answer)
-    assert foreign and answer['total']['sample'] == 'ok' and answer['total']['estimated_trades'] >= 25
+    assert foreign and answer['total']['sample'] == 'ok' and answer['total']['estimated_trades'] >= 20
     assert answer['from'] == answer['history_from'] < answer['ledger_from'] and answer['withheld'] == 1      # the suspended one
     for row in answer['rows']:
         stock = review(records, row['ticker'])

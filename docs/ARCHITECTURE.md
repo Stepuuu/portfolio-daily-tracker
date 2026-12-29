@@ -14,7 +14,7 @@ everything else is derived from it or stands beside it.
 | `dashboard/core/{plans,proposals,watchlist,notify,desk_store}.py` | the desk: what you plan and watch, stored in `desk.sqlite3` |
 | `dashboard/core/{portfolio_days,performance,trade_review}.py` | reads the daily records; returns and sources; trade review |
 | `dashboard/core/{rule_check,my_rule}/` | 按规则对账: your trades beside one rule for selling; 我的规则: the rule in force, what it asked for and your reasons |
-| `dashboard/core/facts/` | company announcements, results days and figures, each with the time it was published and first seen |
+| `dashboard/core/facts/` | company announcements, results days and figures, each with the time it was published and first seen; `timeline.py`: what was known at each of your trades |
 | `dashboard/core/routines/evening_notice.py` | makes one notification of what the post-market brief, my rule and the announcements say on one day |
 | `dashboard/core/{texts,texts_en}.py`, `core/texts_en_backtest/`, `backend/language.py` | what the backend says, its English (the backtester has a dictionary of its own), and the language of an answer |
 | `dashboard/core/lab_*.py`, `research_agent.py` | research lab: datasets, jobs, agent, MCP bridge |

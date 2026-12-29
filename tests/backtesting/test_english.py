@@ -249,6 +249,9 @@ def test_what_a_rerun_says_about_the_saved_record_is_english(client, tmp_path, e
     assert started.status_code == 202, started.text
     again = finished(client, started.json()["poll"])
     assert again["status"] == "completed", again["error"]
+    # A completed rerun can still be filling in robustness and slippage. Compare the same stage after reload.
+    assert backtest.SERVICE.registry.get(again["run_id"]).checks_done.wait(60)
+    again = finished(client, started.json()["poll"])
     codes = {item["code"] for item in again["result"]["caveats"]}
     assert codes & {"data_unverified", "strategy_changed", "strategy_unverified", "settings_unverified", "settings_changed"}
     backtest.SERVICE.registry.clear()

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, DataTable, Panel, Select, cx, numeric, type Column } from '@/components/ui'
 import { Sentence } from '@/components/trades/Sentence'
 import {
@@ -7,7 +7,7 @@ import {
 import { t, tc } from '@/lib/i18n'
 import type { RuleCheckPayload, SaleRow } from '@/services/ruleCheck'
 import { RowReasons } from '@/components/myRule/RowReasons'
-import { Compared, Marks, OpenButton, Steps, StockCell, Working, rowDetail, rowName, useOpenRows } from './Working'
+import { Compared, Marks, OpenButton, Steps, StockCell, Working, rowDetail, rowName, useOpenRows, type Wanted } from './Working'
 
 const FIRST = 20
 
@@ -15,13 +15,16 @@ interface SalesProps {
   data: RuleCheckPayload
   /** Only the rows of this part, which make up its figure; null: everything unlike the rule that the table above has not. */
   only: SalePart | null
+  wanted?: Wanted | null
   onOnly: (part: SalePart | null) => void
 }
 
 /** Sales unlike the rule's, in the order they went apart; or the rows behind one figure. Without any it is not there. */
-export function Sales({ data, only: chosen, onOnly }: SalesProps) {
-  const { isOpen, toggle } = useOpenRows()
+export function Sales({ data, only: chosen, wanted = null, onOnly }: SalesProps) {
+  const { isOpen, toggle } = useOpenRows(wanted)
   const [all, setAll] = useState(false)
+  // A wanted row may be beyond the first ones.
+  useEffect(() => { if (wanted && data.rows.some(({ id }) => wanted.rows.includes(id))) setAll(true) }, [wanted])
   const parts = saleParts(data)
   // Another period may have no such row; and where nothing is unlike the rule, those in time are what there is to see.
   const only = chosen && parts.includes(chosen) ? chosen : !saleRows(data).length && parts.includes('on_time') ? 'on_time' : null
@@ -33,7 +36,7 @@ export function Sales({ data, only: chosen, onOnly }: SalesProps) {
   const columns: Column<SaleRow>[] = [
     {
       key: 'day', header: t('哪天起不一样'),
-      render: (row) => <OpenButton open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowName(row, account)} className={numeric}>{row.day}</OpenButton>,
+      render: (row) => <OpenButton id={row.id} open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowName(row, account)} className={numeric}>{row.day}</OpenButton>,
     },
     { key: 'name', header: t('股票'), render: (row) => <StockCell row={row} account={account} under={purchaseText(row)} /> },
     {
@@ -62,7 +65,7 @@ export function Sales({ data, only: chosen, onOnly }: SalesProps) {
           card={(row) => (
             <div className={cx('flex flex-col gap-1', numeric)}>
               <div className="flex min-w-0 items-start justify-between gap-3 text-body">
-                <OpenButton open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowDetail(row)} className="font-medium"><StockCell row={row} account={account} /></OpenButton>
+                <OpenButton id={row.id} open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowDetail(row)} className="font-medium"><StockCell row={row} account={account} /></OpenButton>
                 <span className="shrink-0"><Compared row={row} strong /></span>
               </div>
               <p className="text-table text-fg-2">{purchaseText(row)}</p>

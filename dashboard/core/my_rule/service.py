@@ -2,12 +2,13 @@
 
     state(clock, evening=None)               what the rule asks for as it stands, what differs from it and was not asked about yet, what
                                              cannot be watched: GET ''. The evening run asks the same and gives its own day as ``evening``
+    month(clock, of)                         how often he did and did not do as the rule asked in a month, for the notification
     preview(rule_id, left_out, clock)        what a choice would mean, before it is made: GET /preview
     choose(rule_id, left_out, token, clock)  the choice: POST ''
     stop(token, clock)                       停用: POST /stop
     answer(subject, code, clock)             why he did it: POST /answers
     purchase(proposal_id, clock)             what the rule says to the purchases of a booking he is about to confirm: GET /purchase
-    why(account, clock)                      his answers beside the rows of 按规则对账: GET /why
+    why(account, clock)                      his answers beside the rows of 按规则对账, and what the evenings said: GET /why
 
 Every figure comes from ``core.rule_check.service``, with the same bars and the same memory as the page 按规则对账, so that the evening and the
 report cannot say different things. A reading writes nothing and downloads nothing; ``update`` names the prices that are missing.
@@ -379,12 +380,17 @@ def _added(desk: _Desk, one: look.Request) -> Optional[dict]:
 
 def _kept(desk: _Desk, one: look.Kept) -> dict:
     """A request of a stock that cannot be judged now: as it was said last, and never more shares than the ledger has."""
-    shown = with_texts({key: value for key, value in one.told.last_said.items() if key != 'texts'}, one.told.last_said.get('texts'))
+    shown = _as_said(one.told)
     shares = min(Decimal(shown['shares']), one.held)
     return {'parts': [], 'now': None, 'splits': [], 'added': None, **shown,
             'name': desk.name(one.told.ticker, shown['name']), 'shares': plain(shares), 'new': False, 'again': None, 'woken': None,
             'problem': check_words.problem(one.problem), 'later_sale': False, 'options': words.options('ask', waiting=shown['day'] is None),
             'answers': desk.answers_of('ask', one.told.subject)}
+
+
+def _as_said(told: Told) -> dict:
+    """The request as it was shown last, in the language of the question."""
+    return with_texts({key: value for key, value in told.last_said.items() if key != 'texts'}, told.last_said.get('texts'))
 
 
 def _why_quiet(desk: _Desk, one: look.Kept) -> Optional[str]:
@@ -487,6 +493,13 @@ def _update(desk: _Desk, held: Iterable[str]) -> Optional[dict]:
     lacking = [(stock.paper.ticker, stock.fetch) for stock in desk.stocks if stock.fetch is not None
                and (identity_of(stock.paper.ticker) in held or check.last_trade(stock.paper) >= since)][:check.MOST_UPDATED]
     return {'tickers': [ticker for ticker, _ in lacking], 'start': min((fetch.start for _, fetch in lacking if fetch.start), default=None)} if lacking else None
+
+
+def month(clock: SessionClock, of: str) -> Optional[Dict[str, int]]:
+    """``of``: YYYY-MM. A case belongs to the month of its day: his sale, the decision he did not follow, his purchase. None without any."""
+    desk = _Desk(clock)
+    found = [one.followed for one in cases.of(desk.stocks) if one.day.startswith(of)]
+    return {'followed': sum(found), 'departed': len(found) - sum(found)} if found else None
 
 
 # -- a choice --------------------------------------------------------------------------------------------
@@ -872,21 +885,41 @@ def _rows(desk: _Desk) -> Iterator[_Row]:
                            _about(piece, row.buy.account, row.buy.day, row.shares))
 
 
+def _sold_in_time(desk: _Desk) -> Iterator[_Row]:
+    """What he did as the rule asked: nothing to ask him about, but the evenings may have spoken of it, and he may have said something then."""
+    for stock in desk.stocks:
+        for piece in stock.pieces:
+            for row in piece.result.rows:
+                if row.counted and row.status == 'on_time':
+                    account, decided = row.buy.account, row.asked.decided
+                    yield _Row(check.row_id(piece, row), look.subject_of(stock.paper.ticker, account, decided, desk.told), 'ask', account, [], {})
+
+
+def _told_then(desk: _Desk, subject: str) -> Optional[dict]:
+    """What the evenings said of it: the first and the last on which they did, and a request as it stood there last. None: none of them did."""
+    known = desk.told.get(subject)
+    if known is None:
+        return None
+    said = {**_as_said(known), 'again': None, 'problem': None} if known.kind == 'ask' and known.last_said else None
+    return {'first_on': known.first_on, 'last_on': known.last_on, 'said': said}
+
+
 def _about(piece: Any, account: str, day: str, shares: Decimal) -> Dict[str, Any]:
     """What he was looking at when he answered, readable also when the booking is gone."""
     return {'ticker': piece.paper.ticker, 'account': account, 'day': day, 'shares': plain(shares), 'to': piece.result.last_day, 'close': exact(piece.result.last_close)}
 
 
 def why(account: Optional[str], clock: SessionClock) -> dict:
-    """The ``GET /api/my-rule/why`` payload: {id of a row or a purchase of the answer of ``mine``: subject, options, answers; of a request that
-    is open also why it rests (``quiet``), or why it speaks again after 想好了 (``again``)}."""
+    """The ``GET /api/my-rule/why`` payload: {id of a row or a purchase of the answer of ``mine``: subject, options, answers, what the evenings
+    said of it (``told``); of a request that is open also why it rests (``quiet``), or why it speaks again after 想好了 (``again``)}. A sale in
+    time has no ``options``."""
     desk = _Desk(clock)
     if check.mine() is None:
         raise Unknown(words.NO_RULE_YET)
     open_ = {one.subject: _as_it_stands(desk, one) for one in desk.look.requests}
-    return {row.id: {'subject': row.subject, 'options': row.options, 'answers': desk.answers_of(row.kind, row.subject),
-                     **open_.get(row.subject, {'quiet': None, 'again': None, 'asks': None})}
-            for row in _rows(desk) if account in (None, row.account)}
+    return {row.id: {'subject': row.subject, 'options': row.options, 'answers': desk.answers_of(row.kind, row.subject), 'told': _told_then(desk, row.subject),
+                     **(row.options and open_.get(row.subject) or {'quiet': None, 'again': None, 'asks': None})}
+            for row in (*_rows(desk), *_sold_in_time(desk)) if account in (None, row.account)}
 
 
 def _as_it_stands(desk: _Desk, one: look.Request) -> dict:

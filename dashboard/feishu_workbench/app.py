@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import sqlite3
 import stat
 
 from fastapi import FastAPI, HTTPException, Request
@@ -119,6 +120,11 @@ def create_app(config, controller=None):
         except (ValueError, TypeError, AttributeError) as exc:
             logger.warning('%s was malformed (%s)', kind, type(exc).__name__)
             return toast('操作数据无效，请重新打开工作台。', 'error')
+        except sqlite3.OperationalError as exc:
+            if 'locked' not in str(exc) and 'busy' not in str(exc):
+                raise
+            logger.warning('%s was not taken, the store was busy', kind)          # nothing was written: the click can be repeated
+            return toast('刚才正忙，没有收到这次操作，请再点一次。', 'error')
 
     @app.post('/bridge/open')
     async def open_card(request: Request):

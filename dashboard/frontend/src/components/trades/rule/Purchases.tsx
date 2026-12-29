@@ -1,18 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, DataTable, Panel, cx, numeric, type Column } from '@/components/ui'
 import { buyEnded, buyWorking, marksOld, plainPrice, whyBought } from '@/features/trades/rule'
 import { fmtQty } from '@/lib/format'
 import { t, tc } from '@/lib/i18n'
 import type { BuyRow, RuleCheckPayload } from '@/services/ruleCheck'
 import { RowReasons } from '@/components/myRule/RowReasons'
-import { Compared, Marks, OpenButton, StockCell, Working, rowDetail, rowName, useOpenRows } from './Working'
+import { Compared, Marks, OpenButton, StockCell, Working, rowDetail, rowName, useOpenRows, type Wanted } from './Working'
 
 const FIRST = 20
 
 /** Purchases the rule did not ask for, or asked for earlier. */
-export function Purchases({ data }: { data: RuleCheckPayload }) {
-  const { isOpen, toggle } = useOpenRows()
+export function Purchases({ data, wanted = null }: { data: RuleCheckPayload; wanted?: Wanted | null }) {
+  const { isOpen, toggle } = useOpenRows(wanted)
   const [all, setAll] = useState(false)
+  // A wanted row may be beyond the first ones.
+  useEffect(() => { if (wanted && data.bought.some(({ id }) => wanted.rows.includes(id))) setAll(true) }, [wanted])
   const { bought: rows } = data
   if (!rows.length || !data.purchases) return null
   const account = data.accounts.length > 1 && data.account === null
@@ -22,7 +24,7 @@ export function Purchases({ data }: { data: RuleCheckPayload }) {
   const amount = (row: BuyRow) => <Compared row={{ ...row, difference: row.result, difference_cny: row.result_cny }} strong />
   const paid = (row: BuyRow) => t('{quantity} 股 @ {price}', { quantity: fmtQty(row.quantity), price: plainPrice(row.price, row.currency).text })
   const columns: Column<BuyRow>[] = [
-    { key: 'day', header: t('日期'), render: (row) => <OpenButton open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowName(row, account)} className={numeric}>{row.day}</OpenButton> },
+    { key: 'day', header: t('日期'), render: (row) => <OpenButton id={row.id} open={isOpen(row.id)} onClick={() => toggle(row.id)} about={rowName(row, account)} className={numeric}>{row.day}</OpenButton> },
     { key: 'name', header: t('股票'), render: (row) => <StockCell row={row} account={account} under /> },
     {
       key: 'why', header: t('哪里不一样'), wrap: true,
@@ -40,7 +42,7 @@ export function Purchases({ data }: { data: RuleCheckPayload }) {
           card={(row) => (
             <div className={cx('flex flex-col gap-1', numeric)}>
               <div className="flex min-w-0 items-start justify-between gap-3 text-body">
-                <OpenButton open={isOpen(row.id)} onClick={() => toggle(row.id)} about={`${row.day}${t('，')}${rowDetail(row)}`} className="font-medium"><StockCell row={row} account={account} /></OpenButton>
+                <OpenButton id={row.id} open={isOpen(row.id)} onClick={() => toggle(row.id)} about={`${row.day}${t('，')}${rowDetail(row)}`} className="font-medium"><StockCell row={row} account={account} /></OpenButton>
                 <span className="shrink-0">{amount(row)}</span>
               </div>
               <p className="text-table text-fg">{row.day} · {paid(row)}</p>

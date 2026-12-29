@@ -20,16 +20,15 @@ FUND_NAME = re.compile(r'基金|信托|信託|(?<![A-Za-z])(?:ETFs?|Trust|Funds?
 def kind_of(ticker: str, name: Optional[str], notices: Iterable[Notice], cover: Optional[Cover]) -> str:
     """``stock``, ``fund`` or ``maybe_fund``. The first of these that holds:
 
-    results or a regular report among ``notices``: a company, whatever it is called; a mainland code of the funds' ranges, elsewhere
-    a name that says so: a fund; ``FUND_DAYS`` days of complete announcements without any results: perhaps a fund. Else a company.
+    results or a regular report among ``notices``: a company, whatever it is called; a mainland code of the funds' ranges, elsewhere (and
+    for a code of no range) a name that says so: a fund; ``FUND_DAYS`` days of complete announcements without any results: perhaps a
+    fund. Else a company.
     """
     if any(notice.kind == 'R' for notice in notices):
         return STOCK
     instrument = parse(ticker)
-    if instrument.market == CN:
-        if a_share(instrument.code).kind in ('etf', 'fund'):
-            return FUND
-    elif FUND_NAME.search(name or ''):
+    by_code = a_share(instrument.code).kind if instrument.market == CN else None
+    if by_code in ('etf', 'fund') or by_code is None and FUND_NAME.search(name or ''):
         return FUND
     return MAYBE_FUND if _complete_days(cover) >= FUND_DAYS else STOCK
 

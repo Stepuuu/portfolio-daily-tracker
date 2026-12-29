@@ -4,6 +4,7 @@ never 今天: what is made in the evening may be read next morning."""
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.texts import Msg, msg
@@ -139,9 +140,9 @@ def warn_wider(which: str, old: str, new: Optional[str]) -> str:
     """``which``: stop, trailing. ``new`` None: the new rule has none."""
     if which == 'stop':
         return msg('新规则没有止损（现在是 {old}%）。', old=old) if new is None else \
-            msg('止损从 {old}% 放宽到 {new}%：只对还没到线的股票有用。', old=old, new=new)
+            msg('止损从 {old}% 放宽到 {new}%：只影响尚未触发的持仓。', old=old, new=new)
     return msg('新规则不看从最高价回落多少（现在是 {old}%）。', old=old) if new is None else \
-        msg('回落从 {old}% 放宽到 {new}%：只对还没到线的股票有用。', old=old, new=new)
+        msg('回落从 {old}% 放宽到 {new}%：只影响尚未触发的持仓。', old=old, new=new)
 
 
 def warn_again(count: int) -> str:
@@ -181,3 +182,92 @@ def proposal(sentence: str, holding: int, first: bool) -> str:
     if first:
         return msg('以后就按这条规则：{sentence}从下一个交易日起，拿着的 {count} 只从接手价算起。', sentence=sentence, count=holding)
     return msg('换成这条规则：{sentence}从下一个交易日起；以前的不会重算，手里的股票还从原来的买入价或接手价算。', sentence=sentence)
+
+
+# -- looking back ----------------------------------------------------------------------------------------
+
+#: Under the table, and under old and new.
+NO_RATE = msg('有的股票没有汇率，合计先不给出。')
+ALL_KEPT = msg('规则要求的，你都照做了。')
+BOTH_THE_SAME = msg('两条规则在你的买卖上做的都一样。')
+KNEW_THEM = msg('这些买卖你改规则的时候已经知道了，在它们上面好看不算数。')
+STILL_THE_SAME = msg('原来那条规则还在旁边跟着算：改了以后到现在，两条规则做的都一样。')
+NO_EARLIER = msg('这些股票都没有更早的行情可以比。')
+NOT_LISTED_THEN = msg('那几年还没有上市')
+NO_YEARS_BEFORE = msg('你第一笔买卖之前的行情还不够')
+
+
+def _amount(cny: Decimal) -> str:
+    return f'{abs(cny):,.2f}'
+
+
+def versions_in_review(since: str, count: int) -> str:
+    return msg('现行规则从 {since}起陆续生效。表中有 {count} 次按旧版规则核对，合计结果不能用来评价现行规则。', since=since, count=count)
+
+
+def never_asked(since: str) -> str:
+    return msg('从 {since}起，规则还没有要求过你卖。', since=since)
+
+
+def too_few(followed: int, departed: int, waiting: int) -> str:
+    """``followed``, ``departed``: those with a result; ``waiting``: those without."""
+    values = {'count': followed + departed, 'followed': followed, 'departed': departed, 'waiting': waiting}
+    if waiting:
+        return msg('到现在有结果的 {count} 次：照做 {followed} 次，没照做 {departed} 次；还有 {waiting} 次没定。次数太少，看不出是规则的问题还是纪律的问题，先看下面每一次。', **values)
+    return msg('到现在有结果的 {count} 次：照做 {followed} 次，没照做 {departed} 次。次数太少，看不出是规则的问题还是纪律的问题，先看下面每一次。', **values)
+
+
+def departed_few(count: int) -> str:
+    return msg('没照做的只有 {count} 次有结果，说明不了什么。', count=count)
+
+
+def departed_mixed(count: int, more: Decimal) -> str:
+    if more < 0:
+        return msg('没照做的 {count} 次，加起来比照做少拿 ¥{cny}。有好有坏，可能只是碰巧。', count=count, cny=_amount(more))
+    return msg('没照做的 {count} 次，加起来比照做多拿 ¥{cny}。有好有坏，可能只是碰巧。', count=count, cny=_amount(more))
+
+
+def departed_less(count: int, more: Decimal) -> str:
+    return msg('没照做的 {count} 次，加起来比照做少拿 ¥{cny}，不像是碰巧。这是没守规则少拿的，不是规则亏的。', count=count, cny=_amount(more))
+
+
+def departed_more(count: int, more: Decimal) -> str:
+    return msg('没照做的 {count} 次，加起来比照做多拿 ¥{cny}。这些买卖可能集中在同一段行情里。改规则前，先用没用过的行情比较。', count=count, cny=_amount(more))
+
+
+def followed_few(count: int) -> str:
+    return msg('照做的只有 {count} 次有结果，还不能说规则好不好。', count=count)
+
+
+def followed_mixed(count: int) -> str:
+    return msg('照做的 {count} 次，卖了以后有涨有跌，看不出规则卖得好不好。', count=count)
+
+
+def followed_less(count: int, more: Decimal) -> str:
+    return msg('照做的 {count} 次，加起来比再拿 20 个交易日少 ¥{cny}。这些卖出可能集中在同一段行情里，20 天的结果也看不出止损能挡住多大的损失。请先用另一段行情比较。', count=count, cny=_amount(more))
+
+
+def followed_more(count: int, more: Decimal) -> str:
+    return msg('照做的 {count} 次，加起来比再拿 20 个交易日多 ¥{cny}，不像是碰巧。到现在规则的卖出有用。只说明过去。', count=count, cny=_amount(more))
+
+
+def differ_few(count: int, sales: int, purchases: int) -> str:
+    return msg('两条规则做得不一样的只有 {count} 次（卖出 {sales} 次，买入 {purchases} 次），看不出高低。', count=count, sales=sales, purchases=purchases)
+
+
+def differ_mixed(count: int) -> str:
+    return msg('两条规则有 {count} 次做得不一样，有好有坏，看不出高低。', count=count)
+
+
+def differ_clear(count: int, more: Decimal) -> str:
+    if more < 0:
+        return msg('两条规则有 {count} 次做得不一样，照新的做，比照现在的少拿 ¥{cny}。', count=count, cny=_amount(more))
+    return msg('两条规则有 {count} 次做得不一样，照新的做，比照现在的多拿 ¥{cny}。', count=count, cny=_amount(more))
+
+
+def many_tries(count: int) -> str:
+    return msg('从上次定规则到现在，你存过 {count} 种写法。试得越多，越容易碰巧挑到好看的。', count=count)
+
+
+def since_the_change(what: str) -> str:
+    return msg('改了以后，{what}', what=what)

@@ -79,7 +79,7 @@ def test_the_evening_of_the_example_is_the_example_to_the_letter(owner):
 def test_the_reasons_beside_the_report_are_those_of_the_example(owner):
     live(owner, '2026-03-25')
     assert same(owner.why()) == WHY
-    assert set(owner.why(STUDY)) == {'SHE:309999|b1|1', 'SHE:309999|b2', 'SHA:609997|d1|1', 'SHA:609997|d1'}
+    assert set(owner.why(STUDY)) == {'SHE:309999|b1|1', 'SHE:309999|b2', 'SHA:609997|d1|1', 'SHA:609997|d1', 'SHA:609998|c1|1'}
 
 
 # -- the choice ------------------------------------------------------------------------------------------
@@ -271,10 +271,10 @@ def test_a_wider_rule_a_rule_without_and_one_that_changes_often(owner):
     owner.at('2026-03-05 21:00')
     writes(owner, rule(stop_pct=12))
     told = {item['text'] for item in shown(owner)['warnings'] if item['code'] in ('wider', 'again')}
-    assert told == {'止损从 8% 放宽到 12%：只对还没到线的股票有用。', '新规则不看从最高价回落多少（现在是 12%）。', '30 天里已经换过 2 次，每条都用得不久。'}
+    assert told == {'止损从 8% 放宽到 12%：只影响尚未触发的持仓。', '新规则不看从最高价回落多少（现在是 12%）。', '30 天里已经换过 2 次，每条都用得不久。'}
     writes(owner, rule(trailing_pct=15))
     assert {item['text'] for item in shown(owner)['warnings'] if item['code'] == 'wider'} == {
-        '新规则没有止损（现在是 8%）。', '回落从 12% 放宽到 15%：只对还没到线的股票有用。'}
+        '新规则没有止损（现在是 8%）。', '回落从 12% 放宽到 15%：只影响尚未触发的持仓。'}
     writes(owner, rule(stop_pct=5, trailing_pct=10))
     assert 'wider' not in codes(shown(owner))
 
@@ -593,13 +593,26 @@ def test_the_routes(client, owner):
     assert client.post('/api/my-rule/stop', json={'token': '9:0'}).status_code == 409 and client.post('/api/my-rule/stop', json={'token': '1'}).json()['rule'] is None
 
 
+def test_the_routes_that_look_back(client, owner):
+    assert client.get('/api/my-rule/reflection').status_code == client.get('/api/my-rule/compare?rule=ready:stop_8').status_code == 404
+    live(owner, '2026-03-25')
+    told = client.get('/api/my-rule/reflection').json()
+    assert told == EXAMPLES['GET /api/my-rule/reflection'] and set(client.get('/api/my-rule/compare?rule=ready:stop_8').json()) == set(EXAMPLES['GET /api/my-rule/compare'])
+    assert set(client.get('/api/my-rule/earlier?rule=ready:stop_8').json()) == set(EXAMPLES['GET /api/my-rule/earlier'])
+    one = client.get('/api/my-rule/reflection', params={'account': STUDY, 'range': '3m', 'skip': f'{ELECTRON.lower()},'}).json()
+    assert {case['account'] for case in one['cases']} == {STUDY} and ELECTRON not in {case['ticker'] for case in one['cases']}
+    for path, status in (('/reflection?account=x', 404), ('/reflection?range=x', 422), ('/compare?rule=mine', 422), ('/compare?rule=custom:gone', 404), ('/compare?rule=template:hold', 422),
+                         ('/earlier?rule=custom:gone', 404), ('/compare', 422)):
+        assert client.get('/api/my-rule' + path).status_code == status, path
+
+
 def test_records_that_cannot_be_read_are_said_with_their_reason(client, owner):
     owner.chooses(V1, '2026-03-01 20:14:05')
 
     def unreadable(today, directory=None):
         raise service.trade_review.ReviewUnavailable('账本正在写入')
     owner.monkeypatch.setattr(service.trade_review, 'load_records', unreadable)
-    for path in ('', '/preview?rule=ready:stop_8', '/why'):
+    for path in ('', '/preview?rule=ready:stop_8', '/why', '/reflection', '/compare?rule=ready:stop_8', '/earlier?rule=ready:stop_8'):
         answer = client.get('/api/my-rule' + path)
         assert (answer.status_code, answer.json()['detail']) == (503, '账本正在写入')
 
@@ -621,7 +634,7 @@ def test_an_english_page_gets_english_and_only_what_people_wrote_stays(client, o
             value = [item for key, item in value.items() if not key.endswith('_original')]
         return [text for item in (value if isinstance(value, list) else ()) for text in left(item)]
     english_page = {'X-Tracker-Language': 'en'}
-    for path in ('', '/why', '/preview?rule=' + OWN, '/preview?rule=ready:below_low_10'):
+    for path in ('', '/why', '/preview?rule=' + OWN, '/preview?rule=ready:below_low_10', '/reflection', '/compare?rule=ready:stop_8', '/earlier?rule=ready:stop_8'):
         said = client.get('/api/my-rule' + path, headers=english_page).json()
         assert left(said) == [] and not re.search('[{}|]', ' '.join(item['text'] for item in said.get('warnings', []))), path
     owner.stock(BANK).more['problem'] = check.Problem('no_bar', {'day': '2026-03-10'})
@@ -738,7 +751,8 @@ def test_the_demos_answer(demo):
         [spec] = [spec for key, _, spec in check.words.ready_rules() if key == 'below_sma_20']
         store.add_version(confirmed_at=began, starts=starts.starts_at(began, clock), origin='ready', name='跌破 20 日均线就走', rule=spec, source='ready:below_sma_20')
     before = files(demo.folder)
-    answers = {path: demo.get('/api/my-rule' + path) for path in ('', '/why', '/preview?rule=mine', '/preview?rule=ready:stop_8_trail_12')}
+    answers = {path: demo.get('/api/my-rule' + path) for path in ('', '/why', '/preview?rule=mine', '/preview?rule=ready:stop_8_trail_12', '/reflection',
+                                                                  '/compare?rule=ready:stop_8_trail_12', '/earlier?rule=ready:stop_8_trail_12')}
     report_ = demo.get('/api/rule-check', params={'rule': 'mine'})
     assert {path: answer.status_code for path, answer in answers.items()} == dict.fromkeys(answers, 200) and report_.status_code == 200
     state, why, report_ = answers[''].json(), answers['/why'].json(), report_.json()

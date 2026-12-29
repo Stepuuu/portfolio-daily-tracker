@@ -99,15 +99,15 @@ def test_it_is_large_and_has_the_flaws_it_should_have(made):
     assert max(len(holding.name) for account in last.accounts.values() for holding in account.positions.values()) >= 16
 
 
-def test_the_ledger_covers_five_weeks_with_every_kind_of_entry(made):
+def test_the_ledger_covers_three_months_with_every_kind_of_entry(made):
     directory, counts = made
     events = read_confirmed(directory, timeout=10).history()
     kinds = Counter(event['kind'] for event in events)
-    assert 50 <= counts['events'] == len(events) <= 70
+    assert 65 <= counts['events'] == len(events) <= 85
     assert {'opening', 'buy', 'sell', 'split', 'dividend', 'fund_value', 'reverse', 'fee', 'interest', 'fx', 'deposit'} <= set(kinds)
     assert kinds['split'] == 1 and kinds['dividend'] >= 2 and kinds['fund_value'] >= 2
     days = [date.fromisoformat(event['date']) for event in events]
-    assert 30 <= (DAY - min(days)).days <= 38 and max(days) < DAY
+    assert 90 <= (DAY - min(days)).days <= 105 and max(days) < DAY
     sources = {event.get('source') for event in events}
     assert 'feishu-card' in sources and len(sources) >= 3
     assert all(event.get('external_id') for event in events if event.get('source') == 'feishu-card')
@@ -123,7 +123,7 @@ def test_the_snapshots_and_the_ledger_agree_on_every_share(made):
     changes = portfolio_days.quantity_changes(snapshots, read_confirmed(directory, timeout=10).history())
     assert Counter(change.kind for change in changes) == {'trade': len(changes) - 1, 'split': 1}
     assert not any(change.pending for change in changes)
-    assert sum(change.estimated for change in changes) >= 25 and sum(not change.estimated for change in changes) >= 28
+    assert sum(change.estimated for change in changes) >= 20 and sum(not change.estimated for change in changes) >= 36
     days = sorted(snapshots)
     for before, now in zip(days, days[1:]):
         moved = Counter()
