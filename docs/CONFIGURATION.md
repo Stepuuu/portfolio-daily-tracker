@@ -91,13 +91,16 @@ The close snapshot uses the `proxy` setting in the portfolio's `config.json` for
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | off | `1`: allow writing and running Python strategies in the backtester. Each runs in a process of its own that ends when it takes too long; this guards against accidents and is not a security boundary, so run only code you trust. Strategies made as rules need no switch |
+| `TRACKER_NEWS_SIGNALS_DB` | none | optional absolute path to a local SQLite store of public news, opened read-only for portfolio insights. See [Architecture](ARCHITECTURE.md#portfolio-research) |
+| `TRACKER_ALLOW_CUSTOM_STRATEGIES` | off | `1`: allow writing and running Python strategies in the backtester. Each runs in a process of its own that ends when it takes too long; this guards against accidents and is not a security boundary, so run only code you trust. Rules and factor ranking need no switch |
 | `TRACKER_STRATEGY_DIR` | `dashboard/backtesting/strategies/custom` | where your own strategies are kept, one file each. `docker-compose.yml` sets `/app/data/strategies`: the default would be inside the image and lost when it is built again |
 | `TRACKER_LAB_PLUGINS` | none | research plugins to load ([RESEARCH_EXTENSIONS.md](RESEARCH_EXTENSIONS.md)) |
 | `TRACKER_LAB_URL` | `http://127.0.0.1:8000` | the backend used by `scripts/research.py` |
 | `TRACKER_URL` | `http://127.0.0.1:8000` | the backend used by the MCP bridge of the research lab |
 | `TRACKER_ACCESS_TOKEN` | none | sent by the MCP bridge as a bearer token, for a gateway in front of the backend. The backend itself does not check it |
 | `TRACKER_EXTENSIONS` | none | Python modules that add pages, tools or notification channels, separated by commas. They run with all rights of the backend ([EXTENSIONS.md](EXTENSIONS.md)) |
+
+[Portfolio insights](FULL_GUIDE.md#portfolio-insights) uses the chat model under **Settings › Model**. Use **Gather evidence** to check sources and dates. Then run **Multi-agent research** and look for the cross-check and citations. Set the optional schedule on that page. It starts disabled.
 
 ## Feishu and engine scripts
 

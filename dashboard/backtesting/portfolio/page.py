@@ -33,9 +33,9 @@ FEES = ("commission", "stamp_duty", "other_fees")
 _COUNTED = {2: msg("两只股票"), 3: msg("三只股票"), 4: msg("四只股票"), 5: msg("五只股票"), 6: msg("六只股票"), 7: msg("七只股票"), 8: msg("八只股票"),
             9: msg("九只股票"), 10: msg("十只股票")}
 _MONTHS = (msg("1 月"), msg("2 月"), msg("3 月"), msg("4 月"), msg("5 月"), msg("6 月"), msg("7 月"), msg("8 月"), msg("9 月"), msg("10 月"), msg("11 月"), msg("12 月"))
-_SCHEDULES = {"week": msg("每周最后一个交易日收盘后决定"), "month": msg("每月最后一个交易日收盘后决定"), "quarter": msg("每季度最后一个交易日收盘后决定"),
+_SCHEDULES = {"day": msg("每天收盘后决定"), "week": msg("每周最后一个交易日收盘后决定"), "month": msg("每月最后一个交易日收盘后决定"), "quarter": msg("每季度最后一个交易日收盘后决定"),
               "once": msg("只在开始时买一次")}
-_EVENINGS = {"week": msg("每周末调仓"), "month": msg("每月末调仓"), "quarter": msg("每季度末调仓"), "once": msg("只在开始时买一次")}
+_EVENINGS = {"day": msg("每日调仓"), "week": msg("每周末调仓"), "month": msg("每月末调仓"), "quarter": msg("每季度末调仓"), "once": msg("只在开始时买一次")}
 #: The evenings of a method when nobody chooses, and the band that 固定比例 has then; what 涨得最多的几只 looks back.
 USUAL_BAND, USUAL_LOOKBACK = 0.05, 60
 _IN = {("CN",): msg("A 股{said}"), ("HK",): msg("港股{said}"), ("US",): msg("美股{said}"), ("HK", "US"): msg("港股和美股{said}")}
@@ -55,6 +55,10 @@ def _day(day: str) -> str:
 
 def _way(plan: PortfolioPlan) -> str:
     method = plan.method
+    if method["kind"] == "score":
+        return msg("多因子排名前 {count} 只", count=method["count"])
+    if method["kind"] == "code":
+        return method["name"].strip() or msg("自定义组合策略")
     if method["kind"] == "top":
         return msg("涨得最多的 {count} 只", count=method["count"])
     if method["kind"] == "above":
@@ -92,6 +96,14 @@ def _share(part: float) -> str:
 
 def _method_text(plan: PortfolioPlan) -> str:
     method = plan.method
+    if method["kind"] == "code":
+        return msg("{name}，预热 {days} 个交易日", name=_way(plan), days=method["lookback"])
+    if method["kind"] == "score":
+        trend = msg("站上 {days} 日均线", days=method["trend"]) if method["trend"] else msg("不看均线")
+        rising = msg("不要在跌的") if method["skip_falling"] else msg("下跌也参与排名")
+        return msg("近 {days} 日，收益 × {gain} − 年化波动 × {vol} − 最大回撤 × {draw}。{trend}，{rising}。前 {count} 只各占 {share}。",
+                   days=method["lookback"], gain=f"{method['momentum']:g}", vol=f"{method['volatility']:g}", draw=f"{method['drawdown']:g}",
+                   trend=trend, rising=rising, count=method["count"], share=_share(plan.slot(plan.tickers[0])))
     if method["kind"] == "top":
         return msg("涨得最多的 {count} 只，看最近 {days} 个交易日，不要在跌的", count=method["count"], days=method["lookback"]) if method["skip_falling"] else \
             msg("涨得最多的 {count} 只，看最近 {days} 个交易日，在跌的也要", count=method["count"], days=method["lookback"])

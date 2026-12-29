@@ -44,6 +44,15 @@ read the first entry: their results were wrong whenever the stock paid dividends
 
 ### Added
 
+- **Financial statements** for mainland, Hong Kong and US companies. Compare the income statement, balance sheet
+  and cash flow for the same period in each company's reporting currency.
+- **Portfolio insights** brings together evidence for selected holdings. Three agents examine the industry, macroeconomy
+  and policy, then a reviewer and a writer check and summarise the findings. You can also collect the material without
+  a model. A recurring run is optional.
+- **Event lab** trains a sequence classifier on synthetic order events or a CSV with best quotes. It compares
+  predictions on later events with simple baselines and simulates non-overlapping trades after costs.
+- **Custom portfolio methods** rank stocks by return, volatility and drawdown with limits per stock and across the portfolio.
+  With Python strategies enabled, you can also write a `weights` function for several stocks.
 - **几只股票 (several stocks)** in 研究 › 回测 › 测策略 (research › backtest): up to 50 stocks of the mainland, Hong Kong and New
   York in one account, with one purse, dated fees and taxes, and exchange rates. The money is shared out equally, by shares you set, to the
   few that rose most, or to those above their average; the account is put right every week, month or quarter, or when it drifts. The result is

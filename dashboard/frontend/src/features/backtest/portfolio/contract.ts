@@ -16,8 +16,10 @@ export type PortfolioMethod =
   | { kind: 'top'; count: number; lookback: number; skip_falling: boolean }
   /** 各自在均线上才拿: a place of 1/n each, filled while the close is above the average of `days` sessions. */
   | { kind: 'above'; days: number }
+  | { kind: 'score'; count: number; lookback: number; trend: number; momentum: number; volatility: number; drawdown: number; cap: number; exposure: number; skip_falling: boolean }
+  | { kind: 'code'; source: string; params?: Record<string, number>; lookback?: number; name?: string }
 export interface PortfolioSchedule {
-  /** The evenings of decision; 'once': the base day only. 'day' only together with a band. */
+  /** The evenings of decision; 'once': the base day only. 'day' uses a band for fixed shares, every session for custom methods. */
   every: 'day' | 'week' | 'month' | 'quarter' | 'once'
   /** 0.05: decide when a stock is more than 5 points away from its weight. null, 0 or left out: no band. */
   band?: Ratio | null
@@ -106,6 +108,7 @@ export interface PortfolioDeleted { id: string; deleted: true }
 // ---- the result ---------------------------------------------------------------------------------------------------------------
 export interface PortfolioResult {
   schema: 1
+  code_check?: { logs: string[]; dropped: number; checked: number } | null
   id: string; created_at: Time; engine_version: string
   title: string
   home: string
@@ -141,6 +144,7 @@ export interface PortfolioResult {
   }
   /** What the method would hold if it decided on the last evening of the data, whatever day that is. */
   now: {
+    unchanged?: boolean
     day: Day
     /** The next evening of decision by the calendar; null: none is known (every 'once', or a band alone). */
     next: Day | null

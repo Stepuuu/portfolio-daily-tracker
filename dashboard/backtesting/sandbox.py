@@ -342,6 +342,7 @@ class _Conversation:
     def __init__(self, child, kind, limits, told, stop, on_answer):
         self.child, self.kind, self.limits, self.told, self.stop, self.on_answer = child, kind, limits, told, stop, on_answer
         self.answer: Dict[str, Any] = {"run": {"record": None, "look_back": None, "repeat": None, "cuts": [], "days": None, "level": None}, "search": {"records": []},
+                                       "portfolio": {"weights": None, "logs": [], "dropped": 0, "checked": 0},
                                        "load": {"descriptor": None, "problems": []}}.get(kind, {})
         self.answer["complete"] = False
 

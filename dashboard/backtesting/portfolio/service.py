@@ -267,14 +267,31 @@ class PortfolioService:
         there = dict(costs=configs, exchange_cost=plan.exchange_cost, capital=plan.capital, rates=rates)
         span = dict(start=base, end=days[-1], stop=task.cancelled)
 
-        method, last = plan.decide(decision_days(days, plan.schedule.every, after)), {}
+        scheduled = decision_days(days, plan.schedule.every, after)
+        last: Dict[str, Evening] = {}
+        code_check = None
+        if plan.method["kind"] == "code":
+            from backtesting.portfolio.own_code import decisions
+            task.at(msg("正在隔离进程中计算和复核组合权重"))
+            answers, code_check = decisions(plan.method, stocks, days, scheduled, task.cancelled)
+            first = next((day for day in days if day in scheduled and answers[day] is not None), None)
+            if first is None or first == days[-1]:
+                raise UserError(msg("区间内没有可执行的调仓决定，请延长区间或调整预热天数。"), field="method")
+            days = days[days.index(first):]
+            span["start"] = first
+
+            def method(evening: Evening):
+                return answers[evening.day] if evening.day in scheduled else None
+        else:
+            method = plan.decide(scheduled)
 
         def decide(evening: Evening) -> Optional[Mapping[str, float]]:
             last["evening"] = evening
             return method(evening)
         task.at(msg("正在逐日模拟交易"), 0, len(days))
         record = engine.run(stocks, decide, leave_small=plan.leave_small, progress=lambda done, total: task.at(msg("正在逐日模拟交易"), done, total), **there, **span)
-        weights = {ticker: float(part) for ticker, part in _weights_of(plan, last["evening"]).items() if part > 0}
+        target = answers[days[-1]] if code_check else _weights_of(plan, last["evening"])
+        weights = {ticker: float(part) for ticker, part in (target or {}).items() if part > 0}
         task.at(msg("正在算“买入后不动”"))
         held = engine.hold(stocks, plan.weights, **there, **span)
         task.at(msg("正在用另一个程序核对"))
@@ -285,10 +302,18 @@ class PortfolioService:
         index = self._index(plan, stocks, days, rates)
         compared = compare.compare(record, held, stocks, parts=plan.weights, rate=lambda day: cash_rate(plan.home, day), index=index, chooses=plan.chooses)
         verdict = trust.build(core=compared.core, reports=reports, record=record, stocks=stocks, method=plan.method, schedule=plan.schedule, active=compared.active,
-                              tried=self._tried(plan, days, compared), sign=summary.CURRENCY_SYMBOLS.get(plan.home, ""), held=held)
-        upcoming = next_decision(days[-1], plan.schedule.every, after)
+                              tried=self._tried(plan, days, compared), sign=summary.CURRENCY_SYMBOLS.get(plan.home, ""), held=held,
+                              code_checks=code_check["checked"] if code_check else None)
+        upcoming = after(days[-1]) if plan.schedule.every == "day" and not plan.schedule.band else next_decision(days[-1], plan.schedule.every, after)
         result = page.build(plan, record, stocks, compared, verdict, created_at=task.created_at, weights=weights, next_day=upcoming, index=index)
-        return result, today.made_of(plan, record, stocks, weights, upcoming)
+        made = today.made_of(plan, record, stocks, weights, upcoming)
+        if code_check:
+            result["code_check"] = code_check
+            if days[0] != base:
+                result["notes"].append({"id": "warmup", "text": msg("策略首次给出目标比例的日期为 {day}，所有净值曲线从这天开始。", day=days[0])})
+            if target is None:
+                made["unchanged"] = result["now"]["unchanged"] = True
+        return result, made
 
     @staticmethod
     def _refereed(plan: PortfolioPlan, record: PortfolioRecord, held: PortfolioRecord, stocks: Sequence[Holding], there: Mapping[str, Any],

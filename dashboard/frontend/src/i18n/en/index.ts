@@ -9,6 +9,9 @@ import trades from './trades'
 import ruleCheck from './ruleCheck'
 import myRule from './myRule'
 import facts from './facts'
+import financials from './financials'
+import microstructure from './microstructure'
+import portfolioResearch from './portfolioResearch'
 import ledger from './ledger'
 import setup from './setup'
 import performance from './performance'
@@ -27,7 +30,7 @@ import reports from './reports'
 import assistant from './assistant'
 
 export default {
-  ...common, ...shell, ...today, ...market, ...alerts, ...plans, ...trades, ...ruleCheck, ...myRule, ...facts, ...ledger, ...setup, ...performance, ...imports,
+  ...common, ...shell, ...today, ...market, ...alerts, ...plans, ...trades, ...ruleCheck, ...myRule, ...facts, ...financials, ...portfolioResearch, ...microstructure, ...ledger, ...setup, ...performance, ...imports,
   ...review, ...settings, ...backtest, ...backtestRun, ...backtestWrite, ...backtestData, ...backtestRecords, ...backtestCosts, ...backtestPortfolio,
   ...lab, ...reports, ...assistant,
 } as Record<string, string>

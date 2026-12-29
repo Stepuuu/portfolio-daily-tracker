@@ -5,7 +5,7 @@ import { ChevronRight } from 'lucide-react'
 import { Field, Input, NumberInput, Select, cx, focusRing } from '@/components/ui'
 import type { CostModel } from '@/features/backtest/contract'
 import type { Place } from '@/features/backtest/portfolio/contract'
-import { COST_WORDS, EMPTY_MARKET, USUAL, changedMore, chosenEvery, isMixed, placesOf, type MarketForm, type PortfolioErrors, type PortfolioField } from '@/features/backtest/portfolio/form'
+import { COST_WORDS, EMPTY_MARKET, USUAL, changedMore, usesBand, isMixed, placesOf, type MarketForm, type PortfolioErrors, type PortfolioField } from '@/features/backtest/portfolio/form'
 import { t, tc } from '@/lib/i18n'
 import type { FieldsProps } from './WayLine'
 
@@ -30,7 +30,7 @@ export function MoreSettings({ form, onChange, errors }: FieldsProps) {
   const places = placesOf(form.tickers)
   const mixed = isMixed(form.tickers)
   const own = changedMore(form)
-  const band = chosenEvery(form) === 'day'
+  const band = usesBand(form)
   const what = [t('买卖的代价'), t('佣金和股息税（按市场）'), ...(mixed ? [t('换汇')] : []), ...(band ? [] : [t('小变动不动')]), t('对比指数')].join(' · ')
   return (
     <div className="min-w-0">

@@ -114,6 +114,11 @@ export default function Today() {
 
       {data && !empty && (
         <div className="grid items-start gap-6 xl:grid-cols-2">
+          <div role="group" aria-label={t('研究')} className="flex flex-wrap items-center gap-2 xl:col-span-2">
+            <Link to="/portfolio-research" className={buttonClass({ size: 'sm' })}>{t('持仓研判')}</Link>
+            <Link to="/financials" className={buttonClass({ size: 'sm', variant: 'secondary' })}>{t('财务报表')}</Link>
+            <Link to="/backtest/portfolio?holdings=1&method=score" className={buttonClass({ size: 'sm', variant: 'secondary' })}>{t('用持仓测策略')}</Link>
+          </div>
           <DayContribution day={day} data={data} />
           <Allocation shares={shares} total={data.totals.total_cny} />
         </div>

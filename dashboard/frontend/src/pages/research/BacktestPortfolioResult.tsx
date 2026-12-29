@@ -62,7 +62,7 @@ export default function BacktestPortfolioResult() {
       {snapshot && (snapshot.status === 'failed' || snapshot.status === 'cancelled') && (
         <Failed snapshot={snapshot} name={name} busy={busy} onAgain={() => again(snapshot.request)} onFix={(set) => again(bodyWith(snapshot.request, set))} onDrop={drop} />
       )}
-      {result && <Result key={result.id} result={result} onAgain={(capital) => again(capital ? bodyWith(snapshot!.request, { capital }) : snapshot!.request)} again={busy} />}
+      {result && <Result key={result.id} result={result} method={snapshot!.request.method} onAgain={(capital) => again(capital ? bodyWith(snapshot!.request, { capital }) : snapshot!.request)} again={busy} />}
     </BacktestFrame>
   )
 }

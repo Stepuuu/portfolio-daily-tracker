@@ -9,6 +9,7 @@
 |---|---|
 | 行情 | `get_quotes`、`get_price_history`、`get_indicators`、`get_watchlist`，以及较早的 `get_stock_quote`、`get_market_indices`、`compare_stocks` |
 | 组合 | `get_portfolio`（账本启用后与今日页相同）、`get_trades`、`get_tracker_snapshot`、`check_trades_by_rule`（按规则对账）、`read_my_rule`（我的规则现在要求什么，以及回看里照做和没照做的结果） |
+| 研究 | `read_financial_statements`（按证券查已缓存的财务报表）、`read_portfolio_insights`（读取最近一次相关研判与引用）。仅查询，获取新数据及调用模型需在对应页面发起。 |
 | 提醒、计划、简报、笔记 | `list_alert_rules`、`list_trade_plans`、`get_routine_report`、`get_journal` |
 | 新闻 | `get_stock_news`、`get_announcements`、`get_market_news` |
 | 提出方案（你确认后才生效） | `propose_ledger_events`、`propose_alert_rule`、`propose_trade_plan`、`propose_watchlist_add`、`propose_lesson`、`propose_my_rule`（起草“我的规则”） |

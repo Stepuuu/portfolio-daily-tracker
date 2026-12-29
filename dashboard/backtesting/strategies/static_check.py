@@ -469,6 +469,9 @@ class _Reader:
             self.strategy = chosen
             report.form = forms[chosen.name]
             report.classes = [*(["position"] if "position" in functions else []), *[item.name for item in self.classes]]
+        elif self.wanted == "weights" and "weights" in functions:
+            # The portfolio runner has its own contract, including its own arguments and return values.
+            report.form, report.classes = "portfolio", ["weights"]
         elif "position" in functions:
             self.strategy = functions["position"]
             report.form, report.classes = "function", ["position"]

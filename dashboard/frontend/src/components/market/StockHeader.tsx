@@ -2,7 +2,7 @@
 // comes from and how fresh it is, and what can be done with the stock. On a phone the actions are a bar that stays at
 // the bottom of the page. Writes are refused in the demo or an unknown mode, with the reason.
 import { useEffect, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BellPlus, ClipboardList, FlaskConical, MessageSquare, MoreHorizontal, Plus, Star, StarOff } from 'lucide-react'
 import { Badge, Button, IconButton, Popover, Skeleton, cx, numeric, toast, useMediaQuery } from '@/components/ui'
@@ -235,6 +235,7 @@ export function StockHeader({ ticker, stock }: { ticker: string; stock: StockDat
           <h1 className={wide ? 'sr-only' : 'text-page text-fg [overflow-wrap:anywhere]'}>{label}</h1>
           <p className={cx(!wide && 'mt-1', 'flex flex-wrap items-center gap-x-2 gap-y-1 text-table text-fg-3', numeric)}>
             <span>{[stock.name ? ticker : '', exchange, stock.index ? '' : currencyOf(ticker)].filter(Boolean).join(' · ')}</span>
+            {stock.booked && <Link className="rounded-sm text-accent hover:underline" to={'/financials?ticker=' + encodeURIComponent(ticker)}>{t('财务报表')}</Link>}
             {stock.held.length > 0 && <Badge>{tc('badge', '持仓')}</Badge>}
             {stock.watched && <Badge>{t('自选')}</Badge>}
           </p>

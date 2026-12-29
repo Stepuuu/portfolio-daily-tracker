@@ -41,7 +41,7 @@ LABELS = ("left_alone", "status", "wrong_reason")
 #: Who opens first.
 GROUPS = (("CN", "HK"), ("US",))
 #: The methods whose evenings and weights are worked out here too.
-KNOWN = ("fixed", "top", "above")
+KNOWN = ("fixed", "top", "above", "score")
 MICRO = Decimal("0.000001")
 #: The costs of an order (DESIGN 1.1).
 FLOOR, UNKNOWN, WINDOW, ENOUGH, OLDEST = Decimal("0.0001"), Decimal("0.001"), 20, 5, 30
@@ -474,6 +474,8 @@ class _ByWeights(_Walk):
         self.small, self.method, self.retry = ZERO if self.band else number(leave_small), method, retry
         self.said, self.known = decisions, method.get("kind") in KNOWN
         self.ends = set(ends) if ends is not None else evenings(self.days, schedule.every, {holding.place for holding in stocks})
+        if ends is None and schedule.every == "day" and method.get("kind") == "score":
+            self.ends = set(self.days)
         self.waiting: List[Order] = []
         self.decided_at = 0                                # the place of the last decision among the days
         self.at = -1
@@ -495,6 +497,8 @@ class _ByWeights(_Walk):
             return weights if first or day in self.ends else None
         if not first and day not in self.ends:
             return None
+        if kind == "score":
+            return self._score(day)
         return self._best(day) if kind == "top" else self._above(day)
 
     def _too_far(self, day: str, weights: Mapping[str, Decimal]) -> bool:
@@ -513,6 +517,38 @@ class _ByWeights(_Walk):
     def _can_be_chosen(self, day: str) -> List[str]:
         """A halted stock is not newly chosen; a held one keeps its place."""
         return [ticker for ticker, stock in self.stocks.items() if self.held[ticker] or not stock.halted(day)]
+
+    def _score(self, day: str) -> Dict[str, Decimal]:
+        """A second calculation of the rank, from the reference program's own signal history."""
+        method = self.method
+        count, back, trend = method["count"], method["lookback"], method["trend"]
+        scores = {}
+        self.place = min(number(method["cap"]), number(method["exposure"]) / count)
+        self.either = set()
+        for ticker in self._can_be_chosen(day):
+            stock = self.stocks[ticker]
+            n = stock.seen(day)
+            if n < max(back + 1, trend):
+                continue
+            prices = stock.signal[n - back - 1:n]
+            gain = round(prices[-1] / prices[0] - 1, 12)
+            if method["skip_falling"] and gain <= 0:
+                continue
+            if trend and round(prices[-1] - sum(stock.signal[n - trend:n]) / trend, 12) <= 0:
+                continue
+            peak, worst, returns = prices[0], ZERO, []
+            for previous, current in zip(prices, prices[1:]):
+                peak = max(peak, current)
+                worst = max(worst, 1 - current / peak)
+                returns.append(current / previous - 1)
+            mean = sum(returns) / back
+            risk = (sum((value - mean) ** 2 for value in returns) * 252 / (back - 1)).sqrt()
+            scores[ticker] = round(number(method["momentum"]) * gain - number(method["volatility"]) * risk
+                                   - number(method["drawdown"]) * worst, 12)
+        ranked = sorted(scores, key=scores.get, reverse=True)
+        if len(ranked) > count:
+            self.either = {ticker for ticker in ranked if abs(scores[ticker] - scores[ranked[count]]) <= TIE}
+        return dict.fromkeys(ranked[:count], self.place)
 
     def _best(self, day: str) -> Dict[str, Decimal]:
         """The ``count`` best by growth over the last ``lookback`` sessions of their own market."""

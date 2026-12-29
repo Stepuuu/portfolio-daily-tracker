@@ -100,11 +100,14 @@ Try three simple rules (moving average, rebound after a fall, breakout) on up to
 | Today | total assets, the day's profit, cash per currency, margin debt, weights, the largest movers, and what needs your attention |
 | Returns & drawdown | against the CSI 300, Hang Seng or S&P 500; monthly returns; results by holding, account or market |
 | Market | index cards, a watchlist of up to 200 securities, search by code or name with `Ctrl K` |
+| [Financial statements](docs/FULL_GUIDE.md#financial-statements) | choose a holding, read the three statements and compare two companies for matching periods |
 | Alerts | a stop, a target, a daily move or a position weight, checked while the backend runs ([picture](docs/images/en/alerts.png)) |
 | Ledger | record an entry, all entries, holdings and cost, import |
 | Plans & review | the daily brief, trade plans, notes with a review date |
-| Backtest | one rule on one stock, with eight checks of the result ([picture](docs/images/en/backtest-result.png)); several stocks in one account, rotated or rebalanced; your own rules, or Python; candles and dividends of every stored stock; several rules side by side; a parameter search checked on data the search did not see |
+| Backtest | one rule on one stock, with eight checks of the result ([picture](docs/images/en/backtest-result.png)); [several stocks in one account](docs/FULL_GUIDE.md#several-stocks-in-one-account), with custom factor scores, weight limits or a Python strategy; your own rules, or Python; candles and dividends of every stored stock; several rules side by side; a parameter search checked on data the search did not see |
 | Trade review | your trades against leaving the shares alone |
+| [Portfolio insights](docs/FULL_GUIDE.md#portfolio-insights) | collect evidence for selected holdings or have agents examine industry, economic and policy developments and challenge their conclusions |
+| [Event lab](docs/FULL_GUIDE.md#event-lab) | train on synthetic order events or a CSV, compare the sequence and linear models and simulate trades after spreads and fees |
 | Research lab | repeatable experiments on daily bars, by hand or with an agent: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | Company reports | only when an [extension](docs/EXTENSIONS.md#optional-pages) provides them |
 | Settings | accounts and fee rates, chat model, quotes, alerts and routines, backup and export, light or dark theme |
@@ -171,9 +174,9 @@ Leave the backend running, and a mainland trading day looks like this (Beijing t
 
 ## The assistant proposes, you decide
 
-Everything above works without it. If you want one, connect DeepSeek, OpenAI, Anthropic or any OpenAI-compatible endpoint, including a local one.
+You can keep the ledger, read statements, gather evidence and run backtests without a model. If you want one, connect DeepSeek, OpenAI, Anthropic or any OpenAI-compatible endpoint, including a local one.
 
-- **It can read** your valuation, trades, plans, alerts, notes, price history and news.
+- **It can read** your valuation, trades, plans, alerts, notes, price history, news, saved statements and the latest portfolio analysis.
 - **It can only propose.** Entries, alerts, plans and the conclusions it would like to remember are previews that you confirm or discard.
 - News and notes are passed to the model as untrusted data. Numbers in an answer that appear nowhere in its data get a footnote.
 - Your question, the portfolio figures and any image you add are sent to the model provider you chose.
@@ -185,7 +188,8 @@ Everything is in files on your computer. Under **Settings › Backup & export** 
 | Where | What |
 |---|---|
 | `engine/portfolio/ledger.sqlite3` | every confirmed entry, and your research notes |
-| `engine/portfolio/desk.sqlite3` | alerts, plans, watchlist, briefs, imports, fee rates |
+| `engine/portfolio/desk.sqlite3` | alerts, plans, watchlist, briefs, imports, fee rates, portfolio research and its schedule |
+| `engine/portfolio/microstructure.sqlite3` | event datasets and trained models |
 | `engine/portfolio/snapshots/`, `history.csv` | the closing values of each day |
 | `engine/reports/` | the daily reports |
 | `dashboard/data/` | the assistant's memory and conversations, backtest and research data |

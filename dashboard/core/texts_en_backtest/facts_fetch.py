@@ -1,5 +1,16 @@
 """English of the sources of announcements and results days (core/facts)."""
 ENGLISH = {
+    '演示财报': 'Sample financial statements',
+    '基金没有上市公司的三张财务报表。': 'Company financial statements do not apply to funds.',
+    '尚未取得财报数据。': 'No financial statements have been retrieved yet.',
+    '最新一期仅有已存档的业绩数据。': 'Only archived earnings figures are available for the latest period.',
+    '报告币种有变化，仅显示与最近一期币种相同的报告。': 'The reporting currency changed. Only periods in the latest currency are shown.',
+    '本期部分科目未取得，缺项保留为空。': 'Some items for this period are unavailable and are left blank.',
+    '本次未取得完整财报，仍显示已有记录。': 'Financial statements could not be refreshed. The last available figures are shown.',
+    '本次没有取得财报，请稍后再试。': 'Financial statements could not be retrieved. Try again later.',
+    '请使用交易所和证券代码查询公司财报。': 'Use an exchange-qualified stock symbol to look up financial statements.',
+    '财报缓存暂时不可用。': 'The financial statement cache is temporarily unavailable.',
+    '演示模式仅可阅读已有财报。': 'The demo can only read existing statements.',
     '公告与财报日（早）': 'Announcements and results days (morning)',
     '公告与业绩（晚）': 'Announcements and results (evening)',
     '已到晚上那次的时间，由它一起读取': 'the evening run is due and reads this as well',

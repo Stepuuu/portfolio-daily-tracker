@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Tabs, cx } from '@/components/ui'
-import type { PortfolioResult } from '@/features/backtest/portfolio/contract'
+import type { PortfolioMethod, PortfolioResult } from '@/features/backtest/portfolio/contract'
 import { blockedRows } from '@/features/backtest/portfolio/words'
 import { t, tc } from '@/lib/i18n'
 import { useChartInView, type Jump } from '../result/jump'
@@ -19,7 +19,7 @@ import { Verdict } from './Verdict'
 
 type ViewId = 'now' | 'stocks' | 'rebalances' | 'blocked' | 'costs' | 'years' | 'checks' | 'settings'
 
-export function Result({ result, onAgain, again }: { result: PortfolioResult; onAgain: (capital?: number) => void; again: boolean }) {
+export function Result({ result, method, onAgain, again }: { result: PortfolioResult; method: PortfolioMethod; onAgain: (capital?: number) => void; again: boolean }) {
   const [params, setParams] = useSearchParams()
   const [stretch, setStretch] = useState<Stretch | null>(null)
   const { show, back } = useChartInView()
@@ -63,6 +63,20 @@ export function Result({ result, onAgain, again }: { result: PortfolioResult; on
           {view === 'costs' && <CostParts result={result} />}
           {view === 'years' && <Years result={result} jump={jump} />}
           {view === 'checks' && <Checks trust={result.trust} jump={jump} />}
+          {view === 'checks' && result.code_check && (
+            <div className="mt-3 min-w-0 rounded-md border border-line p-3 text-table">
+              <p>{t('已复核 {count} 个调仓日的权重。', { count: result.code_check.checked })}</p>
+              {result.code_check.logs.length > 0 && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-fg-2">{result.code_check.logs.join('\n')}</pre>}
+              {result.code_check.dropped > 0 && <p>{t('另有 {count} 条输出已省略。', { count: result.code_check.dropped })}</p>}
+            </div>
+          )}
+          {view === 'settings' && method.kind === 'code' && (
+            <details className="mb-4 min-w-0 rounded-md border border-line p-3 text-table">
+              <summary className="cursor-pointer font-medium">{t('这次运行的代码与参数')}</summary>
+              <p className="mt-2 break-words text-fg-2">{Object.entries(method.params ?? {}).map(([key, value]) => `${key}=${value}`).join(', ') || t('使用函数默认值')}</p>
+              <pre className="mt-2 max-h-80 overflow-auto bg-surface-2 p-3">{method.source}</pre>
+            </details>
+          )}
           {view === 'settings' && <MadeWith settings={result.settings} notes={result.notes} />}
         </div>
       </section>

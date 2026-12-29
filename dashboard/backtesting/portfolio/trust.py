@@ -30,7 +30,7 @@ FEW_DECISIONS = 6
 #: Who bought once and ends this close to the line 买入后不动 did the same as it.
 ALIKE = 0.005
 #: The methods that choose among the stocks; ``fixed`` only puts the parts back.
-CHOOSING = ("top", "above")
+CHOOSING = ("top", "above", "score", "code")
 
 #: What the two programs disagree about, by the code of the referee.
 _NAMES = {
@@ -228,9 +228,16 @@ def _sentence(checks: Sequence[Mapping[str, Any]], core: Mapping[str, Any], kind
     return title, msg("{halves}；{more}。", halves=halves, more=caution or msg("只说明过去，不代表以后"))
 
 
+def with_code_checks(checks: Sequence[dict], count: int) -> List[dict]:
+    """Accounting and order checks are independent. Only the user's decisions themselves are sampled."""
+    tested = {"lookahead": trust._check("lookahead", "ok", msg("每次只传入截至决策日收盘的行情副本，未检查代码里写死的日期和价格。")),
+              "repeat": trust._check("repeat", "ok", msg("倒序重算了 {count} 个日期，目标比例一致。", count=count))}
+    return [tested.get(row["id"], row) for row in checks]
+
+
 def build(*, core: Mapping[str, Any], reports: Sequence[Optional[RefereeReport]], record: PortfolioRecord, stocks: Sequence[Holding],
           method: Mapping[str, Any], schedule: Schedule, active: Optional[Sequence[float]], tried: Tried = Tried(), sign: str = "",
-          held: Optional[PortfolioRecord] = None) -> Dict[str, Any]:
+          held: Optional[PortfolioRecord] = None, code_checks: Optional[int] = None) -> Dict[str, Any]:
     """The Trust record of the page.
 
     core            the CoreRows of compare.compare
@@ -244,6 +251,8 @@ def build(*, core: Mapping[str, Any], reports: Sequence[Optional[RefereeReport]]
     chance = None if active is None else robust.chance_of(active, tried.count, tried.spread)
     checks = [data_check(stocks, record["dates"]), *_books_and_rules(reports, names, sign), trust.lookahead_check(None, built_in=True, repeats=None),
               trust.repeat_check(None, built_in=True, running=False), tries_check(tried)]
+    if code_checks is not None:
+        checks = with_code_checks(checks, code_checks)
     bought = any(fill["side"] == "buy" for fill in record["fills"])
     title, text = _sentence(checks, core, method.get("kind", "fixed"), schedule, len(record["decisions"]), len({fill["decided"] for fill in record["fills"]}),
                             bought, chance, tried, _missed(record, held, names))

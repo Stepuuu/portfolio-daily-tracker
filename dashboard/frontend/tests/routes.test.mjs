@@ -49,17 +49,17 @@ const shown = (mode, reports) => Object.fromEntries(
 test('the pages of each section, in order; 公司研报 only when the backend has it', () => {
   const desk = {
     today: ['今日 /', '收益与回撤 /tracker'],
-    market: ['自选 /market', '提醒 /alerts'],
+    market: ['自选 /market', '财务报表 /financials', '提醒 /alerts'],
     ledger: ['流水 /ledger', '持仓与成本 /ledger/positions', '导入 /ledger/import'],
     review: ['今日简报 /review', '计划 /plans', '笔记 /notes'],
-    research: ['回测 /backtest', '交易复盘 /trades', '公司研报 /reports', '工作台 /lab'],
+    research: ['回测 /backtest', '持仓研判 /portfolio-research', '交易复盘 /trades', '公司研报 /reports', '逐笔实验 /microstructure', '工作台 /lab'],
     settings: ['设置 /settings'],
   };
   for (const mode of ['full', 'demo']) {
     assert.deepEqual(shown(mode, 'present'), desk, mode);
     // Neither listed while it is not known, nor when it is not there.
     for (const state of ['unknown', 'absent']) {
-      assert.deepEqual(shown(mode, state), { ...desk, research: ['回测 /backtest', '交易复盘 /trades', '工作台 /lab'] }, `${mode} ${state}`);
+      assert.deepEqual(shown(mode, state), { ...desk, research: ['回测 /backtest', '持仓研判 /portfolio-research', '交易复盘 /trades', '逐笔实验 /microstructure', '工作台 /lab'] }, `${mode} ${state}`);
     }
   }
   assert.deepEqual(shown('lab', 'absent'), { research: ['回测 /backtest', '工作台 /lab'], settings: ['设置 /settings'] });
@@ -158,10 +158,10 @@ test('更多 also lists the pages of 今日 and 行情 that the bottom bar does 
   const groups = moreGroups(visibleSections(sections, 'full', { research_reports: 'present' }), 'full');
   assert.deepEqual(groups.map((section) => [section.label, section.pages.map((page) => page.label)]), [
     ['今日', ['收益与回撤']],
-    ['行情', ['提醒']],
+    ['行情', ['财务报表', '提醒']],
     ['账本', ['流水', '持仓与成本', '导入']],
     ['计划与复盘', ['今日简报', '计划', '笔记']],
-    ['研究', ['回测', '交易复盘', '公司研报', '工作台']],
+    ['研究', ['回测', '持仓研判', '交易复盘', '公司研报', '逐笔实验', '工作台']],
     ['设置', ['设置']],
   ]);
   assert.deepEqual(moreGroups(visibleSections(sections, 'lab'), 'lab'), [], 'the bar shows both sections of research-only mode');

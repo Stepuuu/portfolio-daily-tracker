@@ -61,6 +61,7 @@ export const sections: NavSection[] = [
   {
     id: 'market', label: t('行情'), icon: CandlestickChart, mobile: 'primary', pages: [
       { path: '/market', label: t('自选'), element: lazy(() => import('./pages/market/Watchlist')), modes: DESK },
+      { path: '/financials', label: t('财务报表'), element: lazy(() => import('./pages/Financials')), modes: DESK },
       { path: '/alerts', label: t('提醒'), element: lazy(() => import('./pages/market/Alerts')), modes: DESK },
     ],
   },
@@ -81,8 +82,10 @@ export const sections: NavSection[] = [
   {
     id: 'research', label: t('研究'), icon: FlaskConical, mobile: 'more', home: { lab: '/lab' }, pages: [
       { path: '/backtest', label: t('回测'), element: lazy(() => import('./pages/research/Backtest')), ownTabs: true },
+      { path: '/portfolio-research', label: t('持仓研判'), element: lazy(() => import('./pages/PortfolioResearch')), modes: DESK },
       { path: '/trades', label: t('交易复盘'), element: lazy(() => import('./pages/trades/Trades')), modes: DESK },
       { path: '/reports', label: t('公司研报'), element: lazy(() => import('./pages/reports/Reports')), feature: 'research_reports' },
+      { path: '/microstructure', label: t('逐笔实验'), element: lazy(() => import('./pages/Microstructure')), modes: DESK },
       { path: '/lab', label: t('工作台'), element: lazy(() => import('./pages/ResearchLab')) },
     ],
   },

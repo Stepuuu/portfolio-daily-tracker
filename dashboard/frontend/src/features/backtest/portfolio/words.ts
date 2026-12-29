@@ -107,7 +107,7 @@ export function askedWith(body: PortfolioBody, result: Pick<PortfolioResult, 'ho
   const every = schedule?.every ?? 'month'
   const amount = result?.series.capital ?? capital
   return [
-    every === 'once' ? EVERY_WORDS.once : every === 'day' ? t('偏离 {band} 个百分点以上才调仓', { band: Math.round((schedule?.band ?? 0) * 10000) / 100 }) : t('{every}调仓', { every: EVERY_WORDS[every] }), // exact-ok: a typed share in points
+    every === 'once' ? EVERY_WORDS.once : every === 'day' && (body.method.kind === 'score' || body.method.kind === 'code') ? t('每个交易日调仓') : every === 'day' ? t('偏离 {band} 个百分点以上才调仓', { band: Math.round((schedule?.band ?? 0) * 10000) / 100 }) : t('{every}调仓', { every: EVERY_WORDS[every] }), // exact-ok: a typed share in points
     amount == null ? t('本金自动') : t('本金 {amount}', { amount: fmtMoney(amount, result?.home ?? homeOf(stocks.map(({ ticker }) => ticker)), { digits: 0, exact: true }) }),
     ...(result ? [t('{day} 测的', { day: result.created_at.slice(0, 10) })] : []),
   ].join(' · ')

@@ -53,10 +53,35 @@ class Above(_Part):
     days: int = Field(200, ge=2, le=LONGEST)
 
 
-class Code(BaseModel):
-    """Kept free for own code; refused until there is some (``_look``)."""
-    model_config = ConfigDict(extra="allow")
+class Score(_Part):
+    kind: Literal["score"]
+    count: int = Field(3, ge=1, le=MOST)
+    lookback: int = Field(60, ge=2, le=LONGEST)
+    trend: int = Field(120, ge=0, le=LONGEST)
+    momentum: float = Field(1, ge=0, le=100, allow_inf_nan=False)
+    volatility: float = Field(0.5, ge=0, le=100, allow_inf_nan=False)
+    drawdown: float = Field(0.25, ge=0, le=100, allow_inf_nan=False)
+    cap: float = Field(0.4, gt=0, le=1, allow_inf_nan=False)
+    exposure: float = Field(1, gt=0, le=1, allow_inf_nan=False)
+    skip_falling: bool = True
+
+
+class Code(_Part):
     kind: Literal["code"]
+    source: str = Field(min_length=1, max_length=50_000)
+    name: str = Field("", max_length=80)
+    lookback: int = Field(120, ge=2, le=LONGEST)
+    params: Dict[str, Union[int, float]] = Field(default_factory=dict, max_length=32)
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def _params(cls, value):
+        if not isinstance(value, dict) or any(
+            not isinstance(k, str) or not k.isidentifier() or k in {"closes", "held", "turnover"} or len(k) > 64
+            or type(v) not in (int, float) or abs(v) > 1e12 or not math.isfinite(v) for k, v in value.items()
+        ):
+            raise ValueError(msg("参数名须为有效变量名，参数值须为有限数字。"))
+        return value
 
 
 class ScheduleAsked(_Part):
@@ -86,7 +111,7 @@ class CostsAsked(_Part):
 
 class PortfolioSpec(_Part):
     stocks: List[StockAsked] = Field(..., max_length=500)
-    method: Annotated[Union[Fixed, Top, Above, Code], Field(discriminator="kind")]
+    method: Annotated[Union[Fixed, Top, Above, Score, Code], Field(discriminator="kind")]
     schedule: ScheduleAsked = Field(default_factory=ScheduleAsked)
     period: Literal["1y", "3y", "5y", "10y", "custom"] = "5y"
     start_date: Optional[str] = None
@@ -112,7 +137,13 @@ def _look(spec: PortfolioSpec) -> None:
     if count > MOST:
         raise UserError(msg("最多 {most} 只，现在有 {count} 只。", most=MOST, count=count), field="stocks")
     if method.kind == "code":
-        raise UserError(msg("自己写的代码现在只能测一只股票。"), field="method")
+        from backtesting.portfolio.own_code import validate
+        validate(method.source)
+    if method.kind == "score":
+        if not (method.momentum or method.volatility or method.drawdown):
+            raise UserError(msg("至少选一个有权重的因子。"), field="method")
+        if method.trend == 1:
+            raise UserError(msg("均线至少需要两个交易日，填 0 可关闭。"), field="method")
     typed = [stock.weight for stock in spec.stocks if stock.weight is not None]
     if typed and method.kind != "fixed":
         raise UserError(msg("只有“固定比例”才填每只占多少。"), field="stocks")
@@ -123,9 +154,9 @@ def _look(spec: PortfolioSpec) -> None:
         raise UserError(msg("加起来是 {sum}%，不能超过 100%。", sum=f"{whole.normalize():f}"), field="stocks")
     if typed and not whole:
         raise UserError(msg("比例都是 0，什么也不会买。"), field="stocks")
-    if method.kind == "top" and method.count > count:
+    if method.kind in ("top", "score") and method.count > count:
         raise UserError(msg("名单里只有 {count} 只", count=count) + msg("。"), field="method")
-    if schedule.every == "day" and not schedule.band:
+    if schedule.every == "day" and not schedule.band and method.kind not in ("code", "score"):
         raise UserError(msg("每天都调仓只会多付费用。请选每周、每月，或者设一个偏离范围。"), field="schedule")
     if schedule.band and method.kind != "fixed":
         raise UserError(msg("偏离范围只能和“各买一样多”或者“固定比例”一起用。"), field="schedule")
@@ -140,7 +171,7 @@ def _refusal(exc: ValidationError) -> UserError:
         names = [str(part) for part in item.get("loc", ()) if isinstance(part, str)] or [""]
         shown = {**item, "loc": (names[-1],)}
         if item.get("type") in ("union_tag_invalid", "union_tag_not_found"):
-            shown = {**item, "loc": ("method",), "type": "literal_error", "ctx": {"expected": "'fixed' or 'top' or 'above'"}}
+            shown = {**item, "loc": ("method",), "type": "literal_error", "ctx": {"expected": "'fixed' or 'top' or 'above' or 'score' or 'code'"}}
         errors.append({"field": names[0], "message": error_text(shown, _LABELS)})
     return UserError(msg("；").join(item["message"] for item in errors) or msg("请求格式不正确"), 422, errors)
 

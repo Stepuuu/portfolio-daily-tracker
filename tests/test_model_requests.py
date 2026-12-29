@@ -62,3 +62,11 @@ def test_any_other_model_or_address_gets_the_plain_request(model, url):
 def test_no_preset_names_a_retired_model():
     retired = {'deepseek-chat', 'deepseek-reasoner', 'gpt-4o', 'gpt-4o-mini', 'claude-sonnet-4-20250514'}
     assert not retired & {model['id'] for preset in llm_setup.PRESETS for model in preset['models']}
+
+
+def test_messages_reasoning_uses_explicit_budget_only_when_requested():
+    assert claude('compatible-model', reasoning_effort='max', max_tokens=65536) == {
+        'model': 'compatible-model', 'max_tokens': 65536,
+        'thinking': {'type': 'enabled'}, 'output_config': {'effort': 'max'}}
+    assert 'max_tokens' not in claude('compatible-model', reasoning_effort='high', max_tokens=None)
+    assert 'thinking' not in claude('compatible-model')

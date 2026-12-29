@@ -208,7 +208,7 @@ with ExitStack() as stack:
             expect(page.get_by_role("button", name="把 示例宽基 加入自选")).to_be_visible()
             assert not [item for item in writes if item.startswith("POST watchlist")], writes
             shot(page, "market-empty.png", full=True)
-            assert page.get_by_role("navigation", name="行情").get_by_role("link").all_inner_texts() == ["自选", "提醒"]
+            assert page.get_by_role("navigation", name="行情").get_by_role("link").all_inner_texts() == ["自选", "财务报表", "提醒"]
             add = page.get_by_role("combobox", name="添加自选")
             add.click()
             expect(add).to_be_focused()

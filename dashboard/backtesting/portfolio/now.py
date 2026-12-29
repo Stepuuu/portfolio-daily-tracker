@@ -85,6 +85,10 @@ def answer(made: Mapping[str, Any], held: Mapping[str, int], money: Decimal, *, 
 
     def row_of(ticker: str, row: Mapping[str, Any]) -> Dict[str, Any]:
         have, weight, lot = mine[ticker], weights.get(ticker, 0.0), lots[ticker]
+        if made.get("unchanged"):
+            return {"ticker": ticker, "name": row["name"], "held": have, "worth": float(worth[ticker]), "target": have,
+                    "target_worth": float(worth[ticker]), "change": 0, "change_worth": 0.0, "leave": True, "quiet": True,
+                    "text": msg("维持现有持股。")}
         want, halted = whole(ticker, weight), row.get("halted")
         close = bool(want and have and want != have and abs(want - have) < small * want)
         still = inside or close or once or bool(halted)
@@ -114,7 +118,9 @@ def answer(made: Mapping[str, Any], held: Mapping[str, int], money: Decimal, *, 
     rows: List[Dict[str, Any]] = [row_of(ticker, row) for ticker, row in stocks.items()]
     outside = sum(1 for ticker, shares in held.items() if shares and ticker not in stocks)
     lead = msg("这个方法买了就不再动。下面是从今天开始用它的话，按 {day} 的收盘价该拿多少：", day=made["day"]) if once else msg("按 {day} 的收盘价，如果现在调仓：", day=made["day"])
-    if not any(weight > 0 for weight in weights.values()):
+    if made.get("unchanged"):
+        lead = msg("{day} 策略返回 None，本次维持原仓位。", day=made["day"])
+    elif not any(weight > 0 for weight in weights.values()):
         lead = msg("现在没有一只符合条件，按这个方法全部留作现金。") + lead
     texts = [lead]
     texts += [msg("都在范围内，现在不用动。")] if inside else []

@@ -211,9 +211,9 @@ def _leave(keeper, tidy: bool = False) -> None:
 class Module:
     """A strategy file. ``fresh()`` runs it from its first line in a new namespace, so that one run leaves nothing for the next."""
 
-    def __init__(self, source: str):
+    def __init__(self, source: str, *, portfolio=False):
         from backtesting.strategies import static_check
-        self.source, self.report = source, static_check.check(source)
+        self.source, self.report = source, static_check.check(source, strategy="weights" if portfolio else None)
         self.logs: list = []                                         # what it printed outside a running strategy
         self.dropped = 0                                             # lines of that which were too many
         self.strategy = None                                         # the instance that is running
@@ -224,7 +224,7 @@ class Module:
         """What its file defines, for hints about a wrong name."""
         return self.report.names
 
-    def fresh(self, seed: int):
+    def fresh(self, seed: int, *, portfolio=False):
         """[(name, class)] of its strategies in the order of the file."""
         import random
         import types
@@ -249,6 +249,10 @@ class Module:
         sys.modules[_MODULE] = module
         exec(compile(self.source, STRATEGY_FILE, "exec"), module.__dict__)
         found = module.__dict__
+        if portfolio:
+            if not callable(found.get("weights")):
+                raise StrategyError(msg("请定义 weights(closes) 函数。"), kind="load")
+            return found["weights"]
         own = [item for item in found.values() if isinstance(item, type) and issubclass(item, Strategy) and item.__module__ == _MODULE]
         own = [item for item in dict.fromkeys(own) if not any(other is not item and issubclass(other, item) for other in own)]
         name = found.get("名称") if isinstance(found.get("名称"), str) else None
@@ -541,12 +545,20 @@ class Job:
     # -- what is asked for -------------------------------------------------- #
 
     def do(self) -> None:
-        self.module = Module(self.payload["source"])
+        self.module = Module(self.payload["source"], portfolio=self.kind == "portfolio")
         wrong = next((problem for problem in self.module.report.problems if problem["level"] == "error" and problem["kind"] == "syntax"), None)
         if self.kind == "load":
             self.load()
         elif wrong:
             self.tell(wrong)
+        elif self.kind == "portfolio":
+            from backtesting.portfolio.own_code import run_in_child
+            self.begin()
+            result, problem = self.attempt(self.limits["run"], lambda: run_in_child(self.module, self.payload))
+            if problem is not None:
+                self.tell(problem)
+            else:
+                self.answers.send("portfolio", **result)
         elif self.kind == "run":
             self.run()
         elif self.kind == "search":

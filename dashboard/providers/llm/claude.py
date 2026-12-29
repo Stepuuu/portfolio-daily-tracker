@@ -67,13 +67,19 @@ class ClaudeProvider(LLMProvider):
         return system_content, converted
 
     def _limits(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
-        """Model, output limit and, where the model takes one, temperature."""
+        """Model, output limit and, where the model takes one, temperature.
+
+        For a gateway that serves another model over this interface: ``max_tokens=None`` leaves the limit to it, and
+        ``reasoning_effort`` asks the model to think that hard (it then takes no temperature)."""
         model = kwargs.get("model", self.config.model)
+        limits = {"model": model}
         limit = kwargs.get("max_tokens", self.config.max_tokens)
-        if fixed_sampling(model):
-            return {"model": model, "max_tokens": limit + THINKING_HEADROOM}
-        limits = {"model": model, "max_tokens": limit}
-        if "temperature" in kwargs or self.config.temperature:
+        if limit is not None:
+            limits["max_tokens"] = limit + (THINKING_HEADROOM if fixed_sampling(model) else 0)
+        if kwargs.get("reasoning_effort"):
+            limits["thinking"] = {"type": "enabled"}
+            limits["output_config"] = {"effort": kwargs["reasoning_effort"]}
+        elif not fixed_sampling(model) and ("temperature" in kwargs or self.config.temperature):
             limits["temperature"] = kwargs.get("temperature", self.config.temperature)
         return limits
 
@@ -127,7 +133,9 @@ class ClaudeProvider(LLMProvider):
             model=data["model"],
             usage={
                 "prompt_tokens": data["usage"]["input_tokens"],
-                "completion_tokens": data["usage"]["output_tokens"]
+                "completion_tokens": data["usage"]["output_tokens"],
+                **({"thinking_block": any(b.get("type") == "thinking" for b in data["content"])}
+                   if kwargs.get("reasoning_effort") else {})
             },
             finish_reason=data["stop_reason"],
             stop_reason=data["stop_reason"],
