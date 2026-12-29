@@ -742,6 +742,7 @@ def another_rule(visit):
     page.get_by_label("规则", exact=True).select_option("template:sma")
     beside = page.locator("[data-versus]")
     expect(page.locator("[data-reflection]")).to_have_count(0)
+    expect(beside.locator("tbody tr")).to_have_count(4)
     assert [re.sub(r"\s+", " ", text) for text in beside.locator("tbody tr").all_inner_texts()][1:] == [
         "完全照做，比你实际 +¥297.30 +¥411.25", "规则要求卖 5 次 5 次", "规则不会买的 3 笔 3 笔"]
     expect(beside.locator("[data-texts]")).to_contain_text("收盘价小于 9.5 时卖出；亏 8% 止损。")
@@ -763,6 +764,7 @@ def another_rule(visit):
     assert ("earlier", {"rule": "template:sma"}) not in service.asked_back, "only when he asks for it"
     beside.get_by_role("button", name="放到更早的行情里比").click()
     table = beside.locator("[data-earlier]")
+    expect(table.locator("tr")).to_have_count(2)
     assert [re.sub(r"\s+", " ", text) for text in table.locator("tr").all_inner_texts()] == ["假定每个月第一天买入，216 次 现在的 换成这条 一直拿着", "120 个交易日以后，平均 +2.46% +3.71% +7.52%"]
     expect(table).to_contain_text("换成这条，35 次更好，108 次更差，73 次一样。这不是你的买卖。")
     visit.shot("versus-months")
